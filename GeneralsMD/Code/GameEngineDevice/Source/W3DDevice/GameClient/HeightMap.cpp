@@ -182,6 +182,8 @@ void HeightMapRenderObjClass::freeIndexVertexBuffers(void)
 //=============================================================================
 Int HeightMapRenderObjClass::freeMapResources(void)
 {
+	RenderLighting::SetTerrainRelief(false);
+	RenderLighting::SetTerrainReliefMap(NULL, 0, 0);
 	RenderLighting::SetTerrainRelight(false);
 #if !defined(_WIN32)
 	RenderLighting::SetTerrainHeights(NULL, 0, 0);
@@ -1383,18 +1385,19 @@ it until the next atlas. */
 Bool HeightMapRenderObjClass::prepareRelief(void)
 {
 	if (m_map == NULL || m_stageZeroTexture == NULL || !TheGlobalData->m_terrainRelief
-			|| TheGlobalData->m_classicGraphics) {
+			|| TheGlobalData->m_classicGraphics
+			|| !DX8Wrapper::Supports_Renderer_Feature(RendererFeature::TerrainRelief)) {
 		return FALSE;
 	}
 	// freeMapResources clears the key, so a new map's atlas made where the last one stood is new here
-	if (m_reliefAtlas == m_stageZeroTexture && (!m_reliefBuilt || Direct3D11_Holds_Terrain_Relief())) {
+	if (m_reliefAtlas == m_stageZeroTexture && (!m_reliefBuilt || RenderLighting::HoldsTerrainRelief())) {
 		return m_reliefBuilt;	// in place, or refused for this atlas; a new device that dropped it makes it again
 	}
 	const Int start = (Int)Clock_Milliseconds_Coarse();
 	std::vector<UnsignedByte> relief;
 	Int width = 0, height = 0;
 	const Bool built = m_map->buildTerrainRelief(relief, width, height)
-		&& Direct3D11_Set_Terrain_Relief_Map(relief.data(), (unsigned)width, (unsigned)height);
+		&& RenderLighting::SetTerrainReliefMap(relief.data(), (unsigned)width, (unsigned)height);
 	DEBUG_LOG(("TERRAIN RELIEF: %dx%d %s in %d ms\n", width, height, built ? "made" : "refused",
 		(Int)Clock_Milliseconds_Coarse() - start));
 	m_reliefAtlas = m_stageZeroTexture;
@@ -2439,7 +2442,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	if (sunPerPixel)
 		RenderLighting::SetTerrainRelight(true);
 	if (relief)
-		Direct3D11_Set_Terrain_Relief(true);
+		RenderLighting::SetTerrainRelief(true);
 	for (pass=0; pass<devicePasses && drawGround; pass++) {	//Classic water leaves the ground out, see the shorelines below
 #ifdef TIMING_TESTS
 #endif
@@ -2498,7 +2501,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	if (sunPerPixel)
 		RenderLighting::SetTerrainRelight(false);
 	if (relief)
-		Direct3D11_Set_Terrain_Relief(false);
+		RenderLighting::SetTerrainRelief(false);
 
 	if (!doMultiPassWireFrame)
 	{
@@ -2527,12 +2530,12 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				if (sunPerPixel)
 					RenderLighting::SetTerrainRelight(true);
 				if (relief)
-					Direct3D11_Set_Terrain_Relief(true);
+					RenderLighting::SetTerrainRelief(true);
 				renderExtraBlendTiles();
 				if (sunPerPixel)
 					RenderLighting::SetTerrainRelight(false);
 				if (relief)
-					Direct3D11_Set_Terrain_Relief(false);
+					RenderLighting::SetTerrainRelief(false);
 			}
 		}
 

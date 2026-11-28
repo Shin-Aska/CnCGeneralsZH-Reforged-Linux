@@ -16921,7 +16921,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"Zemindeki taşlar, çatlaklar ve sırtlar güneşi yakalar, kendi gölgelerini düşürür. İki zemin buluştuğunda kum kayaların üstüne yayılmaz, aralarına dolar. Yalnızca Direct3D 11 ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Zemindeki taşlar, çatlaklar ve sırtlar güneşi yakalar, kendi gölgelerini düşürür. İki zemin buluştuğunda kum kayaların üstüne yayılmaz, aralarına dolar. Windows'ta Direct3D 11 ve Linux'ta desteklenen SDL GPU işleyicileriyle çalışır. Tam arazi ayrıntısı gerekir ve Klasik Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Ragdoll
@@ -24773,4 +24773,8 @@ END
 
 GUI:OptionsReasonUnderwaterClarity
 "Su altı netliğini açın"
+END
+
+GUI:OptionsReasonTerrainRelief
+"Bu işleyicide kullanılamaz"
 END

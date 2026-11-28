@@ -1990,6 +1990,30 @@ void SetTerrainRelight(bool enabled)
 	SetTerrainRelight(DX8Wrapper::_Get_D3D_Device(),enabled);
 #endif
 }
+bool SetTerrainReliefMap(const unsigned char *data, unsigned width, unsigned height)
+{
+#if defined(_WIN32)
+	return Direct3D11_Set_Terrain_Relief_Map(data,width,height);
+#else
+	return SetTerrainReliefMap(DX8Wrapper::_Get_D3D_Device(),data,width,height);
+#endif
+}
+bool HoldsTerrainRelief()
+{
+#if defined(_WIN32)
+	return Direct3D11_Holds_Terrain_Relief();
+#else
+	return HoldsTerrainRelief(DX8Wrapper::_Get_D3D_Device());
+#endif
+}
+void SetTerrainRelief(bool enabled)
+{
+#if defined(_WIN32)
+	Direct3D11_Set_Terrain_Relief(enabled);
+#else
+	SetTerrainRelief(DX8Wrapper::_Get_D3D_Device(),enabled);
+#endif
+}
 void SetHemiAmbient(bool enabled)
 {
 #if defined(_WIN32)

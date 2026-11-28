@@ -210,16 +210,18 @@ inline bool pair_samplers(std::string & hlsl)
 		line = end + 1;
 	}
 
+	static const char * const calls[] = { ".Sample(", ".SampleLevel(", ".SampleGrad(" };
 	std::string plan, declarations_after_last;
 	for (size_t t = 0; t < textures.size(); ++t) {
 		const Declared & texture = textures[t];
 		// The samplers this texture is read through, lowest slot first.
 		std::vector<const Declared *> through;
 		for (size_t k = 0; k < samplers.size(); ++k) {
-			const std::string sample = texture.name + ".Sample(" + samplers[k].name + ",";
-			const std::string level = texture.name + ".SampleLevel(" + samplers[k].name + ",";
-			if (hlsl.find(sample) != std::string::npos || hlsl.find(level) != std::string::npos) {
-				through.push_back(&samplers[k]);
+			for (const char *call : calls) {
+				if (hlsl.find(texture.name + call + samplers[k].name + ",") != std::string::npos) {
+					through.push_back(&samplers[k]);
+					break;
+				}
 			}
 		}
 		for (size_t i = 1; i < through.size(); ++i) {
@@ -251,10 +253,9 @@ inline bool pair_samplers(std::string & hlsl)
 			declarations_after_last += line;
 			snprintf(line, sizeof(line), "// SDL3 slot %d: texture t%d, sampler state s%d\n", slot, texture.slot, sampler.slot);
 			plan += line;
-			static const char * const CALLS[] = { ".Sample(", ".SampleLevel(" };
-			for (int c = 0; c < 2; ++c) {
-				const std::string from = texture.name + CALLS[c] + sampler.name + ",";
-				const std::string to = texture_name + CALLS[c] + sampler_name + ",";
+			for (const char *call : calls) {
+				const std::string from = texture.name + call + sampler.name + ",";
+				const std::string to = texture_name + call + sampler_name + ",";
 				for (size_t at = hlsl.find(from); at != std::string::npos; at = hlsl.find(from, at + to.size())) {
 					hlsl.replace(at, from.size(), to);
 				}

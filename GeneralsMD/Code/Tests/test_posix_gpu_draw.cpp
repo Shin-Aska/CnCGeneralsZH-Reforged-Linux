@@ -1145,6 +1145,7 @@ static void check_terrain_sun(PosixDevice9 *device)
 {
     device->Clear_Sun_Shadow();
     CHECK(PosixRenderer_Supports_Feature(device,RendererFeature::TerrainSun));
+    CHECK(PosixRenderer_Supports_Feature(device,RendererFeature::TerrainRelief));
     CHECK(PosixRenderer_Supports_Feature(device,RendererFeature::TerrainSubdivision));
     CHECK(PosixRenderer_Supports_Feature(device,RendererFeature::GroundFoliage));
     D3DMATRIX identity={}; identity._11=identity._22=identity._33=identity._44=1;
@@ -1159,7 +1160,7 @@ static void check_terrain_sun(PosixDevice9 *device)
     device->SetRenderState(D3DRS_COLORWRITEENABLE,15);device->SetRenderState(D3DRS_FOGENABLE,0);
     device->SetTextureStageState(1,D3DTSS_COLOROP,D3DTOP_DISABLE);
     struct V {float x,y,z;uint32_t colour;float u,v,s,t;};
-    const V ground[]={{-1,1,.4f,0xff202020,0,0,0,0},{1,1,.4f,0xff202020,1,0,1,0},
+    V ground[]={{-1,1,.4f,0xff202020,0,0,0,0},{1,1,.4f,0xff202020,1,0,1,0},
         {-1,-1,.4f,0xff202020,0,1,0,1},{1,1,.4f,0xff202020,1,0,1,0},
         {1,-1,.4f,0xff202020,1,1,1,1},{-1,-1,.4f,0xff202020,0,1,0,1}};
     device->SetFVF(D3DFVF_XYZ|D3DFVF_DIFFUSE|D3DFVF_TEX2);
@@ -1203,6 +1204,86 @@ static void check_terrain_sun(PosixDevice9 *device)
     // Deform the same map dimensions. The next upload must replace the old texture immediately.
     std::memset(heights,90,sizeof(heights));CHECK(RenderLighting::SetTerrainHeights(device,heights,8,8));
     draw();CHECK_PIXEL(16,16,expected(1));CHECK(pixels!=slope);
+    {
+        // An 8x8 relief with encoded slope .25 covers two world units: its
+        // gradient is .25 * 8 * .35 / 2 = .35. The flat height map isolates
+        // the atlas-derived normal from the independent terrain-height normal.
+        unsigned char relief[8*8*4];
+        for(unsigned i=0;i<64;++i) {
+            relief[4*i]=128;relief[4*i+1]=128;relief[4*i+2]=128;relief[4*i+3]=255;
+        }
+        CHECK(RenderLighting::SetTerrainReliefMap(device,nullptr,0,0));
+        CHECK(!RenderLighting::HoldsTerrainRelief(device));
+        RenderLighting::SetTerrainRelief(device,true);draw();CHECK_PIXEL(16,16,expected(1));
+        CHECK(RenderLighting::SetTerrainReliefMap(device,relief,8,8));
+        CHECK(RenderLighting::HoldsTerrainRelief(device));
+        draw();CHECK_PIXEL(16,16,expected(1));const auto flatRelief=pixels;
+        for(unsigned i=0;i<64;++i)relief[4*i]=255;
+        CHECK(RenderLighting::SetTerrainReliefMap(device,relief,8,8));
+        const uint32_t bumped=expected(1/std::sqrt(1+.35f*.35f));
+        // The three blended terrain programs and the road's one-layer program
+        // must all bind the native relief at t10, with the atlas sampler's state.
+        for(const char *name:{"terrain.pso","terrainnoise.pso","terrainnoise2.pso","roadnoise2.pso"}) {
+            PosixDevice_Name_Shader(shader,name);draw();CHECK_PIXEL(16,16,bumped);
+        }
+        const auto reliefPixels=pixels;CHECK(reliefPixels!=flatRelief);
+        RenderLighting::SetTerrainRelief(device,false);draw();CHECK(pixels==flatRelief);
+        RenderLighting::SetTerrainRelief(device,true);draw();CHECK(pixels==reliefPixels);
+        // Flat-terrain programs have no atlas relief contract, even while enabled.
+        PosixDevice_Name_Shader(shader,"fterrain.pso");draw();CHECK_PIXEL(16,16,expected(1));
+        device->SetPixelShader(nullptr);draw();CHECK_PIXEL(16,16,bumped);
+        device->SetTexture(0,nullptr);draw();CHECK_PIXEL(16,16,expected(1));
+        device->SetTexture(0,white);
+        RenderLighting::SetTerrainRelight(device,false);draw();CHECK_PIXEL(16,16,0xff202020);
+        RenderLighting::SetTerrainRelight(device,true);draw();CHECK_PIXEL(16,16,bumped);
+        device->SetPixelShader(shader);PosixDevice_Name_Shader(shader,"roadnoise2.pso");
+        // A rejected replacement must exclude the previous map's atlas, rather
+        // than leave a valid-looking relief from the old map attached.
+        CHECK(!RenderLighting::SetTerrainReliefMap(device,relief,0,8));
+        CHECK(!RenderLighting::HoldsTerrainRelief(device));draw();CHECK_PIXEL(16,16,expected(1));
+        CHECK(RenderLighting::SetTerrainReliefMap(device,relief,8,8));
+        RenderLighting::SetTerrainRelief(device,true);
+        // Record against one map, replace it before submission, then draw the
+        // new one. The left reader must retain the old resource and the right
+        // reader must see the replacement, without a readback between them.
+        CHECK(device->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,BLUE,1,0)==D3D_OK);
+        D3DVIEWPORT9 left={0,0,SIZE/2,SIZE,0,1},right={SIZE/2,0,SIZE/2,SIZE,0,1};
+        device->SetViewport(&left);
+        CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,ground,sizeof(V))==D3D_OK);
+        for(unsigned i=0;i<64;++i)relief[4*i]=128;
+        CHECK(RenderLighting::SetTerrainReliefMap(device,relief,8,8));
+        device->SetViewport(&right);
+        CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,ground,sizeof(V))==D3D_OK);
+        read_back(device);CHECK_PIXEL(8,16,bumped);CHECK_PIXEL(24,16,expected(1));
+        device->SetViewport(&whole);
+        // Two constant atlas coordinates isolate height bias from bump. Red
+        // samples height 1, green height -.5/127; the vertex weight is 128/255.
+        V savedGround[6];std::memcpy(savedGround,ground,sizeof(ground));
+        for(V &v:ground) {v.colour=0x80202020;v.u=.75f;v.v=.5f;v.s=.25f;v.t=.5f;}
+        for(unsigned y=0;y<8;++y)for(unsigned x=0;x<8;++x)relief[4*(y*8+x)+2]=x<4?0:255;
+        IDirect3DTexture9 *red=make_texture(device,1,1,D3DFMT_A8R8G8B8,&RED,sizeof(RED));
+        IDirect3DTexture9 *green=make_texture(device,1,1,D3DFMT_A8R8G8B8,&GREEN,sizeof(GREEN));
+        device->SetTexture(0,red);device->SetTexture(1,green);PosixDevice_Name_Shader(shader,"terrain.pso");
+        CHECK(RenderLighting::SetTerrainReliefMap(device,relief,8,8));
+        const auto blended=[](float weight) {
+            const unsigned r=unsigned(std::lround((32+255*.6f)*(1-weight)));
+            const unsigned g=unsigned(std::lround((32+255*.4f)*weight));
+            return 0xff000000u|(r<<16)|(g<<8);
+        };
+        const float weight=128/255.0f;
+        const float biased=weight+(-.5f/127-1)*weight*(1-weight);
+        RenderLighting::SetTerrainRelief(device,false);draw();CHECK_PIXEL(16,16,blended(weight));
+        const auto unbiassed=pixels;
+        RenderLighting::SetTerrainRelief(device,true);draw();CHECK_PIXEL(16,16,blended(biased));
+        CHECK(pixels!=unbiassed);
+        // Atlas replacement is copied from caller storage, not borrowed.
+        std::memset(relief,0,sizeof(relief));draw();CHECK_PIXEL(16,16,blended(biased));
+        RenderLighting::SetTerrainRelief(device,false);draw();CHECK(pixels==unbiassed);
+        device->SetTexture(0,white);device->SetTexture(1,white);red->Release();green->Release();
+        std::memcpy(ground,savedGround,sizeof(ground));PosixDevice_Name_Shader(shader,"roadnoise2.pso");
+        CHECK(RenderLighting::SetTerrainReliefMap(device,nullptr,0,0));
+        CHECK(!RenderLighting::HoldsTerrainRelief(device));
+    }
     light[12]=1;light[36]=.6f;light[37]=.8f;light[38]=1;light[39]=2;
     RenderLighting::SetTerrainLight(device,light);draw();
     // z=.4 gives a half-depth fade, applied to the ambient+sun sum exactly once.
@@ -1231,16 +1312,20 @@ static void check_terrain_sun(PosixDevice9 *device)
     CHECK(device->End_Sun_Shadow());draw();CHECK_PIXEL(16,16,0xff202020); // capture restored off
     // Attachment reset retains managed map data but clears the active draw scope.
     RenderLighting::SetTerrainRelight(device,true);
+    unsigned char resetRelief[4]={255,128,128,255};
+    CHECK(RenderLighting::SetTerrainReliefMap(device,resetRelief,1,1));
+    RenderLighting::SetTerrainRelief(device,true);
     D3DPRESENT_PARAMETERS parameters={};parameters.BackBufferWidth=parameters.BackBufferHeight=SIZE;
     parameters.BackBufferFormat=D3DFMT_X8R8G8B8;parameters.Windowed=1;
     parameters.EnableAutoDepthStencil=1;parameters.AutoDepthStencilFormat=D3DFMT_D24S8;
     CHECK(device->Reset(&parameters)==D3D_OK);CHECK(RenderLighting::HoldsTerrainHeights(device));
+    CHECK(!RenderLighting::HoldsTerrainRelief(device));
     draw();CHECK_PIXEL(16,16,0xff202020);
     RenderLighting::SetTerrainRelight(device,true);draw();CHECK(at(16,16)!=0xff202020);
     CHECK(RenderLighting::SetTerrainHeights(device,nullptr,0,0));CHECK(!RenderLighting::HoldsTerrainHeights(device));
     draw();CHECK_PIXEL(16,16,0xff202020);
     shader->Release();white->Release();device->SetRenderState(D3DRS_CULLMODE,D3DCULL_CCW);
-    printf("terrain sun: analytic slope/flat/deformation, all ground programs, no-shadow viewport, model scope, capture and reset checked\n");
+    printf("terrain sun: analytic slope/flat/deformation, ground relief bump/blend/queued replacement, all ground programs, no-shadow viewport, model scope, capture and reset checked\n");
 }
 
 static void check_sun_trees(PosixDevice9 *device, bool grass = false)

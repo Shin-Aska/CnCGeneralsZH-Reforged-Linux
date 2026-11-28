@@ -1215,6 +1215,7 @@ static Bool nativeRendererOptionAvailable(const OptionDef &def, Bool &supported)
         {"StructureCollapse", RendererFeature::BuildingCollapse},
         {"HeatHaze", RendererFeature::HeatBlastDistortion},
         {"GroundFoliage", RendererFeature::GroundFoliage},
+        {"TerrainRelief", RendererFeature::TerrainRelief},
         {"SunShafts", RendererFeature::SunShafts}
     };
     for (unsigned i = 0; i < ARRAY_SIZE(requirements); ++i) {
@@ -3344,6 +3345,11 @@ static const char *lookReasonOf( const LookItem &item )
 	if( !TheGlobalData->m_direct3D11 && lookDirect3D11Only( item.stem ) )
 		return "GUI:OptionsReasonD3D11";
 #endif
+#if !defined(_WIN32)
+	if( item.stem == "TerrainRelief" &&
+			!(TheDisplay && TheDisplay->supportsRendererFeature(RendererFeature::TerrainRelief)) )
+		return "GUI:OptionsReasonTerrainRelief";
+#endif
 	if( ( item.flags & ROW_REFORGED ) && lookClassicPicked() )
 		return "GUI:OptionsReasonReforged";
 	for( Int n = 0; n < ARRAY_SIZE( TheLookRowNeeds ); ++n )
@@ -5356,7 +5362,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 #endif
 #if defined(__linux__)
 	// The game side of the haze, the atmosphere and the weather is built for Linux only so far.
-	findOptionWidget(*findOptionDef("TerrainRelief"))->winEnable(FALSE);
+	findOptionWidget(*findOptionDef("TerrainRelief"))->winEnable(
+		TheDisplay && TheDisplay->supportsRendererFeature(RendererFeature::TerrainRelief));
 	findOptionWidget(*findOptionDef("Atmosphere"))->winEnable(RenderPost::EnvironmentAvailable());
 	findOptionWidget(*findOptionDef("Weather"))->winEnable(RenderPost::EnvironmentAvailable());
 	findOptionWidget(*findOptionDef("MapLight"))->winEnable(RenderPost::EnvironmentAvailable());

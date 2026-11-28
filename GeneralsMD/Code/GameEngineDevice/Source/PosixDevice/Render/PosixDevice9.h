@@ -307,6 +307,9 @@ public:
 	bool Terrain_Lighting_Receives(int pixelProgram, const struct SdlTarget &target) const;
 	void Build_Terrain_Light_View(struct SdlEnginePixelConstants &constants) const;
 	bool Set_Terrain_Heights(const unsigned char *, unsigned, unsigned);
+	bool Set_Terrain_Relief_Map(const unsigned char *rgba, unsigned width, unsigned height);
+	bool Holds_Terrain_Relief() const { return TerrainReliefMap != nullptr; }
+	void Set_Terrain_Relief(bool enabled) { TerrainReliefEnabled = enabled; }
 	bool Holds_Terrain_Heights() const { return TerrainHeights != nullptr; }
 	void Set_Terrain_Sun(const float *);
 	void Set_Terrain_Relight(bool enabled) { TerrainRelight = enabled && Holds_Terrain_Heights(); }
@@ -554,7 +557,7 @@ protected:
 	};
 	/// Records a fixed-function draw on the GPU: the state resolved, the GPU copies brought up to date, and
 	/// what can still change staged.  Headless, nothing.
-	RenderResult Gpu_Draw(const DrawCall &call);
+	RenderResult Gpu_Draw(const DrawCall &call, bool allowTerrainRelief = true);
 	void Refuse_Draw(const std::string &reason);
 	/// The current render target and depth-stencil as the frame's target (A3d).  False, with the reason,
 	/// for what cannot be drawn into.
@@ -683,6 +686,8 @@ protected:
 		float WorldFromClip[16] = {}, ShadowViewport[4] = {};
 	} TerrainLighting;
 	IDirect3DTexture9 *TerrainHeights = nullptr; // private managed source, never a material stage
+	IDirect3DTexture9 *TerrainReliefMap = nullptr;
+	bool TerrainReliefEnabled = false;
 	float TerrainSun[40] = {};
 	bool TerrainRelight = false;
 	float Headlights[16][8] = {}, HeadlightGain[3] = {};

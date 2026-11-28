@@ -29,6 +29,7 @@ enum class RendererFeature
     GroundFoliage, // native grass shader, alpha silhouettes and distance fold
     SunShafts,
     SoftShroud,
+    TerrainRelief, // atlas-derived ground normals, local occlusion and height-aware blends
     Count
 };
 

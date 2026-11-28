@@ -933,8 +933,8 @@ const OptionDef TheOptionCatalog[] =
 
 	// The ground's tiles lit by the map's sun as relief made from their own pixels as the map loads,
 	// and the higher texel winning where two textures blend (TERRAIN_RELIEF_SAMPLING).  Read by the
-	// terrain draw every frame; rides on the ground's sun per pixel, so Direct3D 11 only and off under
-	// Classic graphics, greyed under -d3d9.  On Options > World beside Ground Foliage.
+	// terrain draw every frame; rides on the ground's sun per pixel on Direct3D 11 or supported SDL
+	// GPU devices. Off under Classic graphics, greyed on unsupported renderers. On Options > World.
 	{ "TerrainRelief",						OPT_WND( "CheckTerrainRelief" ), "GUI:TerrainRelief",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_terrainRelief, set_m_terrainRelief },

@@ -1,5 +1,7 @@
 // Scene light packets and immutable alternatives to legacy vertex lighting.
 #include "PosixDevice9.h"
+#include "PosixImageOps.h"
+#include "PosixResources9.h"
 #include "SdlConstants.h"
 #include "SdlGpuFrame.h"
 #include "SdlResourceMirror.h"
@@ -35,6 +37,53 @@ bool PosixDevice9::Set_Terrain_Heights(const unsigned char *data, unsigned width
     source->Release();
     return ready;
 }
+// The colour atlas has a four-texel guard band. Stop at mip 2, as on D3D11,
+// so filtering cannot pick up the neighbouring tile's relief.
+static bool fill_terrain_relief(PosixTexture9 &texture, const unsigned char *rgba)
+{
+    PosixImage &base = texture.level(0);
+    for (unsigned y = 0; y < base.height(); ++y) {
+        unsigned char *bgra = base.bytes() + size_t(y) * base.rowPitch();
+        for (unsigned x = 0; x < base.width(); ++x, rgba += 4, bgra += 4) {
+            bgra[0] = rgba[2];
+            bgra[1] = rgba[1];
+            bgra[2] = rgba[0];
+            bgra[3] = rgba[3];
+        }
+    }
+    base.markWritten();
+    for (unsigned level = 1; level < texture.levelCount(); ++level) {
+        const PosixImage &above = texture.level(level - 1);
+        PosixImage &below = texture.level(level);
+        if (posixCopyImage(below, {0, 0, below.width(), below.height()},
+                           above, {0, 0, above.width(), above.height()}, POSIX_FILTER_BOX) != D3D_OK)
+            return false;
+    }
+    return true;
+}
+
+bool PosixDevice9::Set_Terrain_Relief_Map(const unsigned char *rgba, unsigned width, unsigned height)
+{
+    // Each publication gets its own mirror. Queued draws retain the old GPU
+    // texture through Release_After_Batch, even if a replacement fails.
+    const bool enabled = TerrainReliefEnabled;
+    TerrainReliefEnabled = false;
+    Posix_Bind(TerrainReliefMap, (IDirect3DTexture9 *)nullptr);
+    if (!rgba && !width && !height) return true;
+    if (!rgba || !width || !height || width > 16384 || height > 16384 || !Gpu || !Mirrors) return false;
+
+    PosixTexture9 *source = PosixTexture9::create(width, height, 3, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED);
+    if (!source) return false;
+    std::string refusal;
+    if (!fill_terrain_relief(*source, rgba) || !Mirrors->Texture(source, refusal)) {
+        source->Release();
+        return false;
+    }
+    TerrainReliefMap = source;
+    TerrainReliefEnabled = enabled;
+    return true;
+}
+
 void PosixDevice9::Set_Terrain_Sun(const float *light)
 {
     if (!light) return;
@@ -164,6 +213,10 @@ bool PrepareTerrainLighting(IDirect3DDevice9 *d) { return d && native(d)->Commit
 void UseTerrainCpuLighting(IDirect3DDevice9 *d) { if(d) native(d)->Use_Terrain_Cpu_Lighting(); }
 bool SetTerrainHeights(IDirect3DDevice9 *d,const unsigned char *h,unsigned w,unsigned n) { return d && native(d)->Set_Terrain_Heights(h,w,n); }
 bool HoldsTerrainHeights(IDirect3DDevice9 *d) { return d && native(d)->Holds_Terrain_Heights(); }
+bool SetTerrainReliefMap(IDirect3DDevice9 *device, const unsigned char *rgba, unsigned width, unsigned height)
+{ return device && native(device)->Set_Terrain_Relief_Map(rgba, width, height); }
+bool HoldsTerrainRelief(IDirect3DDevice9 *device) { return device && native(device)->Holds_Terrain_Relief(); }
+void SetTerrainRelief(IDirect3DDevice9 *device, bool enabled) { if (device) native(device)->Set_Terrain_Relief(enabled); }
 void SetTerrainLight(IDirect3DDevice9 *d,const float *l) { if(d) native(d)->Set_Terrain_Sun(l); }
 void SetTerrainRelight(IDirect3DDevice9 *d,bool b) { if(d) native(d)->Set_Terrain_Relight(b); }
 void SetHemiAmbient(IDirect3DDevice9 *d,bool b) { if(d) native(d)->Set_Hemi_Ambient(b); }

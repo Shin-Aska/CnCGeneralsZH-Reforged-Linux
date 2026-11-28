@@ -81,14 +81,12 @@ struct PixelPipelineDescription
 	// across one pixel and a mipmap's faded alpha above the reference still covers them all.
 	bool AlphaToCoverage = false;
 
-	// D3D11 only: the ground's vertex colour holds what the sun leaves (DX11BackendClass::
-	// Set_Terrain_Relight), and the program adds the map's sun from the heights' own smooth normal
-	// before anything reads the colour (TERRAIN_RELIGHT_SAMPLING).  Key suffix ",T".
+	// D3D11 and SDL terrain relighting adds the map's sun to the ground's sunless vertex colour
+	// using the height map's smooth normal (TERRAIN_RELIGHT_SAMPLING). Key suffix ",T".
 	bool TerrainRelight = false;
 
-	// D3D11 only, and only with TerrainRelight: the Ground Relief option.  The ground's own relief at
-	// t10 bends the sun's normal and decides the blend between its two tiles (TERRAIN_RELIEF_SAMPLING).
-	// Key suffix ",N".
+	// With TerrainRelight enabled, D3D11 and SDL sample the ground's relief atlas at t10 to bend
+	// the sun's normal and adjust the blend between tiles (TERRAIN_RELIEF_SAMPLING). Key suffix ",N".
 	bool TerrainRelief = false;
 };
 
@@ -650,7 +648,7 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 #define TERRAIN_RELIGHT_APPLY \
 	"    input.Diffuse.rgb = terrain_relight(input.Position, input.Diffuse.rgb);\n"
 
-// The Ground Relief option, Direct3D 11 only and only beside the sun per pixel (key suffix ",N").
+// D3D11 and SDL use Ground Relief with per-pixel terrain sun lighting (key suffix ",N").
 // The ground has no authored relief, so the terrain atlas carries a second one made from itself as a
 // map loads (TerrainRelief.h): the tiles' luminance with everything wider than about 16 texels taken
 // out, so a stain or a painted patch is no dent, squashed to a height in blue, and its slope per atlas

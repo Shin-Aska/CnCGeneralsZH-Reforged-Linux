@@ -2371,7 +2371,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Direct3D 11 only, and off under Classic Graphics. Applies when you press Accept."
+"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Works with Direct3D 11 on Windows and supported SDL GPU renderers on Linux. Requires full terrain detail with Classic Graphics off. Applies when you press Accept."
 END
 
 GUI:Ragdoll
@@ -10801,4 +10801,8 @@ END
 
 GUI:OptionsReasonUnderwaterClarity
 "Enable Underwater Clarity"
+END
+
+GUI:OptionsReasonTerrainRelief
+"Unavailable with this renderer"
 END

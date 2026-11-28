@@ -1009,7 +1009,7 @@ RenderResult PosixDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE type, unsigned int p
 	return result;
 }
 
-RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
+RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelief)
 {
 	// PERF1: the CPU time spent here, added to the frame's when ZH_GPU_TIMING asks.
 	struct DrawTimer
@@ -1132,6 +1132,12 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
 	combiner.ShadowReceiving = Sun_Receiving(vertex_engine, pixel_engine, target);
 	const bool terrain_lighting = vertex_engine == ENGINE_SHADER_NONE && Terrain_Lighting_Receives(pixel_engine,target);
 	combiner.PixelPipeline.TerrainRelight = Terrain_Relight_Receives(vertex_engine,pixel_engine,target);
+	if (allowTerrainRelief && combiner.PixelPipeline.TerrainRelight && TerrainReliefEnabled && TerrainReliefMap && Textures[0]) {
+		combiner.PixelPipeline.TerrainRelief = pixel_engine == ENGINE_SHADER_NONE
+			? combiner.StageCount && combiner.Stages[0].TextureBound
+			: pixel_engine == ENGINE_SHADER_TERRAIN || pixel_engine == ENGINE_SHADER_TERRAIN_NOISE
+				|| pixel_engine == ENGINE_SHADER_TERRAIN_NOISE_2 || pixel_engine == ENGINE_SHADER_ROAD_NOISE_2;
+	}
 	combiner.DrawEffect = SunActive ? SunCasterEffect :
         vertex_engine == ENGINE_SHADER_NONE && pixel_engine == ENGINE_SHADER_NONE ? Draw_Model_Effect() : DRAW_EFFECT_NONE;
     SDL_GPUTexture *model_colour = nullptr;
@@ -1225,6 +1231,10 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
 		? &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, waterReflectionQuery) : &Programs->Pixel_Program(combiner);
 	if (open_sea && !pixel_program->Shader)
 		pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,false,clean_main);
+	// Relief is optional. Keep the underlying terrain relight and shadow receiver
+	// if this device cannot run the extra sampled-image permutation.
+	if (combiner.PixelPipeline.TerrainRelief && (!pixel_program->Shader ||
+	    pixel_program->SamplerSlots > SdlRecordedDraw::MAXIMUM_SAMPLERS)) return Gpu_Draw(call, false);
 	const SdlProgram *legacy_pixel_program=pixel_program;
     const auto retry_without_foam = [&]() {
         if (!classic_foam) return false;
@@ -1387,6 +1397,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
         ((model_fault & 8) && (combiner.DrawEffect || combiner.TeamGlow)) ||
         ((foam_fault & 4) && classic_foam) ? nullptr :
         Pipelines->Pipeline(key,combiner.ShadowReceiving && pixel_engine == ENGINE_SHADER_NONE);
+	if (!draw.Pipeline && combiner.PixelPipeline.TerrainRelief) return Gpu_Draw(call, false);
     if (!draw.Pipeline && pixel_program->WaterRayFilter) {
         pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main);
         if (open_sea && !pixel_program->Shader)
@@ -1544,7 +1555,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
 				if (!draw.Textures[slot] || !draw.Samplers[slot]) {
 					if (combiner.ShadowReceiving) {
 						Fail_Sun_Receiver("depth texture or sampler unavailable");
-						return Gpu_Draw(call); // bounded retry: the latch disables all further receiving
+						return Gpu_Draw(call, allowTerrainRelief); // bounded retry: the latch disables all further receiving
 					}
 					Refuse_Draw("sun receiver binding"); return D3D_OK;
 				}
@@ -1555,6 +1566,14 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call)
 				draw.Textures[slot] = smoke ? Gpu->Sun_Smoke_Texture() : Mirrors->White();
 				draw.Samplers[slot] = smoke ? Gpu->Sun_Smoke_Sampler() : Samplers->Sampler(SamplerStates[0]);
 				if (!draw.Textures[slot] || !draw.Samplers[slot]) { Refuse_Draw("smoke receiver binding"); return D3D_OK; }
+				continue;
+			}
+			if (combiner.PixelPipeline.TerrainRelief && texture_stage >= 5 && texture_stage <= 10) {
+				// SDL binds the entire range up to t10. The branches above supply any
+				// live scene inputs. Unused slots get a dummy independent of material state.
+				draw.Textures[slot] = texture_stage == 10 ? Mirrors->Texture(TerrainReliefMap, refusal) : Mirrors->White();
+				draw.Samplers[slot] = Samplers->Sampler(SamplerStates[0]); // relief shares the colour atlas' filtering
+				if (!draw.Textures[slot] || !draw.Samplers[slot]) return Gpu_Draw(call, false);
 				continue;
 			}
 			if (water_draw && texture_stage==15) {

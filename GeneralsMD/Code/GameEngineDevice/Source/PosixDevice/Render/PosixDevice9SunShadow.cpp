@@ -27,8 +27,8 @@
     X(Headlights) X(HeadlightGain) X(HeadlightCount) X(BlastLights) X(BlastLightCount) \
     X(HemiAmbient) X(EmissiveDraw) X(TeamGlowDraw) X(GlowDraw) X(ParticlesAllowed) X(SoftParticlesDraw) X(FireLookDraw) X(ModelEffectsAllowed) X(ModelEffect) X(ModelEffectParameters) X(TeamGlowAllowed) X(StaticLightingAvailable) \
     X(FullEnvironmentLights) X(FullEnvironmentCount) X(FullEnvironmentAmbient) \
-    X(StaticLights) X(StaticLightsEnabled) X(StaticAmbient) X(TerrainLighting) X(TerrainRelight) X(TerrainSun)
-#define SUN_REFS(X) X(DepthStencil) X(Indices) X(Declaration) X(VertexShader) X(PixelShader) X(TerrainHeights)
+    X(StaticLights) X(StaticLightsEnabled) X(StaticAmbient) X(TerrainLighting) X(TerrainRelight) X(TerrainReliefEnabled) X(TerrainSun)
+#define SUN_REFS(X) X(DepthStencil) X(Indices) X(Declaration) X(VertexShader) X(PixelShader) X(TerrainHeights) X(TerrainReliefMap)
 #define SUN_REF_ARRAYS(X) X(RenderTargets) X(Textures) X(Streams)
 
 struct PosixDevice9::SunCapture {

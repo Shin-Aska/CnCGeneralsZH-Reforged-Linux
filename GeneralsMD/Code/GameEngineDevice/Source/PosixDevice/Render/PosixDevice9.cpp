@@ -170,6 +170,10 @@ PosixDevice9::PosixDevice9(PosixDirect3D9 *adapter, RenderWindow window, const D
 
 PosixDevice9::~PosixDevice9()
 {
+	// An active capture restores its owning references and can enqueue a final depth merge.
+	// Finish it before the last flush and before releasing any restored resources.
+	Clear_Sun_Shadow();
+	Sun.reset();
 	// Final owner teardown: no new draws can enter this device. Submit borrowed readers while every
 	// cache is alive; if command acquisition fails, explicitly discard CPU packets before freeing them.
 	if (Gpu && Gpu->Has_Pending_Work() && !Gpu->Flush() && Gpu->Has_Pending_Work())
@@ -179,8 +183,7 @@ PosixDevice9::~PosixDevice9()
 	// The retained source must die while its resource mirror/lifetime callback is alive.
 	Clear_Staged_Vertex();
 	Posix_Bind(TerrainHeights, (IDirect3DTexture9 *)nullptr);
-	Clear_Sun_Shadow();
-	Sun.reset();
+	Set_Terrain_Relief_Map(nullptr, 0, 0);
 	Shore_End();
 	Release_Surfaces();
 	for (int index = 0; index < SAMPLER_COUNT; ++index) {
@@ -591,6 +594,7 @@ RenderResult PosixDevice9::Reset(D3DPRESENT_PARAMETERS *parameters)
 	}
 	Invalidate_Post_Route();
 	TerrainRelight = false;
+	Set_Terrain_Relief_Map(nullptr, 0, 0);
 	TerrainLighting = {};
 	Clear_Staged_Vertex();
 	Shore_End();
@@ -1097,6 +1101,7 @@ bool PosixRenderer_Supports_Feature(IDirect3DDevice9 *device, RendererFeature fe
 	switch (feature) {
 	case RendererFeature::TerrainSubdivision:
 	case RendererFeature::TerrainSun:
+	case RendererFeature::TerrainRelief:
 	case RendererFeature::GroundFoliage:
 	case RendererFeature::BattleMarks:
 	case RendererFeature::PerPixelLights:

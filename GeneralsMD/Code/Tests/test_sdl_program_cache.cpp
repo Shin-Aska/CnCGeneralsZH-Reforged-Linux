@@ -76,6 +76,49 @@ static void check_slot_lines()
 	CHECK(textures[6] == 4 && samplers[6] == 1 && textures[4] == 4 && samplers[4] == 0 && textures[5] == 5 && samplers[5] == 5);
 }
 
+static void check_terrain_relief_programs(SdlProgramCache &cache)
+{
+#if defined(__linux__)
+    PixelPipelineDescription plain={};plain.TerrainRelight=true;
+    PixelPipelineDescription relief=plain;relief.TerrainRelief=true;
+    const auto checkBinding=[](const SdlProgram &program) {
+        CHECK(program.Shader!=nullptr);
+        CHECK(program.SamplerSlots>10);
+        CHECK(program.SlotTexture.size()>10 && program.SlotSampler.size()>10);
+        if(program.SlotTexture.size()>10 && program.SlotSampler.size()>10) {
+            // The relief image has its own t10/s10 GPU pair, but inherits the
+            // terrain atlas's stage-0 filtering/addressing instead of stage 10.
+            CHECK(program.SlotTexture[10]==10);
+            CHECK(program.SlotSampler[10]==0);
+        }
+    };
+    for(auto engine:{ENGINE_SHADER_TERRAIN,ENGINE_SHADER_TERRAIN_NOISE,
+            ENGINE_SHADER_TERRAIN_NOISE_2,ENGINE_SHADER_ROAD_NOISE_2}) {
+        const SdlProgram &base=cache.Engine_Pixel_Program(engine,plain);
+        const SdlProgram &bump=cache.Engine_Pixel_Program(engine,relief);
+        CHECK(base.Shader && bump.Shader!=base.Shader && bump.Key!=base.Key);
+        checkBinding(bump);
+        const unsigned built=cache.Programs_Built();
+        CHECK(&cache.Engine_Pixel_Program(engine,plain)==&base);
+        CHECK(&cache.Engine_Pixel_Program(engine,relief)==&bump);
+        CHECK(cache.Programs_Built()==built);
+    }
+    CombinerDescription generated={};generated.StageCount=1;generated.PixelPipeline=plain;
+    auto &stage=generated.Stages[0];stage.TextureBound=true;
+    stage.ColourOperation=FF_TOP_MODULATE;stage.ColourArgument1=FF_TA_TEXTURE;stage.ColourArgument2=FF_TA_DIFFUSE;
+    stage.AlphaOperation=FF_TOP_SELECTARG1;stage.AlphaArgument1=FF_TA_TEXTURE;
+    const SdlProgram &base=cache.Pixel_Program(generated);
+    generated.PixelPipeline=relief;const SdlProgram &bump=cache.Pixel_Program(generated);
+    CHECK(base.Shader && bump.Shader!=base.Shader && bump.Key!=base.Key);
+    checkBinding(bump);
+    const unsigned built=cache.Programs_Built();
+    CHECK(&cache.Pixel_Program(generated)==&bump);
+    generated.PixelPipeline=plain;CHECK(&cache.Pixel_Program(generated)==&base);
+    CHECK(cache.Programs_Built()==built);
+    printf("sdl_program_cache_selfcheck: terrain relief native t10/atlas sampler binding, generated/shipped variants and cache reuse checked\n");
+#endif
+}
+
 struct WaterShaderNameProbe : PosixDevice9 { using PosixDevice9::Engine_Name_Of; };
 
 static void check_live_water_style_programs(PosixDevice9 *device,SdlProgramCache &cache)
@@ -446,6 +489,7 @@ int main()
         CHECK(cache.Programs_Built() == built);
     }
 
+    check_terrain_relief_programs(cache);
 	check_water_vertex_storage_variants(device,cache);
     check_clean_water_quality_programs(device,cache);
 

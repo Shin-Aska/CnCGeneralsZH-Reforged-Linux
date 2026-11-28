@@ -19,6 +19,10 @@ bool SetTerrainHeights(const unsigned char *, unsigned width, unsigned height);
 bool HoldsTerrainHeights();
 void SetTerrainLight(const float *);
 void SetTerrainRelight(bool);
+// RGBA8 relief for the active terrain atlas. Null data with zero dimensions clears it.
+bool SetTerrainReliefMap(const unsigned char *, unsigned width, unsigned height);
+bool HoldsTerrainRelief();
+void SetTerrainRelief(bool enabled);
 void SetHemiAmbient(bool enabled);
 void SetEmissive(bool emissive);
 void SetTeamGlow(bool glow);
@@ -36,6 +40,9 @@ bool SetTerrainHeights(IDirect3DDevice9 *, const unsigned char *, unsigned, unsi
 bool HoldsTerrainHeights(IDirect3DDevice9 *);
 void SetTerrainLight(IDirect3DDevice9 *, const float *);
 void SetTerrainRelight(IDirect3DDevice9 *, bool);
+bool SetTerrainReliefMap(IDirect3DDevice9 *, const unsigned char *, unsigned, unsigned);
+bool HoldsTerrainRelief(IDirect3DDevice9 *);
+void SetTerrainRelief(IDirect3DDevice9 *, bool);
 void SetHemiAmbient(IDirect3DDevice9 *, bool);
 void SetEmissive(IDirect3DDevice9 *, bool);
 void SetTeamGlow(IDirect3DDevice9 *, bool);
