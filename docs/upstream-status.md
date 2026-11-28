@@ -198,6 +198,13 @@ raster FFT, and 3.33 ms with compute. Each figure includes 1,000 measured frames
 runs. In a separate 120-frame GPU timing sample, the median FFT update took 0.50 ms with
 raster and 0.28 ms with compute. [Preview benchmark method](water-preview.md#bounded-host-benchmark)
 
+The Steam Runtime build passed the Ubuntu 22.04 Lavapipe checks, including the compute FFT
+regression test. CTest recorded 201 passes, 24 skips and zero failures. All eight package
+installation and startup checks passed. The workflow verified all six package formats and
+their checksums before uploading `linux-x86_64-packages`.
+[GitHub build and test results](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/runs/46159280485/job/141022742631) ·
+[Packaging run](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/runs/46159280485)
+
 ### SDL GPU upload cleanup on Vulkan (2026-11-22)
 
 The Linux 4.2.1 AppImage and the fork both retained GPU upload memory after panning in USA 2.

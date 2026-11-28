@@ -33,7 +33,8 @@ Download optional HD packs from **Options → Graphics → Manage HD Assets**.
 Turn off **Options → Graphics → Classic graphics** and restart to use these settings.
 
 - Choose **Modern** under **Water style** for Clean FFT waves that bend along shores, ship foam and optional
-  path-traced reflections. [Water settings](docs/linux.md#modern-water-options) · [Reflection modes](docs/linux.md#water-reflections)
+  path-traced reflections. Builds after v4.3.2 also offer an opt-in Vulkan compute FFT at the same wave detail.
+  [Water settings](docs/linux.md#modern-water-options) · [Reflection modes](docs/linux.md#water-reflections)
 - Turn on **Options → Effects → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
   **Cloud style** for volumetric toxin impacts and puddles.
   [Weather settings](docs/linux.md#weather) · [Cloud effects](docs/hazard-clouds.md)
