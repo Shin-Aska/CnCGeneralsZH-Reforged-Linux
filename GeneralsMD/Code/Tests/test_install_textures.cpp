@@ -655,7 +655,15 @@ void set_up()
 	s_ready = true;
 	const char * data = game_data();
 	const std::string zerohour = std::string(data) + "/zerohour";
-	const std::string generals = std::string(data) + "/generals";
+	// A copied Steam install may carry the base game inside its Zero Hour folder.
+	std::string generals = std::string(data) + "/generals";
+	if (big_names_in(generals).empty())
+		generals = zerohour + "/ZH_Generals";
+	if (big_names_in(zerohour).empty() || big_names_in(generals).empty()) {
+		fprintf(stderr, "test_install_textures: required .big archives missing; expected %s and either %s/generals or %s/ZH_Generals\n",
+			zerohour.c_str(), data, zerohour.c_str());
+		exit(1);
+	}
 
 	// The farm, as test_bigfilesystem makes it: the root's archives, Data\INI's, the base game's.
 	s_root = temp_root("test_install_textures");

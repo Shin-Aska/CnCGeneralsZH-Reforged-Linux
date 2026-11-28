@@ -52,6 +52,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "Common/GameLOD.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/Anim2D.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/ChallengeGenerals.h"
@@ -101,6 +102,7 @@
 #include "GameLogic/ScriptEngine.h"		// For TheScriptEngine - jkmcd
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameSpy/StagingRoomGameInfo.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/Online/OnlineQueues.h"
 #include "GameNetwork/Transport.h"
 #ifdef _INTERNAL
@@ -552,6 +554,9 @@ void GameClient::reset( void )
 	// last frame's health bars belong to the map we are leaving
 	m_healthBarPickList.clear();
 
+	// and so do the aircraft effects' drawable and particle system ids
+	AircraftEffects_reset();
+
 	// and so does the colour table: it is built out of a roster and a set of alliances that the
 	// next map will not have
 	invalidatePlayerColorScheme();
@@ -633,7 +638,8 @@ void GameClient::registerDrawable( Drawable *draw )
 }  // end registerDrawable
 
 /* A Play vs AI match as this pass sees it, for its ai.result: the armies after random was resolved, and
-	 the player's numbers as the score screen shows them. */
+	 the player's numbers as the score screen shows them.  The AI army is the first computer seat's, never a
+	 human's: a match with a second human seat (Team vs AI) has its partner before the bots. */
 static void readAIMatch( Player *me, OnlineAIResult &out )
 {
 	out.endFrame = (Int)TheGameLogic->getFrame();
@@ -644,7 +650,7 @@ static void readAIMatch( Player *me, OnlineAIResult &out )
 		AsciiString seat;
 		seat.format( "player%d", i );
 		const Player *p = ThePlayerList->findPlayerWithNameKey( NAMEKEY( seat ) );
-		if (p && p != me && p->getPlayerTemplate())
+		if (p && p != me && p->getPlayerType() == PLAYER_COMPUTER && p->getPlayerTemplate())
 		{
 			out.aiArmy = p->getPlayerTemplate()->getName();
 			break;
@@ -704,6 +710,39 @@ static void updateOnline( void )
 	}
 	if (!OnlineIsAIMatchLive())
 		s_aiPlaying = FALSE;
+
+	/* Team vs AI: the score screen sends no report for a match with computer seats (EA's "no stats for any AI"),
+		 so a member who left before the victory conditions decided it would never be heard and the server would
+		 wait on its line.  Once the match is gone without one, its report goes from here: no winner, the last
+		 frame it played, which the server counts as leaving, or a desync when the network saw one (void if most
+		 members say so).  OnlineSendReport drops it after an endframe one.  While it plays, Play vs AI's ai.tick
+		 every half minute: the server judges a team win on each member's ticks. */
+	static Int s_teamFrame = 0;
+	static Bool s_teamDesync = FALSE;
+	if (OnlineIsTeamAIMatch())
+	{
+		if (TheGameLogic->isInGame() && TheGameLogic->getGameMode() == GAME_INTERNET && !TheGameLogic->isLoadingMap())
+		{
+			s_teamFrame = (Int)TheGameLogic->getFrame();
+			s_teamDesync = TheNetwork && TheNetwork->sawCRCMismatch();
+			OnlineSendAITick( s_teamFrame );
+		}
+		else if (s_teamFrame > 0)
+		{
+			OnlineReport left;
+			left.seed = TheGameSpyGame ? TheGameSpyGame->getSeed() : 0;
+			left.endFrame = left.duration = s_teamFrame;
+			left.winningTeam = -1;
+			left.sawGameEnd = FALSE;
+			left.sawDesync = s_teamDesync;
+			left.speed = TheGameSpyGame ? TheGameSpyGame->getGameSpeedPercent() : RETAIL_GAME_SPEED_PERCENT;
+			left.map = TheGameSpyGame ? TheGameSpyGame->getMap() : AsciiString::TheEmptyString;
+			if (OnlineSendReport( left ))
+				DEBUG_LOG(("ONLINE REPORT sent from=teamleft endFrame=%d\n", s_teamFrame));
+			OnlineEndTeamAIMatch();
+			s_teamFrame = 0;
+		}
+	}
 
 	static Bool s_reported = FALSE;
 	if (!TheGameLogic->isInGame() || TheGameLogic->getGameMode() != GAME_INTERNET
@@ -815,23 +854,27 @@ void GameClient::update( void )
 	TheAnim2DCollection->UPDATE();
 
 	// update the keyboard
+	Int64 parkStart = Clock_Ticks();
 	if( TheKeyboard )
 	{
 		TheKeyboard->UPDATE();
 		TheKeyboard->createStreamMessages();
 
 	}  // end if
+	GameEngine_notePark( PARK_INPUT, parkStart );
 
 	// Update the Eva stuff
 	TheEva->UPDATE();
 
 	// update the mouse
+	parkStart = Clock_Ticks();
 	if( TheMouse )
 	{
 		TheMouse->UPDATE();
 		TheMouse->createStreamMessages();
 
 	}  // end if
+	GameEngine_notePark( PARK_INPUT, parkStart );
 	
 
   if (TheInGameUI->isCameraTrackingDrawable())
@@ -879,7 +922,9 @@ void GameClient::update( void )
 
 	// update the window system itself
 	{
+		parkStart = Clock_Ticks();
 		TheWindowManager->UPDATE();
+		GameEngine_notePark( PARK_GUI, parkStart );
 	}
 
 	// update the video player
@@ -917,6 +962,7 @@ void GameClient::update( void )
 	freezeTime = freezeTime || (lastFrame == m_frame);
 	lastFrame = m_frame;
 
+	parkStart = Clock_Ticks();
 	if (!freezeTime)
 	{
 		Int numNonLocalPlayers=0;
@@ -1016,10 +1062,15 @@ void GameClient::update( void )
 			draw = next;
 		}
 	}
+	GameEngine_notePark( PARK_DRAWABLES, parkStart );
+
+	// the aircraft's speed-, turn- and ground-keyed effects, once a logic frame (Reforged look only)
+	AircraftEffects_update();
 
 	// LOGIC-THREAD.md phase 3: what the draw below asks of the shroud, asked here, on every pass and
 	// frozen time included, as the draw asked it.  The walk above has filled the cache for this player,
 	// so this reads it; the draw no longer calls into the partition beside a tick.
+	parkStart = Clock_Ticks();
 	for( Drawable *draw = m_drawableList; draw; draw = draw->getNextDrawable() )
 	{
 		Object *object = draw->getObject();
@@ -1074,6 +1125,7 @@ void GameClient::update( void )
 		}
 		draw->setShroudForDraw( status, FALSE );
 	}
+	GameEngine_notePark( PARK_DRAWREADS, parkStart );
 
 	// what a Turkiye radar paints in the fog, laid for the draw below from the walk above: from
 	// InGameUI::update, after the draw, a ring stayed one picture under a unit that walked into sight
@@ -1089,6 +1141,7 @@ void GameClient::update( void )
 	}  // end if
 
 	// update the terrain visuals
+	parkStart = Clock_Ticks();
 	{
 		TheTerrainVisual->UPDATE();
 	}
@@ -1097,6 +1150,7 @@ void GameClient::update( void )
 	{
 		TheDisplay->UPDATE();
 	}
+	GameEngine_notePark( PARK_DISPLAY, parkStart );
 
 	{
 		USE_PERF_TIMER(GameClient_draw)
@@ -1118,7 +1172,9 @@ void GameClient::update( void )
 #endif
 			// LOGIC-THREAD.md phase 3, step 3b: the message stream and the pacer run here, so a
 			// due tick can go to the logic thread when the draw's sync point is done
+			parkStart = Clock_Ticks();
 			LogicThread::prepareOverlap();
+			GameEngine_notePark( PARK_MESSAGES, parkStart );
 			/* -directorrecord's corner window at the lower right, a second action off the picture, is
 				 drawn first, for the recording only and never presented, then the frame everybody sees.
 				 W3D's clock stands still for every draw after the first on one client frame, so nothing
@@ -1152,14 +1208,17 @@ void GameClient::update( void )
 			// the same bookkeeping a rendered run does, on a run that has no picture.  The same seed
 			// ends with 138 systems instead of 26,811, and the run takes 19.1s against 18.8 and 19.0.
 			//
+			parkStart = Clock_Ticks();
 			if( TheParticleSystemManager )
 				TheParticleSystemManager->update();
+			GameEngine_notePark( PARK_PARTICLES, parkStart );
 			// The light pulses are the same story: only the render faded and parked them, so a headless
 			// match kept every muzzle flash of the match switched on, and each new one walked them all.
 			TheDisplay->stepDynamicLights();
 		}
 	}
 
+	parkStart = Clock_Ticks();
 	{
 		// let display string factory handle its update
 		TheDisplayStringManager->update();
@@ -1171,9 +1230,10 @@ void GameClient::update( void )
 	}
 
 	{
-		// update the in game UI 
+		// update the in game UI
 		TheInGameUI->UPDATE();
 	}
+	GameEngine_notePark( PARK_UI, parkStart );
 }  // end update
 
 /** -----------------------------------------------------------------------------------------------

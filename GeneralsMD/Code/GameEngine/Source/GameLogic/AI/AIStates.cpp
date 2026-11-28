@@ -57,6 +57,7 @@
 #include "GameLogic/AITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -1651,6 +1652,16 @@ void AIInternalMoveToState::xfer( Xfer *xfer )
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------
+void AIInternalMoveToState::xferIdle( Xfer *xfer, XferVersion version )
+{
+	xfer->xferBool(&m_adjustDestinations);
+	// an attack move that fails before its new path comes back measures its retry from this
+	// (AIAttackMoveToState::update), so a load must not zero it
+	if (version >= 3)
+		xfer->xferCoord3D(&m_pathGoalPosition);
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Load post process */
 // ------------------------------------------------------------------------------------------------
 void AIInternalMoveToState::loadPostProcess( void )
@@ -2677,6 +2688,19 @@ void AIAttackApproachTargetState::xfer( Xfer *xfer )
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------
+/** The first approach is the only one that may turn the turret on whatever passes, and once it is
+	* over it stays over for the attack machine's life: onExit clears the flag and onEnter never sets it.
+	* Loaded back as the constructor's TRUE, a unit that had chased once scanned again on its next
+	* approach and drew the mood check's random offset, which split a loaded game from the one saved
+	* within a few hundred frames. */
+void AIAttackApproachTargetState::xferIdle( Xfer *xfer, XferVersion version )
+{
+	AIInternalMoveToState::xferIdle( xfer, version );
+	if (version >= 3)
+		xfer->xferBool(&m_isInitialApproach);
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Load post process */
 // ------------------------------------------------------------------------------------------------
 void AIAttackApproachTargetState::loadPostProcess( void )
@@ -3090,6 +3114,15 @@ void AIAttackPursueTargetState::xfer( Xfer *xfer )
 	xfer->xferBool(&m_stopIfInRange);
 	xfer->xferBool(&m_isInitialApproach);
 }  // end xfer
+
+// ------------------------------------------------------------------------------------------------
+/** As AIAttackApproachTargetState::xferIdle: the first pursuit's flag, which only onExit touches. */
+void AIAttackPursueTargetState::xferIdle( Xfer *xfer, XferVersion version )
+{
+	AIInternalMoveToState::xferIdle( xfer, version );
+	if (version >= 3)
+		xfer->xferBool(&m_isInitialApproach);
+}
 
 // ------------------------------------------------------------------------------------------------
 /** Load post process */
@@ -4127,9 +4160,13 @@ Bool AIAttackMoveToState::hasLeftTheLeash( void )
 	if (!m_isEngaging)
 		return FALSE;
 
+	/* Direct Strike: nobody's hand is on a wave unit, every attack move there is the director's march, so a
+		 human seat's copies fight as a computer seat's do.  Leashed, a Bomb Truck that picked its target from
+		 further than the leash broke off half way there and crawled on at the wave's slowest pace (player
+		 report B8, 2026-11-28). */
 	Object *owner = getMachineOwner();
 	return AIAttackMove_leashBroken(
-						owner->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN,
+						owner->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN && !TheDirectStrikeDirector->isActive(),
 						owner->isUsingAirborneLocomotor(),
 						owner->getPosition()->x - m_engageOrigin.x,
 						owner->getPosition()->y - m_engageOrigin.y,
@@ -6413,6 +6450,13 @@ StateReturnType AIAttackFireWeaponState::update()
 				{
 					getMachine()->setGoalObject(victim);
 					m_att->notifyNewVictimChosen(victim);
+					/* A dozer that goes to clear a mine on its own is given one shot (DozerAIUpdate's bored
+						 look), so the attack ended on the first mine of a field even with the next one picked
+						 here, and the dozer stood idle beside it.  A Demo Trap spares a dozer only while it is
+						 attacking with its disarm tools, so the next barrels of the cluster went off under it.
+						 The mine it moves on to gets its shot too. */
+					if (weapon->getMaxShotCount() <= 0)
+						weapon->setMaxShotCount(1);
 				}
 			}
 		}
@@ -6562,6 +6606,31 @@ void AIAttackState::xfer( Xfer *xfer )
 	Bool										m_isForceAttacking
 	*/
 }  // end xfer
+
+// ------------------------------------------------------------------------------------------------
+void AIGuard_xferSubStates( Xfer *xfer, StateMachine *machine, AttackExitConditionsInterface *exitConditions,
+	Bool follow, AIAttackState *&attackState, AIEnterState **enterState )
+{
+	Bool hasAttack = attackState != NULL;
+	xfer->xferBool( &hasAttack );
+	if (hasAttack)
+	{
+		if (attackState == NULL)
+			attackState = newInstance(AIAttackState)( machine, follow, TRUE, FALSE, exitConditions );
+		xfer->xferSnapshot( attackState );
+	}
+	if (enterState)
+	{
+		Bool hasEnter = *enterState != NULL;
+		xfer->xferBool( &hasEnter );
+		if (hasEnter)
+		{
+			if (*enterState == NULL)
+				*enterState = newInstance(AIEnterState)( machine );
+			xfer->xferSnapshot( *enterState );
+		}
+	}
+}
 
 // ------------------------------------------------------------------------------------------------
 /** Load post process */

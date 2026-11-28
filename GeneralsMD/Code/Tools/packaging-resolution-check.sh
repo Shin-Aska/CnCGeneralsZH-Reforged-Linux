@@ -36,7 +36,8 @@
 # The armed control: P again with the overlay's ReforgedTextures.big renamed ZReforgedTextures.big. It
 # then mounts after TexturesZH.big instead of before, so every path both archives hold must change
 # hands, and the dump must differ in exactly such lines. That proves the comparison sees archive order,
-# not only names.
+# not only names. Without the optional art pack, two tiny WORK-only archives hold the same
+# harmless text member to exercise that precedence without replacing any installed archive.
 #
 # Rule 9, and P1 step 2's standard: the install is hashed before this script writes anything and again
 # at the end, and must be unchanged; every write into a farm path removes the farm's link first.
@@ -121,6 +122,28 @@ if ! install_snapshot "$INSTALL" "$WORK/install.before"; then
 	exit 1
 fi
 "$TOOLS/stage-overlay.sh" "$CODE/Data" "$CODE/../Run" "$WORK/overlay"
+if [ ! -f "$WORK/overlay/ReforgedTextures.big" ]; then
+	# Offline control: no real art is needed, and neither archive replaces an install file.
+	# R < T < Z gives the same precedence reversal as ReforgedTextures vs TexturesZH.
+	if ! PYTHONDONTWRITEBYTECODE=1 python3 - "$TOOLS" "$WORK" <<'PYFIXTURE'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+import bigfile
+work = sys.argv[2]
+payload = os.path.join(work, "resolution-probe.txt")
+with open(payload, "wb") as out:
+    out.write(b"Synthetic archive precedence control.\n")
+for archive in ("ReforgedTextures.big", "TexturesResolutionProbe.big"):
+    bigfile.write_archive(os.path.join(work, "overlay", archive),
+                          [("PackagingResolutionProbe.txt", payload)])
+PYFIXTURE
+	then
+		echo "FAIL: could not stage the offline archive precedence control"
+		exit 1
+	fi
+	echo "control: using synthetic WORK-only archives (optional ReforgedTextures.big absent)"
+fi
 ARTS=$(ls "$WORK/overlay"/Reforged*.big 2>/dev/null | wc -l | tr -d ' ')
 
 farm "$WORK/W"
@@ -158,6 +181,8 @@ else
 	echo "FAIL: the bundle with no install known did not say so:"; head -3 "$WORK/B0.err"; status=1
 fi
 printf 'InstallPath = %s\n' "$WORK/B" > "$WORK/user_B/Registry.ini"
+# Match W/P/C: the positive bundle probe must mount the Reforged art archives too.
+echo "ClassicGraphics = no" > "$WORK/user_B/Options.ini"
 ( cd "$WORK" && HOME="$WORK/bhome" ZH_USER_DATA_DIR="$WORK/user_B" "$WORK/Fake.app/Contents/MacOS/generals" -headless \
 	-quickstart -noshellmap -multiInstance -logPrefix "${TAG}B" -dumpFileResolution "$WORK/B.dump" \
 	> "$WORK/B.out" 2> "$WORK/B.err" )
@@ -168,15 +193,30 @@ else
 fi
 
 # ---- the armed control ----------------------------------------------------------------------------
-if [ "$ARTS" -gt 0 ] && [ -L "$WORK/overlay/ReforgedTextures.big" ]; then
+if [ "$ARTS" -gt 0 ] && [ -f "$WORK/overlay/ReforgedTextures.big" ]; then
 	cp -R -P "$WORK/overlay" "$WORK/overlay-renamed"
 	mv "$WORK/overlay-renamed/ReforgedTextures.big" "$WORK/overlay-renamed/ZReforgedTextures.big"
 	farm "$WORK/C"
 	dump C "$WORK/C" "$WORK/C.dump" -overlay "$WORK/overlay-renamed"
 	# lines where the winner changed from ReforgedTextures.big to another archive (not only its name)
-	moved=$(diff "$WORK/P.dump" "$WORK/C.dump" | grep -a '^> ' | grep -a $'\tarchive ' | grep -av -i 'reforgedtextures.big' | wc -l | tr -d ' ')
+	moved=$(python3 - "$WORK/P.dump" "$WORK/C.dump" <<'PYWINNERS'
+import os
+import sys
+
+def winners(path):
+    with open(path, encoding="latin-1") as dump:
+        rows = (line.rstrip("\n").split("\t") for line in dump)
+        return {row[0]: os.path.basename(row[1][8:].replace("\\", "/")).lower()
+                for row in rows if len(row) >= 3 and row[1].startswith("archive ")}
+
+before, after = map(winners, sys.argv[1:])
+print(sum(winner == "reforgedtextures.big"
+          and after.get(path) not in (None, "reforgedtextures.big", "zreforgedtextures.big")
+          for path, winner in before.items()))
+PYWINNERS
+	)
 	if [ -s "$WORK/C.dump" ] && [ "$moved" -gt 0 ]; then
-		echo "ok: the control (ReforgedTextures.big mounted after TexturesZH.big) moves $moved paths to another archive"
+		echo "ok: the control (ReforgedTextures.big renamed to mount later) moves $moved paths to another archive"
 	else
 		echo "FAIL: the control moved no path to another archive, so this check cannot see archive order"; status=1
 	fi

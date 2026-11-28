@@ -42,6 +42,7 @@
 #include "Common/XferCRC.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/AIIdentity.h"	// AIGENERAL_COUNT, for aiRandomPersona's lean
 #include "GameLogic/Armor.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/PartitionManager.h"
@@ -382,6 +383,10 @@ struct AIArmourRow
 };
 static std::map<const ThingTemplate*, AIArmourRow> theArmourOfTemplate;
 
+/** Templates AI_prewarmTargetTables has filled the two tables for since AI::reset, one per slot. */
+enum { AI_PREWARMED_SLOTS = 512 };
+static const ThingTemplate *thePrewarmedTemplates[ AI_PREWARMED_SLOTS ];
+
 void AI::init( void )
 {
 	m_nextGroupID = 0;
@@ -423,6 +428,8 @@ void AI::reset( void )
 	m_loadedGroupMembers.clear();	// a load that threw after xferGroups left groups the loop above freed
 	theVariationParents.clear();
 	theArmourOfTemplate.clear();
+	for( Int i = 0; i < AI_PREWARMED_SLOTS; ++i )
+		thePrewarmedTemplates[ i ] = NULL;
 
 	// the mood searches run ahead belong to one match's frames (AIUpdate.cpp)
 	extern void AIUpdate_resetMoodSearches( void );
@@ -899,6 +906,24 @@ static Bool AI_jobMayNotFill( void )
 	return TRUE;
 }
 
+/** theVariationParents' entry for tmpl, worked out the first time; on the logic thread only. */
+static std::map<const ThingTemplate*, const ThingTemplate*>::iterator AI_variationParent( const ThingTemplate *tmpl )
+{
+	std::map<const ThingTemplate*, const ThingTemplate*>::iterator known = theVariationParents.find( tmpl );
+	if( known == theVariationParents.end() )
+	{
+		const ThingTemplate *parent = NULL;
+		for( const ThingTemplate *t = TheThingFactory->firstTemplate(); t != NULL && parent == NULL; t = t->friend_getNextTemplate() )
+		{
+			const std::vector<AsciiString> &variations = t->getBuildVariations();
+			if( std::find( variations.begin(), variations.end(), tmpl->getName() ) != variations.end() )
+				parent = t;
+		}
+		known = theVariationParents.insert( std::make_pair( tmpl, parent ) ).first;
+	}
+	return known;
+}
+
 /** What a target is worth: ThreatValue where the data sets it, else what its player pays for it. */
 static Int AI_targetValue( const Object *victim )
 {
@@ -914,16 +939,7 @@ static Int AI_targetValue( const Object *victim )
 		if( known == theVariationParents.end() && AI_jobMayNotFill() )
 			return 1;
 		if( known == theVariationParents.end() )
-		{
-			const ThingTemplate *parent = NULL;
-			for( const ThingTemplate *t = TheThingFactory->firstTemplate(); t != NULL && parent == NULL; t = t->friend_getNextTemplate() )
-			{
-				const std::vector<AsciiString> &variations = t->getBuildVariations();
-				if( std::find( variations.begin(), variations.end(), tmpl->getName() ) != variations.end() )
-					parent = t;
-			}
-			known = theVariationParents.insert( std::make_pair( tmpl, parent ) ).first;
-		}
+			known = AI_variationParent( tmpl );
 		if( known->second != NULL )
 		{
 			if( !known->second->hasNameKey() && AI_jobMayNotFill() )
@@ -971,8 +987,24 @@ static const AIArmourRow &AI_armourOf( const ThingTemplate *tmpl )
 	* process asked before, a client tooltip or an earlier match among it. */
 void AI_prewarmTargetTables( const Object *o )
 {
-	AI_armourOf( o->getTemplate() );
-	AI_targetValue( o );
+	/* Everything AI_targetValue may fill for any player's Object of this template is filled here, so
+		 the fill hangs on the template alone, and a template met once since AI::reset is skipped: the walk
+		 asks this of every Object every frame, and two map lookups and a cost apiece were most of it.
+		 Asking per Object filled the variation parent only where that Object's player prices it at
+		 nothing. Where a template lands in this table only decides what gets asked again. */
+	const ThingTemplate *tmpl = o->getTemplate();
+	const ThingTemplate *&seen = thePrewarmedTemplates[ ( (UnsignedInt)( (uintptr_t)tmpl >> 4 ) ) & ( AI_PREWARMED_SLOTS - 1 ) ];
+	if( seen == tmpl )
+		return;
+	AI_armourOf( tmpl );
+	if( tmpl->getThreatValue() <= 0 )
+	{
+		tmpl->getNameKey();
+		const ThingTemplate *parent = AI_variationParent( tmpl )->second;
+		if( parent != NULL )
+			parent->getNameKey();
+	}
+	seen = tmpl;
 }
 
 /** What the unit choosing brings to every candidate: its weapons as they fire now, once per search
@@ -1480,16 +1512,22 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 		 seen (PartitionData::getShroudedStatus), so with UNFOGGED it is asked of exactly the objects it
 		 always was, those the can-attack filter and the line of sight both let through, and only those
 		 two may change places ahead of it. That is the computer players' own case on a random map. The
-		 can-attack filter asks weapons their status, and Weapon::getStatus writes its answer back; the
-		 search asks under a Weapon::StatusPeek, which writes nothing, so which weapons got asked leaves
-		 no trace. */
+		 caller's optional filter is the exception and goes first in both lists: a mood scan's is the
+		 elevated reach or the aircraft's forward arc, a distance or an angle, and 93% of the candidates
+		 of a crowded late game reached the late filters, about half of a sample out of reach, each paying the
+		 weapon questions and the two walks only to decide whether its shroud status got computed. So
+		 an enemy out of reach is no longer asked the shroud query on the scanner's behalf, which can
+		 leave its "ever seen" for that player unset until something else asks (2026-11-25, the owner's
+		 call; old replays may part). The can-attack filter asks weapons their status, and
+		 Weapon::getStatus writes its answer back; the search asks under a Weapon::StatusPeek, which
+		 writes nothing, so which weapons got asked leaves no trace. */
 	const Bool fogFiltered = (qualifiers & UNFOGGED) != 0;
+
+	if (optionalFilter)
+		filters[numFilters++] = optionalFilter;
 
 	if (!fogFiltered)
 	{
-		if (optionalFilter)
-			filters[numFilters++] = optionalFilter;
-
 		if (qualifiers & IGNORE_INSIGNIFICANT_BUILDINGS)
 			filters[numFilters++] = &filterInsignificant;
 
@@ -1510,9 +1548,6 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 			filters[numFilters++] = &filterInsignificant;
 
 		filters[numFilters++] = &filterStealth;
-
-		if (optionalFilter)
-			filters[numFilters++] = optionalFilter;
 	}
 
 	filters[numFilters] = NULL;
@@ -2748,6 +2783,55 @@ AIPersonality aiPersonalityFromName( const char *name )
 		if( strcasecmp( name, s_personalityNames[ i ] ) == 0 )
 			return (AIPersonality)i;
 	return AIPERSONA_NORMAL;
+}
+
+AIPersonality aiPersonalityOffered( AIPersonality persona )
+{
+	switch( persona )
+	{
+		case AIPERSONA_RUSHER: case AIPERSONA_TURTLE: case AIPERSONA_ECONOMIST: case AIPERSONA_INFANTRY:
+		case AIPERSONA_SNEAKY: case AIPERSONA_RANDOM:
+			return persona;
+		case AIPERSONA_ATTACKER: return AIPERSONA_RUSHER;	// the Rusher plays the Attacker's row once its rush is out
+		case AIPERSONA_TECH: return AIPERSONA_TURTLE;			// behind its guns until the superweapon stands
+		case AIPERSONA_RAIDER: return AIPERSONA_SNEAKY;		// around the army, at the soft spots
+		default: return AIPERSONA_NORMAL;		// Air, Armor, Opportunist, Supporter, Counter: Normal's play with a lean
+	}
+}
+
+AIPersonality aiRandomPersona( Int general, Int roll )
+{
+	// percent Rusher, Economist, Turtle, Infantry, Sneaky; each row sums to 100.  The first three keep the
+	// old three-plan lean (Demolitions rushes most, Nuke, Superweapon and Turkiye dig in); Infantry and
+	// Sneaky go where the army has them: the Infantry General and the GLA's rebels, stealth for the Stealth
+	// General and the USA's Pathfinders and Burton, little of either for the Tank General.  Before this a
+	// Random seat drew only the first three; before that any of thirteen alike
+	static const Int LEAN[ AIGENERAL_COUNT ][ 5 ] =
+	{
+		{ 20, 20, 20, 20, 20 },		// none
+		{ 20, 25, 20, 15, 20 },		// USA
+		{ 15, 30, 25, 10, 20 },		// Laser
+		{ 10, 30, 35, 10, 15 },		// Superweapon
+		{ 20, 30, 25, 10, 15 },		// Air Force
+		{ 20, 25, 20, 25, 10 },		// China
+		{ 30, 30, 25,  5, 10 },		// Tank
+		{ 25, 20, 10, 40,  5 },		// Infantry
+		{ 10, 30, 40, 10, 10 },		// Nuke
+		{ 25, 20, 15, 25, 15 },		// GLA
+		{ 25, 20, 20, 25, 10 },		// Toxin
+		{ 40, 15, 10, 20, 15 },		// Demolition
+		{ 20, 20, 10, 20, 30 },		// Stealth
+		{ 15, 25, 40, 10, 10 },		// Turkiye
+	};
+	static const AIPersonality PICK[ 5 ] = { AIPERSONA_RUSHER, AIPERSONA_ECONOMIST, AIPERSONA_TURTLE, AIPERSONA_INFANTRY, AIPERSONA_SNEAKY };
+	const Int *lean = LEAN[ ( general >= 0 && general < AIGENERAL_COUNT ) ? general : AIGENERAL_NONE ];
+	for( Int i = 0; i < 4; ++i )
+	{
+		if( roll < lean[ i ] )
+			return PICK[ i ];
+		roll -= lean[ i ];
+	}
+	return PICK[ 4 ];
 }
 
 //-------------------------------------------------------------------------------------------------

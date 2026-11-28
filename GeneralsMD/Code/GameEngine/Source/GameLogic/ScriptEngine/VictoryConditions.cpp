@@ -43,6 +43,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/Recorder.h"
+#include "Common/Xfer.h"
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/Diplomacy.h"
@@ -51,8 +52,9 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LaneWarDirector.h"
-#include "GameLogic/LaneWarStats.h"
+#include "GameLogic/AodDirector.h"
+#include "GameLogic/DirectStrikeDirector.h"
+#include "GameLogic/DirectStrikeStats.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/VictoryConditions.h"
@@ -87,10 +89,14 @@ class VictoryConditions : public VictoryConditionsInterface
 {
 public:
 	VictoryConditions();
-	
+
 	void init( void );
 	void reset( void );
 	void update( void );
+
+	virtual void crc( Xfer *xfer ) { }
+	virtual void xfer( Xfer *xfer );
+	virtual void loadPostProcess( void ) { }
 
 	Bool hasAchievedVictory(Player *player);					///< has a specific player and his allies won?
 	Bool hasBeenDefeated(Player *player);							///< has a specific player and his allies lost?
@@ -187,11 +193,16 @@ void VictoryConditions::update( void )
 		// the match is decided only once nobody is left standing
 		if (ISSET(APOCALYPSE) && alive != NULL)
 			multipleAlliances = true;
+		// in Art of Defense the seats are one alliance too and the waves never end: nobody wins, the match is
+		// decided once the director has put every seat out (no lives left)
+		if (ISSET(AOD) && alive != NULL)
+			multipleAlliances = true;
 
 		if (!multipleAlliances)
 		{
 			m_singleAllianceRemaining = true; // don't check again
 			m_endFrame = TheGameLogic->getFrame();
+			DEBUG_LOG(("VICTORY: frame %u the match is decided, local slot %d, observer %d\n", m_endFrame, m_localSlotNum, (Int)m_isObserver));
 			// the score screen shows the match as it was decided, not what the winner did during the victory window
 			TheGameLogic->enableScoring(FALSE);
 		}
@@ -204,8 +215,8 @@ void VictoryConditions::update( void )
 		if (p && !m_isDefeated[i] && hasSinglePlayerBeenDefeated(p))
 		{
 			m_isDefeated[i] = true;
-			if ( ISSET(LANEWAR) )
-				DEBUG_LOG(("HEADLESS LANEWAR: frame %u player %d is out, his team lost its fortress or left\n",
+			if ( ISSET(DIRECTSTRIKE) )
+				DEBUG_LOG(("HEADLESS DIRECTSTRIKE: frame %u player %d is out, his team lost its fortress or left\n",
 									 TheGameLogic->getFrame(), (Int)p->getPlayerIndex()));
 			// the score screen's chips and graph ends; written only, nothing in the logic reads it back
 			TheMatchHistory.noteDefeated( p );
@@ -215,7 +226,22 @@ void VictoryConditions::update( void )
 				LogicThread::callAfterTick( []() { TheGameClient->updateFakeDrawables(); } );
 
 				UnicodeString defeated;
-				defeated.format( TheGameText->fetch( "GUI:PlayerHasBeenDefeated" ), p->getPlayerDisplayName().str() );
+				if ( ISSET(APOCALYPSE) )
+				{
+					// Apocalypse has no winner and so no defeat, only how long a seat held (the owner, 2026-11-23);
+					// the time is the score screen's clock, wall seconds
+					const UnsignedInt seconds = TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND;
+					UnicodeString held;
+					held.format( u"%d:%02d", seconds / 60, seconds % 60 );
+					defeated.format( TheGameText->fetch( "GUI:ApocalypseHeldOut" ), p->getPlayerDisplayName().str(), held.str() );
+				}
+				else if ( ISSET(AOD) )
+				{
+					// Art of Defense has no defeat either (the owner, 2026-11-28): the waves the seats held
+					defeated.format( TheGameText->fetch( "GUI:AodHeldOut" ), p->getPlayerDisplayName().str(), TheAodDirector->getWavesSurvived() );
+				}
+				else
+					defeated.format( TheGameText->fetch( "GUI:PlayerHasBeenDefeated" ), p->getPlayerDisplayName().str() );
 				TheInGameUI->playerMessage( p, defeated );
 				// People are boneheads. Also play a sound
 				static AudioEventRTS leftGameSound("GUIMessageReceived");
@@ -300,9 +326,9 @@ Bool VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 	if (!player)
 		return false;
 
-	// out once the fortress has had its collapse, not on the frame it died (LaneWarStats.h)
-	if ( ISSET(LANEWAR) )
-		return TheLaneWarStats->hasLost(player);
+	// out once the fortress has had its collapse, not on the frame it died (DirectStrikeStats.h)
+	if ( ISSET(DIRECTSTRIKE) )
+		return TheDirectStrikeStats->hasLost(player);
 
 	KindOfMaskType mask;
 	mask.set(KINDOF_MP_COUNT_FOR_VICTORY);
@@ -330,6 +356,24 @@ Bool VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 	}
 
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer (fork; EA never saved it, and saves without this block load as before)
+	* 1: who is already out, and whether the end of the match was already signalled.  Without it a
+	*    load knocked every beaten player out a second time on its first frame: his whole map revealed
+	*    twice over (one more looker in every cell), his defeat announced again. */
+void VictoryConditions::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	// indexed like m_players, which cachePlayerPtrs fills in player list order before the load gets here
+	xfer->xferUser( m_isDefeated, sizeof( m_isDefeated ) );
+	xfer->xferBool( &m_localPlayerDefeated );
+	xfer->xferBool( &m_singleAllianceRemaining );
+	xfer->xferUnsignedInt( &m_endFrame );
 }
 
 //-------------------------------------------------------------------------------------------------

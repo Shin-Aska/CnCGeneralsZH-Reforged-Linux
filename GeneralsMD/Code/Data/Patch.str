@@ -463,6 +463,10 @@ GUI:ResolutionNote0
 "Monitor supports this mode"
 END
 
+GUI:GraphicsDeviceRemovedHint
+"Your graphics card could not keep up with the current graphics settings. Start the game again, open Options > Graphics, move Performance / Quality to Low and turn off Ambient Occlusion. If it happens again, update your graphics driver."
+END
+
 GUI:FullscreenScaling
 "Fullscreen Fit"
 END
@@ -573,6 +577,14 @@ END
 
 GUI:FrameRateLimit4
 "60 FPS"
+END
+
+GUI:FrameRateLimit5
+"180 FPS"
+END
+
+GUI:FrameRateLimit6
+"165 FPS"
 END
 
 TOOLTIP:FrameRateLimit
@@ -739,6 +751,27 @@ TOOLTIP:MasterVolume
 "Turns the whole game up or down: music, effects, voices, ambience and movies. The other sliders keep the mix, this one sets how loud the mix is."
 END
 
+// The Audio page's faders, short: every name under them takes these once one full name does not fit
+GUI:MasterVolume_Short
+"Master"
+END
+
+GUI:MusicVolume_Short
+"Music"
+END
+
+GUI:SFXVolume_Short
+"Sound FX"
+END
+
+GUI:VoiceVolume_Short
+"Voice"
+END
+
+GUI:AmbientVolume_Short
+"Ambient"
+END
+
 GUI:OptionsGroupMusic
 "Music"
 END
@@ -797,6 +830,10 @@ END
 
 TOOLTIP:MuteInBackground
 "Silences the game while another window has the focus. Off keeps it playing behind a browser or on a second monitor."
+END
+
+GUI:IncomeSound
+"Income Sound"
 END
 
 GUI:LegacySound
@@ -911,6 +948,30 @@ TOOLTIP:NetBox
 "The box in the top right corner with the match clock, the frame rates and the connection. Off, the superweapon timers move up into the corner."
 END
 
+GUI:IncomeReadout
+"Income"
+END
+
+GUI:IncomeReadout0
+"Off"
+END
+
+GUI:IncomeReadout1
+"Per Second"
+END
+
+GUI:IncomeReadout2
+"Per Minute"
+END
+
+GUI:IncomeReadoutSecond
+"+%d/s"
+END
+
+GUI:IncomeReadoutMinute
+"+%d/min"
+END
+
 GUI:MinimapSize
 "Minimap Size"
 END
@@ -1021,6 +1082,18 @@ END
 
 TOOLTIP:SelectionOutlines
 "A glowing ring in its owner's color under each selected unit, and the same line around a selected building. Off, neither is drawn; order lines and the marks where you click stay."
+END
+
+GUI:GridKeys
+"Grid Keys"
+END
+
+TOOLTIP:GridKeys
+"Every command button is pressed by where it stands, not by a letter of its own. Under Key Grid that is the letter on its key: Q W E R T Y, under it A S D F G H, then Z X C V B N. On the other layouts it is the bar's two rows, Q W E R T Y U over A S D F G H J. Picking Key Grid ticks it."
+END
+
+OPTIONTIP:GridKeys
+"Each command button is pressed by its place on the bar instead of its own letter. Picking Key Grid turns it on."
 END
 
 GUI:PlayerColors
@@ -1438,20 +1511,12 @@ TOOLTIP:Superweapons
 "How many superweapons a player may have standing. Allow: as many as he can pay for. Limit: one, and four for the USA Superweapon General. No: none at all, except the Superweapon General, who keeps one. He is the exception because his superweapons are what he pays for a weaker army with. Under No anyone, computer players too, may still put up one Nuclear Missile silo to buy China's upgrades in. It has no missile: no launch button, no countdown, no announcement."
 END
 
-GUI:StartShrouded
-"Hidden Map"
-END
-
 GUI:DayNight
 "Day/Night"
 END
 
 TOOLTIP:DayNight
 "Night falls after every ten minutes of day, and at night every unit sees a fifth less far."
-END
-
-TOOLTIP:StartShrouded
-"The map starts black for every player. Ground your side has not seen stays black until one of your units gets there, and the load screen does not give the start spots away. Off, everyone starts with the whole map in view under the fog, the way multiplayer has always played."
 END
 
 GUI:UnitLimit
@@ -1604,144 +1669,180 @@ GUI:HudStatPower
 "Power"
 END
 
-// a row's number under the income stat, "$1,840/min"
-GUI:HudStatIncomeValue
-"%ls/min"
-END
-
-// a row's number under the rank stat
-GUI:HudStatRankValue
-"Rank %d"
-END
-
-// the rack's top drawer: the camera lever, the fog and the armies drawer
-GUI:HudWatch
-"Camera"
-END
-
-// The camera drawer's status well: its first line says what the camera does, its second the next
-// step, or what the control under the pointer does.  %ls is a player's name
-GUI:HudCamStateFree
-"Free camera"
-END
-
-GUI:HudCamStateDirector
-"Director"
-END
-
-GUI:HudCamStatePlayer
-"Screen of %ls"
-END
-
-GUI:HudCamNextFree
-"Click a player's name to see their screen"
-END
-
-GUI:HudCamNextFreeFollowed
-"Click to return: %ls"
-END
-
-// also the Director stop's explanation under the pointer
-GUI:HudCamNextDirector
-"The camera goes to the biggest fight by itself"
-END
-
-GUI:HudCamNextDirectorFollowed
-"Following the fights of %ls"
-END
-
-GUI:HudCamNextPlayer
-"Esc or click the name again to let go"
-END
-
-GUI:HudCamNextWaiting
-"Waiting for this player's camera"
-END
-
-GUI:HudCamNextComputer
-"Computers have no screen. Director follows"
-END
-
-GUI:HudCamHintFree
-"You move the camera yourself"
-END
-
-GUI:HudCamHintPlayer
-"You see the screen of the player you pick"
-END
-
-GUI:HudCamHintFog
-"Shows only what the watched player sees"
-END
-
-GUI:HudCamHintArmies
-"Opens each player's units beside the list"
-END
-
-GUI:HudCamHintRow
-"Click to see this player's screen"
-END
-
-GUI:HudCamHintRowLive
-"Click to let go"
-END
-
-// the plate at the top of the picture while a player's own screen is on the camera, beside his name
-GUI:HudPlayerCamera
-"PLAYER CAMERA"
-END
-
-// the camera's own again
-GUI:HudCameraFree
-"Free"
-END
-
-// the camera goes to the biggest fight on the map by itself
-GUI:HudCameraDirector
-"Director"
-END
-
-// the camera shows what the followed player's own screen shows
-GUI:HudCameraPlayer
-"Player"
-END
-
-// the followed player's fog of war, so the spectator sees only what he sees
-GUI:HudFog
-"Fog"
-END
-
 // each player's units, most first, with how many he has
 GUI:HudArmies
 "Armies"
 END
 
-// the rack's drawer of every player ranked by the picked stat
-GUI:HudStandings
+// the picked player's card beside the radar while watching: a word over each number
+GUI:ObsConTeam
+"TEAM %d"
+END
+
+GUI:ObsConStatMoney
+"MONEY"
+END
+
+GUI:ObsConStatIncome
+"INCOME"
+END
+
+GUI:ObsConStatArmy
+"ARMY"
+END
+
+GUI:ObsConStatKills
+"KILLS"
+END
+
+GUI:ObsConStatPower
+"POWER"
+END
+
+GUI:ObsConStatBuilds
+"BUILDS"
+END
+
+GUI:ObsConStatSuper
+"SUPER"
+END
+
+GUI:ObsConQueue
+"QUEUE"
+END
+
+GUI:ObsConPowers
+"POWERS"
+END
+
+GUI:ObsConLost
+"LOST"
+END
+
+GUI:ObsConOut
+"OUT"
+END
+
+GUI:ObsConPerMinute
+"/MIN"
+END
+
+// Menu redesign package 14, the watcher's HUD as one more side bar: the lists' heads, the camera dropdown, the keys'
+// tooltips, the Tab screen's facts, the short forms of the stat words, and the two new observer hotkeys.
+GUI:ObsConPlayers
+"PLAYERS"
+END
+
+GUI:ObsConHighest
+"HIGHEST"
+END
+
+GUI:ObsConReady
+"READY"
+END
+
+GUI:ObsConCamFree
+"FREE"
+END
+
+GUI:ObsConCamFollow
+"FOLLOW"
+END
+
+GUI:ObsConCamDirector
+"DIRECTOR"
+END
+
+GUI:ObsConStatIncome_Short
+"INC."
+END
+
+GUI:ObsConStatBuilds_Short
+"BLD."
+END
+
+GUI:ObsConStatSuper_Short
+"SUP."
+END
+
+GUI:ObsConTipStandings
 "Standings"
 END
 
-// the standings' heading when no stat key is under the pointer: the order the rows are in
-GUI:HudHighestFirst
-"highest first"
+GUI:ObsConTipStandingsLine
+"Every player ranked by the stat you pick"
 END
 
-// the standings' column head over the names
-GUI:HudPlayerHead
-"Player"
+GUI:ObsConTipVisionAll
+"Vision: all"
 END
 
-// the units the standings' column head names after the stat
-GUI:HudStatUnitMoney
-"$"
+GUI:ObsConTipVisionAllLine
+"The map and radar show every player's sight"
 END
 
-GUI:HudStatUnitIncome
-"$/min"
+GUI:ObsConTipVisionTeam
+"Vision: team"
 END
 
-GUI:HudStatUnitPower
-"surplus"
+GUI:ObsConTipVisionTeamLine
+"What the followed player's team sees"
+END
+
+GUI:ObsConTipVisionPlayer
+"Vision: player"
+END
+
+GUI:ObsConTipVisionPlayerLine
+"What the followed player sees"
+END
+
+GUI:ObsConTipChat
+"Chat"
+END
+
+GUI:ObsConTipChatLine
+"Write to everyone in the match"
+END
+
+GUI:ObsConTipOptions
+"Options"
+END
+
+GUI:ObsConTipOptionsLine
+"Sound, picture and keys"
+END
+
+GUI:ObsConTipQuit
+"Menu"
+END
+
+GUI:ObsConTipQuitLine
+"Leave the match"
+END
+
+GUI:ObsConMap
+"MAP"
+END
+
+GUI:ObsConLength
+"LENGTH"
+END
+
+GUI:ObsConSpeed
+"SPEED"
+END
+
+GUI:ObsConObservers
+"OBSERVERS"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_STANDINGS
+"Standings on/off"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_CYCLE
+"Next vision"
 END
 
 // The cheat panel the console's "trainer" command opens.
@@ -2030,7 +2131,7 @@ GUI:CampaignMission
 END
 
 GUI:CampaignZeroHour
-"GENERALS ZERO HOUR"
+"ZERO HOUR"
 END
 
 GUI:CampaignGenerals
@@ -2114,7 +2215,7 @@ GUI:LightingStyle1
 END
 
 TOOLTIP:LightingStyle
-"Reforged gives each map a stronger, warmer sun, darker shade and deeper shadows, keeping its time of day. Classic is the flat light of 2003, and Classic Graphics always uses it. Applies from the next map."
+"Reforged gives each map a stronger sun, darker shade and deeper shadows, keeping its time of day. Classic is the flat light of 2003, and Classic Graphics always uses it. Applies from the next map."
 END
 
 GUI:SmokeFireLighting
@@ -2265,6 +2366,14 @@ TOOLTIP:GroundFoliage
 "Grass, bushes, ferns and stones grow on the ground and sway in the breeze with the trees. Units can walk through the foliage. Works with Direct3D 11 on Windows and SDL GPU on Linux and macOS. Requires full terrain detail with Classic Graphics off. Applies when you press Accept."
 END
 
+GUI:TerrainRelief
+"Ground Relief"
+END
+
+TOOLTIP:TerrainRelief
+"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Direct3D 11 only, and off under Classic Graphics. Applies when you press Accept."
+END
+
 GUI:Ragdoll
 "Ragdoll Deaths"
 END
@@ -2359,7 +2468,7 @@ GUI:HudLayout1
 END
 
 TOOLTIP:HudLayout
-"Reforged keeps the command bar along the bottom with everything this version adds: the build tabs, the signal keys over the minimap, the production list, the squad list with its build tray, the hero's button, superweapon icons and the general's powers in a tray. Classic is that bar as the original game had it, none of those: the superweapons written out as a name and a time, the general's powers in one column climbing the right edge. Red Alert Style moves building and training into a sidebar down the right and puts the selected units' commands in a strip along the bottom. Hotkey Scheme is a separate setting under Options > Interface."
+"Reforged keeps the command bar along the bottom with everything this version adds: the build tabs, the signal keys over the minimap, the production list, the squad list with its build tray, the hero's button, superweapon icons and the general's powers in a tray. Classic is that bar as the original game had it, none of those: the superweapons written out as a name and a time, the general's powers in one column climbing the right edge. Red Alert Style moves building and training into a sidebar down the right, puts the selected units' commands in a strip along the bottom, and takes Red Alert 2's keys where they fit this game: Q W E R for the build tabs, D to deploy, L to sell, K to repair, Z held for waypoints. Key Grid is the Reforged bar rebuilt round the keyboard: the commands in three staggered rows of six, Q W E R T Y over A S D F G H over Z X C V B N, and the minimap's box cut to each map's shape. With Grid Keys ticked each button wears its letter and that letter presses it; select all, matching units, the command center and the idle worker move to J, U, M and I. Hotkey Scheme chooses Classic, Red Alert or Key Grid keys independently of this layout; change any scheme on the Hotkeys page."
 END
 
 GUI:HudWidth
@@ -2596,6 +2705,10 @@ GUI:HotkeysCategoryMISC
 "Camera and chat"
 END
 
+GUI:HotkeysCategoryOBSERVER
+"Observer"
+END
+
 GUI:HotkeysFamilySaveView
 "Set bookmark %d"
 END
@@ -2776,6 +2889,62 @@ GUI:HotkeysCommandREQUEST_MONEY
 "Ask allies for money"
 END
 
+GUI:HotkeysCommandOBSERVER_CAMERA_FREE
+"Free camera"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_FOLLOW
+"Follow player"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_DIRECTOR
+"Director camera"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_ALL
+"See everything"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_TEAM
+"Team's vision"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_PLAYER
+"Player's vision"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_RADAR
+"Radar on/off"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_BOARD
+"Board on/off"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_DOSSIER
+"Dossier on/off"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_HUD
+"HUD on/off"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_SEAT
+"Next player"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_SEAT
+"Previous player"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_STAT
+"Next stat"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_STAT
+"Previous stat"
+END
+
 GUI:HotkeysCommandBEGIN_WAYPOINTS
 "Queue orders (hold)"
 END
@@ -2824,8 +2993,8 @@ GUI:HotkeyScheme1
 "Red Alert"
 END
 
-TOOLTIP:HotkeyScheme
-"Classic keeps the game's own keys. Red Alert takes Red Alert 2's keys where they fit this game: Q W E R for the build tabs, D to deploy, L to sell, K to repair, Z held for waypoints. Each scheme keeps its own changes on the Hotkeys page."
+GUI:HotkeyScheme2
+"Key Grid"
 END
 
 GUI:HotkeysEditingScheme
@@ -2842,6 +3011,10 @@ END
 
 GUI:HotkeysCommandREPAIR_MODE
 "Repair mode"
+END
+
+GUI:HotkeysCommandTOGGLE_KEY_GRID_TRAY
+"Squad tray on the keys"
 END
 
 GUI:HotkeysCommandBEGIN_WAYPOINTS_KEY
@@ -2961,10 +3134,6 @@ GUI:LoadProgress
 "Loading %d%%"
 END
 
-GUI:LoadPlayerPercent
-"%d%%"
-END
-
 GUI:LoadRuleOn
 "On"
 END
@@ -3019,10 +3188,6 @@ GUI:AIPersonaTooltipNormal
 "Plays exactly as the computer always has."
 END
 
-GUI:AIPersonaTooltipAttacker
-"Attacks early and often with smaller waves, spends its money as fast as it comes in and builds few defences."
-END
-
 GUI:AIPersonaTooltipTurtle
 "Puts up a defence line early and guns at the chokepoints, attacks late with big waves and pulls back sooner when it is losing."
 END
@@ -3031,48 +3196,20 @@ GUI:AIPersonaTooltipEconomist
 "Income and upgrades first, a later first attack, and its spare money goes to the poorest ally."
 END
 
-GUI:AIPersonaTooltipAir
-"Builds airfields and sends its aircraft out on sorties, and turns away from them when your anti-air is heavy."
-END
-
 GUI:AIPersonaTooltipRusher
-"Throws everything into one attack, three minutes in on Hard and four and a half on Easy, with almost no defences. After it, it plays as an Attacker."
-END
-
-GUI:AIPersonaTooltipRaider
-"Sends small groups of its fastest vehicles around your army at your gatherers and workers, from the third minute on Hard and the fifth on Easy."
-END
-
-GUI:AIPersonaTooltipTech
-"Sits behind its defences and races to the superweapon, then plays as the normal computer once it stands. Turns its powers on whoever hits an ally."
+"Throws everything into one attack, three minutes in on Hard and four and a half on Easy, with almost no defences. After it, it keeps attacking early and often."
 END
 
 GUI:AIPersonaTooltipInfantry
 "An infantry army trained from its barracks first, with its waves carried in transports."
 END
 
-GUI:AIPersonaTooltipArmor
-"A tank-heavy army that waits longer to gather and attacks in fewer, bigger waves."
-END
-
 GUI:AIPersonaTooltipSneaky
 "Favours units that turn invisible, spends its general's points on stealth first and comes in by the flanks and the back door."
 END
 
-GUI:AIPersonaTooltipOpportunist
-"Goes after the weakest enemy in sight, and after whoever is already fighting someone else."
-END
-
-GUI:AIPersonaTooltipSupporter
-"Joins its allies' attacks and sends its idle army to clear enemies out of an ally's base."
-END
-
-GUI:AIPersonaTooltipCounter
-"Reads your army harder and builds what beats it, even on Easy."
-END
-
 GUI:AIPersonaTooltipRandom
-"One of the personalities above, drawn when the match starts. Never Normal."
+"One of the five above, drawn when the match starts, leaning by the general."
 END
 
 GUI:AIPersona
@@ -3537,27 +3674,6 @@ END
 
 GUI:SummarySpent_Short
 "Spent"
-END
-
-GUI:HudCamNextFree_Short
-"Click a name to see their screen"
-END
-
-GUI:HudCamNextPlayer_Short
-"Esc or the name again lets go"
-END
-
-// the rack lever's three stops where the whole word does not fit
-GUI:HudCameraFree_Short
-"Free"
-END
-
-GUI:HudCameraDirector_Short
-"Dir."
-END
-
-GUI:HudCameraPlayer_Short
-"Plyr"
 END
 
 // the score screen's map column: what stood out of the match, a line each, "label: player"
@@ -4451,12 +4567,78 @@ GUI:SuperweaponTurkiyeKarguSwarm
 "Kargu Swarm"
 END
 
+// The superweapon countdowns' names, written across the top of each cameo in the top right
+// (InGameUI's superweapon tray), where the whole name is wider than the picture
+GUI:SuperweaponParticleUplinkCannon_Short
+"Particle"
+END
+
+GUI:SupW_SuperweaponParticleUplinkCannon_Short
+"Particle"
+END
+
+GUI:Lazr_SuperweaponParticleUplinkCannon_Short
+"Particle"
+END
+
+GUI:SuperweaponNeutronMissile_Short
+"Nuke"
+END
+
+GUI:Nuke_SuperweaponNeutronMissile_Short
+"Nuke"
+END
+
+GUI:SuperweaponScudStorm_Short
+"Scud"
+END
+
+GUI:SuperweaponTurkiyeKarguSwarm_Short
+"Kargu"
+END
+
 GUI:RandomMapTemplate
 "Map type"
 END
 
 GUI:RandomMapAnyTemplate
 "Surprise me"
+END
+
+GUI:RandomMapAod
+"Art of Defense (Work in Progress)"
+END
+
+GUI:RandomMapAodShort
+"Art of Defense (WIP)"
+END
+
+GUI:AodLives
+"Lives"
+END
+
+GUI:AodWave
+"Wave"
+END
+
+GUI:AodNext
+"Next"
+END
+
+GUI:AodBoss
+"BOSS"
+END
+
+GUI:AodAir
+"AIR"
+END
+
+GUI:AodSurvived
+"Waves survived: %d"
+END
+
+GUI:AodHeldOut
+"%s held out, waves survived: %d"
 END
 
 TOOLTIP:MapListCrowded
@@ -4650,29 +4832,9 @@ GUI:FactionPickConfirm
 "Confirm %s"
 END
 
-GUI:FactionPickRandom
-"Random picks one of these armies for you when the match starts."
-END
-
-GUI:FactionPickLeftOut
-"Random never draws: %s. Tick it under Custom Selection to add it."
-END
-
-GUI:FactionPickPool
-"Random picks one of the %d armies ticked on the left, out of %d. Click an army to tick it or take it out."
-END
-
 // %s is a side's name as its heading reads (USA, China, Turkiye): the pool is that side and nothing else.
 GUI:FactionPickRandomSide
 "Random %s"
-END
-
-GUI:FactionPickSideHint
-"A side's box ticks or clears the whole side; its name leaves that side alone in the draw."
-END
-
-GUI:FactionPickSideNameHint
-"Click a side's name to play a random army of that side."
 END
 
 // the fork's player colours (MultiplayerReforged.ini); EA's eight are in the CSF
@@ -4890,10 +5052,6 @@ TOOLTIP:OnlineKeepSignedIn
 "Your password is never stored"
 END
 
-TOOLTIP:OnlineNeedsLauncher
-"Start online play from the launcher"
-END
-
 GUI:OnlineLoginSavedToken
 "Saved sign-in"
 END
@@ -5025,7 +5183,7 @@ END
 
 // A vehicle transport's Evacuate asks for a spot, the transport goes there and empties; Alt empties it where it stands
 CONTROLBAR:ToolTipEvacuateAt
-"Go to the chosen spot and order all units to exit\nAlt: unload here"
+"Go to the chosen spot and order all units to exit\nAlt or press again: unload here"
 END
 
 GUI:MapAwareWaveHeading
@@ -5158,27 +5316,27 @@ GUI:OnlineSkinsWaiting
 END
 
 GUI:OnlineSkinsNone
-"Your account owns no skins yet. Each card says how to get its skin; open this screen again once you have one."
+"Your account has no skins yet."
 END
 
 GUI:OnlineSkinsSaved
-"Saved. Your next game, custom or Quick Match, shows these skins."
+"Saved. Your next online game shows them."
 END
 
 GUI:OnlineSkinsSignedOut
-"You are not signed in. Sign in online to pick your skins."
+"Sign in online to pick skins."
 END
 
 GUI:OnlineSkinsThrottled
-"Too many saves in a minute. Wait a little and press Save again."
+"Too many saves. Wait a moment."
 END
 
 GUI:OnlineSkinsUnavailable
-"zerohour.gg did not answer. Your skins stay as they were; try again in a moment."
+"zerohour.gg did not answer. Try again soon."
 END
 
 GUI:OnlineSkinsRefused
-"zerohour.gg refused that pick, so your skins stay as they were. Open this screen again to see what your account holds."
+"zerohour.gg refused the pick. Open this screen again."
 END
 
 // Play vs AI on the online hub: the button, and why a match did not start
@@ -5204,6 +5362,18 @@ END
 
 GUI:OnlineAIRefused_build
 "Your game files differ from the release. Update the game from the launcher, then try again."
+END
+
+GUI:OnlineAIRefused_partner
+"Your party partner did not answer. Both of you need to be on the online home screen."
+END
+
+GUI:OnlineAIRefused_partnerbuild
+"Your party partner's game files differ from the release. They need to update from the launcher."
+END
+
+GUI:OnlineAIRefused_partnerbusy
+"Your party partner is in another match or search."
 END
 
 GUI:OnlineAIRefused_pending
@@ -5353,6 +5523,10 @@ END
 
 GUI:OnlineUnrated_custom
 "Custom games are not rated."
+END
+
+GUI:OnlineUnrated_teamai
+"Team vs AI matches are not rated yet."
 END
 
 GUI:OnlineUnrated_desync
@@ -7477,6 +7651,10 @@ GUI:HudLayout2
 "Classic"
 END
 
+GUI:HudLayout3
+"Key Grid"
+END
+
 Network:WaitingForReconnect
 "Waiting for %ls to reconnect (%d:%02d)"
 END
@@ -7564,12 +7742,12 @@ GUI:ApocalypseVersion
 "v1.0"
 END
 
-TOOLTIP:Apocalypse
-"Hold out together against endless waves of the dead, up to four players."
+GUI:Mods
+"MODS"
 END
 
-TOOLTIP:DirectStrike
-"Buy units onto your plot. Every 30 seconds one player of each team sends a copy of his plot down the lane, and the first team to break the other's fortress wins. Up to 3 against 3, on a new island every match."
+TOOLTIP:Mods
+"Direct Strike and Apocalypse."
 END
 
 GUI:DirectStrikeMap
@@ -7601,23 +7779,39 @@ GUI:GameModeApocalypse
 END
 
 GUI:GameModeClassicFact
-"Any map"
+"Any map, every rule yours"
 END
 
 GUI:GameModeDirectStrikeFact
-"Up to 6 players"
+"Build a wave, it marches the lane"
 END
 
 GUI:GameModeApocalypseFact
-"Up to 4, co-op"
+"Hold the walls against the dead"
 END
 
 GUI:ApocalypseLower
 "Apocalypse"
 END
 
+GUI:ApocalypseBossComing
+"Blood Moon: %ls walks with the dead."
+END
+
+GUI:ApocalypseSurvived
+"Survived %s"
+END
+
+GUI:ApocalypseHeldOut
+"%s held out for %s"
+END
+
 GUI:DirectStrikeIslandNote
 "A new island every match"
+END
+
+GUI:DirectStrikeMixed
+"Mixed armies"
 END
 
 GUI:DirectStrikeTeamSize
@@ -7648,6 +7842,87 @@ GUI:DirectStrikeBrutal
 "Brutal"
 END
 
+// menu package 3c: the Direct Strike lobby in the menu language
+GUI:DirectStrikeSkirmish
+"Skirmish"
+END
+
+GUI:DirectStrikeLan
+"LAN"
+END
+
+GUI:DirectStrikeOnline
+"Online"
+END
+
+GUI:DirectStrikeTakeSeat
+"TAKE SEAT"
+END
+
+GUI:DirectStrikeAddComputer
+"ADD COMPUTER"
+END
+
+GUI:DirectStrikeMoveHere
+"MOVE HERE"
+END
+
+GUI:DirectStrikeTeamsLabel
+"TEAMS"
+END
+
+GUI:DirectStrikeSpeedLabel
+"SPEED"
+END
+
+GUI:DirectStrikeHost
+"HOST"
+END
+
+GUI:DirectStrikeWaiting
+"WAITING"
+END
+
+GUI:DirectStrikeWaitingFor
+"WAITING FOR %d PLAYERS"
+END
+
+GUI:DirectStrikeWaitingForOne
+"WAITING FOR 1 PLAYER"
+END
+
+GUI:DirectStrikeAllReady
+"ALL READY"
+END
+
+GUI:DirectStrikeFortress
+"Fortress"
+END
+
+GUI:DirectStrikePlot
+"Player's plot"
+END
+
+GUI:DirectStrikePlotOpen
+"Open plot"
+END
+
+GUI:DirectStrikeYou
+"You"
+END
+
+GUI:DirectStrikeTypeToChat
+"Type to chat"
+END
+
+GUI:DirectStrikeSend
+"SEND"
+END
+
+GUI:DirectStrikePing
+"%d ms"
+END
+
 GUI:Munkee
 ""
 END
@@ -7674,6 +7949,10 @@ END
 
 GUI:LaneAbilities
 "Abilities"
+END
+
+GUI:LaneReveal
+"Spy Satellite scan  $%d"
 END
 
 GUI:LaneMenu
@@ -7756,6 +8035,126 @@ OBJECT:ApocalypseZombieBrute
 "Brute Zombie"
 END
 
+OBJECT:ApocalypseZombieSpitter
+"Spitter"
+END
+
+OBJECT:ApocalypseZombieBloater
+"Bloater"
+END
+
+OBJECT:ApocalypseZombieCarrionBat
+"Carrion Bat"
+END
+
+OBJECT:ApocalypseZombieScreecher
+"Screecher"
+END
+
+OBJECT:ApocalypseZombieJuggernaut
+"Juggernaut"
+END
+
+OBJECT:ApocalypseZombieShieldBearer
+"Shield-bearer"
+END
+
+OBJECT:ApocalypseZombieBoneMortar
+"Bone Mortar"
+END
+
+OBJECT:ApocalypseZombieSiegeRam
+"Siege Ram"
+END
+
+OBJECT:ApocalypseZombieSpineLancer
+"Spine Lancer"
+END
+
+OBJECT:ApocalypseZombieCrawler
+"Crawler"
+END
+
+OBJECT:ApocalypseZombieHound
+"Hound"
+END
+
+OBJECT:ApocalypseZombieGasbag
+"Gasbag"
+END
+
+OBJECT:ApocalypseZombieBileLobber
+"Bile Lobber"
+END
+
+OBJECT:ApocalypseZombieBurner
+"Burner"
+END
+
+OBJECT:ApocalypseZombieGasDiver
+"Gas Diver"
+END
+
+OBJECT:ApocalypseZombieStalker
+"Stalker"
+END
+
+OBJECT:ApocalypseZombieHowler
+"Howler"
+END
+
+OBJECT:ApocalypseZombieShocker
+"Shocker"
+END
+
+OBJECT:ApocalypseZombieBurrower
+"Burrower"
+END
+
+OBJECT:ApocalypseZombieRotmother
+"Rotmother"
+END
+
+OBJECT:ApocalypseZombieLeech
+"Leech"
+END
+
+OBJECT:ApocalypseZombieBreach
+"Breach"
+END
+
+OBJECT:ApocalypseZombieAbomination
+"Abomination"
+END
+
+OBJECT:ApocalypseZombieBloatSack
+"Bloat Sack"
+END
+
+OBJECT:ApocalypseZombieBroodmother
+"Broodmother"
+END
+
+OBJECT:ApocalypseZombieSporeDrifter
+"Spore Drifter"
+END
+
+OBJECT:ApocalypseZombieBroodCarrier
+"Brood Carrier"
+END
+
+OBJECT:ApocalypseZombieColossus
+"Colossus"
+END
+
+OBJECT:ApocalypseZombieWyrm
+"Wyrm"
+END
+
+OBJECT:ApocalypseZombiePlagueKing
+"Plague King"
+END
+
 // EA's text asked for DirectX 8.1; the device is refused for other reasons now (driver, a held screen).
 ERROR:D3DFailureMessage
 "The graphics card did not start.\n\nUpdate the graphics driver. Close overlays and other fullscreen programs. Do not start the game over remote desktop or on a locked screen. Restart the PC, or start the game with -win."
@@ -7775,4 +8174,2631 @@ END
 
 TOOLTIP:SunShaftsLinux
 "Low sunlight falls in bands through the dust between buildings and trees, and the air glows a little toward the sun. Strongest at morning and evening. Available with Direct3D 11 or SDL GPU when Classic Graphics is off. Applies when you press Accept."
+END
+
+// Menu redesign package 4, the main menu: the one line the menu draws beside each button, the campaign
+// panel's labels, the exit question (QuitMenu keeps EA's for leaving a match), the credits' own section
+// and the credits foot's hint.
+TOOLTIP:MainMenuSolo
+"Campaigns, Generals' Challenge and skirmish against the computer."
+END
+
+TOOLTIP:MainMenuMulti
+"Host or join a game on your local network."
+END
+
+TOOLTIP:MainMenuOnline
+"Quick Match, custom rooms and the ladder."
+END
+
+TOOLTIP:MainMenuLoad
+"Continue a saved game or watch a replay."
+END
+
+TOOLTIP:MainMenuOptions
+"Display, sound, controls, hotkeys and language."
+END
+
+TOOLTIP:MainMenuCredits
+"The people who made the game and this edition."
+END
+
+TOOLTIP:MainMenuExit
+"Close the game."
+END
+
+TOOLTIP:MainMenuUSA
+"The USA campaign, from any mission."
+END
+
+TOOLTIP:MainMenuGLA
+"The GLA campaign, from any mission."
+END
+
+TOOLTIP:MainMenuChina
+"The China campaign, from any mission."
+END
+
+TOOLTIP:MainMenuChallenge
+"Beat the other generals one by one."
+END
+
+TOOLTIP:MainMenuSkirmish
+"A match against the computer on any map, with your rules."
+END
+
+TOOLTIP:MainMenuMods
+"Direct Strike or Apocalypse against the computer."
+END
+
+TOOLTIP:MainMenuLoadGame
+"Continue from a saved game."
+END
+
+TOOLTIP:MainMenuReplay
+"Watch a recorded match."
+END
+
+TOOLTIP:MainMenuGenerals
+"The original 2003 campaign."
+END
+
+TOOLTIP:MainMenuZH
+"Zero Hour's campaign."
+END
+
+TOOLTIP:MainMenuMission
+"Start the campaign at this mission."
+END
+
+TOOLTIP:MainMenuEasy
+"A softer enemy, for learning the mission."
+END
+
+TOOLTIP:MainMenuMedium
+"The mission as it was designed."
+END
+
+TOOLTIP:MainMenuHard
+"A tougher enemy with more units."
+END
+
+TOOLTIP:MainMenuBack
+"Up one menu."
+END
+
+GUI:MainMenuMission
+"Mission"
+END
+
+GUI:MainMenuDifficulty
+"Difficulty"
+END
+
+GUI:MainMenuExitTitle
+"Exit Game"
+END
+
+GUI:MainMenuExitMessage
+"Close Zero Hour Reforged and go back to the desktop?"
+END
+
+GUI:CreditsReforged
+"Zero Hour Reforged"
+END
+
+GUI:CreditsLead
+"Project lead"
+END
+
+GUI:CreditsPort
+"macOS and Linux port"
+END
+
+GUI:HintEscBack
+"Esc: Back"
+END
+
+// Menu redesign package 2, the message box: the foot's hint says what Escape and Enter press.
+GUI:HintEscNoEnterYes
+"Esc: No  ·  Enter: Yes"
+END
+
+GUI:HintEscEnterNo
+"Esc and Enter: No"
+END
+
+GUI:HintEscCancelEnterYes
+"Esc: Cancel  ·  Enter: Yes"
+END
+
+GUI:HintEscCancelEnterNo
+"Esc: Cancel  ·  Enter: No"
+END
+
+GUI:HintEscCancelEnterOk
+"Esc: Cancel  ·  Enter: OK"
+END
+
+GUI:HintEscEnterOk
+"Esc and Enter: OK"
+END
+
+GUI:HintEscCancel
+"Esc: Cancel"
+END
+
+// Menu redesign package 3a, the Classic room and the mode question: the seat list's heads and strips,
+// the columns, the header's host and seats, the chat tab, the foot's record, the mode cards' seats.
+GUI:RoomTeam
+"TEAM %d"
+END
+
+GUI:RoomSeats
+"%d SEATS"
+END
+
+GUI:RoomSeat
+"%d SEAT"
+END
+
+GUI:RoomNoTeam
+"NO TEAM, EACH ALONE"
+END
+
+GUI:RoomNoTeamYet
+"NO TEAM YET"
+END
+
+GUI:RoomSeatsAbove
+"%d SEATS ABOVE"
+END
+
+GUI:RoomSeatsBelow
+"%d SEATS BELOW"
+END
+
+GUI:RoomHost
+"HOST"
+END
+
+GUI:RoomReady
+"READY"
+END
+
+GUI:RoomNotReady
+"NOT READY"
+END
+
+GUI:RoomPlayersReady
+"PLAYERS READY"
+END
+
+GUI:RoomPreset
+"PRESET"
+END
+
+GUI:RoomSeatsTaken
+"%d of %d seats"
+END
+
+GUI:RoomHostPicksMap
+"The host picks the map"
+END
+
+GUI:RoomMapPlayers
+"%d players"
+END
+
+GUI:RoomRules
+"RULES"
+END
+
+GUI:RoomChat
+"CHAT"
+END
+
+GUI:RoomSend
+"SEND"
+END
+
+GUI:RoomPlayer
+"PLAYER"
+END
+
+GUI:RoomArmy
+"ARMY"
+END
+
+GUI:RoomColour
+"COLOUR"
+END
+
+GUI:RoomTeamHead
+"TEAM"
+END
+
+GUI:RoomHandicap
+"HANDICAP"
+END
+
+GUI:RoomMap
+"MAP"
+END
+
+GUI:RoomVersus
+"v"
+END
+
+GUI:RoomLanGame
+"LAN Game"
+END
+
+GUI:RoomWins
+"WINS"
+END
+
+GUI:RoomLosses
+"LOSSES"
+END
+
+GUI:RoomStreak
+"STREAK"
+END
+
+GUI:RoomBestStreak
+"BEST STREAK"
+END
+
+GUI:GameModeSoloTitle
+"Solo Play"
+END
+
+GUI:GameModeSoloQuestion
+"Which mode will you play?"
+END
+
+GUI:GameModeHint
+"Esc cancels, Enter picks the lit one"
+END
+
+GUI:GameModeClassicSeats
+"UP TO 32 PLAYERS"
+END
+
+GUI:GameModeDirectStrikeSeats
+"UP TO 6 PLAYERS"
+END
+
+GUI:GameModeApocalypseSeats
+"UP TO 4, CO-OP"
+END
+
+GUI:GameModeClassicSolo
+"YOU AND UP TO 31 AI"
+END
+
+GUI:GameModeDirectStrikeSolo
+"YOU AND UP TO 5 AI"
+END
+
+GUI:GameModeApocalypseSolo
+"YOU ALONE"
+END
+
+// Menu redesign package 5, the boxes: the in-game menu, the disconnect box, Establish Connections, the
+// download box, the friends box and its right-click menus.  EA's own keys here (surrender, the vote key,
+// Establish Connections' states) take the design's words.
+GUI:Paused
+"Paused"
+END
+
+GUI:InGameMenu
+"Menu"
+END
+
+GUI:EscReturns
+"Esc returns to the game"
+END
+
+GUI:SurrenderConfirmationTitle
+"Surrender"
+END
+
+GUI:SurrenderConfirmation
+"Give up this match? It counts as a loss."
+END
+
+GUI:WaitingForPlayers
+"Waiting for players"
+END
+
+GUI:NotRespondingCount
+"%d not responding"
+END
+
+GUI:DisconnectPlayer
+"Player"
+END
+
+GUI:DisconnectState
+"State"
+END
+
+GUI:DisconnectVotes
+"Votes"
+END
+
+GUI:DropsIn
+"Drops in"
+END
+
+GUI:DropsIn_Short
+"Drops"
+END
+
+GUI:NotResponding
+"Not responding"
+END
+
+GUI:NotResponding_Short
+"No reply"
+END
+
+GUI:Reconnecting
+"Reconnecting"
+END
+
+GUI:Reconnecting_Short
+"Rejoining"
+END
+
+GUI:HostNotResponding
+"Host not responding"
+END
+
+GUI:ConnectedCaps
+"Connected"
+END
+
+Network:Vote
+"Vote to drop"
+END
+
+Network:Vote_Short
+"Vote"
+END
+
+GUI:Voted
+"Voted"
+END
+
+GUI:Voted_Short
+"Voted"
+END
+
+GUI:Connecting
+"Connecting"
+END
+
+GUI:ReadyCount
+"%d of %d ready"
+END
+
+GUI:WaitingForResponse
+"Waiting for a reply"
+END
+
+GUI:WaitingForMangledPort
+"Opening a port"
+END
+
+GUI:ConnectionDone
+"Connected"
+END
+
+GUI:ConnectionFailed
+"Failed"
+END
+
+GUI:Downloading
+"Downloading"
+END
+
+GUI:Friends
+"Friends"
+END
+
+GUI:PlayerCard
+"Player card"
+END
+
+GUI:AddFriend
+"Add friend"
+END
+
+GUI:RemoveFriend
+"Remove friend"
+END
+
+// Menu redesign package 9, online entry: the login's server column, the hub's LAST 5 chips, recent and ladder
+// heads, and Quick Match's search figures, track legend, picks and match box.
+GUI:OnlineServerHead
+"Server"
+END
+
+GUI:OnlineLauncherPicks
+"The launcher picks the server"
+END
+
+GUI:OnlineHubLast5
+"Last 5"
+END
+
+GUI:OnlineWinLetter
+"W"
+END
+
+GUI:OnlineLossLetter
+"L"
+END
+
+GUI:OnlineHeadResult
+"Result"
+END
+
+GUI:OnlineHeadMode
+"Mode"
+END
+
+GUI:OnlineHeadOpponent
+"Opponent"
+END
+
+GUI:OnlineHeadMap
+"Map"
+END
+
+GUI:OnlineHeadChange
+"Change"
+END
+
+GUI:OnlineHeadWhen
+"When"
+END
+
+GUI:OnlineHeadPlayer
+"Player"
+END
+
+GUI:OnlineHubLadderTop
+"Ladder · Top 5"
+END
+
+GUI:OnlineMapsLabel
+"Maps"
+END
+
+GUI:OnlineMapsGenerated
+"Generated"
+END
+
+GUI:OnlineModeLabel
+"Mode"
+END
+
+GUI:OnlineServerLabel
+"Server"
+END
+
+GUI:QMArmyHead
+"Army"
+END
+
+GUI:QMSearchingFor
+"Searching for"
+END
+
+GUI:QMAlsoSearching
+"Also searching on %ls"
+END
+
+GUI:QMChanceNow
+"Win chance now"
+END
+
+GUI:QMBeatLabel
+"Opponents you would beat, times in 100"
+END
+
+GUI:QMLegendNow
+"Searching now"
+END
+
+GUI:QMLegendNext
+"Next step"
+END
+
+GUI:QMLegendWidest
+"Widest"
+END
+
+GUI:QMWidensTo
+"Widens to %d–%d in %d:%02d"
+END
+
+GUI:QMStopsAt
+"Stops widening at %d–%d"
+END
+
+GUI:QMLastMatches
+"Last Quick Matches"
+END
+
+GUI:QMMatchHead
+"Match"
+END
+
+// Menu redesign package 3b, the Apocalypse room: the survivors' head, THE NIGHTS band, the generated map's
+// key and the rules the mode sets itself.
+GUI:ApocalypseSurvivors
+"SURVIVORS"
+END
+
+GUI:ApocalypseAllied
+"ALLIED"
+END
+
+GUI:ApocalypseAlliedNote
+"everyone, vs the dead"
+END
+
+GUI:ApocalypseWaves
+"WAVES"
+END
+
+GUI:ApocalypseWavesNote
+"sized for %d"
+END
+
+GUI:ApocalypseBossHealth
+"BOSS HEALTH"
+END
+
+GUI:ApocalypseOpenSeat
+"Each player who joins adds %d to every wave"
+END
+
+GUI:ApocalypseNights
+"THE NIGHTS"
+END
+
+GUI:ApocalypseClockAt
+"clock at %ls, from the start"
+END
+
+GUI:ApocalypseBloodMoon
+"BLOOD MOON"
+END
+
+GUI:ApocalypseBloodMoonNote
+"every third night, a boss"
+END
+
+GUI:ApocalypseOneDay
+"ONE DAY"
+END
+
+GUI:ApocalypseDay
+"DAY"
+END
+
+GUI:ApocalypseDusk
+"DUSK"
+END
+
+GUI:ApocalypseNight
+"NIGHT"
+END
+
+GUI:ApocalypseDawn
+"DAWN"
+END
+
+GUI:ApocalypseFirstWave
+"FIRST WAVE"
+END
+
+GUI:ApocalypseFallsAt
+"FALLS AT"
+END
+
+GUI:ApocalypseNewDead
+"NEW DEAD"
+END
+
+GUI:ApocalypseBoss
+"BOSS"
+END
+
+GUI:ApocalypseKinds
+"%d kinds"
+END
+
+GUI:ApocalypseKind
+"1 kind"
+END
+
+GUI:ApocalypseBossPair
+"2 of the 3"
+END
+
+GUI:ApocalypseDayOne
+"DAY 1"
+END
+
+GUI:ApocalypseRandom
+"Random"
+END
+
+GUI:ApocalypseStarts
+"%d starts"
+END
+
+GUI:ApocalypseStart
+"1 start"
+END
+
+GUI:ApocalypseNewEveryMatch
+"New every match"
+END
+
+GUI:ApocalypseKeyStart
+"Start = seat number"
+END
+
+GUI:ApocalypseKeyBasin
+"Basin: a lobe a seat"
+END
+
+GUI:ApocalypseKeyWild
+"Wilderness: they walk in"
+END
+
+GUI:ApocalypseKeyFog
+"Red edge: fog, deadly"
+END
+
+GUI:ApocalypseModeSet
+"SET BY THE MODE"
+END
+
+GUI:ApocalypseOff
+"Off"
+END
+
+GUI:ApocalypseNone
+"None"
+END
+
+GUI:ApocalypseItsOwn
+"Its own"
+END
+
+GUI:ApocalypseTeams
+"Teams"
+END
+
+GUI:ApocalypseAllAllied
+"All allied"
+END
+
+GUI:ApocalypseDifficulty
+"Difficulty"
+END
+
+GUI:ApocalypseAdapts
+"Adapts"
+END
+
+GUI:ApocalypseScore
+"No win, no loss: you are scored by how long you hold out"
+END
+
+GUI:RoomSeatAbove
+"%d SEAT ABOVE"
+END
+
+GUI:RoomSeatBelow
+"%d SEAT BELOW"
+END
+
+// Menu redesign package 6, the load screens: the board's heads and rules, the Direct Strike and Apocalypse
+// facts and tips, the mission count, a saved game and the map transfer.  A tip's %d is a span on the wall
+// clock at the match's speed; if the constant behind it changes, the words around it still hold.
+GUI:LoadReady
+"READY"
+END
+
+GUI:LoadRules
+"RULES"
+END
+
+GUI:LoadWaitingFor
+"WAITING FOR %s · %d%%"
+END
+
+GUI:LoadMissionOf
+"MISSION %d OF %d"
+END
+
+GUI:LoadSavedGame
+"Saved game"
+END
+
+GUI:LoadMapTransfer
+"Map transfer"
+END
+
+GUI:LoadPlayers
+"PLAYERS"
+END
+
+GUI:LoadStatus
+"STATUS"
+END
+
+GUI:LoadSurvivors
+"SURVIVORS"
+END
+
+GUI:LoadNights
+"THE NIGHTS"
+END
+
+GUI:LoadDay
+"DAY"
+END
+
+GUI:LoadDusk
+"DUSK"
+END
+
+GUI:LoadNight
+"NIGHT"
+END
+
+GUI:LoadDawn
+"DAWN"
+END
+
+GUI:LoadFirstWave
+"FIRST WAVE"
+END
+
+GUI:LoadGatesGlow
+"Gates glow before a wave"
+END
+
+GUI:LoadBloodMoon
+"BLOOD MOON"
+END
+
+GUI:LoadEveryThirdNight
+"every third night, a boss"
+END
+
+GUI:LoadRandomMap
+"Random map"
+END
+
+GUI:LoadHiddenMap
+"Hidden map"
+END
+
+GUI:LoadWaveEvery
+"Wave every"
+END
+
+GUI:LoadIncomeWave
+"Income a wave"
+END
+
+GUI:LoadWaveLife
+"Wave lifetime"
+END
+
+GUI:LoadTipDirectStrike1
+"Whatever stands on your plot marches down the lane as a copy every %d seconds."
+END
+
+GUI:LoadTipDirectStrike2
+"A wave lives %d seconds. Build what reaches the enemy fortress in that time."
+END
+
+GUI:LoadTipDirectStrike3
+"Each income level costs $1,000 and pays $100 more on every wave, back in ten waves."
+END
+
+GUI:LoadTipApocalypse1
+"Every third night is a Blood Moon, and something worse walks with the dead."
+END
+
+GUI:LoadTipApocalypse2
+"A wave's gates glow %d seconds before it comes."
+END
+
+GUI:LoadTipApocalypse3
+"The first wave comes %d seconds in. Build before you fight."
+END
+
+// Menu redesign package 13, the end screens: the Summary's places, totals and foot, the build order's
+// axis and frames, the Direct Strike results' head, rows and timeline.
+GUI:ScorePlace
+"Place"
+END
+
+GUI:ScorePlaces
+"Places %d–%d"
+END
+
+GUI:ScoreObservers
+"Observers"
+END
+
+GUI:ScoreTotal
+"Total"
+END
+
+GUI:ScoreBestInColumn
+"Best in column"
+END
+
+GUI:ScoreChat
+"Chat"
+END
+
+GUI:ScoreHighlightDestroyedValue
+"%ls destroyed"
+END
+
+GUI:ScoreHighlightEarnedValue
+"%ls earned"
+END
+
+GUI:ScoreHighlightArmyValue
+"Army peaked at %ls"
+END
+
+GUI:BuildOrderUnit
+"Unit"
+END
+
+GUI:BuildOrderStructure
+"Structure"
+END
+
+GUI:BuildOrderFolded
+"No builds here, folded"
+END
+
+GUI:BuildOrderAxis
+"Axis ends at the last build, %ls · the match ran %ls"
+END
+
+GUI:LaneEndTopUnit
+"Top unit"
+END
+
+GUI:LaneEndTimelineMiddle
+"Middle"
+END
+
+GUI:LaneEndTowerDown
+"Tower destroyed"
+END
+
+GUI:LaneEndWaveSent
+"Wave sent"
+END
+
+// Menu redesign package 8, the options screen: the rail's tabs and groups, Look and Quality,
+// the badges and their legend, the reasons a row is greyed, the merged lists, the pane's blocks and
+// every row's OPTIONTIP:<Stem>, the two sentences the pane says about it: what the row changes on the
+// screen.  OptionsMenu.cpp, optionsmenu_layout.py.
+GUI:OptionsTabSystem
+"System"
+END
+
+GUI:OptionsTabWorld
+"World"
+END
+
+GUI:OptionsLook
+"Look"
+END
+
+GUI:OptionsLookName
+"Look"
+END
+
+GUI:OptionsLookClassic
+"Classic"
+END
+
+GUI:OptionsLookReforged
+"Reforged"
+END
+
+GUI:OptionsQuality
+"Quality"
+END
+
+GUI:OptionsQualityName
+"Quality"
+END
+
+GUI:OptionsQualityStep0
+"Low"
+END
+
+GUI:OptionsQualityStep1
+"Medium"
+END
+
+GUI:OptionsQualityStep2
+"High"
+END
+
+GUI:OptionsQualityStep3
+"Ultra"
+END
+
+GUI:OptionsLocked
+"Locked in a match"
+END
+
+GUI:OptionsBadgeRestart
+"Restart"
+END
+
+GUI:OptionsBadgeNextMap
+"Next map"
+END
+
+GUI:OptionsLegendRestart
+"after a restart"
+END
+
+GUI:OptionsLegendNextMap
+"from the next map"
+END
+
+GUI:OptionsNeeds
+"Needs"
+END
+
+GUI:OptionsNeededBy
+"These need it"
+END
+
+GUI:OptionsChoices
+"Choices"
+END
+
+GUI:OptionsGroupAsSet
+"%s · as set"
+END
+
+GUI:OptionsNot
+"not %s"
+END
+
+GUI:OptionsValueOn
+"On"
+END
+
+GUI:OptionsValueOff
+"Off"
+END
+
+GUI:OptionsNeedD3D11
+"Direct3D 11"
+END
+
+GUI:OptionsTestNotRun
+"Connection test: not run since start"
+END
+
+GUI:OptionsTestDone
+"Connection test: runs at your next online sign-in"
+END
+
+GUI:OptionsReasonReforged
+"Reforged look only"
+END
+
+GUI:OptionsReasonD3D11
+"Direct3D 11 only"
+END
+
+GUI:OptionsReasonClassicWater
+"Classic water only"
+END
+
+GUI:OptionsReasonCastShadows
+"Needs Cast Shadows"
+END
+
+GUI:OptionsReasonLegacySound
+"Off while Legacy Sound is on"
+END
+
+GUI:OptionsReasonFullscreen
+"Fullscreen only"
+END
+
+GUI:OptionsFiltering0
+"Bilinear"
+END
+
+GUI:OptionsFiltering1
+"Trilinear"
+END
+
+GUI:OptionsFiltering2
+"Anisotropic 4x"
+END
+
+GUI:OptionsFiltering3
+"Anisotropic 8x"
+END
+
+GUI:OptionsFiltering4
+"Anisotropic 16x"
+END
+
+GUI:OptionsReflections0
+"Off"
+END
+
+GUI:OptionsReflections1
+"Legacy"
+END
+
+GUI:OptionsReflections2
+"SSR"
+END
+
+GUI:OptionsReflections3
+"Hybrid"
+END
+
+GUI:OptionsHeadScreen
+"Screen"
+END
+
+GUI:OptionsHeadFrameRate
+"Frame rate"
+END
+
+GUI:OptionsHeadFrameRate_Short
+"FPS"
+END
+
+GUI:OptionsHeadNetwork
+"Network"
+END
+
+GUI:OptionsHeadShadows
+"Shadows"
+END
+
+GUI:OptionsHeadDetail
+"Detail"
+END
+
+GUI:OptionsHeadLight
+"Light"
+END
+
+GUI:OptionsHeadSky
+"Sky"
+END
+
+GUI:OptionsHeadGround
+"Ground"
+END
+
+GUI:OptionsHeadWater
+"Water"
+END
+
+GUI:OptionsHeadParticles
+"Particles"
+END
+
+GUI:OptionsHeadFire
+"Fire"
+END
+
+GUI:OptionsHeadDestruction
+"Destruction"
+END
+
+GUI:OptionsHeadVolume
+"Volume"
+END
+
+GUI:OptionsHeadOutput
+"Output"
+END
+
+GUI:OptionsHeadMix
+"Mix"
+END
+
+GUI:OptionsHeadCamera
+"Camera"
+END
+
+GUI:OptionsHeadOrders
+"Orders"
+END
+
+GUI:OptionsHeadBuilding
+"Building"
+END
+
+GUI:OptionsHeadDevices
+"Devices"
+END
+
+GUI:OptionsHeadBar
+"Bar"
+END
+
+GUI:OptionsHeadMarkers
+"Markers"
+END
+
+GUI:OptionsHeadGame
+"Game"
+END
+
+GUI:OptionsConnectionTest
+"Connection Test"
+END
+
+GUI:OptionsHDTextures
+"HD Textures"
+END
+
+GUI:OptionsTextureFiltering
+"Texture Filtering"
+END
+
+GUI:OptionsKeepDetail
+"Keep Detail"
+END
+
+GUI:OptionsAmbientOcclusion
+"Ambient Occlusion"
+END
+
+GUI:OptionsFireColors
+"Fire Colors"
+END
+
+GUI:OptionsReflections
+"Reflections"
+END
+
+GUI:OptionsExplosionDebris
+"Explosion Debris"
+END
+
+GUI:OptionsBouncingDebris
+"Bouncing Debris"
+END
+
+GUI:OptionsHeatHaze
+"Heat Haze"
+END
+
+GUI:OptionsToxinClouds
+"Toxin Clouds"
+END
+
+GUI:OptionsDynamicMusic
+"Music Follows the Fight"
+END
+
+GUI:OptionsTest
+"Test"
+END
+
+GUI:OptionsCancel
+"Cancel"
+END
+
+GUI:HotkeysPicked
+"Picked"
+END
+
+GUI:HotkeysAlsoOnKey
+"Also on this key"
+END
+
+OPTIONTIP:Resolution
+"How many pixels the game draws. Your monitor's own size is the sharpest; a smaller one looks softer."
+END
+
+OPTIONTIP:WindowMode
+"Borderless lets you alt-tab without the screen going black. Fullscreen can use a smaller resolution than the monitor's."
+END
+
+OPTIONTIP:Monitor
+"The monitor the game plays on. The resolution list follows it."
+END
+
+OPTIONTIP:Gamma
+"Lighter or darker picture. Raise it if night maps are too dark to read."
+END
+
+OPTIONTIP:FullscreenScaling
+"When your resolution is not your monitor's shape: stretch it over the screen, or keep its shape with black bars."
+END
+
+OPTIONTIP:FrameRateLimit
+"The most pictures a second the game draws; the game itself never slows. Pick 60 or 144 to keep a hot graphics card cooler and quieter."
+END
+
+OPTIONTIP:VSync
+"Stops the picture tearing across the screen in fast pans. It holds the frame rate to your monitor and adds a little input delay."
+END
+
+OPTIONTIP:SmoothMotion
+"Units move smoothly on a fast monitor instead of stepping 30 times a second. Leave it on unless motion looks smeared to you."
+END
+
+OPTIONTIP:LANIP
+"The network card used for LAN games. Change it only if LAN players cannot see you."
+END
+
+OPTIONTIP:FirewallPortOverride
+"A port your router forwards to this computer. Leave empty unless joining fails."
+END
+
+OPTIONTIP:OnlineIP
+"The address used for the old online service. Most players never need it."
+END
+
+OPTIONTIP:SendDelay
+"Slows sending a little for some strict firewalls. Leave it off unless games drop."
+END
+
+OPTIONTIP:HTTPProxy
+"A proxy server for the old online service."
+END
+
+OPTIONTIP:ConnectionTest
+"Checks your connection again after you change router or provider."
+END
+
+OPTIONTIP:CastShadows
+"Units, buildings and trees throw shadows on the ground and on each other."
+END
+
+OPTIONTIP:ShadowQuality
+"How sharp shadow edges are. Low draws them soft and blocky; Ray Traced keeps them crisp at any zoom."
+END
+
+OPTIONTIP:FlatShadows
+"A flat dark patch under units that have no real shadow."
+END
+
+OPTIONTIP:InfantryShadows
+"Soldiers cast real shadows instead of a round patch. Needs Cast Shadows."
+END
+
+OPTIONTIP:ProjectileShadows
+"Missiles and bombs in flight get a shadow on the ground."
+END
+
+OPTIONTIP:PropShadows
+"Fences, rubbish and shrubs cast shadows too."
+END
+
+OPTIONTIP:ParticleShadows
+"Big smoke and dust clouds lay a soft shadow on the ground."
+END
+
+OPTIONTIP:VolumetricSmoke
+"Smoke darkens the ground, units and smoke behind it by how thick it is."
+END
+
+OPTIONTIP:CloudShadows
+"Shadows of passing clouds drift over the ground."
+END
+
+OPTIONTIP:TextureResolution
+"How sharp textures are up close. Low blurs walls, vehicles and the ground."
+END
+
+OPTIONTIP:MSAA
+"Smooths the jagged steps along model edges. Past 4x the edges barely change."
+END
+
+OPTIONTIP:HDTextures
+"Every texture and ground tile at twice the detail."
+END
+
+OPTIONTIP:DetailedModels
+"The rebuilt, more detailed units and buildings. Other players see their own choice, so you play with anyone."
+END
+
+OPTIONTIP:TextureFiltering
+"Keeps distant ground sharp instead of blurred and shimmering. Anisotropic 16x is the sharpest."
+END
+
+OPTIONTIP:KeepDetail
+"When a big fight slows the game, effects are normally thinned to keep up. Tick it to keep every effect and let the frame rate drop instead."
+END
+
+OPTIONTIP:FullDetailAtDistance
+"Units and buildings far from the camera keep their full detail instead of a lighter model. Seen mostly when zoomed out."
+END
+
+OPTIONTIP:LightingStyle
+"Reforged gives each map a stronger sun, deeper shade and darker shadows at the same time of day. Classic is the flat 2003 light."
+END
+
+OPTIONTIP:Bloom
+"How brightly fire, blasts and lasers burn and spill light. Turn it down if explosions wash out the screen."
+END
+
+OPTIONTIP:MapLight
+"A low afternoon sun with longer shadows, warmer under Classic lighting, and haze lying over low ground."
+END
+
+OPTIONTIP:SunShafts
+"Sunlight falls in beams through dust between buildings and trees, strongest at dawn and dusk. High draws smoother beams than Low."
+END
+
+OPTIONTIP:AmbientOcclusion
+"Corners and the ground under tanks and buildings darken, so nothing seems to float."
+END
+
+OPTIONTIP:HemiAmbient
+"Models are lit from the sky above and the ground below, so a tank's top is lighter than its belly."
+END
+
+OPTIONTIP:InternalHdr
+"Fire, blasts and lasers keep their colour at full brightness instead of turning flat white."
+END
+
+OPTIONTIP:TeamGlow
+"Each side's colour patches on units and buildings glow softly in that colour."
+END
+
+OPTIONTIP:Atmosphere
+"The far ground fades into the sky's colour and a real sky shows past the map's edge. Fog of war stays dark."
+END
+
+OPTIONTIP:Weather
+"Rain, blowing sand or snow by the map, and wind bending trees and smoke. Only your screen: units see and hit the same."
+END
+
+OPTIONTIP:ShowProps
+"Trees and bushes on the map. Skirmish and network games always show them."
+END
+
+OPTIONTIP:GroundFoliage
+"Grass and small plants grow on grassy ground and sway in the wind. Looks only; units walk through."
+END
+
+OPTIONTIP:TerrainRelief
+"Stones and ridges on the ground catch the sun. Where two grounds meet, sand settles between the rocks."
+END
+
+OPTIONTIP:GroundLighting
+"A faint light and dark pattern on the ground hides its repeating tiles."
+END
+
+OPTIONTIP:TreeSway
+"Trees and shrubs lean in the wind."
+END
+
+OPTIONTIP:WaterStyle
+"Modern adds waves, shore detail and foam behind ships. Classic is the original flat water."
+END
+
+OPTIONTIP:SmoothWater
+"Water fades out at the shore instead of ending in a hard line."
+END
+
+OPTIONTIP:WaterFoam
+"Rivers and lakes carry foam and a foam band along the shore. Classic water only."
+END
+
+OPTIONTIP:WaterSplashes
+"Shells and falling bodies splash and send rings across water. Classic water only."
+END
+
+OPTIONTIP:WaterFftResolution
+"Fine ripples on Modern water waves. High draws the finest."
+END
+
+OPTIONTIP:WaterRefractionQuality
+"Full bends the view under the surface, Simple keeps it clear, Off makes the water opaque."
+END
+
+OPTIONTIP:MapAwareWaveHeading
+"Swells turn toward the shore and fade behind islands."
+END
+
+OPTIONTIP:UnderwaterClarity
+"Shallow reefs and sunken ruins show through the sea."
+END
+
+OPTIONTIP:Reflections
+"What the water reflects. Off keeps only the sky and sun glint; Hybrid shows the most."
+END
+
+OPTIONTIP:WaterReflectionDetail
+"How sharp the reflections are."
+END
+
+OPTIONTIP:ParticleCap
+"How many sparks, smoke puffs and flames can exist at once. Low thins out big explosions."
+END
+
+OPTIONTIP:Smoke
+"How long smoke hangs and how thick it looks. Very Thick hides more of the battlefield."
+END
+
+OPTIONTIP:DebrisTrails
+"Blasts throw fragments trailing smoke, and wrecks shed burning shrapnel."
+END
+
+OPTIONTIP:ParticleBounce
+"Sparks and debris land and bounce on the ground instead of sinking into it."
+END
+
+OPTIONTIP:Firelight
+"Fires and explosions throw flickering orange light on the ground, walls and units, most of all at night."
+END
+
+OPTIONTIP:HeatHaze
+"Air shimmers over fires, along lasers and microwave beams and behind missile exhaust."
+END
+
+OPTIONTIP:SmokeFireLighting
+"Smoke next to a fire picks up its orange light."
+END
+
+OPTIONTIP:CloudStyle
+"Volumetric makes toxin and radiation clouds roll and drift. The danger zone is the same either way."
+END
+
+OPTIONTIP:GroundMarks
+"Shells leave burns, fallen buildings leave stains and treads stay dark, fading over about four minutes."
+END
+
+OPTIONTIP:StructureCollapse
+"A destroyed building sinks into the ground instead of vanishing at once."
+END
+
+OPTIONTIP:Ragdoll
+"Fallen soldiers go limp and fall the way the hit pushed them. Looks only."
+END
+
+OPTIONTIP:ExtraAnimations
+"Buildings rise inside scaffolding while they are built."
+END
+
+OPTIONTIP:MasterVolume
+"The whole game louder or quieter. The other sliders keep their balance under it."
+END
+
+OPTIONTIP:MusicVolume
+"How loud the music is."
+END
+
+OPTIONTIP:SFXVolume
+"Gunfire, explosions and the rest of the battle. Ambience has its own slider."
+END
+
+OPTIONTIP:VoiceVolume
+"Unit replies, announcements and movie speech."
+END
+
+OPTIONTIP:AmbientVolume
+"Birds, wind, water and town noise. Lower it to keep the battle loud and the world quiet."
+END
+
+OPTIONTIP:AudioDevice
+"The speakers or headset the game plays through. Default follows Windows when you plug in a headset."
+END
+
+OPTIONTIP:SpeakerType
+"Headphones place sounds behind and beside you; pick it whenever you wear them."
+END
+
+OPTIONTIP:MuteInBackground
+"The game goes silent when you switch to another window."
+END
+
+OPTIONTIP:IncomeSound
+"The cash ding when a supply drop, an oil derrick or a hacker pays you."
+END
+
+OPTIONTIP:LegacySound
+"The original 2003 sound mix, without the newer distance, echo and battle mixing."
+END
+
+OPTIONTIP:DynamicMusic
+"In skirmish and online, the music turns harder when fighting starts near you and calms down after. Needs Legacy Sound off."
+END
+
+OPTIONTIP:ScrollSpeed
+"How fast the camera pans at the screen edge, with the arrow keys and on a right-drag."
+END
+
+OPTIONTIP:ZoomSpeed
+"How far one mouse-wheel notch zooms. 100 is the original game."
+END
+
+OPTIONTIP:ZoomToCursor
+"The wheel zooms toward the cursor instead of the screen centre."
+END
+
+OPTIONTIP:StartAtMaxZoom
+"A match opens with the camera zoomed all the way out."
+END
+
+OPTIONTIP:CameraShake
+"Nukes and big blasts nearby shake the camera. Turn it off if it bothers you."
+END
+
+OPTIONTIP:IdleWorkerCamera
+"The idle worker button also moves the camera to the worker it picks."
+END
+
+OPTIONTIP:EdgeScrollWindowed
+"The screen edge scrolls the camera in windowed mode too. Useful with a second monitor."
+END
+
+OPTIONTIP:IsometricCamera
+"A flat view from far away: units are the same size at the top and bottom of the screen."
+END
+
+OPTIONTIP:SnapCamera45
+"Camera turns stop at the eight 45 degree directions. Hold Shift to turn freely."
+END
+
+OPTIONTIP:DrawAnchor
+"Marks the spot where a right-drag scroll started."
+END
+
+OPTIONTIP:MoveAnchor
+"The scroll marker follows the cursor, so a long drag does not keep speeding up."
+END
+
+OPTIONTIP:Retaliation
+"Your units fire back at whatever attacks them. Turn it off to keep units from chasing off on their own."
+END
+
+OPTIONTIP:FormationDrag
+"With a move or attack-move order ready, drag a line and the units spread along it."
+END
+
+OPTIONTIP:AlternateMouse
+"Right-click gives orders and left-click only selects. Untick it to give orders with left-click."
+END
+
+OPTIONTIP:DoubleClickAttackMove
+"Double-click the ground and units move there, then guard the area."
+END
+
+OPTIONTIP:DragTolerance
+"How far the mouse may move before a click becomes a drag. Raise it if selection boxes open by accident."
+END
+
+OPTIONTIP:BuildWithoutWorker
+"With nothing selected, the bar shows your workers' buildings and the nearest idle worker goes to build."
+END
+
+OPTIONTIP:GridBuild
+"Buildings land on a grid, so two placed by eye leave no gap units cannot pass."
+END
+
+OPTIONTIP:SnapBuildNeighbour
+"A building placed just short of another snaps flush against it."
+END
+
+OPTIONTIP:NudgeBuild
+"A building placed on a blocked spot slides to the nearest free one instead of turning red."
+END
+
+OPTIONTIP:SnapBuild45
+"Turning a building while placing it stops at the eight 45 degree directions, for straight walls and defences."
+END
+
+OPTIONTIP:ChromaLighting
+"Razer keyboards and mice light up your command bar, power and money during a match."
+END
+
+OPTIONTIP:HudLayout
+"Reforged is the bottom bar with tabs, production list and power tray. Classic is the 2003 bar; Red Alert Style moves building into a sidebar and uses Red Alert 2's keys. Key Grid lays the commands out like the keyboard, each on its letter."
+END
+
+OPTIONTIP:MinimapSize
+"Draws the minimap larger, growing up from the bottom left corner over the battlefield."
+END
+
+OPTIONTIP:NetBox
+"A box in the top right with the match clock and frame rate. Off, the superweapon timers move into the corner."
+END
+
+OPTIONTIP:IncomeReadout
+"What you earned over the last half minute, beside your money on the command bar. Per Minute shows a slow supply line that per second rounds away."
+END
+
+OPTIONTIP:HudWidth
+"On a very wide screen, gathers the interface into the middle so the bar stays in front of you."
+END
+
+OPTIONTIP:MenuTransitionSpeed
+"How fast menus slide and fade. Raise it to get through menus faster."
+END
+
+OPTIONTIP:HealthBars
+"Smart shows a bar over anything hurt, the selection and what is under the cursor. Selection Only is the original game."
+END
+
+OPTIONTIP:PlayerColors
+"You, Allies, Enemies paints you blue, friends green and foes red. Only your screen changes."
+END
+
+OPTIONTIP:SelectionOutlines
+"A ring in the owner's colour under each selected unit and a line round a selected building."
+END
+
+OPTIONTIP:OrderLines
+"A line from each selected unit to where it is going, through every queued waypoint."
+END
+
+OPTIONTIP:HitFlash
+"A unit or building that is hit blinks red, so you see what is under fire."
+END
+
+OPTIONTIP:DamageNumbers
+"The damage of each hit rises over the target in red."
+END
+
+OPTIONTIP:BehindBuilding
+"A unit hidden behind a building shows through it as a coloured outline."
+END
+
+OPTIONTIP:HealthBarColors
+"Bars go green to red by health, or take each owner's colour."
+END
+
+OPTIONTIP:AircraftAltitudeLine
+"A thin line from each flying aircraft to the ground marks where it really is and how high it flies."
+END
+
+OPTIONTIP:EmptyBuildingPips
+"Empty garrison slots show over buildings nobody is inside."
+END
+
+OPTIONTIP:Language
+"The language of menus, orders and subtitles. Voices stay as installed."
+END
+
+OPTIONTIP:GameSpeedMissions
+"How fast campaign and challenge missions play. 1.0x is the original game; skirmish picks its speed in the lobby."
+END
+
+OPTIONTIP:SaveCamera
+"Your camera moves are saved into your single player and skirmish replays."
+END
+
+OPTIONTIP:UseCamera
+"A replay follows the camera its player recorded instead of a free camera."
+END
+
+OPTIONTIP:Look
+"Classic is the game as it looked in 2003. Reforged adds sharper art, sun shadows and the new light and effects, and turns on the boxes below."
+END
+
+OPTIONTIP:Quality
+"Left runs fastest, right looks best; the four presets are points along it. Drag it first, then change single boxes if you want."
+END
+
+// Menu redesign package 10, game lists: Custom games and the LAN lobby, their rows, the picked game, the
+// Host Game, Join Game and Direct Connect boxes.
+GUI:LANLobby
+"LAN Lobby"
+END
+
+GUI:LocalNetwork
+"Local network"
+END
+
+GUI:LobbyPlayerName
+"Player name"
+END
+
+GUI:LobbyModeClassic
+"Classic"
+END
+
+GUI:LobbyGeneratedIsland
+"Generated island"
+END
+
+GUI:LobbyGeneratedBasin
+"Generated basin"
+END
+
+GUI:LobbyOtherBuild
+"Other build"
+END
+
+GUI:LobbyPassword
+"Password"
+END
+
+GUI:LobbyEmptyOnline
+"No open games on %ls. Host one."
+END
+
+GUI:LobbyEmptyLan
+"No games on this network yet. Create one."
+END
+
+GUI:LobbyHintJoin
+"Enter joins the picked game"
+END
+
+GUI:LobbyHintHost
+"Nothing to join yet"
+END
+
+GUI:LobbyPickedGame
+"Picked game"
+END
+
+GUI:LobbyHostOf
+"Host %ls"
+END
+
+GUI:LobbyOpenSeats
+"%d open seats"
+END
+
+GUI:LobbyWinsLosses
+"Wins-losses"
+END
+
+GUI:LobbyJoinGame
+"Join game"
+END
+
+GUI:LobbyFieldName
+"Game name"
+END
+
+GUI:HostQuestion
+"A %ls room on %ls"
+END
+
+GUI:PasswordHint
+"Empty is an open game"
+END
+
+GUI:LimitArmiesLine
+"USA, China and GLA only, no generals' armies"
+END
+
+GUI:JoinPasswordLine
+"This game asks for its password"
+END
+
+GUI:DirectConnectQuestion
+"Play with a friend by address"
+END
+
+GUI:YourName
+"Your name"
+END
+
+GUI:YourAddress
+"Your address"
+END
+
+GUI:TheirAddress
+"Their address"
+END
+
+GUI:AddressHint
+"Give this to your friend"
+END
+
+GUI:DirectConnectNoAddress
+"Type their address first"
+END
+
+// Menu redesign package 12, single player: Generals' Challenge, the replay list, Load Game, the Save
+// Replay and Save / Load boxes. Army words are drawn in capitals on the cards and the ladder.
+GUI:SPChallengeTitle
+"Generals' Challenge"
+END
+
+GUI:SPChooseGeneral
+"Choose your general"
+END
+
+GUI:SPSideUSA
+"USA"
+END
+
+GUI:SPSideChina
+"China"
+END
+
+GUI:SPSideGLA
+"GLA"
+END
+
+GUI:SPTactics
+"Tactics"
+END
+
+GUI:SPStationed
+"Stationed"
+END
+
+GUI:SPTheChallenge
+"The challenge"
+END
+
+GUI:SPBattles
+"%d battles, %s last"
+END
+
+GUI:SPLocationUnknown
+"Location unknown"
+END
+
+GUI:SPYourGeneral
+"Your general"
+END
+
+GUI:SPThisGeneral
+"This general"
+END
+
+GUI:SPBattleInOrder
+"Battle, in order"
+END
+
+GUI:SPDifficulty
+"Difficulty"
+END
+
+GUI:SPPickedOnMenu
+"picked on the main menu"
+END
+
+GUI:SPPickedOnMenu_Short
+"main menu"
+END
+
+GUI:SPFinalBattle
+"Final battle"
+END
+
+GUI:SPFinalBattle_Short
+"Final"
+END
+
+GUI:SPArmyAirForce
+"Air Force"
+END
+
+GUI:SPArmyAirForce_Short
+"Air"
+END
+
+GUI:SPArmyToxin
+"Toxin"
+END
+
+GUI:SPArmyNuke
+"Nuke"
+END
+
+GUI:SPArmySuperweapon
+"Superweapon"
+END
+
+GUI:SPArmyTank
+"Tank"
+END
+
+GUI:SPArmyLaser
+"Laser"
+END
+
+GUI:SPArmyStealth
+"Stealth"
+END
+
+GUI:SPArmyInfantry
+"Infantry"
+END
+
+GUI:SPArmyDemolition
+"Demolition"
+END
+
+GUI:SPReplays
+"Replays"
+END
+
+GUI:SPReplayCount
+"%d replays"
+END
+
+GUI:SPName
+"Name"
+END
+
+GUI:SPRecorded
+"Recorded"
+END
+
+GUI:SPMap
+"Map"
+END
+
+GUI:SPPlayers
+"Players"
+END
+
+GUI:SPLength
+"Length"
+END
+
+GUI:SPVersion
+"Version"
+END
+
+GUI:SPOlder
+"Older"
+END
+
+GUI:SPOlderLine
+"Older: recorded by another version, it may not play back right"
+END
+
+GUI:SPSpeed
+"Speed"
+END
+
+GUI:SPGame
+"Game"
+END
+
+GUI:SPEnded
+"Ended"
+END
+
+GUI:SPThisBuild
+", this build"
+END
+
+GUI:SPOlderBuild
+", older"
+END
+
+GUI:SPMultiplayer
+"Multiplayer"
+END
+
+GUI:SPSinglePlayer
+"Single player"
+END
+
+GUI:SPPlayedOut
+"Played out"
+END
+
+GUI:SPQuitEarly
+"Left early"
+END
+
+GUI:SPOutOfSync
+"Out of sync"
+END
+
+GUI:SPLeft
+"Left"
+END
+
+GUI:SPTeam
+"Team %d"
+END
+
+GUI:SPCopyToDesktop
+"Copy to desktop"
+END
+
+GUI:SPCopyToDesktop_Short
+"Copy"
+END
+
+GUI:SPDelete
+"Delete"
+END
+
+GUI:SPWatchReplay
+"Watch replay"
+END
+
+GUI:SPWatchReplay_Short
+"Watch"
+END
+
+GUI:SPSaveCount
+"%d saved games"
+END
+
+GUI:SPCampaign
+"Campaign"
+END
+
+GUI:SPMission
+"Mission"
+END
+
+GUI:SPKind
+"Kind"
+END
+
+GUI:SPSaved
+"Saved"
+END
+
+GUI:SPKindSaved
+"Saved"
+END
+
+GUI:SPKindMissionStart
+"Mission start"
+END
+
+GUI:SPLegendMissionStart
+"Mission start: the save the game makes as a mission opens"
+END
+
+GUI:SPLegendOlder
+"Older: written by a build this one cannot read, it won't load"
+END
+
+GUI:SPDone
+"Done"
+END
+
+GUI:SPThisSave
+"This save"
+END
+
+GUI:SPAhead
+"Ahead"
+END
+
+GUI:SPMissionOf
+"Mission %d of %d"
+END
+
+GUI:SPSavedByYou
+"Saved by you"
+END
+
+GUI:SPLoads
+"Loads"
+END
+
+GUI:SPLoadsYes
+"Yes, this build"
+END
+
+GUI:SPLoadsNo
+"No, older build"
+END
+
+GUI:SPPlayedFor
+"Played for"
+END
+
+GUI:SPFile
+"File"
+END
+
+GUI:SPCampaignZH
+"Zero Hour %s"
+END
+
+GUI:SPCampaignGenerals
+"Generals %s"
+END
+
+GUI:SPCampaignChallenge
+"Challenge: %s"
+END
+
+GUI:SPSkirmish
+"Skirmish"
+END
+
+GUI:SPWontLoad
+"Written by an older build. This one cannot read it."
+END
+
+GUI:SPNoPreview
+"No preview"
+END
+
+GUI:SPNewSave
+"New save"
+END
+
+GUI:SPSaveLoad
+"Save / Load"
+END
+
+GUI:SPHintEscEnterSaves
+"Esc cancels, Enter saves"
+END
+
+GUI:ReplayBadName
+"That name can't be a file name. Remove / \\ : * ? \" < > |"
+END
+
+// Menu redesign package 11, online self: the ladder's side column, the short column heads, the player
+// card's foot hint and its short heads
+
+GUI:OnlineLadderNextRank
+"NEXT RANK"
+END
+
+GUI:OnlineLadderNextRank_Short
+"NEXT"
+END
+
+GUI:OnlineLadderNextAt
+"%ls at %ls"
+END
+
+GUI:OnlineLadderToGo
+"%ls to go"
+END
+
+GUI:OnlineLadderPlacement
+"PLACEMENT"
+END
+
+GUI:OnlineLadderGamesToGo
+"%d games to go"
+END
+
+GUI:OnlineLadderWins_Short
+"W"
+END
+
+GUI:OnlineLadderLosses_Short
+"L"
+END
+
+GUI:OnlineLadderWinPct_Short
+"%%"
+END
+
+GUI:OnlineCardByAI_Short
+"By AI army"
+END
+
+GUI:OnlineCardColAI_Short
+"AI ELO"
+END
+
+GUI:OnlineCardEsc
+"Esc closes"
+END
+
+// Menu redesign package F4, friends on screen: the friends box's rows, its name field's lines, the
+// invite on a friend's menu, the toast and its keys, what the service refuses
+
+GUI:FriendsOnline
+"%d online"
+END
+
+GUI:FriendRequest
+"REQUEST"
+END
+
+GUI:FriendRequestSent
+"Sent"
+END
+
+GUI:InARoom
+"In a room · %s"
+END
+
+GUI:InAMatch
+"In a match"
+END
+
+GUI:InTheLobby
+"In the lobby"
+END
+
+GUI:FriendInvite
+"Invite"
+END
+
+GUI:FriendRequestSentTo
+"Friend request sent to %s."
+END
+
+GUI:FriendInviteSentTo
+"Invite sent to %s."
+END
+
+GUI:FriendInvites
+"%s invites you"
+END
+
+GUI:FriendJoin
+"Join"
+END
+
+GUI:FriendDecline
+"Decline"
+END
+
+GUI:FriendInviteTitle
+"Invite"
+END
+
+GUI:FriendLeaveRoom
+"Leave this room to join?"
+END
+
+GUI:FriendError
+"That did not go through."
+END
+
+GUI:FriendError_not_found
+"No player by that name."
+END
+
+GUI:FriendError_already
+"Already on your list."
+END
+
+GUI:FriendError_full
+"Your friends list is full."
+END
+
+GUI:FriendError_rate
+"Too many at once. Try again in a minute."
+END
+
+GUI:FriendError_offline
+"That player is offline."
+END
+
+GUI:FriendError_inmatch
+"That player is in a match."
+END
+
+GUI:FriendError_nogame
+"That room is gone."
+END
+
+GUI:FriendError_unavailable
+"Friends are not available right now."
+END
+
+GUI:FriendErrorRoomFull
+"That room is full."
+END
+
+GUI:FriendErrorBuild
+"That room plays another version of the game."
+END
+
+// Menu redesign package 7, the pickers: the map grid's chips, the picked map's facts and medals, the
+// tenants that lead to the other tabs, the Random tab's words, the army screen's rows, THE DRAW and
+// the general's page, the foot's hints.  %d is a count; %s a map's or a side's name, or a folder.
+GUI:MapPlayersCount
+"%d players"
+END
+
+GUI:MapPlayersChip
+"%d PLAYERS"
+END
+
+GUI:MapSupplies
+"%d supplies"
+END
+
+GUI:MapTech
+"%d tech"
+END
+
+GUI:MapMedalEasy
+"EASY"
+END
+
+GUI:MapMedalMedium
+"MEDIUM"
+END
+
+GUI:MapMedalHard
+"HARD"
+END
+
+// Hard in every other seat: %d is that many opponents
+GUI:MapMedalHardMax
+"HARD x%d"
+END
+
+GUI:MapNotWon
+"NOT WON YET"
+END
+
+GUI:MapNextEasy
+"Next: Easy"
+END
+
+GUI:MapNextMedium
+"Next: Medium"
+END
+
+GUI:MapNextHard
+"Next: Hard"
+END
+
+GUI:MapNextHardMax
+"Next: Hard x%d"
+END
+
+GUI:MapNextAll
+"Every medal won"
+END
+
+GUI:MapMedalLegend
+"Medal: your best win, against one Easy, Medium or Hard opponent, or Hard in every seat (x7)"
+END
+
+GUI:MapMedalLegend_Short
+"Medal: best win, Easy, Medium, Hard, or Hard in every seat (x7)"
+END
+
+GUI:MapHintAccept
+"Double-click a map to accept it"
+END
+
+GUI:MapHintAccept_Short
+"Double-click to accept"
+END
+
+GUI:MapHintAcceptType
+"Double-click a map type to accept it"
+END
+
+GUI:MapHintAcceptType_Short
+"Double-click to accept"
+END
+
+GUI:MapStyleTag
+"STYLE"
+END
+
+GUI:RandomMapName
+"Random map"
+END
+
+GUI:RandomMapStyleOf
+"Style of %s"
+END
+
+GUI:RandomMapSpots
+"%d start spots"
+END
+
+GUI:RandomMapSpotsLine
+"Spots are placed when the map is built, a new one at every Accept."
+END
+
+GUI:RandomTabStatsOff
+"off while stats record"
+END
+
+GUI:MapTenantRandom
+"RANDOM MAP"
+END
+
+GUI:MapTenantRandomLine
+"A new map for this room"
+END
+
+GUI:MapTenantCount
+"%d maps"
+END
+
+GUI:MapTenantCountOne
+"%d map"
+END
+
+GUI:MapNoneOwn
+"NO MAPS OF YOUR OWN"
+END
+
+GUI:MapAddOwn
+"ADD YOUR OWN"
+END
+
+GUI:MapFolderLine
+"Maps you add go in %s"
+END
+
+GUI:FactionPickInDraw
+"%d of %d in the draw"
+END
+
+GUI:FactionPickTheDraw
+"THE DRAW"
+END
+
+GUI:FactionPickOfArmies
+"of %d armies"
+END
+
+GUI:FactionPickInTheDraw
+"IN THE DRAW"
+END
+
+GUI:FactionPickCustomLine
+"Random plays one of the ticked armies."
+END
+
+GUI:FactionPickAllLine
+"Turkiye is never drawn; tick it under Custom Selection to add it."
+END
+
+GUI:FactionPickTurkiyeLeft
+"A plain Random never draws Turkiye. Tick it to add it."
+END
+
+GUI:FactionPickExperimental
+"EXPERIMENTAL"
+END
+
+GUI:FactionPickObserverHead
+"Not in the draw"
+END
+
+GUI:FactionPickObserverLine
+"Watch the match without playing."
+END
+
+GUI:FactionPickObserverMore
+"An observer sees the whole map and every player's army."
+END
+
+GUI:FactionPickFeatures
+"FEATURES"
+END
+
+GUI:FactionPickOthers
+"THE OTHER %s ARMIES"
+END
+
+GUI:FactionPickHintPlay
+"Double-click an army to play it · Enter confirms · Esc goes back"
+END
+
+GUI:FactionPickHintPlay_Short
+"Double-click to play it · Esc goes back"
+END
+
+GUI:FactionPickHintTick
+"Click an army to tick it · Enter confirms · Esc goes back"
+END
+
+GUI:FactionPickHintTick_Short
+"Click to tick · Esc goes back"
+END
+
+// Team vs AI on the hub's Play vs AI card: the Team fact, the search, the party and its LEAVE, the mode's word on
+// a party invite's toast
+
+GUI:OnlineHubTeamLabel
+"Team"
+END
+
+GUI:OnlineHubFindTeam
+"Find team"
+END
+
+GUI:OnlineHubCancelSearch
+"Cancel"
+END
+
+GUI:OnlineHubFindingTeam
+"Finding a team · %s · %d:%02d"
+END
+
+GUI:OnlineHubParty
+"Party"
+END
+
+GUI:OnlineHubLeaveParty
+"Leave"
+END
+
+GUI:GameModeTeamAI
+"TEAM VS AI"
+END
+
+GUI:OnlineAIAsking
+"Starting the match..."
+END
+
+GUI:OnlineAIStillWaiting
+"The server has not answered yet. Still waiting."
+END
+
+GUI:OnlineInviteToParty
+"Invite to party"
+END
+
+GUI:OnlineInParty
+"You are in a party. Quick Match is solo."
+END
+
+OPTIONTIP:UseHardwareRayTracing
+"Uses Vulkan ray tracing for supported water reflections and sun shadows. The device is checked when selected; press Accept to apply."
+END
+
+OPTIONTIP:WaterShoreWaveTurning
+"Turns Modern water waves toward nearby shores and channels. Press Accept to apply."
+END
+
+OPTIONTIP:WaterWaveFiltering
+"Filters Modern water waves to reduce distant shimmer. Press Accept to apply."
+END
+
+OPTIONTIP:HotkeyScheme
+"Choose Classic, Red Alert or Key Grid keys independently of the interface layout. Each scheme keeps its own changes on the Hotkeys page."
+END
+
+OPTIONTIP:AssetPreloading
+"Loads game assets before play to reduce pauses during a match. Applies when the next map loads."
+END
+
+GUI:OptionsReflections4
+"Path Traced (Experimental)"
+END
+
+GUI:OptionsReasonUnderwaterClarity
+"Enable Underwater Clarity"
 END

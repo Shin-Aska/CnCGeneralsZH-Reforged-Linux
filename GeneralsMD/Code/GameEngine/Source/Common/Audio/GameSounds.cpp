@@ -235,9 +235,8 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 				return false;
 			}
 			
-			Int localPlayerNdx = TheObserverCamera.getShroudPlayerIndex();
-			if( (event->getAudioEventInfo()->m_type & ST_SHROUDED) && 
-					 ThePartitionManager->getShroudStatusForPlayer(localPlayerNdx, pos) != CELLSHROUD_CLEAR ) 
+			if( (event->getAudioEventInfo()->m_type & ST_SHROUDED) &&
+					 ThePartitionManager->getShroudStatusForPlayer(TheObserverCamera.getShroudPlayerIndex(), pos) != CELLSHROUD_CLEAR )
 			{
 #ifdef INTENSIVE_AUDIO_DEBUG
 				DEBUG_LOG(("- culled due to shroud.\n"));

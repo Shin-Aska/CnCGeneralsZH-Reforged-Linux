@@ -82,7 +82,7 @@ protected:
 	virtual void drawAttackHints( View *view );		///< draw attack hint visual feedback
 	virtual void drawPlaceAngle( View *view ); 		///< draw place building angle if needed
 	virtual void drawBuildGrid( Bool shadeByShroud );						///< the pathfinder's build grid under a pending structure
-	virtual void drawLanePlotGrids( Bool shadeByShroud );				///< the slot grid of every Lane War build plot
+	virtual void drawLanePlotGrids( Bool shadeByShroud );				///< the slot grid of every Direct Strike build plot
 	virtual void drawAttackCircleFill( Bool shadeByShroud );		///< the wash on the ground inside an attack circle
 	virtual void drawOrderRings( Bool shadeByShroud );	///< the dot on each unit's destination and the click markers, in the terrain pass
 	void takeOrderRings( void );									///< their ground and fade, read at the sync point (recordDraw)
@@ -99,9 +99,11 @@ protected:
 		Real ground[ ORDER_MARKER_GRID * ORDER_MARKER_GRID ];	///< [y][x], at.X - reach to at.X + reach
 		UnsignedInt rgb;						///< InGameUI::orderKindColor
 		UnsignedInt bornMs;
+		Real endRadius;							///< world units it closes to: outside an attacked unit's bounding circle, else the point's ring
 	};
 	std::vector< OrderMarker > m_orderMarkers;
-	Real m_orderMarkScale = 1.0f;									///< the camera's zoom at the sync point, so a marker keeps its size on the screen
+	Real m_orderMarkScale = 1.0f;									///< the marks' sizes: Classic's bounded zoom at the sync point, the Reforged look's GROUND_MARKS_ZOOM
+	Real m_orderMarkZoom = 1.0f;									///< the bounded zoom at the sync point, for the depth pull on both looks
 	std::vector< UnsignedInt > m_orderRingColors;	///< one a ring, the order's rgb; the fade is the draw's own clock
 	std::vector< UnsignedInt > m_orderRingBornMs;	///< one a ring, when it was placed
 	virtual void drawFormationLine( void );				///< the line an armed left drag is spreading the selection along

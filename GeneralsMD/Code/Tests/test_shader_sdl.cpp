@@ -1973,7 +1973,8 @@ TEST(water_protected_sampling_source_hashes)
     CHECK(hash==expected);
 }
 
-// High-quality clean sampling snapshot (48 sources), including material wind resistance.
+// The 48 high-quality Clean FFT sources include the contact gradient and foam
+// determinant evaluated on the wind-scaled, bounded wave surface.
 TEST(water_clean_high_sampling_source_hash)
 {
     if(!WaterCleanSpectrum::Enabled() || WaterCleanProfile::Key(WaterCleanProfile::Environment()) ||
@@ -1988,7 +1989,9 @@ TEST(water_clean_high_sampling_source_hash)
         for(unsigned resolution:{128u,256u})
             add(WaterFftSampling::PixelSource(lift,shoulder,array,WaterFftSpectrum::ForResolution(resolution),true,false,main));
     }
-    CHECK(hash==0x21c5de2ec650d531ull);
+    const uint64_t expected = 0x628e0502c4e4dfd9ull;
+    if (hash != expected) printf("Clean FFT sampling source hash: 0x%016llx\n", (unsigned long long)hash);
+    CHECK(hash == expected);
 }
 
 static void checkCleanSpecialized(const char *view);
@@ -2436,9 +2439,9 @@ TEST(fft_local_water_preserves_original_swell_medium_and_compiles_numerical_fixt
 
 TEST(direct3d11_modern_water_source_matches_the_material_controls_baseline)
 {
-	// These FNV-1a hashes include the shared smoke sampler from upstream 4248fbb7b.
-	// Zero surface constants retain the original water material on both platforms.
-	const uint64_t expected[] = {1229619490326247017ull, 3701097028309439229ull};
+	// The fork's water material receives mapped sun and smoke shadows. These
+	// snapshots include the area-weighted narrow filter and its zero-radius point sample.
+	const uint64_t expected[] = {14499037885240111532ull, 12338235662731885422ull};
 	unsigned index = 0;
 	for (auto program : {ENGINE_SHADER_WATER_TRAPEZOID, ENGINE_SHADER_WATER_RIVER}) {
 		PixelPipelineDescription pipeline = {}; std::string source;

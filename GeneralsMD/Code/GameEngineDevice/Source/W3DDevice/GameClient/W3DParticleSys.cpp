@@ -434,6 +434,13 @@ static const HeatLook HEAT_LOOKS[ 2 ] =
 	{ HEAT_EXHAUST_MIN_RADIUS, HEAT_EXHAUST_MAX_RADIUS, 0.0f, 1.0f, HEAT_EXHAUST_AMPLITUDE, HEAT_EXHAUST_MAX_SHIFT, HEAT_EXHAUST_FULL, HEAT_EXHAUST_GROWN, HEAT_EXHAUST_CLEARANCE }
 };
 
+// A heat source that draws nothing (HeatHaze on a blended template: a gun's barrels after a long
+// burst). It bends a sleeve round the barrels wider than a missile trail's 3 to 7, rising a little,
+// and over twice as hard as a fire: at a fire's strength the Comanche's burst only softened the
+// ground under its nose in a still (2026-11-27).
+static const HeatLook HEAT_BARREL_LOOK =
+	{ 12.0f, 18.0f, 0.5f, 1.4f, 0.5f, 0.013f, 6.0f, 0.0f, 12.0f };
+
 // A glowing laser's air (W3DLaserDraw::gatherHeat). No depth to hide behind, so the beam is kept
 // still by a band along it instead; HEAT_HAZE_CLEARANCE still keeps the unit it hits.
 static const Real HEAT_BEAM_RADIUS_SCALE = 0.5f;	///< a splat's radius over the halo's whole width: 5 to 11 for EA's lasers
@@ -467,9 +474,11 @@ static void gatherHeatHaze( CameraClass &camera, const std::vector<ParticleSyste
 	for (Int kind = 0; kind < 2; ++kind)
 	for (size_t i = 0; i < ( kind ? exhausts : fires ).size() && count < (Int)DIRECT3D11_HEAT_SPLAT_LIMIT; ++i)
 	{
-		const HeatLook &look = HEAT_LOOKS[ kind ];
+		ParticleSystem *sys = ( kind ? exhausts : fires )[ i ];
+		const HeatLook &look = ( kind && sys->getTemplate()->isHeatHaze() && sys->getShaderType() != ParticleSystemInfo::ADDITIVE )
+			? HEAT_BARREL_LOOK : HEAT_LOOKS[ kind ];
 		FireLights::Flames flames;
-		sumFlames( ( kind ? exhausts : fires )[ i ], flames );
+		sumFlames( sys, flames );
 		if (flames.w <= 0.0f)
 			continue;
 		Real strength = flames.w * ( kind ? exhaustFades : fireFades )[ i ] / look.full;
@@ -478,7 +487,9 @@ static void gatherHeatHaze( CameraClass &camera, const std::vector<ParticleSyste
 		const Vector3 centre( flames.x / flames.w, flames.y / flames.w, flames.z / flames.w );
 		const Real spread = flames.sq / flames.w - centre.Length2();
 		Real radius = spread > 0.0f ? WWMath::Sqrt( spread ) : 0.0f;
-		if (look.grown > 0.0f && radius < look.grown)
+		// a HeatHaze source riding a drawable (a hot barrel) sits still and small: it is not a trail
+		// that has to grow away from its launcher first
+		if (look.grown > 0.0f && radius < look.grown && !( sys->getTemplate()->isHeatHaze() && !sys->hasRiddenObject() ))
 			strength *= radius / look.grown;
 		radius = radius < look.minRadius ? look.minRadius : radius > look.maxRadius ? look.maxRadius : radius;
 
@@ -825,10 +836,13 @@ static RGBColor managerSmokeTint( void )
 	if (tint.red == 1.0f && tint.green == 1.0f && tint.blue == 1.0f
 		&& !TheGlobalData->m_classicGraphics && DayNight_mapNightCondition())
 	{
-		// ponytail: NIGHT_SMOKE in DayNightCycle.cpp, copied; move it to DayNightCycle.h if it changes
-		tint.red = 0.42f;
-		tint.green = 0.48f;
-		tint.blue = 0.66f;
+		// ponytail: NIGHT_SMOKE in DayNightCycle.cpp, copied; move it to DayNightCycle.h if it changes.
+		// The Reforged moon (reforgeMoonlight) lights the ground as the cycle's night does, so the smoke
+		// takes the cycle's tint; the map's own darker night keeps the darker one.
+		const Bool moonlit = TheGlobalData->m_lightingStyle == LIGHTING_STYLE_REFORGED;
+		tint.red = moonlit ? 0.58f : 0.42f;
+		tint.green = moonlit ? 0.66f : 0.48f;
+		tint.blue = moonlit ? 0.88f : 0.66f;
 	}
 	return tint;
 }
@@ -2754,6 +2768,27 @@ void W3DParticleSystemManager::takeReadsForRender( void )
 		// Water can change a fade even when the systems and their particle counts are unchanged.
 		s_fireLightsValid = FALSE;
 	}
+	// LOGIC-THREAD.md 7.4: an update still to run this frame runs inside the window.  One walk takes what
+	// it will read of the objects and drawables (ParticleSystem::takeAttachForUpdate) and finds the
+	// fields; the frame view waits for the render's refresh after that update.
+	if (m_lastLogicFrameUpdate != TheGameLogic->getFrame())
+	{
+		m_fieldSystems.clear();
+		for (ParticleSystemListIt it = m_allParticleSystemList.begin(); it != m_allParticleSystemList.end(); ++it)
+		{
+			ParticleSystem *sys = *it;
+			if (sys == NULL)
+				continue;
+			if (sys->getAttachedDrawable() != INVALID_DRAWABLE_ID || sys->getAttachedObject() != INVALID_ID)
+				sys->takeAttachForUpdate( m_localPlayerIndex );
+			if (!sys->isUsingDrawables() && isGroundField( sys ))
+				m_fieldSystems.push_back( sys );
+		}
+		m_frameViewValid = FALSE;
+		// on the systems as the last update left them, so a field lags its particles by one update
+		updateGroundFields( m_fieldSystems );
+		return;
+	}
 	refreshFrameView();
 	updateGroundFields( m_fieldSystems );
 }
@@ -2808,12 +2843,20 @@ void W3DParticleSystemManager::refreshFrameView( void )
 		view.fade = fade;
 #if ZH_MODERN_WATER
 		view.owner = INVALID_ID;
-		if (sys->getAttachedDrawable() != INVALID_DRAWABLE_ID) {
-			const Drawable *drawable = TheGameClient->findDrawableByID(sys->getAttachedDrawable());
-			const Object *object = drawable ? drawable->getObject() : NULL;
-			if (object) view.owner = object->getID();
-		} else view.owner = sys->getAttachedObject();
+		// the drawable's object as the sync point read it: inside the window the tick may be deleting it
+		if (sys->getAttachedDrawable() != INVALID_DRAWABLE_ID)
+			view.owner = sys->getAttachedDrawableObjectForDraw();
+		else view.owner = sys->getAttachedObject();
 #endif
+		// a heat source that draws nothing (HeatHaze on a blended template, a hot gun barrel) is heat
+		// only: its near-transparent cards stacked into a grey smudge and cast into the smoke map when
+		// drawn, so it never joins the view and only the haze reads it
+		if (sys->getTemplate()->isHeatHaze() && sys->getShaderType() != ParticleSystemInfo::ADDITIVE)
+		{
+			m_frameExhausts.push_back( sys );
+			m_frameExhaustFades.push_back( fade );
+			continue;
+		}
 		m_frameView.push_back( view );
 		if (sys->getTemplate()->isFireLook()
 				&& (sys->getShaderType() == ParticleSystemInfo::ADDITIVE || sys->getTemplate()->isEmissive()))
@@ -2826,8 +2869,9 @@ void W3DParticleSystemManager::refreshFrameView( void )
 		// flame (MissileExhaust, the Stinger's, the Raptor's); the smoke trails (Scud, Tomahawk, TOW)
 		// blend, and laser flares are placed rather than attached to an object. hasRiddenObject stays
 		// set once the missile has hit, so the trail's haze fades with it instead of going in a frame.
-		else if (sys->getPriority() == WEAPON_TRAIL && sys->getShaderType() == ParticleSystemInfo::ADDITIVE
-				&& sys->hasRiddenObject())
+		// A template marked HeatHaze (an afterburner, a hot gun barrel) joins them whatever it is.
+		else if ((sys->getPriority() == WEAPON_TRAIL && sys->getShaderType() == ParticleSystemInfo::ADDITIVE
+				&& sys->hasRiddenObject()) || sys->getTemplate()->isHeatHaze())
 		{
 			m_frameExhausts.push_back( sys );
 			m_frameExhaustFades.push_back( fade );

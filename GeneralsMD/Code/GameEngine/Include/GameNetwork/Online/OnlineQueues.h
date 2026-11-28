@@ -503,7 +503,7 @@ enum OnlineAIMatchState
 	ONLINE_AI_READY,
 	ONLINE_AI_REFUSED,
 };
-enum { ONLINE_AI_TICK_SECONDS = 30 };
+enum { ONLINE_AI_TICK_SECONDS = 30, ONLINE_TEAM_SEATS = 4 };	///< ONLINE_TEAM_SEATS: the humans of a 4v4
 struct OnlineAIMatch
 {
 	AsciiString match;
@@ -512,9 +512,46 @@ struct OnlineAIMatch
 	Int seed;
 	Int speed;						///< the speed ai.ready echoed, 100 from an older server
 	AsciiString reason;		///< REFUSED only
+	/// Team vs AI: humans > 1, every human seat's nick, relay address and army (a player template name or
+	/// Random) in the server's order, all on one team, and bots seats after them on the other at aiRating
+	Int humans, bots;
+	AsciiString nick[ ONLINE_TEAM_SEATS ];
+	UnsignedInt vip[ ONLINE_TEAM_SEATS ];
+	AsciiString army[ ONLINE_TEAM_SEATS ];
 };
 void OnlineRequestAIMatch( const AsciiString &army, Int speed = 100 );
+/* READY or REFUSED is handed out once.  A Team vs AI match's READY comes to every member of the party, the
+	 one who pressed Play and the others alike, so the hub reads it whether it asked or not. */
 OnlineAIMatchState OnlineGetAIMatch( OnlineAIMatch &out );
+Bool OnlineIsTeamAIMatchReady( void );		///< a team match's ai.ready waits: the hub of a member who did not press Play takes it too
+/* Team vs AI (TEAM-VS-AI.md).  A party is made by OnlineInviteFriend from outside a room (an invite of mode
+	 teamai and game 0, answered by OnlineAnswerInvite as any), and lasts while two members are signed in.
+	 OnlineGetParty gives its members, the leader first (empty out of one), and a serial as OnlineGetFriends'.
+	 While in one, Play vs AI (OnlineRequestAIMatch) starts the party against as many bots: the server asks
+	 every other member's hub first, which OnlineTakeTeamAsk reads once and OnlineAnswerTeamAsk answers with
+	 the army that seat plays.  OnlineStartTeamAIMatch builds and launches the network match of a READY with
+	 humans > 1; FALSE, with nothing started, when the map is not in this game. */
+struct OnlinePartyMember
+{
+	Int id;
+	AsciiString nick;
+};
+Bool OnlineTeamAIAvailable( void );
+/* The match is a team's from a team ai.ready, until OnlineEndTeamAIMatch: the score screen sends no report for
+	 a match with computer seats (EA's rule), so GameClient's updateOnline sends a leaver's itself. */
+Bool OnlineIsTeamAIMatch( void );
+void OnlineEndTeamAIMatch( void );
+UnsignedInt OnlineGetParty( std::vector<OnlinePartyMember> &out );
+void OnlineLeaveParty( void );
+Bool OnlineTakeTeamAsk( AsciiString &match, AsciiString &fromNick );
+void OnlineAnswerTeamAsk( const AsciiString &match, const AsciiString &army );
+Bool OnlineStartTeamAIMatch( const OnlineAIMatch &ai );
+/* The Team vs AI queue: ai.team.queue{size 2..4, army, exe, ini, speed} queues us, our whole party with us,
+	 for a team of size humans the server builds by team-AI Elo; its match's READY comes to the hub as a party's
+	 does.  OnlineGetTeamAIQueue is the size we wait for, 0 out of the queue (ai.team.queued{size}). */
+void OnlineQueueTeamAI( Int size, const AsciiString &army, Int speed );
+void OnlineLeaveTeamAIQueue( void );
+Int OnlineGetTeamAIQueue( void );
 Bool OnlineIsAIMatchLive( void );
 void OnlineDropAIMatch( void );
 void OnlineSendAITick( Int frame );
@@ -548,11 +585,74 @@ Bool OnlineGetAIVerdict( OnlineAIVerdict &out );		///< FALSE before the first th
 	 kept after the match ends; empty before one this sign-in.  The score screen shows a verdict only when
 	 its match equals this. */
 AsciiString OnlineGetLastAIMatchId( void );
+/* The server's id of the internet match this client plays or comes back to (game.start, qm.matched,
+	 match.rejoin.ok), empty for none.  A seat's rejoin checkpoints are filed under it, so the copy that
+	 comes back finds them before any replay names the match. */
+AsciiString OnlineCurrentMatchId( void );
 
 /* The mode the custom lobby's Host button was answered with is TheHostGameMode (GUIUtil.h).  It goes out
 	 in game.host, the host popup leaves Limit Armies out under Direct Strike, and the staging room the host
 	 opens stands on that mode's map from the start.  A joiner reads the mode off the host's map instead
 	 (IsDirectStrikeMap, IsApocalypseMap), and every game.opts the host sends names the mode and seed that
 	 map carries ("classic", "directstrike" or "apocalypse"), for the server's records and room list only. */
+
+/* Friends and invites.  The hello says friends:1; a server that echoes it in the welcome has them.  Against
+	 any other server OnlineFriendsAvailable is FALSE, every call below sends nothing, the lists stay empty
+	 and the buddy queue answers nothing beyond the login and private messages, as before friends.
+	 EA's buddy queue is served too: ADDBUDDY (by profile id), DELBUDDY, OKADD and DENYADD become friend
+	 lines, an accepted friend's presence arrives as BUDDYRESPONSE_STATUS (offline GP_OFFLINE "Offline",
+	 online GP_ONLINE "Online", lobby GP_CHATTING "Chatting", room GP_STAGING "Staging" with the room's name
+	 as location, match GP_PLAYING "Playing") and a request to us as BUDDYRESPONSE_REQUEST.  A removal and an
+	 invite reach only the calls below.  SETSTATUS sends nothing: the server works presence out itself. */
+Bool OnlineFriendsAvailable( void );
+enum OnlineFriendStatus { ONLINE_FRIEND_ACCEPTED, ONLINE_FRIEND_PENDING_IN, ONLINE_FRIEND_PENDING_OUT, ONLINE_FRIEND_BLOCKED };
+enum OnlinePresence { ONLINE_PRESENCE_OFFLINE, ONLINE_PRESENCE_ONLINE, ONLINE_PRESENCE_LOBBY, ONLINE_PRESENCE_ROOM, ONLINE_PRESENCE_MATCH };
+struct OnlineFriend
+{
+	Int id;
+	AsciiString nick;
+	OnlineFriendStatus status;
+	OnlinePresence presence;	///< offline for anything but an accepted friend
+	Int game;									///< in a room: its game id, else 0
+	UnicodeString roomName;
+	Bool joinable;						///< the room has a free seat and has not started
+	Bool locked;							///< the room has a password (an invite waives it)
+};
+/* Every row, accepted friends first, then requests to us, ours out, blocked; by nick inside each.  Returns
+	 a serial that moves on with every change (0 before any list this sign-in). */
+UnsignedInt OnlineGetFriends( std::vector<OnlineFriend> &out );
+Int OnlineCountFriendsOnline( void );						///< accepted friends not offline: the FRIENDS key's number
+void OnlineRequestFriends( void );							///< friends.get (the sign-in already brings the list)
+void OnlineAddFriend( const AsciiString &nick );	///< friend.add; a request back to one waiting from them accepts it
+void OnlineAnswerFriend( Int id, Bool ok );			///< friend.answer to a request to us
+void OnlineRemoveFriend( Int id );							///< friend.remove: a friend, a request either way, or our block
+void OnlineBlockPlayer( Int id );								///< friend.block, listed or not
+/* An invite to a custom room, live for ONLINE_INVITE_MS from its arrival unless the room fills, starts or
+	 goes first (invite.gone). */
+struct OnlineInvite
+{
+	Int from;
+	AsciiString nick;
+	Int game;
+	UnicodeString roomName;
+	AsciiString mode;					///< classic, directstrike or apocalypse
+	AsciiString map;
+	Int msLeft;
+};
+UnsignedInt OnlineGetInvites( std::vector<OnlineInvite> &out );	///< oldest first; a serial as OnlineGetFriends'
+void OnlineInviteToParty( const AsciiString &nick );	///< invite{nick} into our Team vs AI party, friend or not; outside a room only
+/// the welcome said partyNick:1: OnlineInviteToParty reaches anyone; an older server takes a friend's invite{to} only
+Bool OnlineInviteByNickAvailable( void );
+/// the serial of the last refused friend or invite request (moves on with each, whoever takes it) and its for
+UnsignedInt OnlinePeekFriendError( AsciiString &forWhat );
+void OnlineInviteFriend( Int to );					///< invite{to,game} from the staging room we sit in, invite{to} into our Team vs AI party outside one
+/* Answers an invite and forgets it.  ok joins that room as a game.join does, the password waived: the
+	 answers are game.join's (PEERRESPONSE_JOINSTAGINGROOM, a refusal as its failure), so the screen that
+	 accepts leaves its own room first, as before any join.  An invite already gone answers invite.gone. */
+void OnlineAnswerInvite( Int from, Int game, Bool ok );
+/* The last refused friend or invite request, once: forWhat friend.add, friend.answer, friend.remove,
+	 friend.block, invite, invite.answer or friends.get, code the server's (not_found, already, full, rate,
+	 throttled, blocked as not_found, offline, inmatch, nogame, unavailable). */
+Bool OnlineTakeFriendError( AsciiString &forWhat, AsciiString &code );
 
 #endif // _ONLINE_QUEUES_H_

@@ -58,6 +58,9 @@
 
 #include "GameClient/Color.h"
 #include "GameClient/CameraBoundary.h"
+#include "Common/OptionsCatalog.h"
+#include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
 #include "GameClient/CinemaDirector.h"
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/CommandXlat.h"
@@ -135,7 +138,6 @@ Real TheW3DFrameLengthInMsec = MSEC_PER_LOGICFRAME_REAL;
 // The camera's steppers - the smoothing, the scripted moves counted in steps, the scroll - were tuned for
 // one step a retail logic frame and step on that cadence whatever the logic rate is.
 static const Int CAMERA_STEP_MSEC = 1000/RETAIL_LOGICFRAMES_PER_SECOND;
-static const Int MAX_REQUEST_CACHE_SIZE = 40;	// Any size larger than 10, or examine code below for changes. jkmcd.
 static const Real DRAWABLE_OVERSCAN = 75.0f;  ///< 3D world coords of how much to overscan in the 3D screen region
 
 /* A tick flushed after rendering can replace model poses with raw logic transforms. Recompose that
@@ -249,13 +251,17 @@ W3DView::W3DView()
 	m_shakeKick = FALSE;
 	m_FXPitch = 1.0f;
 	m_freezeTimeForCameraMovement = false;
-	m_cameraHasMovedSinceRequest = true;
+	m_lastPickValid = false;
+	m_lastPickFrame = 0;
+	m_lastPickGround = 0;
+	m_lastPickWorld.zero();
 	// Scripted pans may expand this region even while map constraints are disabled.
 	m_cameraConstraint.lo.x = m_cameraConstraint.lo.y = 0.0f;
 	m_cameraConstraint.hi.x = m_cameraConstraint.hi.y = 0.0f;
 	m_cameraConstraintValid = false;
-	m_locationRequests.clear();
-	m_locationRequests.reserve(MAX_REQUEST_CACHE_SIZE + 10);	// This prevents the vector from ever re-allocing
+	m_cameraConstraintOpen.lo.x = m_cameraConstraintOpen.lo.y = m_cameraConstraintOpen.hi.x = m_cameraConstraintOpen.hi.y = 0;
+	m_scriptedConstraint = m_cameraConstraint;
+	m_scriptedConstraintValid = false;
 
 	//Enhancements from CNC3 WST 4/15/2003. JSC Integrated 5/20/03.
 	m_CameraArrivedAtWaypointOnPathFlag = false;	// Scripts for polling camera reached targets
@@ -277,6 +283,7 @@ W3DView::W3DView()
 	m_freeCameraHeading = 0.0f;
 	m_freeCameraTilt = 0.0f;
 	m_freeCameraRoll = 0.0f;
+	m_freeCameraFov = 0.0f;
 	m_freeCameraScripted = FALSE;
 	m_freeCameraKeys = 0;
 	m_freeCameraLastStep = 0;
@@ -697,6 +704,49 @@ void W3DView::buildCameraTransform( Matrix3D *transform, CameraTransformSource s
 	* threw it away.  The draw does this every frame; the observer camera does it as soon as it has
 	* moved the view, to know where the draw will put it. */
 //-------------------------------------------------------------------------------------------------
+/** The part of a view the interface leaves open, in screen pixels: the whole view less the command
+	* bar's window along the bottom under Classic (wherever its stage put it), or the Red Alert style
+	* sidebar and the strip under it (HudLayoutForScreen, every HudWidth).  A hidden bar covers nothing. */
+static IRegion2D cameraOpenView( Int originX, Int originY, Int width, Int height )
+{
+	IRegion2D open;
+	open.lo.x = originX;
+	open.lo.y = originY;
+	open.hi.x = originX + width;
+	open.hi.y = originY + height;
+	// ControlBarParent reads hidden in a match while the Classic panels draw (they are laid out on
+	// their own), so the hidden HUD is asked of the hide-HUD switch, and the frame's top is the bar's
+	GameWindow *bar = TheControlBar ? TheControlBar->getMasterParent() : NULL;
+	if (bar == NULL || CinemaDirector_isHudHidden() || TheDisplay == NULL)
+		return open;
+
+	if (TheControlBar->isSidebarLayout())
+	{
+		HudLayoutRects r;
+		HudLayoutForScreen( TheDisplay->getWidth(), TheDisplay->getHeight(), HUD_LAYOUT_SIDEBAR, TheGlobalData->m_hudWidth, &r );
+		if (r.sidebar.lo.x > open.lo.x)
+			open.hi.x = min( open.hi.x, r.sidebar.lo.x );
+		if (r.strip.lo.y > open.lo.y)
+			open.hi.y = min( open.hi.y, r.strip.lo.y );
+	}
+	else
+	{
+		Int x, y;
+		bar->winGetScreenPosition( &x, &y );
+		if (y > open.lo.y)
+			open.hi.y = min( open.hi.y, y );
+	}
+	return open;
+}
+
+static void widenRegion( Region2D &region, const Region2D &by )
+{
+	region.lo.x = minf( region.lo.x, by.lo.x );
+	region.hi.x = maxf( region.hi.x, by.hi.x );
+	region.lo.y = minf( region.lo.y, by.lo.y );
+	region.hi.y = maxf( region.hi.y, by.hi.y );
+}
+
 void W3DView::applyCameraConstraint( void )
 {
 	// the freecam owns the camera and is held to no constraint, as in setCameraTransform
@@ -740,6 +790,8 @@ void W3DView::calcCameraConstraints()
 			// A fixed margin follows the map rather than shrinking with zoom or camera angle.
 			m_cameraConstraint = cameraBoundaryFromMap(mapRegion, (Real)TheGlobalData->m_cameraBoundaryMargin);
 			m_cameraConstraintValid = true;
+			if (m_scriptedConstraintValid)
+				widenRegion( m_cameraConstraint, m_scriptedConstraint );
 			return;
 		}
 		
@@ -777,27 +829,67 @@ void W3DView::calcCameraConstraints()
  		bottom.x = Vector3::Find_X_At_Z(maxEdgeZ, rayStart, rayEnd);
 		bottom.y = Vector3::Find_Y_At_Z(maxEdgeZ, rayStart, rayEnd);
 		bottom.z = maxEdgeZ;
-		center.x -= bottom.x;
-		center.y -= bottom.y;
+		Coord3D retailOffset = center;
+		retailOffset.x -= bottom.x;
+		retailOffset.y -= bottom.y;
 
-		Real offset = center.length();
+		Real offset = retailOffset.length();
 
 		if (TheGlobalData->m_debugAI) {
 			offset = -1000; // push out the constraints so we can look at staging areas.
 		}
 
-		m_cameraConstraint.lo.x = mapRegion.lo.x + offset;
-		m_cameraConstraint.hi.x = mapRegion.hi.x - offset;
-		// this looks inverted, but is correct
-		m_cameraConstraint.lo.y = mapRegion.lo.y + offset;
-		m_cameraConstraint.hi.y = mapRegion.hi.y - offset;
+		/* Retail held every side of the world to that one distance, so the bar over the bottom of the
+			 screen hid the map's last rows at the bottom edge, and the Red Alert style sidebar a strip at
+			 the right one: only hiding the interface showed them.  Each side now goes as far as the part
+			 of the view the interface leaves open needs to bring the map's edge up to it, the same 5%
+			 short of that edge as retail stops short of the screen's, and never less far than retail did.
+			 The open view's edges are measured on the ground through their midpoints and taken along the
+			 world's axes, so a turned camera gets the same. */
+		Region2D reach;
+		reach.lo.x = reach.hi.x = reach.lo.y = reach.hi.y = offset;
+		const IRegion2D open = cameraOpenView( m_originX, m_originY, getWidth(), getHeight() );
+		const Int inset = REAL_TO_INT( 0.05f * getHeight() );
+		const Int midX = ( open.lo.x + open.hi.x ) / 2;
+		const Int midY = ( open.lo.y + open.hi.y ) / 2;
+		const ICoord2D edges[ 4 ] = {
+			{ midX, open.hi.y - inset }, { midX, open.lo.y + inset }, { open.lo.x + inset, midY }, { open.hi.x - inset, midY } };
+		Region2D openReach;
+		openReach.lo.x = openReach.hi.x = openReach.lo.y = openReach.hi.y = 0.0f;
+		Bool measured = TRUE;
+		for (Int i = 0; i < 4; ++i)
+		{
+			screen = edges[ i ];
+			getPickRay(&screen,&rayStart,&rayEnd);
+			if (!(rayStart.Z > maxEdgeZ && rayEnd.Z < maxEdgeZ))
+			{
+				measured = FALSE;	// a ray that never comes down to the ground measures nothing
+				break;
+			}
+			const Real dx = Vector3::Find_X_At_Z(maxEdgeZ, rayStart, rayEnd) - center.x;
+			const Real dy = Vector3::Find_Y_At_Z(maxEdgeZ, rayStart, rayEnd) - center.y;
+			openReach.lo.x = max( openReach.lo.x, -dx );
+			openReach.hi.x = max( openReach.hi.x, dx );
+			openReach.lo.y = max( openReach.lo.y, -dy );
+			openReach.hi.y = max( openReach.hi.y, dy );
+		}
+		if (measured)
+		{
+			reach.lo.x = min( reach.lo.x, openReach.lo.x );
+			reach.hi.x = min( reach.hi.x, openReach.hi.x );
+			reach.lo.y = min( reach.lo.y, openReach.lo.y );
+			reach.hi.y = min( reach.hi.y, openReach.hi.y );
+		}
+		m_cameraConstraintOpen = open;
 
-		// a map smaller than twice the offset cannot satisfy both sides - center on it
-		if (m_cameraConstraint.lo.x > m_cameraConstraint.hi.x)
-			m_cameraConstraint.lo.x = m_cameraConstraint.hi.x = 0.5f * (mapRegion.lo.x + mapRegion.hi.x);
-		if (m_cameraConstraint.lo.y > m_cameraConstraint.hi.y)
-			m_cameraConstraint.lo.y = m_cameraConstraint.hi.y = 0.5f * (mapRegion.lo.y + mapRegion.hi.y);
+		// a map smaller than the view on an axis centres on it
+		m_cameraConstraint = cameraBoundaryFromReach( mapRegion, reach );
 		m_cameraConstraintValid = true;
+		/* Retail rebuilt the limits only on a zoom or a new map, so a scripted move's widening (below, in
+			 moveAlongWaypointPath) stood until then.  The fork also rebuilds them when the bar comes or goes,
+			 and a cinematic's letterbox lifting dropped the widening and pulled the camera back in. */
+		if (m_scriptedConstraintValid)
+			widenRegion( m_cameraConstraint, m_scriptedConstraint );
 	}
 }
 
@@ -1126,7 +1218,6 @@ void W3DView::aimCamera( void )
 
 void W3DView::aimCamera( CameraTransformSource source )
 {
-	m_cameraHasMovedSinceRequest = true;
 	if (m_freeCamera)
 	{
 		// every setter that dirties the player's camera ends here, and none of them owns the view now
@@ -1227,6 +1318,9 @@ static const Real FREECAM_FAST = 4.0f;
 static const Real FREECAM_TURN_PER_PIXEL = 0.0025f;				///< radians of heading or tilt per pixel of mouse
 // Look_At has no up straight up or straight down; half a degree short of either is the only limit
 static const Real FREECAM_STEEPEST = DEG_TO_RADF( 89.5f );
+// the wheel's lens, horizontal: a long lens for a face in the crowd, a wide one for a whole base up close
+static const Real FREECAM_FOV_NARROWEST = DEG_TO_RADF( 10.0f );
+static const Real FREECAM_FOV_WIDEST = DEG_TO_RADF( 120.0f );
 
 static Real freeCameraTilt( Real tilt )
 {
@@ -1246,6 +1340,7 @@ void W3DView::setFreeCamera( Bool on )
 		return;
 	invalidateCinematicCameraPose();
 
+	const Real flownFov = getFreeCameraFov();
 	if (on)
 	{
 		// take off from where the player's camera is, looking where it looks (a W3D camera looks down -Z)
@@ -1262,14 +1357,23 @@ void W3DView::setFreeCamera( Bool on )
 	}
 
 	m_freeCamera = on;
+	// every flight starts on the player's lens, and landing gives it back
+	m_freeCameraFov = 0.0f;
 	// landing ends whatever flew it; a shot list that wants it again says so after taking off
 	if (!on)
 		m_freeCameraScripted = FALSE;
 	m_freeCameraKeys = 0;
 	m_freeCameraMouseValid = FALSE;
 	m_freeCameraLastStep = Clock_Milliseconds();
+	// the wheel's lens stays in the camera until something sets it again, and only the isometric
+	// switch does: landing puts the player's lens back itself
+	if (!on)
+		m_3DCamera->Set_View_Plane( perspectiveHorizontalFov( getWidth() ), -1 );
 	// leaving, the player's camera is rebuilt from its look point, which never moved
 	setCameraTransform();
+	DEBUG_LOG(( "FREECAM: %s at %.0f %.0f %.0f %.1f %.1f, flown on %.1f deg, the camera's lens now %.1f deg\n", on ? "up" : "landed",
+		m_freeCameraEye.X, m_freeCameraEye.Y, m_freeCameraEye.Z, m_freeCameraHeading * 180.0f / PI, m_freeCameraTilt * 180.0f / PI,
+		flownFov * 180.0f / PI, m_3DCamera->Get_Horizontal_FOV() * 180.0f / PI ));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1289,6 +1393,20 @@ void W3DView::getFreeCameraPose( Coord3D *eye, Real *heading, Real *tilt ) const
 	eye->set( m_freeCameraEye.X, m_freeCameraEye.Y, m_freeCameraEye.Z );
 	*heading = m_freeCameraHeading;
 	*tilt = m_freeCameraTilt;
+}
+
+//-------------------------------------------------------------------------------------------------
+void W3DView::setFreeCameraFov( Real angle )
+{
+	m_freeCameraFov = WWMath::Clamp( angle, FREECAM_FOV_NARROWEST, FREECAM_FOV_WIDEST );
+	if (m_freeCamera)
+		setFreeCameraTransform();
+}
+
+//-------------------------------------------------------------------------------------------------
+Real W3DView::getFreeCameraFov( void ) const
+{
+	return m_freeCameraFov > 0.0f ? m_freeCameraFov : perspectiveHorizontalFov( m_width );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1364,7 +1482,7 @@ void W3DView::setFreeCameraTransform( void )
 	if (TheTerrainRenderObject)
 		farthest = drawnTerrainReach( m_freeCameraEye, &lowest );
 	m_3DCamera->Set_Clip_Planes( MAP_XY_FACTOR, farthest + TERRAIN_REACH_MARGIN );
-	m_3DCamera->Set_View_Plane( perspectiveHorizontalFov( getWidth() ), -1 );
+	m_3DCamera->Set_View_Plane( getFreeCameraFov(), -1 );
 	m_isometricApplied = false;
 	m_3DCamera->Set_Transform( transform );
 
@@ -1411,6 +1529,7 @@ void W3DView::init( void )
 	m_2DCamera->Set_Clip_Planes( 0.995f, 2.0f );
 
 	m_cameraConstraintValid = false;
+	m_scriptedConstraintValid = false;
 
 	m_scrollAmountCutoff = TheGlobalData->m_scrollAmountCutoff;
 
@@ -1447,9 +1566,11 @@ void W3DView::reset( void )
 		m_freeCamera = FALSE;
 		m_freeCameraScripted = FALSE;
 		m_freeCameraRoll = 0.0f;
+		m_freeCameraFov = 0.0f;
 		m_freeCameraKeys = 0;
 		if (TheMouse)
 			TheMouse->setVisibility( TRUE );
+		m_3DCamera->Set_View_Plane( perspectiveHorizontalFov( getWidth() ), -1 );
 	}
 
 	// Just in case...
@@ -1469,6 +1590,9 @@ void W3DView::reset( void )
 	m_distortionCount = 0;
 
 	s_matchFirstDrawLogged = FALSE;	// the next match's first picture logs its camera (draw)
+
+	// the next map's ground is another one, and its logic frames count from nought again
+	m_lastPickValid = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2064,6 +2188,20 @@ void W3DView::update(void)
 	captureCinematicCameraEligibility(CinematicCameraModeForClientUpdate());
 	// The camera transform is rebuilt once, here, rather than at every setter that dirtied it.
 	// Setting angle, pitch and zoom in one breath used to build it three times.
+
+	// the bar coming, going, dropping low or changing layout moves the open view's edges, and the
+	// camera's limits with them
+	if (m_cameraConstraintValid && !m_freeCamera && TheGlobalData->m_useCameraConstraints && TheGlobalData->m_cameraBoundaryMargin <= 0)
+	{
+		const IRegion2D open = cameraOpenView( m_originX, m_originY, getWidth(), getHeight() );
+		if (open.lo.x != m_cameraConstraintOpen.lo.x || open.lo.y != m_cameraConstraintOpen.lo.y
+				|| open.hi.x != m_cameraConstraintOpen.hi.x || open.hi.y != m_cameraConstraintOpen.hi.y)
+		{
+			m_cameraConstraintValid = false;
+			m_recalcCamera = true;
+		}
+	}
+
 	Bool recalcCamera = m_recalcCamera;
 	Bool didScriptedMovement = false;
 #ifdef LOG_FRAME_TIMES
@@ -2263,8 +2401,10 @@ void W3DView::update(void)
 	// frame while the unit moved every logic frame, twice as often at 60 ticks a second, put the camera
 	// a frame behind on every second one, a 2:1 judder. With smooth motion on it aims at the drawable's blended position as well, except
 	// on a picture a whole tick behind, which captured nothing and would find a stale one.
+	// The steps count game time, as a scripted move's do: the unit moves GAME_SPEED_PERCENT of retail's
+	// way each wall second, and a pull counted on the wall alone fell behind it and let it slide off.
 	const Bool smoothLock = TheSmoothMotionActive && TheSmoothMotionAlpha < 1.0f;
-	const Real lockSteps = (Real)waypointElapsedMs / (Real)CAMERA_STEP_MSEC;
+	const Real lockSteps = (Real)waypointElapsedMs * scriptedRate / (Real)CAMERA_STEP_MSEC;
 	auto perStep = [lockSteps](Real f) -> Real { return 1.0f - powf(1.0f - f, lockSteps); };
 	if (lockSteps > 0.0f && cameraLock != INVALID_ID)
 	{
@@ -2624,6 +2764,7 @@ void W3DView::update(void)
 #ifdef DO_SEISMIC_SIMULATIONS
   // Give the terrain a chance to refresh animaing (Seismic) regions, if any.
   TheTerrainVisual->updateSeismicSimulations();
+	m_lastPickValid = false;	// the ground moved under the cached pick, on no logic frame of its own
 #endif
   
 	/* -directorrecord's corner window draws first on its client frames and takes the frame's one
@@ -3391,6 +3532,7 @@ void W3DView::setHeightAboveGround(Real z)
 
 	stopDoingScriptedCamera();
 	m_cameraConstraintValid = false; // recalc it.
+	m_scriptedConstraintValid = false;
 	m_recalcCamera = true;
 }
 
@@ -3406,6 +3548,7 @@ void W3DView::setZoom(Real z)
 
 	stopDoingScriptedCamera();
 	m_cameraConstraintValid = false; // recalc it.
+	m_scriptedConstraintValid = false;
 	m_recalcCamera = true;
 }
 
@@ -3427,6 +3570,7 @@ void W3DView::setZoomToHeight( Real heightAboveGround )
 
 	stopDoingScriptedCamera();
 	m_cameraConstraintValid = false; // recalc it.
+	m_scriptedConstraintValid = false;
 	m_recalcCamera = true;
 }
 
@@ -3742,31 +3886,31 @@ Bool W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 	if( screen == NULL || world == NULL || TheTerrainRenderObject == NULL )
 		return FALSE;
 
-	if (m_cameraHasMovedSinceRequest) {
-		m_locationRequests.clear();
-		m_cameraHasMovedSinceRequest = false;
-	}
-
-	if (m_locationRequests.size() > MAX_REQUEST_CACHE_SIZE) {
-		m_locationRequests.erase(m_locationRequests.begin(), m_locationRequests.begin() + 10);
-	}
-
-
-	// We insert them at the end for speed (no copies needed), but using the princ of locality, we should 
-	// start searching where we most recently inserted
-	for (int i = m_locationRequests.size() - 1; i >= 0; --i) {
-		if (m_locationRequests[i].first.x == screen->x && m_locationRequests[i].first.y == screen->y) {
-			(*world) = m_locationRequests[i].second;
-			return TRUE;
-		}
-	}
-
 	Vector3 rayStart,rayEnd;
 	LineSegClass lineseg;
 	CastResultStruct result;
 	Vector3 intersection(0,0,0);
 
 	getPickRay(screen,&rayStart,&rayEnd);
+
+	//
+	// The cursor asks for the same pixel several times a frame, and often frame after frame.  EA kept
+	// forty answers by pixel and threw them out only when the camera moved, so a bridge going down
+	// or the ground being raised under a still cursor went on answering the old height.  One answer
+	// is kept now, and its key is what the cast reads: the ray, which any camera, viewport or origin
+	// change moves; the logic frame, which every bridge change moves; and the drawn ground's
+	// revision, which moves with the heights, the subdivided shape, the half cell table and the
+	// diagonals, however late the draw refills them.  The same ray over the same ground casts the
+	// same point, so a hit gives what a cast would.
+	//
+	const UnsignedInt pickFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const UnsignedInt pickGround = TheTerrainRenderObject->drawnRevision();
+	if (m_lastPickValid && m_lastPickFrame == pickFrame && m_lastPickGround == pickGround
+		&& m_lastPickRayStart == rayStart && m_lastPickRayEnd == rayEnd)
+	{
+		*world = m_lastPickWorld;
+		return TRUE;
+	}
 
 	lineseg.Set(rayStart,rayEnd);
 
@@ -3804,10 +3948,12 @@ Bool W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 	if (!hit)
 		return FALSE;
 
-	PosRequest req;
-	req.first = (*screen);
-	req.second = (*world);
-	m_locationRequests.push_back(req);	// Insert this request at the end, requires no extra copies
+	m_lastPickValid = true;
+	m_lastPickFrame = pickFrame;
+	m_lastPickGround = pickGround;
+	m_lastPickRayStart = rayStart;
+	m_lastPickRayEnd = rayEnd;
+	m_lastPickWorld = *world;
 
 	return TRUE;
 
@@ -3941,6 +4087,7 @@ void W3DView::initHeightForMap( void )
 	m_cameraOffset.y = -(m_cameraOffset.z / tan(TheGlobalData->m_cameraPitch * (PI / 180.0)));
 	m_cameraOffset.x = -(m_cameraOffset.y * tan(TheGlobalData->m_cameraYaw * (PI / 180.0)));
 	m_cameraConstraintValid = false;	// possible ground level change invalidates cam constraints
+	m_scriptedConstraintValid = false;
 	m_recalcCamera = true;
 
 }
@@ -4694,10 +4841,7 @@ void W3DView::moveAlongWaypointPath(Int milliseconds)
 		setPosition(&pos);
 		// Note - assuming that the scripter knows what he is doing, we adjust the constraints so that
 		// the scripted action can occur.
-		m_cameraConstraint.lo.x = minf(m_cameraConstraint.lo.x, pos.x);
-		m_cameraConstraint.hi.x = maxf(m_cameraConstraint.hi.x, pos.x);
-		m_cameraConstraint.lo.y = minf(m_cameraConstraint.lo.y, pos.y);
-		m_cameraConstraint.hi.y = maxf(m_cameraConstraint.hi.y, pos.y);
+		widenCameraConstraintForScript(pos);
 		return;
 	}
 
@@ -4803,11 +4947,25 @@ void W3DView::moveAlongWaypointPath(Int milliseconds)
 	setPosition(&result);
 	// Note - assuming that the scripter knows what he is doing, we adjust the constraints so that
 	// the scripted action can occur.
-	m_cameraConstraint.lo.x = minf(m_cameraConstraint.lo.x, result.x);
-	m_cameraConstraint.hi.x = maxf(m_cameraConstraint.hi.x, result.x);
-	m_cameraConstraint.lo.y = minf(m_cameraConstraint.lo.y, result.y);
-	m_cameraConstraint.hi.y = maxf(m_cameraConstraint.hi.y, result.y);
+	widenCameraConstraintForScript(result);
 
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Retail's widening, remembered apart so a rebuild retail never made (the bar coming or going) keeps it;
+	* the rebuilds retail did make, on a zoom or a new map, still drop it. */
+// ------------------------------------------------------------------------------------------------
+void W3DView::widenCameraConstraintForScript( const Coord3D &pos )
+{
+	Region2D at;
+	at.lo.x = at.hi.x = pos.x;
+	at.lo.y = at.hi.y = pos.y;
+	if (m_scriptedConstraintValid)
+		widenRegion( m_scriptedConstraint, at );
+	else
+		m_scriptedConstraint = at;
+	m_scriptedConstraintValid = true;
+	widenRegion( m_cameraConstraint, at );
 }
 
 

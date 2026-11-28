@@ -767,6 +767,7 @@ GlobalData::GlobalData()
 	m_noTacticsSlotParity = -1;
 	m_aiKnobsOffParity = -1;
 	m_aiKnobsOffMask = 0;
+	m_aiKnobsOffMask2 = 0;
 	m_autoSkirmishTeams = 0;				// 0 = not set: every slot fights every other slot
 	m_peaceTime = 0;								// no truce unless -peacetime asks for one
 	m_unitLimit = FALSE;						// no unit limit unless -unitlimit asks for one
@@ -842,6 +843,8 @@ GlobalData::GlobalData()
 	m_onlineHostGame.clear();
 	m_onlineJoinGame.clear();
 	m_onlineSay.clear();
+	m_onlineParty.clear();
+	m_onlinePartyJoin.clear();
 	m_onlineMap.clear();
 	m_onlineOptions.clear();
 	m_onlineStart = 0;
@@ -856,6 +859,7 @@ GlobalData::GlobalData()
 	m_underwaterClarity = FALSE;
 	m_waterFoam = FALSE;
 	m_groundFoliage = FALSE;
+	m_terrainRelief = FALSE;
 	m_ragdoll = FALSE;
 	m_groundMarks = FALSE;
 	m_firelight = FALSE;
@@ -1065,6 +1069,7 @@ GlobalData::GlobalData()
 	m_hudLayout = HUD_LAYOUT_CLASSIC;
 	m_hudWidth = HUD_WIDTH_FULL;
 	m_hotkeyScheme = HOTKEY_SCHEME_CLASSIC;
+	m_gridKeys = FALSE;
 	// the game's own mouse unless the launcher passes -mouse reforged
 	m_mouseStyle = MOUSE_STYLE_CLASSIC;
 	// the lobby's own colours until somebody asks for something else
@@ -1250,6 +1255,7 @@ GlobalData::GlobalData()
 	m_dynamicMusic = FALSE;
 	m_legacySound = TRUE;		// retail's mix; this is the one row where on is the original
 	m_muteInBackground = TRUE;	// retail's: loseFocus on every deactivation
+	m_incomeSound = TRUE;		// retail's: the cash ding on every deposit
   m_3DSoundPref = false;
 
 	m_keyboardDefaultScrollFactor = m_keyboardScrollFactor = 0.5f;
@@ -1290,6 +1296,7 @@ GlobalData::GlobalData()
 	m_buildPlacementOpacity = PLACEMENT_SILHOUETTE_OPACITY;
 	m_buildPlacementShadows = TRUE;
 	m_showNetBox = FALSE;
+	m_incomeReadout = 0;		// INCOME_READOUT_OFF: the money alone, as retail
 	m_minimapSize = 100;
 	m_showEmptyBuildingPips = TRUE;
 	m_hitFlash = FALSE;
@@ -1362,6 +1369,7 @@ GlobalData::GlobalData()
 
 	m_clientRetaliationModeEnabled = TRUE; //On by default.
 	m_useAlternateMouse = FALSE;
+	m_useAlternateMouseReforged = TRUE;	// the Reforged mouse orders with the right button out of the box
 
 	computeExeCRC();
 
@@ -1440,8 +1448,9 @@ static void scaleLight( RGBColor &c, Real s )
 	other sides, so the shadow side of a tank is two thirds as bright as its lit side and nothing has
 	a form.  The style moves weight from the ambient and the fills to the sun and leaves the sum a
 	sunlit surface receives where it was, so the picture keeps its exposure and gains its contrast.
-	The ambient goes a little toward the sky's blue and the sun a little toward late light's yellow,
-	by how much of a sun there is: a moonlit night keeps its own cast. */
+	The ambient goes a little toward the sky's blue by how much of a sun there is, so a moonlit night
+	keeps its own cast.  The sun keeps the map's own colour: tinted toward yellow it clipped red first
+	on lit snow and turned Winter Wolf cream (2026-11-28). */
 static const Real REFORGED_AMBIENT_SHARE = 0.72f;	// what is left of the flat ambient under a full sun
 static const Real REFORGED_NIGHT_AMBIENT_KEPT = 0.16f;	// how much more of it a sunless map keeps
 static const Real REFORGED_FILL_SHARE = 0.6f;			// what is left of the two fill lights
@@ -1478,13 +1487,110 @@ void reforgeLighting( GlobalData::TerrainLighting lights[MAX_GLOBAL_LIGHTS] )
 			gain = REFORGED_SUN_MOST;
 		scaleLight( sun.diffuse, gain );
 	}
-	tintLight( sun.diffuse, 1.0f + 0.06f * warmth, 1.0f, 1.0f - 0.10f * warmth );
 
 	for( Int i = 1; i < MAX_GLOBAL_LIGHTS; ++i )
 	{
 		scaleLight( lights[i].ambient, REFORGED_AMBIENT_SHARE );
 		scaleLight( lights[i].diffuse, REFORGED_FILL_SHARE );
 	}
+}
+
+/* EA's night maps light a lit face at about a third of an afternoon's and some carry no moon at all,
+	a straight-down light with next to no colour, so a tank is a dark lump on dark ground.  The moon
+	is a key about four tenths of a noon sun, deep blue, no higher than 40 degrees so it rakes the
+	ground and gives every hull a lit and a dark side, over a blue sky ambient that keeps the shade
+	readable.  A map that is brighter than either floor keeps its own; a dimmer one keeps its hue
+	and the moon's colour fills the rest, so the picture stays night and never turns a dim day. */
+// Deep blue on purpose: a paler key (0.34 0.44 0.72) turned the grass olive and read as dusk.
+static const Real REFORGED_MOON_KEY[3] = { 0.24f, 0.40f, 0.86f };	// luminance 0.405
+static const Real REFORGED_MOON_SKY[3] = { 0.12f, 0.20f, 0.46f };	// luminance 0.206
+static const Real REFORGED_MOON_SINE = 0.64f;				// about 40 degrees over the horizon
+static const Real REFORGED_MOON_STEEPEST = 0.82f;		// a moon above about 55 degrees is brought down to it
+
+/// raise a colour to the floor's luminance by adding the floor's colour, so its own hue stays
+static void moonFloor( RGBColor &c, const Real floor[3] )
+{
+	const Real want = 0.299f * floor[0] + 0.587f * floor[1] + 0.114f * floor[2];
+	const Real have = lightLuminance( c );
+	if( have >= want )
+		return;
+	const Real add = 1.0f - have / want;
+	c.red += floor[0] * add;
+	c.green += floor[1] * add;
+	c.blue += floor[2] * add;
+}
+
+void reforgeMoonlight( GlobalData::TerrainLighting lights[MAX_GLOBAL_LIGHTS] )
+{
+	GlobalData::TerrainLighting &moon = lights[0];
+	Coord3D &ray = moon.lightPos;
+	Real length = (Real)sqrt( ray.x * ray.x + ray.y * ray.y + ray.z * ray.z );
+	if( length < 0.0001f )
+	{
+		ray.z = -1.0f;
+		length = 1.0f;
+	}
+	if( -ray.z / length > REFORGED_MOON_STEEPEST )
+	{
+		// on the map's own bearing, or from the south-west where it has none (warmLightSun's)
+		Real flat = (Real)sqrt( ray.x * ray.x + ray.y * ray.y );
+		Real x = ray.x, y = ray.y;
+		if( flat < 0.0001f )
+		{
+			x = 0.7071f;
+			y = -0.7071f;
+			flat = 1.0f;
+		}
+		const Real across = (Real)sqrt( 1.0f - REFORGED_MOON_SINE * REFORGED_MOON_SINE ) * length / flat;
+		ray.x = x * across;
+		ray.y = y * across;
+		ray.z = -REFORGED_MOON_SINE * length;
+	}
+	moonFloor( moon.diffuse, REFORGED_MOON_KEY );
+	moonFloor( moon.ambient, REFORGED_MOON_SKY );
+}
+
+/* The Warm Light option's sun (MapLight): late afternoon light.  A sun higher than WARM_SUN_SINE (the sine of its
+	height over the horizon, about 26 degrees, where a shadow runs twice as long as its caster is
+	tall) is brought down to it on the same bearing, a straight-down sun takes a bearing of its own,
+	and the sun is brightened by what the flatter angle took off level ground, at most
+	WARM_SUN_MOST.  Then the ambient goes a little toward blue and, unless goldSun is off, the sun
+	gold, by how much daylight there is and with the brightness of each kept, so a moonlit map keeps
+	its cast.  The Reforged style passes goldSun off: its sun on top of the gold clipped red on lit
+	snow and turned Winter Wolf cream (2026-11-28).  The sun alone: the two fill lights stay. */
+static const Real WARM_SUN_SINE = 0.44f;
+static const Real WARM_SUN_MOST = 1.3f;
+
+void warmLightSun( GlobalData::TerrainLighting &sun, Bool goldSun )
+{
+	const Real daylight = (lightLuminance( sun.diffuse ) - 0.25f) / 0.5f;
+	const Real warmth = (daylight < 0.0f) ? 0.0f : (daylight > 1.0f) ? 1.0f : daylight;
+
+	Coord3D &ray = sun.lightPos;
+	const Real length = (Real)sqrt( ray.x * ray.x + ray.y * ray.y + ray.z * ray.z );
+	const Real sine = -ray.z / length;
+	if( sine > WARM_SUN_SINE )
+	{
+		Real flat = (Real)sqrt( ray.x * ray.x + ray.y * ray.y );
+		if( flat < 0.0001f )
+		{
+			ray.x = 0.7071f;
+			ray.y = -0.7071f;
+			flat = 1.0f;
+		}
+		const Real cosine = (Real)sqrt( 1.0f - WARM_SUN_SINE * WARM_SUN_SINE );
+		ray.x = ray.x / flat * cosine * length;
+		ray.y = ray.y / flat * cosine * length;
+		ray.z = -WARM_SUN_SINE * length;
+		Real gain = sine / WARM_SUN_SINE;
+		if( gain > WARM_SUN_MOST )
+			gain = WARM_SUN_MOST;
+		scaleLight( sun.diffuse, gain );
+	}
+
+	if( goldSun )
+		tintLight( sun.diffuse, 1.0f + 0.16f * warmth, 1.0f + 0.02f * warmth, 1.0f - 0.26f * warmth );
+	tintLight( sun.ambient, 1.0f - 0.05f * warmth, 1.0f, 1.0f + 0.10f * warmth );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1655,7 +1761,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// override INI values with user preferences
 	OptionPreferences optionPref;
-	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled();
+	// both mice's boxes: this runs before parseCommandLine, so -mouse is not known yet
+	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled( FALSE );
+	TheWritableGlobalData->m_useAlternateMouseReforged = optionPref.getAlternateMouseModeEnabled( TRUE );
 	TheWritableGlobalData->m_clientRetaliationModeEnabled = optionPref.getRetaliationModeEnabled();
 	TheWritableGlobalData->m_doubleClickAttackMove = optionPref.getDoubleClickAttackMoveEnabled();
 	TheWritableGlobalData->m_keyboardScrollFactor = optionPref.getScrollFactor();
@@ -1710,6 +1818,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 		TheWritableGlobalData->m_shadowMap = FALSE;
 		TheWritableGlobalData->m_volumetricSmokeShadows = FALSE;
 		TheWritableGlobalData->m_groundFoliage = FALSE;
+		TheWritableGlobalData->m_terrainRelief = FALSE;
 		TheWritableGlobalData->m_lightingStyle = LIGHTING_STYLE_CLASSIC;
 		TheWritableGlobalData->m_direct3D11PostChain = "off";
 	}

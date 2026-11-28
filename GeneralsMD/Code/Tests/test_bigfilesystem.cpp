@@ -31,8 +31,8 @@
 //
 // RULE 9: the engine never runs with the real install as its root.  The test builds a farm of
 // symbolic links to the install's archives under $TMPDIR, makes it read-only, and mounts that.  The
-// install itself is only read.  Needs ZH_DATA_DIR (a folder holding generals/ and zerohour/); without
-// it the test exits 77, which ctest reports as Skipped.
+// install itself is only read. Needs ZH_DATA_DIR with zerohour/ and either generals/ or
+// zerohour/ZH_Generals/; without it the test exits 77, which ctest reports as Skipped.
 
 #include "test_harness.h"
 
@@ -220,7 +220,15 @@ void run_suite(const std::string & root, const char * where)
 {
 	const char * data = game_data();
 	const std::string zerohour = std::string(data) + "/zerohour";
-	const std::string generals = std::string(data) + "/generals";
+	// A copied Steam install may carry the base game inside its Zero Hour folder.
+	std::string generals = std::string(data) + "/generals";
+	if (big_names_in(generals).empty())
+		generals = zerohour + "/ZH_Generals";
+	if (big_names_in(zerohour).empty() || big_names_in(generals).empty()) {
+		fprintf(stderr, "test_bigfilesystem: required .big archives missing; expected %s and either %s/generals or %s/ZH_Generals\n",
+			zerohour.c_str(), data, zerohour.c_str());
+		exit(1);
+	}
 	printf("  %s: %s\n", where, root.c_str());
 
 	// The farm: the root's archives, Data\INI's stray INIZH.big, and the base game as ZH_Generals.

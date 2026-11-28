@@ -41,6 +41,7 @@
 
 enum { INVALID_SKILLSET_SELECTION = -1 };
 
+class AIIdentity;
 class BuildListInfo;
 // this header used to compile only behind whoever happened to include Team.h first
 class TeamPrototype;
@@ -74,8 +75,9 @@ struct AIAbilityButton
 	SpecialPowerType power;			///< the button's special power, for a special
 };
 
-/// the unit's buttons the AI has a rule for, kept per template and command set; none for a structure
-std::vector<AIAbilityButton> AIAbility_buttonsOf(const Object *obj);
+/// the unit's buttons the AI has a rule for, kept per template and command set; none for a structure.
+/// The reference lives until the next call: copy it before calling again
+const std::vector<AIAbilityButton> &AIAbility_buttonsOf(const Object *obj);
 
 /** The on-the-spot button rules, for a unit of player's, which aiOrNull runs when an AIPlayer owns it.  Each
 	* orders the button and returns TRUE when it pays.  With no AIPlayer the AI's own extras are left out: the
@@ -101,7 +103,7 @@ Bool AIAbility_besideOwnCharge(const Object *obj);
 Bool AIAbility_slotIsManual(const ThingTemplate *tmpl, WeaponSlotType slot);
 Bool AIAbility_slotIsSuicide(const ThingTemplate *tmpl, WeaponSlotType slot);
 /** One template against another money for money, aiMatchupScore of the two frames to kill: 0.5 an even
-	* trade, towards 1 the more mine wins for its price, 0 when mine cannot hurt it (the Lane War bot's pick). */
+	* trade, towards 1 the more mine wins for its price, 0 when mine cannot hurt it (the Direct Strike bot's pick). */
 Real AIMatchup_templates(const ThingTemplate *mine, const ThingTemplate *theirs, Real myCost, Real theirCost);
 
 /// the skirmish scripts send this team at the enemy at some point, rather than keeping it home on guard
@@ -277,6 +279,11 @@ class AIPlayer : public MemoryPoolObject,
 	// the two rules whose AI-only extras read the seat's map and its foreign-tech wish
 	friend Bool AIAbility_shot(const Player *player, AIPlayer *aiOrNull, Object *obj, const AIAbilityButton &entry, Object *victim, Int rung);
 	friend Bool AIAbility_area(const Player *player, AIPlayer *aiOrNull, Object *obj, const AIAbilityButton &entry, Object *victim, Int rung);
+	// the generals' identities (AIIdentity.h) read and order through the shared AI's members from their own files
+	friend class AIIdentityUSA;
+	friend class AIIdentityChina;
+	friend class AIIdentityGLA;
+	friend class AIIdentityTurkiye;
 
 public:
 
@@ -356,6 +363,7 @@ public: // AIPlayer interface, may be overridden by AISkirmishPlayer.  jba.
 		* were written for that.  Pass it as the observerNdx below. */
 	Int knowledgeObserver(void);
 	virtual Player *getAiEnemy(void) {return NULL;}	///< Solo AI attacks based on scripting.  Only skirmish auto-acquires an enemy at this point.  jba.
+	virtual Player *peekAiEnemy(void) const {return NULL;}	///< the enemy getAiEnemy last picked, without picking again: for log lines that must change nothing
 	virtual Bool checkBridges(Object *unit, Waypoint *way) {return false;}
 	/** Center, Flank or Backdoor: the approach with the least enemy firepower this AI knows about.
 		* The script's own label when the rung does not read the map, or the label is not one of the three. */
@@ -424,8 +432,12 @@ public:
  	Bool isSupplySourceSafe( Int minSupplies );
 	/// Is a supply source attacked?
 	Bool isSupplySourceAttacked( void );
-	/// Would a flying gatherer of ours cross a known anti-air gun to reach this pile?
-	Bool gathererShunsPile( const Object *gatherer, const Object *pile );
+	/// Would a flying gatherer of ours cross a known anti-air gun to reach this pile or supply center?
+	Bool gathererShunsDock( const Object *gatherer, const Object *dock );
+	/// Does a known anti-air gun reach this supply center of ours, so a flying gatherer dies there?
+	Bool supplyCenterUnderAirGuns( const Object *center );
+	/// How much farther this pile counts for a gatherer of ours for the dockers ahead of it there
+	Real gathererLineDistance( Object *gatherer, Object *pile );
 
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
 
@@ -594,6 +606,7 @@ protected:
 	Int moneyUnitRoom(void) const;	///< how many more money units this player's army and internet centers carry
 	Bool hasEnoughMoneyUnitsFor(TeamPrototype *proto) const;	///< this team is all hackers and there is no room for more
 	Bool placeNear(const ThingTemplate *tmpl, const Coord3D *center, Real innerRadius, Bool walkOutward, Coord3D *spotOnly = NULL, Bool homeOnly = FALSE, Real homeReachScale = 1.0f);	///< the nearest legal, safe spot by the ground from center, queued for a dozer, or only written to spotOnly. walkOutward keeps searching further out as the near ground fills; homeOnly holds any building to the base's edge as staysHome holds its own; homeReachScale over 1 stretches that edge and its rings, past the base only on the side away from the enemy
+	Bool homeSpotFor(const ThingTemplate *tmpl, Coord3D *spot);	///< a safe spot inside the base for a plan entry whose own spot is unsafe, then on the stretched edge behind it
 	Bool queueExtraFactory(Object *dozer, KindOfType kind, Bool doctrine = FALSE);	///< one more of this factory, beside a held expansion or around the base, once the ones standing fall behind their queues; the doctrine's without waiting for that
 	Bool holdsExtraFactory(const ThingTemplate *tmpl);	///< a factory of a kind already standing or going up, while the ones standing keep up with their queues
 	const ThingTemplate *nextBaseDefense(Object *dozer);	///< the base defence off this dozer's buttons that the base has fewest of, NULL for none
@@ -649,6 +662,7 @@ protected:
 	Int walkUpsInFlight(std::vector<ObjectID> *taken) const;	///< our units walking to, or busy with, a walk-up special right now; taken gets their targets
 	Bool walkIsCovered(const Object *obj, const Coord3D *to) const;	///< no step of the straight walk to 'to' where its map has the enemy over us
 	void steerAircraft(void);	///< aircraft off strikes whose flight crosses known anti-air, onto clear ones or home
+	void huntSuperweapon(void);	///< the rung's share of the air force at a known enemy superweapon
 	void buyDutyHelix(void);	///< Medium and up buy the healers and raiders their Helixes' buttons allow
 	Int helixRoleWanted(const ThingTemplate *tmpl) const;	///< the job a Helix of this kind would take now, -1 for none
 	void takeDutyHelix(Object *helix);	///< a Helix buyDutyHelix ordered comes out and takes its job
@@ -697,7 +711,7 @@ protected:
  		* player index and only what that player can see (or, for a building, has ever seen) is
  		* counted; -1 keeps the omniscient answer for a caller that is not a player's own thinking. */
  	static Int getPlayerSuperweaponValue( Coord3D *center, Int playerNdx, Real radius, Bool includeMilitaryUnits = TRUE, Int observerNdx = -1,
-																				Real economyWeight = 0.0f, Real threatWeight = 0.0f );
+																				Real economyWeight = 0.0f, Real threatWeight = 0.0f, Real superweaponWeight = 0.0f );
 // End of aiplayer interface. 
 
 protected:
@@ -768,6 +782,7 @@ protected:
 	Int superweaponScore( Coord3D *center, Int playerNdx, Real radius, Bool targetMilitaryUnits );
 	Real strikeEconomyWeight( void );	///< the rung's m_strikeEconomyWeight for a skirmish AI, 0 for a campaign one
 	Real strikeThreatWeight( void );	///< the rung's m_strikeThreatWeight for a skirmish AI, 0 for a campaign one
+	Real strikeSuperweaponWeight( void );	///< what a known enemy superweapon is worth to a strike, in its prices; 0 for a campaign AI
 	void noteSuperweaponAim( const Coord3D *pos );	///< remember a spot, so the next shot goes elsewhere
 
 protected:
@@ -798,8 +813,13 @@ protected:
 	void doPersonaRaids(void);										///< Raider: fast units at the enemy's gatherers, workers and depots
 	void huntGatherers(void);										///< raiders out of the base turn on the nearest known gatherer near them
 	void personaSortie(void);										///< Attacker and Rusher on a rung that does not mass: the rush and the regular sorties of what idles at home
+	void sendSpareGuards(void);									///< what idles at home past the rung's share of the army goes out as a wave of its own
+	Real collectSpareGuards(std::vector<Object *> *spares, Real *keepShare, Real *idleAtHome, Real *armyPower);	///< those units and their power; none under -aiknobsoff pressure
+	void logHomeTally(void);										///< AI HOME: the army at home and away at game minutes 15 and 25; read by nothing
+	Bool pressureHere(void) const;								///< -aiknobsoff pressure is not on this seat
 	void defendAlly(void);												///< Supporter: idle units at home go to an ally's base when it is hit
 	void postTeamRequests(void);									///< what this AI asks of its allies, every wave tick
+	void readHumanAllyAttacks(void);							///< a person ally's attack, read off his army, noted as his posted attack
 	void answerTeamRequests(void);								///< Air, Attacker and Rusher answer an ally's call for help
 	const AITeamRequest *freshRequest(AITeamRequestKind kind, UnsignedInt within) const;	///< the request of that kind posted inside within frames, NULL for none
 	void coopChat(const char *trigger);					///< one line to the team when answering, GUI:AICoop<trigger>
@@ -824,9 +844,18 @@ protected:
 	Int						m_personaShared;
 	UnsignedInt		m_superweaponFrame;
 
+	// the general's identity (AIIdentity.h): moves only one general makes, under any personality
+	void ensureIdentity(void);										///< the identity of this seat's side, made once
+	Bool identityOn(void) const;									///< it has one and -aiknobsoff identity is not on this seat: the hooks run
+	AIIdentity		*m_identity;					///< NULL until the seat's first turn (or a load)
+	Bool					m_identityStarted;		///< its onStart has run
+
 	enum { MAX_AI_SCOUTS = 2 };				///< the ladder's maxScouts never asks for more than this
 	ObjectID	m_scoutID[ MAX_AI_SCOUTS ];	///< the units currently touring the map for us
 	Int				m_scoutTargetFor[ MAX_AI_SCOUTS ];	///< which start position each one is walking to
+	Coord3D		m_scoutExtraAt[ MAX_AI_SCOUTS ];		///< the last spot off the start positions each one was sent to look at
+	UnsignedInt m_scoutExtraFrame[ MAX_AI_SCOUTS ];	///< ... and when; 0 for never
+	Bool			extraScoutTarget(Int slot, const Coord3D *from, UnsignedInt fresh, Coord3D *pos);	///< off the start positions: the army's last seen place, then a supply pile in our fog
 	Int				m_scoutTimer;						///< frames until the next scouting check
 	UnsignedInt m_scoutSeenFrame[ MAX_PLAYER_COUNT ];	///< when each start position was last looked at; 0 == never
 	Bool			m_startChecked[ MAX_PLAYER_COUNT ];	///< start positions we have looked at, or deduced without looking
@@ -1033,6 +1062,32 @@ protected:
 	/** Kill zones: where this AI's own units died (m_lossMap), and the guns it knows on the road an attack takes.
 		* -aiknobsoff ... killzones takes all of it off a seat. */
 	Bool killZonesHere(void) const;
+	/** A Normal seat plays with its allies: joins an ally's attack and helps an ally's hit base.  -aiknobsoff ...
+		* teamplay takes it off a seat. */
+	Bool teamPlayHere(void);
+	Bool mendersHere(void);	///< heal auras and tunnels mend what it pulls out
+	Bool routeHomeHere(void);	///< a unit pulled out to a dock walks round what the map shows first, and docks when it stands there
+	Bool rockveeHere(void);		///< a transport kites at the reach of the riders who shoot out of it, and the vehicle-killers board first
+	Bool scoutingHere(void);	///< scouts look past the start positions, reveal powers fire on a stale ledger, a crippled enemy is one seen so
+	Bool powerHoldHere(void);	///< a ready strike waits for a target worth a rated floor, and takes the fight its wave is in
+	Bool harassHere(void);		///< every personality raids the enemy's economy, smaller than the Raider, and raiders withdraw when hurt or outgunned
+	Int raidPartySize(void);	///< how many go on a raid: the Raider's party, any other personality's harass party, under 2 for none
+	void clearGarrisons(void);	///< units whose weapons clear a garrison go at a known enemy-held building near them (-aiknobsoff garrison)
+	Bool waitsForCenter(const ThingTemplate *plan);	///< broke with a supply center asked for: this other plan entry waits (-aiknobsoff brokecenter)
+	Bool ambushHere(void);					///< GLA's tunnel ambush beside the enemy's gatherer road (-aiknobsoff ambush)
+	Object *ambushSupplyCenter(void);		///< the known enemy supply center nearest our base, NULL for none
+	Bool ambushSpot(Coord3D *spot);			///< where the ambush tunnel goes, off that center's road to its pile, clear of known guns
+	Object *ambushTunnel(void);					///< the ambush tunnel standing, NULL for none
+	Bool doTunnelAmbush(Int keep);			///< the raiders wait in the network and spring at a gatherer near the ambush; TRUE when it took their turn
+	Bool flankRoute(const Coord3D *from, Waypoint *way, std::vector<Coord3D> *route);	///< three turn points and the road's end round the guns on the influence grid, when the road runs under them (-aiknobsoff flank)
+	/** The attention budget (-aiknobsoff attention): a rated count of unit looks a game second, banked up to a few
+		* seconds' worth, spent by the tactics, the answers to fire, the units' buttons and the hurt pull-outs.  A unit
+		* the bank cannot pay for keeps its last order.  Build, wave and expansion orders never spend it. */
+	Bool takeAttention(void);
+	void refillAttention(void);
+	Real					m_attention;					///< looks in the bank, saved
+	Int						m_attentionRefused;		///< looks refused since the last AI ATTENTION line; log only, not saved
+	UnsignedInt		m_attentionLogFrame;	///< when that line was written; log only, not saved
 	Real killZoneWeight(void) const;							///< how much of the loss record a reading counts, 0 when off
 	Real killZoneAt(const Coord3D *at) const;			///< ... the losses round one spot, weighed
 	Real gunOdds(void) const;											///< what an attack has to be worth against the guns it meets, 0 when off
@@ -1230,7 +1285,7 @@ protected:
 	void pullOutRanked(Team *team, Bool inFight, Real ratio);	///< veterans and up leave earlier than the team, to a repair or heal pad
 	void releaseMended(void);		///< pulled-out veterans and let-out patients standing idle again become recruitable
 	void stepCalmly(Object *obj, TacticalStep *step, const Coord3D *spot, const Coord3D *via = NULL);	///< a move the unit's mood cannot turn into an attack move, through via first when given
-	void walkCalmlyRound(Object *obj, TacticalStep *step, const Coord3D *spot);	///< stepCalmly, round the enemy reach the straight walk would cross
+	Bool walkCalmlyRound(Object *obj, TacticalStep *step, const Coord3D *spot, Bool onlyRound = FALSE);	///< stepCalmly, round the enemy reach the straight walk would cross; TRUE when it went round.  onlyRound: no walk at all when the straight one is clear
 	Bool turnBackMended(Object *obj, TacticalStep *step);	///< one pulled out hurt and mended on the way goes back to its team
 	void restoreMood(Object *obj, TacticalStep *step);
 	Bool pickTacticalSpot(const Object *obj, const Coord3D *from, const Coord3D *awayFrom, Real distance,

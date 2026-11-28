@@ -84,10 +84,7 @@ FftSurface fftShoreSurface(float2 p,float4 depth,float3 lod,FftShoreTiles tiles)
     if(fftShoreLong)fftShorePixelBand(value,p,tiles,0,lod.x,-FFT_CLEAN_CHOP_LONG,fftMediumGain(depth,FFT_CLEAN_DEPTH_LONG));
     fftShorePixelBand(value,p,tiles,1,lod.y,-FFT_CLEAN_CHOP_SHORT,fftMediumGain(depth,FFT_CLEAN_DEPTH_MEDIUM));
     if(fftShoreFine)fftShorePixelBand(value,p,tiles,2,lod.z,-FFT_CLEAN_CHOP_SHORT,fftMediumGain(depth,FFT_CLEAN_DEPTH_FINE));
-    float3 limit=fftLimitDerivative(value.displacement);
-    float2 x=value.derivativeX.xy*limit.xy,y=value.derivativeY.xy*limit.xy;
-    value.incidentCompression=(1+x.x)*(1+y.y)-x.y*y.x;
-    value.contactIncident=float3(fftLimit(value.displacement).z,float2(value.derivativeX.z,value.derivativeY.z)*limit.z);
+    fftCleanIncident(value);
     return value;
 }
 FftSurface fftCleanSurface(float2 p,float4 depth,float3 lod) {
@@ -95,10 +92,7 @@ FftSurface fftCleanSurface(float2 p,float4 depth,float3 lod) {
     return fftShoreSurface(p,depth,lod,tiles);
 }
 void fftShoreFinish(inout FftSurface value) {
-    float3 limit=fftLimitDerivative(value.displacement);
-    float2 x=value.derivativeX.xy*limit.xy,y=value.derivativeY.xy*limit.xy;
-    value.incidentCompression=(1+x.x)*(1+y.y)-x.y*y.x;
-    value.contactIncident=float3(fftLimit(value.displacement).z,float2(value.derivativeX.z,value.derivativeY.z)*limit.z);
+    fftCleanIncident(value);
 }
 void fftShorePairedBand(inout FftSurface physical,inout FftSurface shading,float2 p,FftShoreTiles tiles,int band,float lod,float horizontal,float3 gain) {
     FftSurface physicalBand=(FftSurface)0;
@@ -284,6 +278,13 @@ inline std::string PixelSource(WaterFftSpectrum::Configuration configuration,boo
         "static const float3 fftCleanLook=float3(%.9g,%.9g,%.9g);\n",
         WaterCleanProfile::Get().nolong?0:float(rms[0]),float(rms[1]),float(rms[2]),float(look.sss),float(look.foamThreshold),float(look.glint));
     std::string source=std::string(constants)+R"HLSL(
+// Contact slopes and foam use the bounded displacement, after any wind resistance.
+void fftCleanIncident(inout FftSurface value) {
+    float3 limit=fftLimitDerivative(value.displacement);
+    float2 x=value.derivativeX.xy*limit.xy,y=value.derivativeY.xy*limit.xy;
+    value.incidentCompression=(1+x.x)*(1+y.y)-x.y*y.x;
+    value.contactIncident=float3(fftLimit(value.displacement).z,float2(value.derivativeX.z,value.derivativeY.z)*limit.z);
+}
 // A/B experiment only: retain the D-gradient product rule for all displacement derivatives.
 void fftCleanBand(inout FftSurface value,float4 map,float4 derivatives,float horizontal,float3 gain) {
     float3 d=map.xzy*float3(horizontal,horizontal,1)*fftWorldScale;
@@ -298,13 +299,7 @@ FftSurface fftCleanDecode(FftMapSamples samples,float4 depth,float3 lod) {
     fftCleanBand(value,samples.a,samples.ad,-FFT_CLEAN_CHOP_LONG,longGain);
     fftCleanBand(value,samples.b,samples.bd,-FFT_CLEAN_CHOP_SHORT,mediumGain);
     fftCleanBand(value,samples.c,samples.cd,-FFT_CLEAN_CHOP_SHORT,fineGain);
-    float3 limit=fftLimitDerivative(value.displacement);
-    float2 x=value.derivativeX.xy*limit.xy,y=value.derivativeY.xy*limit.xy;
-    // True horizontal-displacement determinant. With spatial amplitude gradients the
-    // mixed derivatives need not be equal, so use their product rather than a square.
-    value.incidentCompression=(1+x.x)*(1+y.y)-x.y*y.x;
-    value.contactIncident=float3(fftLimit(value.displacement).z,
-        float2(value.derivativeX.z,value.derivativeY.z)*limit.z);
+    fftCleanIncident(value);
     value.localInfluence=1;
     // CPU spectrum integration gives total-minus-mip-resolved slope power per band.
     // Amplitude gains multiply variance quadratically. Existing outer limiter/hull

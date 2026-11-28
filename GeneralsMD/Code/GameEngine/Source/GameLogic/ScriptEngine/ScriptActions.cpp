@@ -74,13 +74,16 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AISkirmishPlayer.h"
-#include "GameLogic/LaneWarDirector.h"
+#include "GameLogic/ApocalypseDirector.h"
+#include "GameLogic/AodDirector.h"
+#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CaveContain.h"
 #include "GameLogic/Module/CommandButtonHuntUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
+#include "GameLogic/Module/HordeUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/TransportContain.h"
@@ -148,6 +151,22 @@ static void noteView( Bool applies, LogicThread::ViewEffect effect )
 {
 	if( applies && LogicThread::defersView() )
 		LogicThread::noteViewEffect( effect );
+}
+
+/** Apocalypse has no defeat (the owner, 2026-11-23).  Once the local seat has fallen, or every seat for
+	* someone watching, the multiplayer scripts' defeat voice and failure music stay quiet.  Those scripts
+	* follow the local player.  Only the sound and the subtitle are skipped: the script engine's own
+	* state (the speech it is testing, the current track) is set as before on every machine. */
+/// Apocalypse and Art of Defense (the owner, 2026-11-28): no winner and no defeat, only how long the seats held
+static Bool noDefeatMode( void )
+{
+	return ( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() ) || ( TheAodDirector != NULL && TheAodDirector->isActive() );
+}
+
+static Bool apocalypseLocalFallen( void )
+{
+	return noDefeatMode() && TheVictoryConditions != NULL
+		&& ( TheVictoryConditions->isLocalDefeat() || TheVictoryConditions->isLocalAlliedDefeat() );
 }
 
 // GLOBALS ////////////////////////////////////////////////////////////////////////////////////////
@@ -244,9 +263,9 @@ void ScriptActions::doSetInfantryLightingOverride(Real setting)
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doVictory( void )
 {
-	// Lane War ends on its own screen (LaneWarStats, LaneWarEndScreen): no stock window, no input
+	// Direct Strike ends on its own screen (DirectStrikeStats, DirectStrikeEndScreen): no stock window, no input
 	// taken away, no timer to the score screen
-	if (TheLaneWarDirector->isActive())
+	if (TheDirectStrikeDirector->isActive())
 		return;
 	closeWindows(FALSE);
 	TheGameLogic->closeWindows();
@@ -270,15 +289,18 @@ void ScriptActions::doVictory( void )
 void ScriptActions::doDefeat( void )
 {
 	// as doVictory
-	if (TheLaneWarDirector->isActive())
+	if (TheDirectStrikeDirector->isActive())
 		return;
+	DEBUG_LOG(("SCRIPT END: frame %u doDefeat, the end window and the end timer\n", TheGameLogic->getFrame()));
 	closeWindows(FALSE);
 	TheGameLogic->closeWindows();
 	doDisableInput();
 	if (!m_suppressNewWindows)
 	{
 		const Player *localPlayer = ThePlayerList->getLocalPlayer();
-		Bool showObserverWindow = localPlayer->isPlayerObserver() || TheScriptEngine->hasShownMPLocalDefeatWindow();
+		// Apocalypse and Art of Defense have no defeat: their end is Game Over for every seat
+		Bool showObserverWindow = localPlayer->isPlayerObserver() || TheScriptEngine->hasShownMPLocalDefeatWindow()
+			|| noDefeatMode();
 		LogicThread::callAfterTick( [showObserverWindow]{
 			m_messageWindow = TheWindowManager->winCreateFromScript(showObserverWindow ? "Menus/ObserverQuit.wnd" : "Menus/Defeat.wnd");
 		} );
@@ -298,7 +320,8 @@ void ScriptActions::doLocalDefeat( void )
 	TheGameLogic->closeWindows();
 	if (!m_suppressNewWindows)
 	{
-		if(!TheVictoryConditions->amIObserver())
+		// a seat fallen in Apocalypse or Art of Defense gets no Defeated window: the message line says how long it held
+		if(!TheVictoryConditions->amIObserver() && !noDefeatMode())
 			LogicThread::callAfterTick( []{ m_messageWindow = TheWindowManager->winCreateFromScript("Menus/LocalDefeat.wnd"); } );
 	}
 	if(TheCampaignManager)
@@ -2859,8 +2882,11 @@ enum
 	SUBTITLE_DURATION = 8000
 };
 void ScriptActions::doSpeechPlay(const AsciiString& speechName, Bool allowOverlap)
-{	
+{
+	// the script engine hears of the request on every machine alike; only the sound and subtitle are skipped
 	TheScriptEngine->notifySpeechRequested(speechName);
+	if (apocalypseLocalFallen())
+		return;
 	AudioEventRTS speech(speechName);
 	speech.setIsLogicalAudio(true);
 	speech.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
@@ -3405,6 +3431,10 @@ void ScriptActions::doAmbientSoundsPause(Bool pausing)	// if true, then pause, i
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doMusicTrackChange(const AsciiString& newTrackName, Bool fadeout, Bool fadein)
 {
+	// the script engine's track changes on every machine alike; only the music itself is skipped
+	TheScriptEngine->setCurrentTrackName(newTrackName);
+	if (apocalypseLocalFallen())
+		return;
 	// Stop playing the music
 	if (fadeout) {
 		TheAudio->removeAudioEvent(AHSV_StopTheMusicFade);
@@ -3416,8 +3446,6 @@ void ScriptActions::doMusicTrackChange(const AsciiString& newTrackName, Bool fad
 	event.setShouldFade(fadein);
 	event.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
 	TheAudio->addAudioEvent(&event);
-
-	TheScriptEngine->setCurrentTrackName(newTrackName);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4338,7 +4366,9 @@ void ScriptActions::doSkirmishFireSpecialPowerAtMostCost( const AsciiString &pla
 						}
 					}
 
-          DEBUG_ASSERTCRASH( locationFound, ("ScriptActions::doSkirmishFireSpecialPowerAtMostCost() could not find a valid (costly) location.") );
+          // a skirmish AI holds a troop drop while every spot is under a gun it knows (computeSuperweaponTarget)
+          if( !locationFound )
+            DEBUG_LOG(("ScriptActions::doSkirmishFireSpecialPowerAtMostCost() found no spot for '%s'\n", power->getName().str()));
 
 					if( locationFound && location.lengthSqr() > 0.0f )
 					{
@@ -6197,7 +6227,11 @@ void ScriptActions::doSetOcclusionMode(Bool setEnabled)
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doSetDrawIconUIMode(Bool setEnabled)
 {
+	const Bool changed = TheGameLogic->getDrawIconUI() != setEnabled;
 	TheGameLogic->setDrawIconUI(setEnabled);
+	// a vehicle's horde decal follows the icon UI and its HordeUpdate sleeps between refreshes
+	if (changed)
+		HordeUpdate::wakeVehiclesForIconUI();
 }
 
 //-------------------------------------------------------------------------------------------------

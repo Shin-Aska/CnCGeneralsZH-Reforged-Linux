@@ -18,8 +18,8 @@
 
 // FILE: DirectStrikeTheme.h //////////////////////////////////////////////////////////////////////
 //
-// The one look every Direct Strike screen draws in: the in-match HUD (LaneHud.cpp), the lobby
-// (DirectStrikeLobby.cpp) and, once it moves over, the end screen.  It holds the palette, the type, the
+// The one look the Direct Strike steel screens draw in: the in-match HUD (DirectStrikeHud.cpp) and the observer's
+// pieces; the lobby left it for the menu language on 2026-11-25 and keeps only its text calls.  It holds the palette, the type, the
 // side's art and how a piece is named, and the shapes made of pieces (the 9-slice panel, the 3-slice
 // bar, dropdown and key, a chip, a portrait well, a lamp).  A piece is asked for by its Piece below and
 // never by a string: PIECE_NAMES in DirectStrikeTheme.cpp is the only place a mapped image's name is
@@ -45,7 +45,7 @@
 #include "Common/AsciiString.h"
 #include "Common/UnicodeString.h"
 #include "GameClient/Color.h"
-#include "GameClient/LaneHudLayout.h"
+#include "GameClient/DirectStrikeHudLayout.h"
 
 class DisplayString;
 class GameFont;
@@ -66,6 +66,10 @@ namespace DirectStrikeTheme
 	static const Color TEXT_DARK			= GameMakeColor( 14, 16, 22, 255 );			///< on_lit: on a lit key or an open dropdown
 	static const Color TEAM_US				= GameMakeColor( 66, 112, 236, 255 );
 	static const Color TEAM_THEM			= GameMakeColor( 214, 44, 36, 255 );
+	static const Color TEAM_VIOLET		= GameMakeColor( 150, 90, 210, 255 );		///< a watcher's fourth team (TEAMS: us, them, green, violet)
+	static const Color TEXT_RED				= GameMakeColor( 214, 44, 36, 255 );		///< an alarm: under attack, beaten, power short
+	static const Color SLOT						= GameMakeColor( 26, 30, 36, 255 );			///< an unlit segment, a header band on glass
+	static const Color RULE						= GameMakeColor( 44, 46, 52, 255 );			///< a hairline between a card's sections
 	static const Color KEYLINE				= GameMakeColor( 12, 14, 18, 255 );			///< the dark rim round marks, lamps and swatches
 	static const Color TEXT_SHADOW		= GameMakeColor( 0, 0, 0, 210 );				///< one pixel down and right, none on a lit face
 
@@ -73,6 +77,7 @@ namespace DirectStrikeTheme
 	static const Real TYPE_TICK				= 11.0f;
 	static const Real TYPE_SMALL			= 13.0f;
 	static const Real TYPE_PRICE			= 14.0f;
+	static const Real TYPE_ROW				= 14.0f;	///< a board's line, a card's figures: the observer's stream minimum
 	static const Real TYPE_BODY				= 16.0f;	///< chat, picker names, hints
 	static const Real TYPE_LABEL			= 18.0f;	///< dropdowns, team heads
 	static const Real TYPE_NAME				= 22.0f;	///< seat names
@@ -132,6 +137,7 @@ namespace DirectStrikeTheme
 		LANE_ABILITIES_PANEL_FOOT,
 		LANE_TOGGLE_ON,
 		LANE_TOGGLE_OFF,
+		LANE_UNIT_CHIP,
 		SIDEBAR_KEY_MENU,
 		SIDEBAR_KEY_DIPLOMACY,
 
@@ -157,55 +163,50 @@ namespace DirectStrikeTheme
 		ROW_L,						///< an open list's row as a 3-slice, only in its H (under the pointer) and P (current) states
 		ROW_C,
 		ROW_R,
+		HEAD_L,						///< a header strip as a 3-slice, 28 tall at 1080, its glass 4 in (the common sheet only)
+		HEAD_C,
+		HEAD_R,
+		CELL,						///< a cameo's cell, 85x65 at 1080, the 71x49 cameo's glass at 7,8 (the common sheet only)
+		QUEUE_BAND_L,				///< the observer queue's compact band as a 3-slice, ends 34x32, middle 8x32: a lamp slot
+		QUEUE_BAND_C,				///< in the left end's x 6..12, one glass channel from x 14 to 15 short of the right end,
+		QUEUE_BAND_R,				///< which caps it with two rivets (the common sheet only)
 
-		// the lobby's own, README-lobby.md
-		LOBBY_PICK_TILE,
-		LOBBY_ISLAND,
-		LOBBY_ISLAND_BAND,			///< the island on the map band
-		LOBBY_HEADQUARTERS_AMERICA,	///< a plain side's portrait: its command centre's build button picture
-		LOBBY_HEADQUARTERS_CHINA,
-		LOBBY_HEADQUARTERS_GLA,
-		LOBBY_RANDOM,
-		LOBBY_OPEN,
-		LOBBY_CLOSED,
-		LOBBY_PING1,
-		LOBBY_PING2,
-		LOBBY_PING3,
-		LOBBY_PING4,
-		LOBBY_AI,
-		LOBBY_CHECK,
+		// the lobby's steel pieces retired on 2026-11-25: the menu language draws the lobby in code (DirectStrikeLobby.cpp)
 
-		// the Spearhead lobby on the common sheet: a pointed piece is drawn in its own light, so a team's piece and
-		// its mirror are two (Right points right, team 1's; Left points left, team 2's)
-		CONSOLE_TL, CONSOLE_T, CONSOLE_TR, CONSOLE_L, CONSOLE_C, CONSOLE_R, CONSOLE_BL, CONSOLE_B, CONSOLE_BR,
-		SPEAR_RIGHT_L, SPEAR_RIGHT_C, SPEAR_RIGHT_R,				///< a seat with a player, 148 high
-		SPEAR_LEFT_L, SPEAR_LEFT_C, SPEAR_LEFT_R,
-		SPEAR_YOU_RIGHT_L, SPEAR_YOU_RIGHT_C, SPEAR_YOU_RIGHT_R,	///< the local player's seat, its lip bright
-		SPEAR_YOU_LEFT_L, SPEAR_YOU_LEFT_C, SPEAR_YOU_LEFT_R,
-		BAY_RIGHT_L, BAY_RIGHT_C, BAY_RIGHT_R,							///< an open or closed seat
-		BAY_LEFT_L, BAY_LEFT_C, BAY_LEFT_R,
-		SPEAR_HEAD_RIGHT_L, SPEAR_HEAD_RIGHT_C, SPEAR_HEAD_RIGHT_R,	///< a team head, 44 high
-		SPEAR_HEAD_LEFT_L, SPEAR_HEAD_LEFT_C, SPEAR_HEAD_LEFT_R,
-		HEX_TITLE_L, HEX_TITLE_C, HEX_TITLE_R,
-		TUG_L, TUG_C, TUG_R,
-		SEG,						///< a seat lip's segment, unlit
-		SEG_LIT,				///< lit: white, drawn tinted at its core grown by GLOW
-		TUG_SEG,
-		TUG_SEG_LIT,
-		LED,						///< a team head's readiness light
-		LED_LIT,
-		CHEVRON_R,			///< white, tinted, pointing right
-		CHEVRON_L,
+		// the observer HUD (the Ledger) on the common sheet: the wrapper's experiments/observer-console/PIECES.md
+		OBS_RADAR,					///< the radar's scope housing, 250 square, open left and bottom, its glass from 18 in
+		OBS_BOARD_HEAD,			///< the board's head plate, 314x138, open right: the chip, the keys and the selector in wells
+		OBS_BOARD_TL, OBS_BOARD_T, OBS_BOARD_TR, OBS_BOARD_L, OBS_BOARD_C, OBS_BOARD_R, OBS_BOARD_BL, OBS_BOARD_B, OBS_BOARD_BR,	///< open right and bottom
+		OBS_CARD_TL, OBS_CARD_T, OBS_CARD_TR, OBS_CARD_L, OBS_CARD_C, OBS_CARD_R, OBS_CARD_BL, OBS_CARD_B, OBS_CARD_BR,
+		OBS_HEAT,						///< the heat scale, 192x10, stretched
+		OBS_BADGE_TURKIYE,
+		OBS_ICON_POWER,			///< white, tinted
+		OBS_ICON_CROWN,
+		OBS_ICON_STAR,
+		OBS_ICON_SKULL,
+		OBS_STAT_PREV,			///< the stat step keys, 28 square, "" H P I
+		OBS_STAT_NEXT,
+		OBS_KEY_FREE,				///< the operator keys, 45x28, "" H P (P the mode in force, or held down)
+		OBS_KEY_FOLLOW,
+		OBS_KEY_DIRECTOR,
+		OBS_KEY_VIS_ALL,
+		OBS_KEY_VIS_TEAM,
+		OBS_KEY_VIS_PLAYER,
+		OBS_KEY_HIDE_RADAR,
+		OBS_KEY_HIDE_BOARD,
+		OBS_KEY_HIDE_DOSSIER,
+		OBS_KEY_OPTIONS,
+		OBS_KEY_CHAT,
+		OBS_KEY_QUIT,
 
-		// the Riveted Clamp controls of the shared screens
-		CLAMP_START_L, CLAMP_START_C, CLAMP_START_R,
-		CLAMP_BACK,
-		CLAMP_PLUS,			///< an open seat's key: sit here
-		CLAMP_SEND,
-		CLAMP_CHIP_L, CLAMP_CHIP_C, CLAMP_CHIP_R,
-		CLAMP_CHIP_FIELD_R,	///< a chip's right end without its caret block
-		CLAMP_BOX_TL, CLAMP_BOX_T, CLAMP_BOX_TR, CLAMP_BOX_L, CLAMP_BOX_C, CLAMP_BOX_R, CLAMP_BOX_BL, CLAMP_BOX_B, CLAMP_BOX_BR,
-		CLAMP_BAND_L, CLAMP_BAND_C, CLAMP_BAND_R,
+		// the observer screen's second round: the wrapper's experiments/proofs/2026-11-24/observer/README-obs2.md
+		OBS_STAT_MARK_MONEY,	///< the standings' column marks, 18 square, white, tinted
+		OBS_STAT_MARK_INCOME,
+		OBS_STAT_MARK_ARMY,
+		OBS_STAT_MARK_KILLS,
+		OBS_STAT_MARK_POWER,
+		OBS_STAT_MARK_BUILDS,
+		OBS_STAT_MARK_SUPER,
 
 		PIECE_COUNT
 	};
@@ -248,50 +249,48 @@ namespace DirectStrikeTheme
 	DisplayString *pooled( const UnicodeString &text, GameFont *font );
 
 	// shapes
-	void drawImage( const Image *image, const LaneHudBox &b, Color tint = 0xFFFFFFFF );
+	void drawImage( const Image *image, const DirectStrikeHudBox &b, Color tint = 0xFFFFFFFF );
 	/// an image at its own size times the scale, centred in b
-	void drawCentred( const Image *image, const LaneHudBox &b, Color tint = 0xFFFFFFFF );
+	void drawCentred( const Image *image, const DirectStrikeHudBox &b, Color tint = 0xFFFFFFFF );
 	/// a flat plate with a lit top line
-	void plate( const LaneHudBox &b );
+	void plate( const DirectStrikeHudBox &b );
 	/// a key in its piece or flat: lit when its mode is on, brighter under the pointer
-	void key( const LaneHudBox &b, Piece piece, Bool lit, Bool disabled = FALSE );
+	void key( const DirectStrikeHudBox &b, Piece piece, Bool lit, Bool disabled = FALSE );
 	/// a chip of the HUD's floating top: its piece, or a card's flat face with its glass 5 in
-	void chip( const LaneHudBox &b, Piece piece );
-	/// a 9-slice from its top left piece (PANEL_TL, PANEL_LIT_TL, PLATE_TL, WELL_TL, CONSOLE_TL, CLAMP_BOX_TL),
+	void chip( const DirectStrikeHudBox &b, Piece piece );
+	/// a 9-slice from its top left piece (PANEL_TL, PANEL_LIT_TL, PLATE_TL, WELL_TL, OBS_BOARD_TL, OBS_CARD_TL),
 	/// corners at their own size times the scale; a flat well where the pieces are missing.  The middles stretch,
 	/// unless the centre is a textured tile (wider than TILE_MIN): then the edges and the centre repeat from the
 	/// top left at their own size, the last copy cut, so the scratches are never smeared
-	void nineSlice( const LaneHudBox &b, Piece topLeft, Color tint = 0xFFFFFFFF );
+	void nineSlice( const DirectStrikeHudBox &b, Piece topLeft, Color tint = 0xFFFFFFFF );
 	/// the plain panel, nineSlice from PANEL_TL
-	void panel( const LaneHudBox &b );
+	void panel( const DirectStrikeHudBox &b );
 	/// a 3-slice bar: left and right at their own widths times the scale, the centre stretched between, or repeated
 	/// from the left when it is a textured tile as above
-	void threeSlice( const LaneHudBox &b, Piece left, Piece centre, Piece right, const char *state = "", Color tint = 0xFFFFFFFF );
+	void threeSlice( const DirectStrikeHudBox &b, Piece left, Piece centre, Piece right, const char *state = "", Color tint = 0xFFFFFFFF );
 	/// a dropdown ("" up, H hot, P open), or a field without its caret
-	void dropdown( const LaneHudBox &b, const char *state, Bool field );
-	/// the keys row's chip (team size, game speed), the Riveted Clamp's dropdown at 72: "" up, H hot, P open, or a
-	/// field without its caret block
-	void clampChip( const LaneHudBox &b, const char *state, Bool field );
+	void dropdown( const DirectStrikeHudBox &b, const char *state, Bool field );
 	/// a lit piece (white, its halo in the alpha) at its core grown by GLOW on every side, in the colour
-	void glow( Piece piece, const LaneHudBox &core, Color tint );
+	void glow( Piece piece, const DirectStrikeHudBox &core, Color tint );
 	/// a picture filling a square well from its centre top, the colour band 6 high at its foot
-	void portraitWell( const LaneHudBox &well, const Image *picture, Color band, Bool fill );
+	void portraitWell( const DirectStrikeHudBox &well, const Image *picture, Color band, Bool fill );
 	/// a swatch: the colour in a 2 pixel black frame
-	void swatch( const LaneHudBox &b, Color color );
+	void swatch( const DirectStrikeHudBox &b, Color color );
 
 	/// an open list's row, one rule for every list: the current choice a lit band with a gold bar on its leading
 	/// edge, the row under the pointer a plain light band, any other row nothing
-	void listRow( const LaneHudBox &b, Bool current, Bool hot );
+	void listRow( const DirectStrikeHudBox &b, Bool current, Bool hot );
 	/// the text on such a row: white on the current one, gold under the pointer, grey otherwise
 	Color listText( Bool current, Bool hot );
 	/// the current choice where a list is a grid of cells (the army picker, the colours): a gold frame round it
-	void currentFrame( const LaneHudBox &b );
+	void currentFrame( const DirectStrikeHudBox &b );
 
-	/// the general's face from the challenge menu, NULL for a plain side
-	const Image *generalPortrait( const PlayerTemplate *army );
-	/// a plain side's command centre, its build button picture's centre square at a portrait well's 172 on the local
-	/// side's sheet
-	const Image *headquartersPicture( Side side );
+	/// the heat ramp (HEAT in the theme) at t, 0 the lowest standing seat and 1 the highest: gunmetal blue, amber,
+	/// red-orange
+	Color heat( Real t, Int alpha = 255 );
+	/// a watcher's team 0 to 3 in its INK colour (us, them, green, violet)
+	Color teamColour( Int team );
+
 }
 
 #endif // __DIRECTSTRIKETHEME_H_

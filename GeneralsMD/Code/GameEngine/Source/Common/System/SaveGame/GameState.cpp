@@ -50,6 +50,10 @@
 #include "Common/XferSave.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/GadgetListBox.h"
+#include "GameClient/SinglePlayerLayout.h"
+#include "Lib/Clock.h"
+
+#include <map>
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/MapUtil.h"
@@ -68,6 +72,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Weapon.h"
 
 #ifdef _INTERNAL
@@ -426,6 +431,7 @@ void GameState::init( void )
 	addSnapshotBlock( "CHUNK_TerrainLogic",						TheTerrainLogic,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_Players",								ThePlayerList,						SNAPSHOT_SAVELOAD );
+	addSnapshotBlock( "CHUNK_VictoryConditions",			TheVictoryConditions,			SNAPSHOT_SAVELOAD );	// absent from older saves, which load without it
 	addSnapshotBlock( "CHUNK_GameLogic",							TheGameLogic,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_Pathfinder",							TheAI->pathfinder(),			SNAPSHOT_SAVELOAD );	// after the objects, which it puts back on the map; absent from older saves
 	addSnapshotBlock( "CHUNK_WeaponStore",						TheWeaponStore,						SNAPSHOT_SAVELOAD );	// absent from older saves, which load without it
@@ -791,6 +797,27 @@ Bool GameState::saveCheckpoint( AsciiString filepath )
 // ------------------------------------------------------------------------------------------------
 Bool GameState::loadCheckpoint( AsciiString filepath, const std::function< Bool( void ) > &afterReset )
 {
+	if( loadRejoinCheckpoint( filepath, afterReset ) )
+		return TRUE;
+
+	DEBUG_LOG(( "GameState::loadCheckpoint - '%s' could not be loaded, the replay stops\n", filepath.str() ));
+	const AsciiString replayFile = TheRecorder->getCurrentReplayFilename();
+	TheGameLogic->clearGameData();
+
+	UnicodeString ufilepath;
+	ufilepath.translate( replayFile );
+	UnicodeString msg;
+	msg.format( TheGameText->fetch( "GUI:ErrorLoadingGame" ), ufilepath.str() );
+	MessageBoxOk( TheGameText->fetch( "GUI:Error" ), msg, NULL );
+	return FALSE;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** The load itself, shared by both: a failure is only returned, and what the reset left is the
+	* caller's.  A seat coming back to a network match starts its match again from frame 0 then. */
+// ------------------------------------------------------------------------------------------------
+Bool GameState::loadRejoinCheckpoint( AsciiString filepath, const std::function< Bool( void ) > &afterReset )
+{
 #if defined(__linux__)
 	PosixGpuTimingLoadMarker("load-begin", TheGameLogic->getFrame());
 #endif
@@ -806,8 +833,17 @@ Bool GameState::loadCheckpoint( AsciiString filepath, const std::function< Bool(
 	{
 	}
 
+	// a file gone from the disk fails here, before the reset has taken anything down
 	XferLoad xferLoad;
-	xferLoad.open( filepath );
+	try
+	{
+		xferLoad.open( filepath );
+	}
+	catch( ... )
+	{
+		DEBUG_LOG(( "GameState::loadRejoinCheckpoint - '%s' will not open\n", filepath.str() ));
+		return FALSE;
+	}
 
 	TheGameEngine->reset();
 	// the recorder's turn; a replay it cannot reopen ends the rewind as a failed load
@@ -850,17 +886,29 @@ Bool GameState::loadCheckpoint( AsciiString filepath, const std::function< Bool(
 		}
 	}
 
-	if( error )
-	{
-		DEBUG_LOG(( "GameState::loadCheckpoint - '%s' could not be loaded, the replay stops\n", filepath.str() ));
-		const AsciiString replayFile = TheRecorder->getCurrentReplayFilename();
-		TheGameLogic->clearGameData();
+	return !error;
+}
 
-		UnicodeString ufilepath;
-		ufilepath.translate( replayFile );
-		UnicodeString msg;
-		msg.format( TheGameText->fetch( "GUI:ErrorLoadingGame" ), ufilepath.str() );
-		MessageBoxOk( TheGameText->fetch( "GUI:Error" ), msg, NULL );
+// ------------------------------------------------------------------------------------------------
+/** saveCheckpoint into memory: the walk of the world on the frame, the disk for somebody else.  A
+	* reserve the size of the last one keeps the buffer from growing its way up through the save. */
+// ------------------------------------------------------------------------------------------------
+Bool GameState::saveCheckpointToMemory( std::vector< char > &bytes, size_t reserveBytes )
+{
+	getSaveGameInfo()->saveFileType = SAVE_FILE_TYPE_NORMAL;
+	getSaveGameInfo()->missionMapName.clear();
+
+	XferSave xferSave;
+	try
+	{
+		xferSave.openInMemory( AsciiString( "rejoin checkpoint" ), reserveBytes );
+		xferSaveData( &xferSave, SNAPSHOT_SAVELOAD );
+		xferSave.takeMemory( bytes );
+	}
+	catch( ... )
+	{
+		DEBUG_LOG(( "GameState::saveCheckpointToMemory - an object would not save\n" ));
+		bytes.clear();
 		return FALSE;
 	}
 	return TRUE;
@@ -1432,6 +1480,99 @@ static void addGameToAvailableList( AsciiString filename, void *userData )
 }  // end addGameToAvailableList
 
 // ------------------------------------------------------------------------------------------------
+/** The Load Game list's extras, read off the file without touching a subsystem: the campaign
+	* block's first fields (CampaignManager::xfer's order: version, campaign, mission, rank points
+	* from version 2, difficulty from version 3), the map block's first three (GameStateMap::xfer:
+	* version, the save's own copy of the map, the pristine map) and the logic block's first two
+	* (GameLogic::xfer: version, frame).  Every other block is skipped by its size.  The pristine map
+	* is the Load Game preview's: getSaveGameInfoFromFile reads only the header block, which holds no
+	* map path, so a listed save's SaveGameInfo::pristineMapName is always empty. */
+// ------------------------------------------------------------------------------------------------
+static std::map< AsciiString, SaveGameExtras > theSaveExtras;
+
+static Bool readSaveExtras( const AsciiString &path, SaveGameExtras &extras )
+{
+	extras.campaign.clear();
+	extras.difficulty = DIFFICULTY_NORMAL;
+	extras.frames = 0;
+	extras.pristineMap.clear();
+	XferLoad xferLoad;
+	Bool campaign = FALSE;
+	try
+	{
+		xferLoad.open( path );
+		xferLoad.setOptions( XO_NO_POST_PROCESSING );
+		for( ;; )
+		{
+			AsciiString token;
+			xferLoad.xferAsciiString( &token );
+			if( token.compareNoCase( SAVE_FILE_EOF ) == 0 )
+				break;
+			const Int blockSize = xferLoad.beginBlock();
+			if( token.compareNoCase( CAMPAIGN_BLOCK_STRING ) == 0 )
+			{
+				UnsignedByte version = 0;
+				xferLoad.xferUnsignedByte( &version );
+				AsciiString mission;
+				xferLoad.xferAsciiString( &extras.campaign );
+				xferLoad.xferAsciiString( &mission );
+				Int used = 1 + 1 + extras.campaign.getLength() + 1 + mission.getLength();
+				if( version >= 2 )
+				{
+					Int rankPoints;
+					xferLoad.xferInt( &rankPoints );
+					used += 4;
+				}
+				if( version >= 3 )
+				{
+					Int difficulty;
+					xferLoad.xferInt( &difficulty );		// xferUser of a GameDifficulty, an enum's four bytes
+					extras.difficulty = difficulty;
+					used += 4;
+				}
+				campaign = TRUE;
+				xferLoad.skip( blockSize - used );
+			}
+			else if( token.compareNoCase( "CHUNK_GameStateMap" ) == 0 )
+			{
+				UnsignedByte version = 0;
+				xferLoad.xferUnsignedByte( &version );
+				AsciiString ownCopy, pristine;
+				xferLoad.xferAsciiString( &ownCopy );
+				xferLoad.xferAsciiString( &pristine );
+				if( !pristine.isEmpty() )
+					extras.pristineMap = TheGameState->portableMapPathToRealMapPath( pristine );
+				xferLoad.skip( blockSize - ( 1 + 1 + ownCopy.getLength() + 1 + pristine.getLength() ) );
+			}
+			else if( token.compareNoCase( "CHUNK_GameLogic" ) == 0 )
+			{
+				UnsignedByte version = 0;
+				xferLoad.xferUnsignedByte( &version );
+				xferLoad.xferUnsignedInt( &extras.frames );
+				break;
+			}
+			else
+				xferLoad.skip( blockSize );
+		}
+		xferLoad.close();
+	}
+	catch( ... )
+	{
+		// a broken file: whatever was read stands, and the loader closes it
+	}
+	return campaign;
+}
+
+Bool GameState_saveExtras( const AsciiString &filename, SaveGameExtras &extras )
+{
+	std::map< AsciiString, SaveGameExtras >::const_iterator it = theSaveExtras.find( filename );
+	if( it == theSaveExtras.end() )
+		return FALSE;
+	extras = it->second;
+	return TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Populate the listbox passed in with a list of the save games present on the hard drive */
 // ------------------------------------------------------------------------------------------------
 void GameState::populateSaveGameListbox( GameWindow *listbox, SaveLoadLayoutType layoutType )
@@ -1461,6 +1602,25 @@ void GameState::populateSaveGameListbox( GameWindow *listbox, SaveLoadLayoutType
 
 	// iterate all the save files in the directory and populate the listbox
 	iterateSaveFiles( addGameToAvailableList, &m_availableGames );
+
+	// the extras the Load Game details show, dropped whole when the folder reads slower than the budget
+	theSaveExtras.clear();
+	Int saves = 0;
+	for( AvailableGameInfo *each = m_availableGames; each; each = each->next )
+		saves++;
+	const UnsignedInt started = Clock_Milliseconds();
+	for( AvailableGameInfo *each = m_availableGames; each; each = each->next )
+	{
+		SaveGameExtras extras;
+		if( readSaveExtras( getFilePathInSaveDirectory( each->filename ), extras ) )
+			theSaveExtras[ each->filename ] = extras;
+		if( (Int)( Clock_Milliseconds() - started ) > SinglePlayerLayout::saveExtrasBudgetMs( saves ) )
+		{
+			DEBUG_LOG(( "GameState: %d saves read slower than the list's budget, their details go without the extras\n", saves ));
+			theSaveExtras.clear();
+			break;
+		}
+	}
 
 	// add all games found to the list box
 	AvailableGameInfo *info;

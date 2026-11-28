@@ -52,7 +52,8 @@
 #include "GameClient/CampaignManager.h"
 
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LaneWarDirector.h"
+#include "GameLogic/AodDirector.h"
+#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/ObjectTypes.h"
 #include "GameLogic/PartitionManager.h"
@@ -497,6 +498,7 @@ m_fade(FADE_NONE),
 m_freezeByScript(FALSE),
 m_inputHeldByScript(FALSE),
 m_frameObjectCountChanged(0),
+m_frameObjectCountChangedFromSave(0),
 //Added By Sadullah Nader
 //Initializations inserted
 m_closeWindowTimer(0),
@@ -5344,6 +5346,7 @@ void ScriptEngine::reset( void )
 	m_currentPlayer = NULL;
 	m_skirmishHumanPlayer = NULL;
 	m_frameObjectCountChanged = 0;
+	m_frameObjectCountChangedFromSave = 0;
 
 	m_shownMPLocalDefeatWindow = FALSE;
 
@@ -5812,10 +5815,16 @@ void ScriptEngine::update( void )
 		m_currentPlayer = ThePlayerList->getNthPlayer(i);
 		ScriptList *pSL = TheSidesList->getSideInfo(i)->getScriptList();
 		if (!pSL) continue;
-		// A Lane War seat runs none of the skirmish AI's scripts: the director and its bot play the seat.
+		// A Direct Strike seat runs none of the skirmish AI's scripts: the director and its bot play the seat.
 		// EA's "Give AI money to cover bug" alone handed a computer seat 2200 (America), 1600 (China) or
 		// 200 (GLA) on frame 0, over the director's start money.
-		if (TheLaneWarDirector->isActive() && m_currentPlayer != NULL && m_currentPlayer->isPlayableSide()) {
+		if (TheDirectStrikeDirector->isActive() && m_currentPlayer != NULL && m_currentPlayer->isPlayableSide()) {
+			m_currentPlayer = NULL;
+			continue;
+		}
+		// An Art of Defense computer seat (a headless test's; a room has none) runs none either: it builds nothing
+		if (TheAodDirector->isActive() && m_currentPlayer != NULL && m_currentPlayer->isPlayableSide()
+				&& m_currentPlayer->getPlayerType() == PLAYER_COMPUTER) {
 			m_currentPlayer = NULL;
 			continue;
 		}
@@ -9208,6 +9217,9 @@ void ScriptEngine::setGlobalDifficulty( GameDifficulty difficulty )
 	* 5: add ChooseVictimAlwaysUsesNormal
 	* 6: m_inputHeldByScript (fork)
 	* 7: countdown timers' retail-tick phase, kept through a world freeze (fork)
+	* 8: the scripts queued behind each sequential script (m_nextScriptInSequence) (fork)
+	* 9: m_frameObjectCountChanged (fork)
+	* 10: the UNIT_EMPTIED condition's transport counts (ScriptConditions_xferTransportStatuses) (fork)
 	*/
 // ------------------------------------------------------------------------------------------------
 void ScriptEngine::xfer( Xfer *xfer )
@@ -9215,7 +9227,7 @@ void ScriptEngine::xfer( Xfer *xfer )
 	Int i;
 
 	// version
-	const XferVersion currentVersion = 7;
+	const XferVersion currentVersion = 10;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -9236,6 +9248,18 @@ void ScriptEngine::xfer( Xfer *xfer )
 
 			// xfer data
 			xfer->xferSnapshot( sequentialScript );
+
+			// the scripts queued behind it for the same team or unit, which EA's save dropped: a team
+			// told "attack" while still walking to its staging point forgot the attack after a load
+			if( version >= 8 )
+			{
+				UnsignedShort queued = 0;
+				for( SequentialScript *next = sequentialScript->m_nextScriptInSequence; next; next = next->m_nextScriptInSequence )
+					++queued;
+				xfer->xferUnsignedShort( &queued );
+				for( SequentialScript *next = sequentialScript->m_nextScriptInSequence; next; next = next->m_nextScriptInSequence )
+					xfer->xferSnapshot( next );
+			}
 
 		}  // end for, it
 
@@ -9264,6 +9288,21 @@ void ScriptEngine::xfer( Xfer *xfer )
 
 			// xfer data
 			xfer->xferSnapshot( sequentialScript );
+
+			// the scripts queued behind it, in order
+			if( version >= 8 )
+			{
+				UnsignedShort queued = 0;
+				xfer->xferUnsignedShort( &queued );
+				SequentialScript *tail = sequentialScript;
+				for( UnsignedShort q = 0; q < queued; ++q )
+				{
+					SequentialScript *next = newInstance( SequentialScript );
+					tail->m_nextScriptInSequence = next;
+					tail = next;
+					xfer->xferSnapshot( next );
+				}
+			}
 
 		}  // end for i
 
@@ -9705,6 +9744,17 @@ void ScriptEngine::xfer( Xfer *xfer )
 		m_countdownTimerFrame = 0;
 	}
 
+	// The last frame an object was made or destroyed, which the conditions that count objects check
+	// their cached answers against.  Making every object stamps the load's frame on it, so the save's
+	// goes back in loadPostProcess; a save from before version 9 keeps that stamp.
+	m_frameObjectCountChangedFromSave = m_frameObjectCountChanged;
+	if (version >= 9)
+		xfer->xferUnsignedInt(&m_frameObjectCountChangedFromSave);
+
+	// a save from before version 10 keeps the empty list the reset left
+	if (version >= 10)
+		ScriptConditions_xferTransportStatuses(xfer);
+
 	if( xfer->getXferMode() == XFER_LOAD ) {
 		// We are doing a load.  If there is no fade active, do a black fade in to start.
 		if (m_fade == FADE_NONE) {
@@ -9729,6 +9779,8 @@ void ScriptEngine::loadPostProcess( void )
 	// Now that we've loaded everything, go through and set them all back in sync with what we
 	// currently think they should be.
 	TheScriptActions->doEnableOrDisableObjectDifficultyBonuses(m_objectsShouldReceiveDifficultyBonus);
+
+	m_frameObjectCountChanged = m_frameObjectCountChangedFromSave;
 
 	if (m_currentTrackName.isNotEmpty())
 	{

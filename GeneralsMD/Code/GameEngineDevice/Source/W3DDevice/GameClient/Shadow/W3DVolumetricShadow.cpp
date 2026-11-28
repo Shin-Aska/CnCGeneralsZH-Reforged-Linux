@@ -196,6 +196,10 @@ const Real cosAngleToCare = cos ((0.2 * PI) / 180.0);	//1.5 degree difference
 // filter spread a fuselage four units wide over fourteen.  At 0.01 its blades read as a star.
 #define SHADOW_MAP_WIDEST_TEXELS 9.0f
 #define SHADOW_MAP_NARROWEST_TEXELS 0.9f
+// The same floor in texels of the map as drawn, whatever the box: ffshader.h's narrow filter is a
+// square 2.5 times this to a side, weighed by area, so the edge is two texels wide at the floor.  A
+// caster one texel across still darkens its own texel by half.
+#define SHADOW_MAP_NARROWEST_MAP_TEXELS 0.8f
 #define SHADOW_MAP_PENUMBRA_PER_UNIT 0.01f
 #define SHADOW_MAP_SKY_FILL 0.12f
 // The smoke in the sun's light.  The strength is how dark the thickest cloud leaves the ground and
@@ -1792,6 +1796,62 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 
 	nShadowIndicesInBuf += numIndex;
 	nShadowStartBatchIndex=nShadowIndicesInBuf;
+}
+
+/** A volume already in world space, through the same streaming buffers and states as a dynamic mesh
+		volume: a pre-fractured structure's fragments (W3DFractureDraw), which are no mesh of an HLOD and
+		so have no W3DVolumetricShadow.  Called only from inside renderShadows' two passes. */
+void W3DVolumetricShadowManager::renderWorldVolume( const Vector3 *vertices, Int numVerts, const short *indices, Int numIndex )
+{
+	static_assert( sizeof( SHADOW_DYNAMIC_VOLUME_VERTEX ) == sizeof( Vector3 ), "a world volume is handed over as bare positions" );
+	LPDIRECT3DDEVICE9 dev = DX8Wrapper::_Get_D3D_Device();
+	if( dev == NULL || shadowVertexBufferD3D == NULL || shadowIndexBufferD3D == NULL
+			|| numVerts <= 0 || numIndex < 3 || numVerts > SHADOW_VERTEX_SIZE || numIndex > SHADOW_INDEX_SIZE )
+		return;
+	const UnsignedInt vertexStride = sizeof( SHADOW_DYNAMIC_VOLUME_VERTEX );
+	const Bool vertexDiscard = nShadowVertsInBuf > ( SHADOW_VERTEX_SIZE - numVerts );
+	if( !uploadStreamingRange( shadowVertexBufferD3D, shadowVertexTwin, vertices, vertexDiscard ? 0 : nShadowVertsInBuf * vertexStride,
+			numVerts * vertexStride, vertexDiscard ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE ) )
+		return;
+	if( vertexDiscard )
+	{
+		nShadowVertsInBuf = 0;
+		nShadowStartBatchVertex = 0;
+	}
+	const Bool indexDiscard = nShadowIndicesInBuf > ( SHADOW_INDEX_SIZE - numIndex );
+	if( !uploadStreamingRange( shadowIndexBufferD3D, shadowIndexTwin, indices, indexDiscard ? 0 : nShadowIndicesInBuf * sizeof( short ),
+			numIndex * sizeof( short ), indexDiscard ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE ) )
+		return;
+	if( indexDiscard )
+	{
+		nShadowIndicesInBuf = 0;
+		nShadowStartBatchIndex = 0;
+	}
+	Matrix4x4 identity( true );
+	if( !Direct3D11_Present_Is_Enabled() )
+	{
+		dev->SetIndices( shadowIndexBufferD3D );
+		dev->SetTransform( D3DTS_WORLD, (D3DMATRIX *)&identity );
+		if( shadowVertexBufferD3D != lastActiveVertexBuffer )
+		{
+			dev->SetStreamSource( 0, shadowVertexBufferD3D, 0, vertexStride );
+			lastActiveVertexBuffer = shadowVertexBufferD3D;
+		}
+	}
+	Direct3D11_Mirror_Indices( shadowIndexTwin );
+	Direct3D11_Mirror_Transform( D3DTS_WORLD, (const float *)&identity );
+	Direct3D11_Mirror_Stream_Source( shadowVertexTwin, vertexStride, 0 );
+	if( DX8Wrapper::_Is_Triangle_Draw_Enabled() )
+	{
+		Debug_Statistics::Record_DX8_Polys_And_Vertices( numIndex / 3, numVerts, ShaderClass::_PresetOpaqueShader );
+		if( !Direct3D11_Present_Is_Enabled() )
+			dev->DrawIndexedPrimitive( D3DPT_TRIANGLELIST, nShadowStartBatchVertex, 0, numVerts, nShadowStartBatchIndex, numIndex / 3 );
+		Direct3D11_Draw_Indexed_Triangles( numIndex, nShadowStartBatchIndex, nShadowStartBatchVertex );
+	}
+	nShadowVertsInBuf += numVerts;
+	nShadowStartBatchVertex = nShadowVertsInBuf;
+	nShadowIndicesInBuf += numIndex;
+	nShadowStartBatchIndex = nShadowIndicesInBuf;
 }
 
 /** Debug function to draw bounding boxes around shadow volumes */
@@ -4720,9 +4780,13 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		 as it does at the usual one; counted in texels they would both spread with the zoom.  The
 		 freecam's larger map is the same rule: it is the width of a texel on the ground that counts. */
 	const Real texelsPerBoxTexel = (2.0f * SHADOW_MAP_HALF_WIDTH / (Real)SHADOW_MAP_TEXELS) / texelWidth;
-	const Real widest = texelsPerBoxTexel * ((TheGlobalData->m_shadowMapWidest > 0.0f)
-		? TheGlobalData->m_shadowMapWidest : SHADOW_MAP_WIDEST_TEXELS);
-	const Real narrowest = texelsPerBoxTexel * SHADOW_MAP_NARROWEST_TEXELS;
+	/* Except that the narrowest never closes to a point inside one texel.  Held at its width on the
+		 ground it did: at the wheel's limit on a 1024 map it came to an eighth of a texel, every tap
+		 read the one texel, and a building's shadow ended in stairs a texel high.  The edge now spans
+		 two texels however wide the box opens, which is as hard as the map can draw it without steps. */
+	const Real narrowest = WWMath::Max( texelsPerBoxTexel * SHADOW_MAP_NARROWEST_TEXELS, SHADOW_MAP_NARROWEST_MAP_TEXELS );
+	const Real widest = WWMath::Max( narrowest, texelsPerBoxTexel * ((TheGlobalData->m_shadowMapWidest > 0.0f)
+		? TheGlobalData->m_shadowMapWidest : SHADOW_MAP_WIDEST_TEXELS) );
 
 	/* How far across the map a pixel reads, which is how far beside a caster's own outline its
 		 shadow can still darken one.  sun_reaching in ffshader.h: the blocker search's corner tap is
@@ -5266,6 +5330,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		{
 			// CPU: silhouette and extrusion for every enabled caster.  Touches no D3D state.
 			USE_PERF_TIMER(shadowVolumeUpdate)
+			W3DFractureDraw::holdModelVolumes();	// before the walk, or a model turned back on casts this picture
 			for( shadow = m_shadowList; shadow; shadow = shadow->m_next )
 			{
 				if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled)
@@ -5289,6 +5354,8 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 																												shadowDynamicTask->m_lightIndex );
 				numRenderedShadows++;
 			}
+			// a pre-fractured structure's fragments, in world space through the same buffers
+			W3DFractureDraw::renderStencilVolumes( TRUE );
 		}
 
 		// Set vertex format to that used by static shadow volumes
@@ -5337,6 +5404,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 			shadowDynamicTask->m_parentShadow->RenderVolume(shadowDynamicTask->m_meshIndex,shadowDynamicTask->m_lightIndex);
 			shadowDynamicTask=(W3DVolumetricShadowRenderTask *)shadowDynamicTask->m_nextTask;
 		}
+		W3DFractureDraw::renderStencilVolumes( FALSE );
 
 		//Reset all render tasks for next frame.
 		for (nextVb=TheW3DBufferManager->getNextVertexBuffer(NULL,W3DBufferManager::VBM_FVF_XYZ);nextVb != NULL; nextVb=TheW3DBufferManager->getNextVertexBuffer(nextVb,W3DBufferManager::VBM_FVF_XYZ))

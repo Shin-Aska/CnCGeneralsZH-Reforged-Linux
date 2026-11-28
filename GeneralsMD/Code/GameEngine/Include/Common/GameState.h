@@ -43,6 +43,7 @@
 #include "GameNetwork/NetworkDefs.h"
 
 #include <functional>
+#include <vector>
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class GameWindow;
@@ -130,6 +131,21 @@ public:
 /// the game speed whose ticks a game second these are (30, 24, 20, 15 at 30 Hz), 0 for none of ours
 Int GameState_speedForTicksPerGameSecond( Int ticksPerGameSecond );
 
+/** What the Load Game list shows of a save beyond SaveGameInfo (docs/plans/MENU-REDESIGN.md, package
+	* 12): the campaign block's campaign and difficulty, the map block's pristine map, the logic block's
+	* frame.  Read while the list
+	* is built; when a folder of saves would take longer than SinglePlayerLayout's budget (200 ms for
+	* fifty), none are kept and the details go without them. */
+struct SaveGameExtras
+{
+	AsciiString campaign;					///< the campaign's name, empty for a skirmish
+	Int difficulty;								///< a GameDifficulty
+	UnsignedInt frames;						///< the logic frame the save was made on, 0 when the file holds none
+	AsciiString pristineMap;			///< the map the match was started on, as TheMapCache keys it; empty for none
+};
+/// the extras the last populateSaveGameListbox read for this save file (a leaf name), FALSE for none
+Bool GameState_saveExtras( const AsciiString &filename, SaveGameExtras &extras );
+
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 struct AvailableGameInfo
@@ -196,6 +212,12 @@ public:
 	/// Each says FALSE when it failed: no file from a save, and from a load a match already cleared.
 	Bool saveCheckpoint( AsciiString filepath );
 	Bool loadCheckpoint( AsciiString filepath, const std::function< Bool( void ) > &afterReset );	///< afterReset FALSE stops the load as a failed one
+	/// A network match's rejoin checkpoint (Network.cpp): the save into memory, sized up front, for a
+	/// thread of its own to put on the disk.  FALSE, with nothing in bytes, when an object will not save.
+	Bool saveCheckpointToMemory( std::vector< char > &bytes, size_t reserveBytes );
+	/// loadCheckpoint for a seat coming back to a network match: a failed load says nothing to the
+	/// player and clears nothing, since the seat starts its match again from frame 0 instead.
+	Bool loadRejoinCheckpoint( AsciiString filepath, const std::function< Bool( void ) > &afterReset );
 	SaveGameInfo *getSaveGameInfo( void ) { return &m_gameInfo; }
 
 	// snapshot interaction

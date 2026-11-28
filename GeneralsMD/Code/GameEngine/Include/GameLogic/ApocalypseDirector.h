@@ -26,13 +26,27 @@
 // Every seat starts in the walled clearing in the middle, allied with every other seat.  The
 // civilian player owns the dead: on a new game the director makes it every seat's enemy, and it
 // builds nothing.  Waves come from the spawns at the map's edges without end, trickled out a few a
-// game second under a cap on how many may walk at once.  Every zombie attack-moves to the middle;
-// one that has gone idle is sent at the nearest thing of a seat's.  The seats lose when everything
+// game second under a cap on how many may walk at once.  Every zombie attack-moves down a flow
+// field (ApocalypseFlowField) to the seats' nearest structure by the way there, and takes its route
+// from the field instead of the path queue; one the field cannot route goes to the middle, and one
+// gone idle beside its structure at the nearest thing of a seat's.  The seats lose when everything
 // of theirs is dead (VICTORY_APOCALYPSE); the dead never lose.
 //
 // The match runs a day and night cycle in game seconds: day, dusk, night, dawn, and day again.  By
-// day the waves are light and only ApocalypseZombie walks; at dusk they thicken; at night they come
-// fast and big, and ApocalypseZombieRunner and ApocalypseZombieBrute walk with them.  Every cycle
+// day the waves are light; at dusk they thicken; at night they come fast and big.  The kinds come out
+// of one roster table (theKinds in the .cpp): each has its threat points, the first night it walks,
+// a weight a phase, a group size (the Carrion Bats fly in flocks) and flags.  Day 1 sends walkers
+// only; a kind that unlocks on night N walks at dusk and night from then and by day from the day
+// after.  Elites never come by day, one a living seat a wave; flyers take at most a share of a
+// wave's points.  A pack that hunts the weak front (the Hounds) comes at the gate of the living seat
+// with the least defence instead of the wave's own gates.  Anything else of the dead's that walks (a spawn line, what a death leaves) is
+// adopted as a stray, counted under the cap and sent on.  Every third night is a Blood Moon: its
+// waves bring half as many points again and twice the elites, the fog goes a deeper red, and its
+// peak wave brings a boss no roll draws (the Colossus, the Wyrm, the Plague King; two of them from
+// night 12).  The dead that fall near a living Plague King rise again as walkers.  A wave has a
+// shape and a theme: its size rises and falls through its phase (a night's probe, build, peak and
+// breath; Apocalypse_waveShapePercent), the gap after it with it, and its roll leans on one role
+// (horde, hunt, siege, plague, sky) but the peak's, which takes everything at every gate.  Every cycle
 // sends more and ranks them one level higher, to Heroic.  The light follows: the director hands the
 // client a night amount after each tick (LogicThread::callAfterTick), the client tints the map's own
 // light toward a dim red and puts every drawable in its NIGHT state once it is past half; nothing in
@@ -42,7 +56,9 @@
 // for every player whoever looks (PartitionManager::setAlwaysShroudedOutside), drawn as a thin red
 // fog, and deadly: a unit of anyone but the dead that stands in it APOCALYPSE_FOG_GRACE_SECONDS dies,
 // save a plane flying a general's power in from off the map (a supply drop, a paradrop, a strike).
-// The dead rise anywhere in it and walk in.  The fog's red and the smoke's follow the night.
+// The dead rise anywhere in it and walk in, a wave's spots kept or thrown by a Perlin noise seeded
+// for that wave, so they come out in clumps with stragglers and bare ground between, never in rows.
+// The fog's red and the smoke's follow the night.
 //
 // The HEADLESS APOCALYPSE lines carry the phase, the wave, the counts and the kills.
 //
@@ -59,6 +75,7 @@
 #include <vector>
 
 class Object;
+class Path;
 class ThingTemplate;
 
 enum ApocalypsePhase
@@ -86,6 +103,18 @@ enum
 	APOCALYPSE_POINTS_WALKER = 1,					///< what each kind costs of a wave's points
 	APOCALYPSE_POINTS_RUNNER = 2,
 	APOCALYPSE_POINTS_BRUTE = 6,
+	APOCALYPSE_SKILL_PER_POINT = 20,			///< the general's skill points a zombie kill is worth, a threat point of it (doubled by the owner, 2026-11-23)
+	APOCALYPSE_SKILL_PER_POINT_BOSS = 10,	///< and a boss's
+	APOCALYPSE_FLYER_SHARE_EARLY = 15,		///< percent of a wave's points flyers may take, before APOCALYPSE_FLYER_LATE_NIGHT,
+	APOCALYPSE_FLYER_SHARE_LATE = 25,			///< and from that night on
+	APOCALYPSE_FLYER_LATE_NIGHT = 4,
+	APOCALYPSE_BLOOD_MOON_EVERY = 3,			///< every third night is a Blood Moon: half as many points again, twice the elites, a boss
+	APOCALYPSE_BLOOD_MOON_PERCENT = 150,	///< a Blood Moon wave's points, percent of the plain night's
+	APOCALYPSE_BOSS_SEAT_PERCENT = 50,		///< a boss's health grows this much, percent, for every living seat past the first
+	APOCALYPSE_BOSS_PAIR_NIGHT = 12,			///< from this Blood Moon on two of the three bosses come, drawn from the logic stream
+	APOCALYPSE_KING_REACH = 250,					///< world units round a living Plague King inside which the dead that fall rise again
+	APOCALYPSE_KING_RISE_SECONDS = 4,			///< game seconds the Plague King lies after his first death before he stands (ZBKING_SPA)
+	APOCALYPSE_GROUP_SPACING = 12,				///< world units between two of a flock or a pack as they come out
 	APOCALYPSE_ADAPT_START = 100,					///< the adaptive share, percent: where it starts,
 	APOCALYPSE_ADAPT_LEAST = 100,					///< how low it falls when waves reach the bases: never under the plain wave,
 	APOCALYPSE_ADAPT_MOST = 600,					///< and how high it climbs when they die far out
@@ -106,9 +135,19 @@ enum
 	APOCALYPSE_BASE_REACH = 200,					///< world units past the farthest start from the middle that count as having reached the bases
 	APOCALYPSE_FOG_GRACE_SECONDS = 4,			///< game seconds anything but the dead may stand in the fog ring before it dies there
 	APOCALYPSE_FOG_EDGE_IN = 40,					///< world units a ring spawn keeps off the map's edge and off the clear area
-	APOCALYPSE_FOG_TRIES = 16,						///< spots drawn for a ring spawn before it falls back on a spawn waypoint
+	APOCALYPSE_FOG_TRIES = 32,						///< spots drawn for a ring spawn before it falls back on a spawn waypoint,
+	APOCALYPSE_SCATTER_NOISE_TRIES = 24,	///< the first this many of them kept or thrown by the wave's scatter noise, the rest taken as they fall
+	APOCALYPSE_SCATTER_CELL = 140,				///< world units across one cell of the scatter noise: a clump of the dead is about this wide
+	APOCALYPSE_SCATTER_CONTRAST_PERCENT = 140,	///< how hard the noise is pushed to its ends: more bare ground and fuller clumps
+	APOCALYPSE_SCATTER_THIN_PERMILLE = 550,	///< noise under this (of 1000) is thin ground, where only stragglers stand
+	APOCALYPSE_SCATTER_STRAGGLE = 3,			///< percent of the spots drawn on thin ground that are kept: the stragglers
+	APOCALYPSE_SCATTER_LOG_MOST = 600,		///< spawn spots a wave keeps for its scatter line in the log, at most
+	APOCALYPSE_THEME_BOOST = 4,						///< a kind of the wave's theme rolls this many times its weight
+	APOCALYPSE_PEAK_PERCENT = 140,				///< a wave this big against the plain one (Apocalypse_waveShapePercent) is the peak: every kind, every gate it may, the Blood Moon's boss
 	APOCALYPSE_LIGHT_STEPS = 32,					///< the night amount the client is handed, in steps
 	APOCALYPSE_LIGHT_TINT_EVERY = 4,			///< steps between two retints of the light tables, each a full relight of the ground
+	APOCALYPSE_FIELD_CELLS_PER_FRAME = 10000,	///< flow field cells a logic frame builds or repairs
+	APOCALYPSE_REACHED_LEAST = 10,				///< the dead that must reach a seat's structure between two waves for the adaptive share to read the bases as reached
 };
 
 /// how one phase plays: its length, how often a wave comes and how big, how fast it comes out, the cap
@@ -120,11 +159,59 @@ struct ApocalypsePhaseRules
 	Int spawnsPerFrame;					///< zombies a wave lets out a logic frame at most, so it comes as one mass
 	Int aliveCap;
 	Int sectorsLeast, sectorsMost;	///< gates a wave gathers at; MOST over the gate count means all of them
-	Int runnerPercent, brutePercent;	///< of what it rolls, the rest walkers
 };
 
 extern const ApocalypsePhaseRules &Apocalypse_phaseRules( Int phase );
 extern const char *Apocalypse_phaseName( Int phase );
+
+enum
+{
+	APOCALYPSE_KIND_WALKER = 0,						///< the roster's first row, what the fallen rise as and what a roll falls back on
+	APOCALYPSE_KIND_ELITE = 1 << 0,				///< flags: never by day or dawn
+	APOCALYPSE_KIND_FLYER = 1 << 1,
+	APOCALYPSE_KIND_BOSS = 1 << 2,
+	APOCALYPSE_KIND_WEAKFRONT = 1 << 3,		///< comes at the gate of the living seat with the least defence (Apocalypse_weakestGate), not the wave's
+};
+
+/** Of the gates set in `fronts` (one bit a gate, `gates` of them), the one with the least `defence`, the
+	  lower gate on a tie; -1 when no bit is set. */
+extern Int Apocalypse_weakestGate( const Int *defence, UnsignedInt fronts, Int gates );
+
+/** One kind of the dead: its template, what it costs of a wave's points, the first night it comes
+	  (0 from the start), how often a roll picks it in each phase (weights, summed over the kinds allowed),
+	  how many come together, and its flags. */
+struct ApocalypseKind
+{
+	const char *name;
+	Int points;
+	Int firstNight;
+	Int weight[ APOCALYPSE_PHASES ];
+	Int group;
+	Int flags;
+};
+
+extern Int Apocalypse_kindCount( void );
+extern const ApocalypseKind &Apocalypse_kind( Int kind );
+
+/** Whether that kind may come in that phase of that cycle (from 0): first night N means at dusk and night
+	  of night N (cycle N - 1) on, by day and dawn from cycle N; an elite never by day or dawn. */
+extern Bool Apocalypse_kindAllowed( Int kind, Int phase, UnsignedInt cycle );
+
+/** percent of a wave's points flyers may take in that phase of that cycle (from 0): the night number
+	  counts as for an unlock, so the late share starts at the dusk before night APOCALYPSE_FLYER_LATE_NIGHT */
+extern Int Apocalypse_flyerSharePercent( Int phase, UnsignedInt cycle );
+
+/** A Blood Moon: the dusk and night of every APOCALYPSE_BLOOD_MOON_EVERY-th night (night 3, 6, 9...).
+	  A pure function of the clock, so it needs no state. */
+extern Bool Apocalypse_isBloodMoon( Int phase, UnsignedInt cycle );
+
+/** The bosses a Blood Moon night (from 1) brings, as roster rows into `kinds` (two at most); how many.
+	  Night 3 the Colossus, 6 the Wyrm, 9 the Plague King; from APOCALYPSE_BOSS_PAIR_NIGHT two of the
+	  three, all but `skip` (0 to 2, the caller's draw).  None on a night that is no Blood Moon. */
+extern Int Apocalypse_bossesOfNight( UnsignedInt night, Int skip, Int kinds[ 2 ] );
+
+/// a boss's health, percent of its own, with that many seats alive
+inline Int Apocalypse_bossHealthPercent( Int seatsAlive ) { return 100 + APOCALYPSE_BOSS_SEAT_PERCENT * ( seatsAlive > 1 ? seatsAlive - 1 : 0 ); }
 
 /// the threat points a wave of that number (from 1) brings for that many seats, in that phase of that cycle (from 0), at that adaptive share
 extern Int Apocalypse_wavePoints( UnsignedInt wave, Int seats, Int phase, UnsignedInt cycle, Int adaptPercent );
@@ -135,6 +222,42 @@ extern Int Apocalypse_adapt( Int adaptPercent, Bool reachedBases, Bool cleared )
 
 /// the rank a zombie of that cycle walks in, 0 Regular to 3 Heroic
 inline Int Apocalypse_cycleRank( UnsignedInt cycle ) { return cycle < 3 ? (Int)cycle : 3; }
+
+/** A wave's theme: what kinds its roll leans on (APOCALYPSE_THEME_BOOST times their weight).  Mixed leans
+	  on none and is the peak's: everything the night has. */
+enum ApocalypseTheme
+{
+	APOCALYPSE_THEME_MIXED = 0,
+	APOCALYPSE_THEME_HORDE,								///< the shambling mass: walkers, crawlers, the swollen
+	APOCALYPSE_THEME_HUNT,								///< the fast and the hidden: runners, hounds, stalkers, leeches
+	APOCALYPSE_THEME_SIEGE,								///< the wall breakers: brutes, juggernauts, rams, mortars
+	APOCALYPSE_THEME_PLAGUE,							///< the spitters and the burning: acid, bile, gas, fire, spears
+	APOCALYPSE_THEME_SKY,									///< the flyers, with twice the flyer room
+	APOCALYPSE_THEMES
+};
+
+extern const char *Apocalypse_themeName( Int theme );
+
+/// the themes (one bit each, 1 << ApocalypseTheme) a kind of that template name belongs to; 0 for none
+extern UnsignedInt Apocalypse_themesOfKind( const char *name );
+
+/** How big a wave is against the plain one, percent, by where it falls in its phase: the day builds
+	  towards dusk, the night opens with a probe, peaks two thirds in and eases before dawn, the dawn
+	  falls away.  A Blood Moon's night peaks higher.  Its gap to the next wave grows with it, so a peak
+	  is followed by a breath and a probe by pressure. */
+extern Int Apocalypse_waveShapePercent( Int phase, UnsignedInt intoPhase, UnsignedInt phaseFrames, Bool bloodMoon );
+
+/** The theme of a wave of that shape in that phase of that cycle, `roll` 0 to 999 from the logic
+	  stream: the peak is mixed, the first day a horde, else one of the phase's themes but the last one. */
+extern Int Apocalypse_waveTheme( Int phase, UnsignedInt cycle, Int shapePercent, Int lastTheme, Int roll );
+
+/** The scatter noise: two octaves of Perlin gradient noise over world units, seeded per wave, pushed
+	  out to 0 (bare ground) and 1 (a clump).  Integer hash and + - * / floor only, so every machine
+	  agrees; no table and no state. */
+extern Real Apocalypse_scatterNoise( Real x, Real y, UnsignedInt seed );
+
+/// percent of the spawn spots drawn at that noise that are kept: APOCALYPSE_SCATTER_STRAGGLE on thin ground, up to 100 in a clump
+extern Int Apocalypse_scatterKeepPercent( Real density );
 
 /// how far into the night that point of a phase is: 0 by day, rising through dusk, 1 at night, falling at dawn
 extern Real Apocalypse_nightAmount( Int phase, UnsignedInt intoPhase, UnsignedInt phaseFrames );
@@ -149,6 +272,112 @@ extern Int Apocalypse_heatAt( Int cellX, Int cellY );
 /// client side: the heat count's blocks a side (0 with no count yet) and one block's heat, 0 to 255; a block is APOCALYPSE_HEAT_BLOCK partition cells a side
 extern void Apocalypse_heatGrid( Int *blocksX, Int *blocksY );
 extern Int Apocalypse_heatOfBlock( Int blockX, Int blockY );
+
+//-------------------------------------------------------------------------------------------------
+/** The way in for the dead: one integer Dijkstra field over the pathfind grid's ground layer, from
+	  every cell beside a seat's structure, so a zombie's route is a walk down the field instead of a
+	  search of its own (measured in source/Tools/PathLab/apocflow.py, TODO Apocalypse > Performance 4).
+	  The step costs are the search's (examineNeighboringCells) without its turn, traffic and wall hug
+	  charges: 10 and 14 and a pinched cell +24.  Every body walks the same field, since the search
+	  reads the ground under the centre cell only.
+
+	  The field reads its own copy of the ground (walkable, pinched, the structure a cell is beside),
+	  refreshed only where the pathfinder changed it (Pathfinder::internal_classifyObjectFootprint)
+	  and only when a repair begins, so the field is a function of that copy alone: a cell keeps its
+	  distance, its step, the first of its eight neighbours in examineNeighboringCells' order that
+	  gives that distance, and the structure the step's cell leads to.  A repair clears every cell
+	  whose route ran over ground that got dearer or closed, floods those again from their rim and
+	  lets every cheaper or tied way spread from the changed ground, re-reading a cell's step whenever
+	  it is reached: it ends on exactly the field a build from scratch makes
+	  (apocalypse_flow_field_repair_matches_a_rebuild).  So a load needs only the copy and the repair
+	  in hand: it builds the field the repair began from and runs that repair again to where it
+	  stood.  It runs a slice a frame (stepRepair); a cell it has not refilled yet answers no route
+	  and its zombie asks the pathfinder as before.
+
+	  Built only while the director is on, from logic state only, in a fixed order with ties broken
+	  on the cell: every machine holds the same field. */
+class ApocalypseFlowField
+{
+public:
+	enum { WALKABLE = 0x01, PINCHED = 0x02 };
+	/// one cell of the ground copy changed: what it was and what the pathfinder says now
+	struct Change
+	{
+		Int cell;
+		UnsignedByte oldGround, newGround;
+		ObjectID oldSource, newSource;
+	};
+
+	ApocalypseFlowField( void );
+	void clear( void );																		///< nothing kept, memory given back
+	/// a grid of that size: no ground, no route, no repair
+	void setup( Int width, Int height );
+	Bool isStarted( void ) const { return !m_dist.empty(); }
+	Bool isRepairing( void ) const { return m_phase != PHASE_IDLE; }
+	Bool isBuilding( void ) const { return m_phase != PHASE_IDLE && m_all; }
+	Int getWidth( void ) const { return m_width; }
+	Int getHeight( void ) const { return m_height; }
+
+	/// the ground copy, set directly before a build (or by a load)
+	UnsignedByte groundOf( Int cell ) const { return m_ground[ cell ]; }
+	ObjectID sourceOf( Int cell ) const { return m_source[ cell ]; }
+	void setGround( Int cell, UnsignedByte ground, ObjectID source ) { m_ground[ cell ] = ground; m_source[ cell ] = source; }
+
+	/// every route forgotten and a build of the whole grid begun from the ground copy
+	void beginBuild( void );
+	/// apply these changes to the ground copy and begin the repair they need; only when none runs
+	void beginRepair( const std::vector<Change> &changes );
+	/// carry the running build or repair on by about `budget` cells; the cells it spent
+	Int stepRepair( Int budget );
+	const std::vector<Change> &repairChanges( void ) const { return m_changes; }
+
+	/** The cells from (x, y) down to a structure's side, the first and last included; FALSE when the
+		  cell has no route yet, or the walk meets ground that has changed under it. */
+	Bool route( Int x, Int y, std::vector<Int> *cells ) const;
+	Int cellX( Int index ) const { return index / m_height; }
+	Int cellY( Int index ) const { return index % m_height; }
+	Int distOf( Int index ) const { return m_dist[ index ]; }
+	UnsignedByte stepOf( Int index ) const { return m_step[ index ]; }
+	ObjectID targetOf( Int index ) const { return m_label[ index ]; }
+	enum { UNREACHED = 0x7FFFFFFF, NO_STEP = 0xFF };
+
+private:
+	enum Phase { PHASE_IDLE, PHASE_MARK, PHASE_SEED, PHASE_FLOOD };
+	enum { MARK_UNKNOWN = 0, MARK_IN = 1, MARK_OUT = 2, SCAN_PER_CELL = 16 };
+	struct Open
+	{
+		Int dist;
+		Int index;
+		Bool operator>( const Open &that ) const { return dist != that.dist ? dist > that.dist : index > that.index; }
+	};
+
+	Bool walkable( Int x, Int y ) const;
+	Bool stepAllowed( Int x, Int y, Int direction ) const;		///< walkable there, and a diagonal not through a closed corner
+	Int enterCost( Int index, Int direction ) const;
+	void push( Int dist, Int index );
+	void settle( Int index );															///< the step and structure from the neighbours, then offer itself to them
+	void markChain( Int index );
+	void clearCell( Int index );
+
+	Int m_width, m_height;					///< the pathfinder's grid; a cell is x * m_height + y, as its clearance
+	std::vector<UnsignedByte> m_ground;	///< WALKABLE, PINCHED: the ground copy
+	std::vector<ObjectID> m_source;	///< the seat's structure a walkable cell is beside, INVALID_ID for none
+	std::vector<Int> m_dist;				///< the route's cost from here, UNREACHED for none
+	std::vector<UnsignedByte> m_step;	///< which of the eight neighbours the route goes on to, NO_STEP at a source
+	std::vector<ObjectID> m_label;	///< the structure the route ends beside
+
+	// the running build or repair
+	Phase m_phase;
+	Int m_cursor;
+	Bool m_all;											///< the whole grid: a build
+	std::vector<Change> m_changes;	///< what the repair applied, kept for a save
+	std::vector<UnsignedByte> m_mark;	///< MARK_*: does the cell's route run over ground that got dearer
+	std::vector<UnsignedByte> m_queued;	///< queued since it last settled: a second entry for the same distance settles nothing
+	std::vector<Int> m_region;			///< the cells cleared to be filled again
+	std::vector<Int> m_cheaper;			///< changed cells that only got cheaper or became sources
+	std::vector<Int> m_chain;				///< markChain's walk
+	std::vector<Open> m_open;				///< a min-heap on (dist, index)
+};
 
 //-------------------------------------------------------------------------------------------------
 class ApocalypseDirector : public Snapshot
@@ -167,6 +396,14 @@ public:
 	/// one of the dead: while the mode is on, an object of the dead player made from one of the zombie templates
 	Bool isZombie( const Object *obj ) const;
 
+	/// the pathfinder changed the ground under a structure there (cell rectangle): the flow field repairs it
+	void noteGroundChange( const IRegion2D &cells );
+	/** One of the dead's route from `from` down the flow field, as an optimized path, when it ends at
+		  `to`, the goal the director sent it to; NULL otherwise, and the search answers as before. */
+	Path *fieldPath( const Object *obj, const Coord3D *from, const Coord3D *to );
+	/// the general's skill points a kill of that zombie is worth: its threat points times APOCALYPSE_SKILL_PER_POINT
+	Int skillPointsOf( const Object *zombie ) const;
+
 	/// once a logic frame, from GameLogic::update
 	void update( void );
 
@@ -182,15 +419,15 @@ public:
 protected:
 	virtual void crc( Xfer *xfer );
 	virtual void xfer( Xfer *xfer );
-	virtual void loadPostProcess( void ) { }
+	virtual void loadPostProcess( void );
 
 private:
 	struct Zombie
 	{
 		ObjectID id;
-		Bool reached;										///< it has been within m_reachRadius of the middle, among the bases
+		Bool reached;										///< it has stood beside a seat's structure or hit one (hasReachedBases)
+		Int young;											///< a host's slaves at the last look, -1 unknown; for its laying clip alone, not saved
 	};
-	enum { KIND_WALKER, KIND_RUNNER, KIND_BRUTE, KINDS };
 
 	struct FogStay
 	{
@@ -205,9 +442,12 @@ private:
 		UnsignedInt frame;							///< when he rises; 0 once he has
 	};
 
-	void spawnOne( UnsignedInt now );
+	Int spawnOne( UnsignedInt now );		///< one roll: one of the dead, or a whole flock or pack; how many came out
 	Object *makeZombie( Int kind, const Coord3D &pos, UnsignedInt now, Object *made = NULL );
+	Int kindOf( const Object *obj ) const;	///< its row in the roster, -1 for none
+	Int deadOffTheList( void ) const;	///< the dead walking that are not on the list (hosts' young, flocks), counted under the alive cap
 	Int sectorOf( Real x, Real y ) const;
+	Int weakestFront( UnsignedInt now, const char *who ) const;	///< the gate a WEAKFRONT kind comes at, -1 for the wave's own draw
 	void gatherWave( UnsignedInt now );
 	void sendWave( UnsignedInt now );
 	void watchTheFallen( UnsignedInt now );
@@ -216,9 +456,20 @@ private:
 	Bool inRing( const Coord3D *pos ) const;
 	void killInFog( UnsignedInt now );
 	void sendOn( Object *obj );
+	void sendBosses( UnsignedInt now, Bool peak );	///< the peak wave of a Blood Moon night brings its boss, once a night
+	void logScatter( UnsignedInt now );	///< the last wave's spawn spots, measured, to the log; then forgotten
+	void scaleBoss( Object *boss ) const;	///< a boss's health for the seats alive, the share it has kept
+	void watchTheKings( UnsignedInt now );	///< a Plague King's fall and rise, and the dead that fall near one rise again
 	Int seatsAlive( void ) const;
 	void advancePhase( UnsignedInt now );
 	void handLight( UnsignedInt now );
+	Bool fieldRoute( const Object *obj, const Coord3D *from, std::vector<Int> *cells ) const;
+	Bool fieldGoal( const Object *obj, Coord3D *goal ) const;	///< where its route ends, when that is somewhere to walk to
+	void readGround( Int x, Int y, UnsignedByte *ground, ObjectID *source ) const;	///< the pathfinder's ground as the field copies it
+	void startField( void );
+	void stepField( void );
+	Bool hasReachedBases( const Object *obj ) const;	///< beside a seat's structure, or hitting one
+	void xferField( Xfer *xfer, Bool withChanges );
 
 	// from the map and the data on every load
 	Bool m_active;
@@ -230,7 +481,10 @@ private:
 	std::vector<Coord3D> m_spawns;
 	Int m_zombiePlayer;									///< the civilian player's index
 	Int m_seats;												///< seats at the start
-	const ThingTemplate *m_kinds[ KINDS ];	///< NULL where the data lacks one; a missing walker spawns nothing, a missing night kind walks as a walker
+	std::vector<const ThingTemplate *> m_kinds;	///< one a roster row, NULL where the data lacks it; a missing walker spawns nothing, a missing kind walks as a walker
+	Int m_colossusKind;									///< the Colossus's and the Plague King's roster rows, -1 for none
+	Int m_kingKind;
+	Int m_broodKind;																///< the Broodmother's row, -1 for none: her laying clip
 
 	// logic state, saved and in the CRC
 	Int m_phase;												///< ApocalypsePhase
@@ -253,12 +507,34 @@ private:
 	std::vector<Zombie> m_zombies;			///< the living, in the order they came out
 	std::vector<FogStay> m_fogStays;		///< what of the seats' stands in the ring now, by ObjectID
 	UnsignedInt m_fogKills;							///< what of the seats' the ring has killed
+	UnsignedInt m_fieldRepairs;					///< flow field repairs finished, the build included (in the CRC as a check)
+
+	// the flow field: saved as its ground copy, the repair in hand and the changes waiting (xfer)
+	ApocalypseFlowField m_field;
+	Bool m_fieldWanted;									///< build it on the next tick
+	UnsignedInt m_fieldSteps;						///< slices the running build or repair has had, for a load to run it again
+	std::vector<IRegion2D> m_groundChanges;	///< ground changed since the running repair began
+	UnsignedInt m_fieldAnswered, m_fieldRefused, m_fieldCells;	///< for the log only
+	// what a load read, for loadPostProcess to build the field from
+	Bool m_fieldLoaded, m_fieldLoadedRepair, m_fieldLoadedBuild;
+	std::vector<ApocalypseFlowField::Change> m_fieldLoadedChanges;
+	Int m_eliteRoom;										///< elites the waves out now may still send: one a living seat, reset by each wave
+	Int m_flyerRoom;										///< threat points flyers may still take of them: the flyer share of the last wave
+	UnsignedInt m_bossNight;						///< the last night (from 1) whose Blood Moon boss has come, so a load sends no second
+	UnsignedInt m_waveSeed;							///< the scatter noise's seed for the waves out now, drawn as each wave comes
+	Int m_waveTheme;										///< ApocalypseTheme of the waves out now
+	std::vector<UnsignedInt> m_kindThemes;	///< Apocalypse_themesOfKind of each roster row; from the data on every load, not saved
 
 	// what was last handed to the client, so the retint and the log run only on a change; nothing else reads them
 	Int m_lightLevel;
 	Bool m_lightsOn;
 	Int m_fogLevel;											///< the fog ring's and the smoke's tint, last handed to the client
 	Bool m_fallLogged;
+	UnsignedInt m_straysLogged;					///< strays adopted, for the log alone; not saved
+	UnsignedInt m_kingRaisesLogged;			///< the dead a Plague King has raised, for the log alone; not saved
+	std::vector<Coord2D> m_scatterLog;	///< this wave's spawn spots, for the log alone (logScatter); not saved, never read by a decision
+	Int m_scatterFallbacks;							///< of them, those that found no ring spot and stood at a spawn waypoint; log only
+	Int m_waveShapeLogged;							///< the wave's shape, percent, for its scatter line; log only
 };
 
 extern ApocalypseDirector *TheApocalypseDirector;

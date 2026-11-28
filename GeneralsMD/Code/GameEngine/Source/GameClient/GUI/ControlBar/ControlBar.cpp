@@ -77,6 +77,7 @@
 #include "GameClient/AnimateWindowManager.h"
 #include "Common/OptionsCatalog.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/ControlBarKeyGrid.h"
 #include "GameClient/ControlBarScheme.h"
 #include "GameClient/ControlBarSidebar.h"
 #include "GameClient/Drawable.h"
@@ -87,6 +88,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GroupPanel.h"
+#include "GameClient/GrownRadarSize.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetProgressBar.h"
 #include "GameClient/GadgetStaticText.h"
@@ -423,6 +425,329 @@ void ControlBar_orderKeyPlaces( const Int *places, Int count, Bool fights, Int *
 }
 
 //-------------------------------------------------------------------------------------------------
+const Int KEY_GRID_RIDER_PLACES[ 11 ] =
+{
+	COMMAND_PLACE_N, COMMAND_PLACE_B, COMMAND_PLACE_V, COMMAND_PLACE_C, COMMAND_PLACE_X,
+	COMMAND_PLACE_H, COMMAND_PLACE_G, COMMAND_PLACE_F, COMMAND_PLACE_D, COMMAND_PLACE_S, COMMAND_PLACE_A
+};
+
+//-------------------------------------------------------------------------------------------------
+Bool ControlBar_keyGridPlaces( const KeyGridSlot *slots, Int count, Int *places )
+{
+	enum { ROWS = COMMAND_PLACE_COUNT / COMMAND_PLACE_COLUMNS, RIDER_PLACES = 11 };
+	count = MIN( count, (Int)MAX_COMMANDS_PER_SET );
+	Bool builder = FALSE;
+	for( Int slot = 0; slot < count; slot++ )
+	{
+		places[ slot ] = -1;
+		builder = builder || slots[ slot ].type == GUI_COMMAND_DOZER_CONSTRUCT;
+	}
+
+	// a set that builds nothing: today's rows for all but the passengers, who go round the corner
+	if( !builder )
+	{
+		Int types[ MAX_COMMANDS_PER_SET ], groups[ MAX_COMMANDS_PER_SET ], pinned[ MAX_COMMANDS_PER_SET ];
+		auto isUpgrade = []( Int type ) { return type == GUI_COMMAND_PLAYER_UPGRADE || type == GUI_COMMAND_OBJECT_UPGRADE; };
+		auto isSkill = []( Int type )
+		{
+			switch( type )
+			{
+				case GUI_COMMAND_FIRE_WEAPON:
+				case GUI_COMMAND_SPECIAL_POWER:
+				case GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT:
+				case GUI_COMMAND_SPECIAL_POWER_CONSTRUCT:
+				case GUI_COMMAND_SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT:
+				case GUI_COMMAND_HACK_INTERNET:
+				case GUI_COMMAND_TOGGLE_OVERCHARGE:
+				case GUI_COMMAND_COMBATDROP:
+				case GUI_COMMAND_SWITCH_WEAPON:
+				case GUICOMMANDMODE_HIJACK_VEHICLE:
+				case GUICOMMANDMODE_CONVERT_TO_CARBOMB:
+				case GUICOMMANDMODE_SABOTAGE_BUILDING:
+					return TRUE;
+			}
+			return FALSE;
+		};
+		Bool fights = FALSE, makes = FALSE, skills = FALSE;
+		for( Int slot = 0; slot < count; slot++ )
+		{
+			const Bool rider = slots[ slot ].type == GUI_COMMAND_EXIT_CONTAINER;
+			types[ slot ] = rider ? (Int)GUI_COMMAND_NONE : slots[ slot ].type;
+			groups[ slot ] = slots[ slot ].group;
+			pinned[ slot ] = rider ? -1 : slots[ slot ].pinned;
+			fights = fights || slots[ slot ].type == GUI_COMMAND_ATTACK_MOVE;
+			makes = makes || isUpgrade( slots[ slot ].type ) || slots[ slot ].type == GUI_COMMAND_UNIT_BUILD;
+			skills = skills || ( pinned[ slot ] < 0 && ( isSkill( types[ slot ] ) || slots[ slot ].upgradesPower ) );
+		}
+		Bool used[ COMMAND_PLACE_COUNT ] = { FALSE };
+		if( skills || ( makes && !fights ) )
+		{
+			// The owner's of 2026-11-28: the pinned and fixed buttons (and A, C, V on a set that attack moves),
+			// then the units on the top rows as a block, the skills a family to a row under them, down a row
+			// when one fills, the upgrades on theirs, Z from the left and up a row when it fills; whatever is
+			// left a column at a time over the rows none of those stands on, then on any free place
+			if( fights )
+				used[ COMMAND_PLACE_ATTACK ] = used[ COMMAND_PLACE_HOLD ] = used[ COMMAND_PLACE_MOVE ] = TRUE;
+			for( Int slot = 0; slot < count; slot++ )
+			{
+				places[ slot ] = -1;
+				const Int place = pinned[ slot ] >= 0 ? pinned[ slot ] : fixedCommandPlace( types[ slot ] );
+				if( types[ slot ] != GUI_COMMAND_NONE && place >= 0 && !used[ place ] )
+				{
+					places[ slot ] = place;
+					used[ place ] = TRUE;
+				}
+			}
+			Bool ownRow[ ROWS ] = { FALSE };
+			// a family's skills (or with -1 the upgrades) onto the first free place of the rows from `first` on,
+			// read down (or up), left to right in each; the last row one landed on, or -1
+			auto rowsOfTheirOwn = [ & ]( Int family, Int first, Bool up ) -> Int
+			{
+				Int last = -1;
+				for( Int slot = 0; slot < count; slot++ )
+				{
+					// an upgrade to a power (the MOAB to the Daisy Cutter) stands with the powers, not the upgrades
+					const Bool powerUpgrade = isUpgrade( types[ slot ] ) && slots[ slot ].upgradesPower;
+					const Bool wanted = family < 0 ? isUpgrade( types[ slot ] ) && !powerUpgrade
+						: ( isSkill( types[ slot ] ) || powerUpgrade ) && slots[ slot ].family == family;
+					if( places[ slot ] >= 0 || !wanted )
+						continue;
+					for( Int row = first; row >= 0 && row < ROWS && places[ slot ] < 0; row += up ? -1 : 1 )
+						for( Int column = 0; column < COMMAND_PLACE_COLUMNS && places[ slot ] < 0; column++ )
+						{
+							const Int place = row * COMMAND_PLACE_COLUMNS + column;
+							if( !used[ place ] )
+							{
+								places[ slot ] = place;
+								used[ place ] = TRUE;
+								ownRow[ row ] = TRUE;
+								last = row;
+							}
+						}
+				}
+				return last;
+			};
+			// the units a building trains first (the owner's of 2026-11-28): the fewest top rows that hold them,
+			// a column at a time from the left, so a long list is a block under the left hand
+			Int units = 0;
+			for( Int slot = 0; slot < count; slot++ )
+				units += places[ slot ] < 0 && types[ slot ] == GUI_COMMAND_UNIT_BUILD ? 1 : 0;
+			Int unitRows = 0;
+			for( Int room = 0; unitRows < ROWS && room < units; unitRows++ )
+				for( Int column = 0; column < COMMAND_PLACE_COLUMNS; column++ )
+					room += used[ unitRows * COMMAND_PLACE_COLUMNS + column ] ? 0 : 1;
+			for( Int slot = 0; slot < count; slot++ )
+			{
+				if( places[ slot ] >= 0 || types[ slot ] != GUI_COMMAND_UNIT_BUILD )
+					continue;
+				for( Int column = 0; column < COMMAND_PLACE_COLUMNS && places[ slot ] < 0; column++ )
+					for( Int row = 0; row < unitRows && places[ slot ] < 0; row++ )
+					{
+						const Int place = row * COMMAND_PLACE_COLUMNS + column;
+						if( !used[ place ] )
+						{
+							places[ slot ] = place;
+							used[ place ] = TRUE;
+							ownRow[ row ] = TRUE;
+						}
+					}
+			}
+			// a family of skills to a row: plans, modes, then the other powers, each from the row under the
+			// last family's (under the units'); a family that finds no row left goes with the leftovers below
+			static const Int FAMILIES[ KEY_GRID_FAMILY_COUNT ] = { KEY_GRID_FAMILY_PLAN, KEY_GRID_FAMILY_MODE, KEY_GRID_FAMILY_POWER };
+			Int nextRow = unitRows;
+			for( Int each = 0; each < KEY_GRID_FAMILY_COUNT; each++ )
+			{
+				const Int last = rowsOfTheirOwn( FAMILIES[ each ], nextRow, FALSE );
+				if( last >= 0 )
+					nextRow = last + 1;
+			}
+			rowsOfTheirOwn( -1, ROWS - 1, TRUE );
+			for( Int pass = 0; pass < 2; pass++ )
+				for( Int slot = 0; slot < count; slot++ )
+				{
+					if( places[ slot ] >= 0 || types[ slot ] == GUI_COMMAND_NONE )
+						continue;
+					for( Int column = 0; column < COMMAND_PLACE_COLUMNS && places[ slot ] < 0; column++ )
+						for( Int row = 0; row < ROWS && places[ slot ] < 0; row++ )
+						{
+							const Int place = row * COMMAND_PLACE_COLUMNS + column;
+							if( !used[ place ] && ( pass == 1 || !ownRow[ row ] ) )
+							{
+								places[ slot ] = place;
+								used[ place ] = TRUE;
+							}
+						}
+				}
+		}
+		else
+		{
+			fights = ControlBar_commandPlaces( types, groups, pinned, count, places );
+			for( Int slot = 0; slot < count; slot++ )
+				if( places[ slot ] >= 0 )
+					used[ places[ slot ] ] = TRUE;
+			if( fights )
+				used[ COMMAND_PLACE_ATTACK ] = used[ COMMAND_PLACE_HOLD ] = used[ COMMAND_PLACE_MOVE ] = TRUE;
+		}
+		Int next = 0;
+		for( Int slot = 0; slot < count; slot++ )
+		{
+			if( slots[ slot ].type != GUI_COMMAND_EXIT_CONTAINER )
+				continue;
+			while( next < RIDER_PLACES && used[ KEY_GRID_RIDER_PLACES[ next ] ] )
+				next++;
+			if( next < RIDER_PLACES )
+			{
+				places[ slot ] = KEY_GRID_RIDER_PLACES[ next ];
+				used[ KEY_GRID_RIDER_PLACES[ next ] ] = TRUE;
+				continue;
+			}
+			// past the corner's places (a fighting transport keeps only five of them: A, C, V held, S, D, X
+			// its orders), the last free place back from N, so an eight-seat Battle Bus shows every rider
+			for( Int place = COMMAND_PLACE_COUNT - 1; place >= 0 && places[ slot ] < 0; place-- )
+				if( !used[ place ] )
+				{
+					places[ slot ] = place;
+					used[ place ] = TRUE;
+				}
+		}
+		return fights;
+	}
+
+	Bool taken[ COMMAND_PLACE_COUNT ] = { FALSE };
+	Bool fights = FALSE;
+	for( Int slot = 0; slot < count; slot++ )
+		fights = fights || slots[ slot ].type == GUI_COMMAND_ATTACK_MOVE;
+	taken[ COMMAND_PLACE_ATTACK ] = taken[ COMMAND_PLACE_HOLD ] = taken[ COMMAND_PLACE_MOVE ] = fights;
+
+	// the named and fixed buttons, then each GLA fake on its real building's place
+	for( Int slot = 0; slot < count; slot++ )
+	{
+		if( slots[ slot ].type == GUI_COMMAND_NONE )
+			continue;
+		const Int place = slots[ slot ].pinned >= 0 ? slots[ slot ].pinned : fixedCommandPlace( slots[ slot ].type );
+		if( place >= 0 && place < COMMAND_PLACE_COUNT && !taken[ place ] )
+		{
+			places[ slot ] = place;
+			taken[ place ] = TRUE;
+		}
+	}
+	for( Int slot = 0; slot < count; slot++ )
+	{
+		const Int place = slots[ slot ].mirror;
+		if( places[ slot ] < 0 && slots[ slot ].type != GUI_COMMAND_NONE && place >= 0 && place < COMMAND_PLACE_COUNT
+				&& !taken[ place ] )
+		{
+			places[ slot ] = place;
+			taken[ place ] = TRUE;
+		}
+	}
+
+	// each role's slots by prerequisite depth, then slot (an insertion that keeps slot order on a tie)
+	Int byRole[ KEY_GRID_ROLE_COMMAND_CENTER + 1 ][ MAX_COMMANDS_PER_SET ];
+	Int inRole[ KEY_GRID_ROLE_COMMAND_CENTER + 1 ] = { 0 };
+	for( Int slot = 0; slot < count; slot++ )
+	{
+		const Int role = slots[ slot ].role;
+		if( places[ slot ] >= 0 || slots[ slot ].type == GUI_COMMAND_NONE || role < 0 || role > KEY_GRID_ROLE_COMMAND_CENTER )
+			continue;
+		Int at = inRole[ role ]++;
+		while( at > 0 && slots[ byRole[ role ][ at - 1 ] ].depth > slots[ slot ].depth )
+		{
+			byRole[ role ][ at ] = byRole[ role ][ at - 1 ];
+			at--;
+		}
+		byRole[ role ][ at ] = slot;
+	}
+
+	// a slot onto the first free place of the first of three rows with one; the row, or -1
+	auto put = [ & ]( Int slot, Int first, Int second, Int third ) -> Int
+	{
+		const Int rows[ ROWS ] = { first, second, third };
+		for( Int r = 0; r < ROWS; r++ )
+			for( Int column = 0; column < COMMAND_PLACE_COLUMNS; column++ )
+			{
+				const Int place = rows[ r ] * COMMAND_PLACE_COLUMNS + column;
+				if( !taken[ place ] )
+				{
+					places[ slot ] = place;
+					taken[ place ] = TRUE;
+					return rows[ r ];
+				}
+			}
+		return -1;
+	};
+
+	// the build line along Q: economy, then production
+	Int last = 0;
+	for( Int role = KEY_GRID_ROLE_ECONOMY; role <= KEY_GRID_ROLE_BUILD; role++ )
+		for( Int i = 0; i < inRole[ role ]; i++ )
+		{
+			const Int row = put( byRole[ role ][ i ], 0, 2, 1 );
+			last = row >= 0 ? row : last;
+		}
+
+	// Z: the tech building, the extra the most objects name (a superweapon's refs are 0), then the rest
+	Int tech = -1;
+	for( Int i = 0; i < inRole[ KEY_GRID_ROLE_EXTRA ]; i++ )
+	{
+		const Int slot = byRole[ KEY_GRID_ROLE_EXTRA ][ i ];
+		if( slots[ slot ].refs > 0 && ( tech < 0 || slots[ slot ].refs > slots[ tech ].refs
+				|| ( slots[ slot ].refs == slots[ tech ].refs && slot < tech ) ) )
+			tech = slot;
+	}
+	if( tech >= 0 )
+	{
+		const Int row = put( tech, 2, 0, 1 );
+		last = row >= 0 ? row : last;
+	}
+	for( Int i = 0; i < inRole[ KEY_GRID_ROLE_EXTRA ]; i++ )
+	{
+		const Int slot = byRole[ KEY_GRID_ROLE_EXTRA ][ i ];
+		if( slot == tech )
+			continue;
+		const Int row = put( slot, 2, 0, 1 );
+		last = row >= 0 ? row : last;
+	}
+
+	// A: the defenses
+	for( Int i = 0; i < inRole[ KEY_GRID_ROLE_DEFENSE ]; i++ )
+		put( byRole[ KEY_GRID_ROLE_DEFENSE ][ i ], 1, 2, 0 );
+
+	// the command center, a rebuild and never the opening: the last free key of the row the line ended in
+	for( Int i = 0; i < inRole[ KEY_GRID_ROLE_COMMAND_CENTER ]; i++ )
+	{
+		const Int slot = byRole[ KEY_GRID_ROLE_COMMAND_CENTER ][ i ];
+		const Int rows[ ROWS + 1 ] = { last, 2, 1, 0 };
+		for( Int r = 0; r < ROWS + 1 && places[ slot ] < 0; r++ )
+			for( Int column = COMMAND_PLACE_COLUMNS - 1; column >= 0; column-- )
+			{
+				const Int place = rows[ r ] * COMMAND_PLACE_COLUMNS + column;
+				if( !taken[ place ] )
+				{
+					places[ slot ] = place;
+					taken[ place ] = TRUE;
+					break;
+				}
+			}
+	}
+
+	// anything else a builder carries: the last free place
+	for( Int i = 0; i < inRole[ KEY_GRID_ROLE_OTHER ]; i++ )
+	{
+		const Int slot = byRole[ KEY_GRID_ROLE_OTHER ][ i ];
+		for( Int place = COMMAND_PLACE_COUNT - 1; place >= 0; place-- )
+			if( !taken[ place ] )
+			{
+				places[ slot ] = place;
+				taken[ place ] = TRUE;
+				break;
+			}
+	}
+	return fights;
+}
+
+//-------------------------------------------------------------------------------------------------
 void ControlBar::getOrderKeyPlaces( Int *keys ) const
 {
 	Int places[ MAX_COMMANDS_PER_SET ];
@@ -433,6 +758,10 @@ void ControlBar::getOrderKeyPlaces( Int *keys ) const
 //-------------------------------------------------------------------------------------------------
 Bool ControlBar::getCommandPlaces( Int *places ) const
 {
+	// Key Grid stands a builder's structures in the order they open and the passengers round the corner
+	if( m_keyGridLayout )
+		return getKeyGridPlaces( places );
+
 	// a context without the command group hides the group's parent.  Its buttons stay as the last
 	// selection set them and are not on the bar.
 	const Bool groupShown = !m_contextParent[ CP_COMMAND ]->winIsHidden();
@@ -499,6 +828,13 @@ void ControlBar::pressCommandButton( Int place )
 	if( m_commandTab != COMMAND_TAB_NONE )
 		return;
 
+	// Key Grid's deck showing the chosen squad's build tray: the place's key builds that entry
+	if( keyGridTrayView() )
+	{
+		GroupPanel_pressTrayEntry( KeyGrid_trayPlace( place ) );
+		return;
+	}
+
 	// the page's stance key stands where no button does
 	Int keys[ ORDER_KEY_EXTRAS ];
 	getOrderKeyPlaces( keys );
@@ -515,6 +851,15 @@ void ControlBar::pressCommandButton( Int place )
 	GameWindow *win = ( slot == SLOT_NOTHING ) ? NULL : m_commandWindows[ slot ];
 	if( win == NULL )
 		win = contextButtonAtPlace( place );
+	// a builder standing in for an empty selection lends its buildings to the places and nothing else,
+	// as setControlCommand gives its orders no letter: nobody selected it
+	if( m_keyGridLayout && win != NULL && slot != SLOT_NOTHING && m_standInBuilderID != INVALID_DRAWABLE_ID && m_currentSelectedDrawable
+			&& m_currentSelectedDrawable->getID() == m_standInBuilderID )
+	{
+		const CommandButton *lent = (const CommandButton *)GadgetButtonGetData( win );
+		if( lent != NULL && lent->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT )
+			win = NULL;
+	}
 	const CommandButton *command = win ? (const CommandButton *)GadgetButtonGetData( win ) : NULL;
 	const GameMessage::Type order = orderAtPlace( place );
 	if( order != GameMessage::MSG_INVALID && ( command == NULL || fixedCommandPlace( command->getCommandType() ) == place ) )
@@ -1192,6 +1537,11 @@ Bool ControlBar::drawFadingPurchaseScience( GameWindow *window, Int alpha )
 			TheDisplay->drawImage( image, pos.x, pos.y, pos.x + size.x, pos.y + size.y, faded( GameMakeColor( shade, shade, shade, 255 ) ) );
 		}
 
+		// the cameo's frame in its command colour, which otherwise came on with the last step
+		const PushButtonData *button = BitTest( child->winGetStyle(), GWS_PUSH_BUTTON ) ? (const PushButtonData *)child->winGetUserData() : NULL;
+		if( button && button->drawBorder && button->colorBorder != GAME_COLOR_UNDEFINED )
+			TheDisplay->drawOpenRect( pos.x - 1, pos.y - 1, size.x + 2, size.y + 2, 1, faded( button->colorBorder ) );
+
 		const TextData *data = BitTest( child->winGetStyle(), GWS_STATIC_TEXT ) ? (const TextData *)child->winGetUserData() : NULL;
 		if( data && data->text && data->text->getTextLength() > 0 )
 		{
@@ -1812,6 +2162,17 @@ ControlBar::ControlBar( void )
 	m_sidebarLayout = FALSE;
 	m_sidebarBlockSaved = FALSE;
 	m_sidebarBlockEnabled = FALSE;
+	m_keyGridLayout = FALSE;
+	m_keyGridTrayView = FALSE;
+	m_keyGridSwitchParent = NULL;
+	m_keyGridPlacedOwner = NULL;
+	m_keyGridPlacesFight = FALSE;
+	m_keyGridPlacesKnown = FALSE;
+	for( i = 0; i < MAX_COMMANDS_PER_SET; i++ )
+	{
+		m_keyGridPlacedCommands[ i ] = NULL;
+		m_keyGridPlaces[ i ] = -1;
+	}
 	for( i = 0; i < MAX_COMMANDS_PER_SET; i++ )
 	{
 		m_commandWindows[ i ] = NULL;
@@ -2866,6 +3227,18 @@ void ControlBar::layoutPanels( void )
 	if( sidebar != m_sidebarLayout )
 		markUIDirty();
 	m_sidebarLayout = sidebar;
+	// Key Grid comes after the Classic pass the same way, its left half moved by layoutKeyGrid, which
+	// fitRadarToMap runs below (the radar box takes the map's shape)
+	const Bool keyGrid = !sidebar && wantsKeyGridLayout();
+	const Bool keyGridChanged = keyGrid != m_keyGridLayout;
+	if( keyGridChanged )
+		markUIDirty();
+	m_keyGridLayout = keyGrid;
+	m_keyGridPlacesKnown = FALSE;
+	// Key Grid's keys hold only while its bar is up (HotKey.cpp's schemeOf), so the keys follow the bar
+	if( keyGridChanged && TheGlobalData != NULL && TheGlobalData->m_hotkeyScheme == HOTKEY_SCHEME_GRID
+			&& TheMetaMap != NULL && TheHotKeyManager != NULL )
+		HotKeyManager::reloadKeys();
 	if( sidebar )
 		layoutSidebar();
 	else
@@ -2962,6 +3335,20 @@ void ControlBar::fitRadarToMap( Bool fromLayout )
 			r.lo.x -= origin.x;
 			r.lo.y -= origin.y;
 		}
+	}
+
+	// Key Grid's whole left half follows the map's shape (layoutKeyGrid); with no radar or no map yet it
+	// stands on today's glass, 322x232
+	if( m_keyGridLayout )
+	{
+		if( TheRadar != NULL )
+		{
+			m_radarFitWidth = TheRadar->getMapExtent()->width();
+			m_radarFitHeight = TheRadar->getMapExtent()->height();
+		}
+		m_radarFitSize = TheGlobalData->m_minimapSize;
+		layoutKeyGrid();
+		return;
 	}
 
 	// ControlBar::init lays the bar out before GameEngine::init makes the radar; update() fits it then
@@ -3156,13 +3543,12 @@ void ControlBar::fitSquareRadar( GameWindow *const *windows, const IRegion2D *bo
 	Int insideHeight = REAL_TO_INT( ( square.hi.y - square.lo.y - 2 * RADAR_BEZEL ) * sizePercent / 100.0f + 0.5f );
 	// The side's own frame is laid round the picture joined with the painted glass, so a picture
 	// narrower than that glass left a band of bare glass down its right side (Twilight Flame at 125,
-	// 24 pixels of it at 1080).  The picture grows to the glass's width at least, up to
-	// the height Minimap Size's 200 gives, past which a tall map keeps its band.
+	// 24 pixels of it at 1080).  The picture starts at the glass's width and ramps from there
+	// (GrownRadar_insideHeight), so a tall map has no dead stretch of the slider.
 	if( pieces != NULL )
 	{
-		const Int fullHeight = ( square.hi.y - square.lo.y - 2 * RADAR_BEZEL ) * 2;
 		const Int glassHeight = REAL_TO_INT_CEIL( ( square.hi.x - square.lo.x - 2 * RADAR_BEZEL ) / aspect );
-		insideHeight = MAX( insideHeight, MIN( glassHeight, fullHeight ) );
+		insideHeight = GrownRadar_insideHeight( square.hi.y - square.lo.y - 2 * RADAR_BEZEL, glassHeight, sizePercent );
 	}
 	// The frame and the blocker stop a pixel short of the production plate's blocker, so a press on
 	// the plate's left edge stays a build button's.  With no plate the box's own width is the limit.
@@ -3349,6 +3735,9 @@ void ControlBar::shutdownWindows( void )
 	m_sidebarLayout = FALSE;
 	m_sidebarHidden.clear();
 	m_sidebarBlockSaved = FALSE;
+	m_keyGridLayout = FALSE;
+	m_keyGridTrayView = FALSE;
+	shutdownKeyGrid();
 
 	if( m_scienceLayout )
 	{
@@ -3837,7 +4226,7 @@ void ControlBar::update( void )
 
 	// the seat may have lost or won the sidebar since the last layout (a defeat, the match starting
 	// after the scheme was set); a scheme change usually lays the bar out again, this catches the rest
-	if( wantsSidebarLayout() != m_sidebarLayout )
+	if( wantsSidebarLayout() != m_sidebarLayout || ( !m_sidebarLayout && wantsKeyGridLayout() != m_keyGridLayout ) )
 		layoutPanels();
 
 	// the scheme lays the bar out before the map is loaded, so the radar takes the map's shape here
@@ -4046,6 +4435,9 @@ void ControlBar::update( void )
 		updateSelectionCardReadout();
 		arrangeStripByRole();
 	}
+	// and Key Grid's cells by place, for the same reason, with the squad tray's switch
+	arrangeKeyGrid();
+	updateKeyGridSwitch();
 
 	// nothing below here can change without either a logic tick or a rebuilt UI, and the rest
 	// of it is the expensive half: a pass over every command button in the current context.
@@ -5193,11 +5585,9 @@ void ControlBar::switchToContext( ControlBarContext context, Drawable *draw )
 			m_contextParent[ CP_UNDER_CONSTRUCTION ]->winHide( TRUE );
 			m_contextParent[ CP_OCL_TIMER ]->winHide( TRUE );
 			m_contextParent[ CP_OBSERVER_INFO ]->winHide( TRUE );
-			m_contextParent[ CP_OBSERVER_LIST ]->winHide( FALSE );
-
-
-			// fill the specific UI info
-			populateObserverList();
+			// the column of player buttons is gone: a watcher picks a player on the standings, their
+			// follow tabs or the queue's badges (InGameUI), which list every seat MAX_SLOTS allows
+			m_contextParent[ CP_OBSERVER_LIST ]->winHide( TRUE );
 			break;
 
 		}  // end multi select
@@ -5216,8 +5606,9 @@ void ControlBar::switchToContext( ControlBarContext context, Drawable *draw )
 	// save our context
 	m_currContext = context;
 
-	// the sidebar's strip stands its buttons by role, not by slot
+	// the sidebar's strip stands its buttons by role, not by slot, and Key Grid by place
 	arrangeStripByRole();
+	arrangeKeyGrid();
 
 }  // end switchToContext
 
@@ -5612,8 +6003,9 @@ void ControlBar::setPortraitByObject( Object *obj )
 void ControlBar::showRallyPoint( const Coord3D *loc )
 {
 
-	// if loc is NULL, destroy any rally point drawble we have shown
-	if( loc == NULL )
+	// if loc is NULL, destroy any rally point drawble we have shown.  Under the Reforged graphics the
+	// Machined Reticle rally point plants its own flag (W3DRallyMarkers), so EA's goes too
+	if( loc == NULL || InGameUI::rallyMarkersOn() )
 	{
 
 		// destroy rally point drawable if present
@@ -5686,6 +6078,10 @@ void ControlBar::showIdleButtons( Bool show )
 		GameWindow *win = TheWindowManager->winGetWindowFromId( NULL, ids[ i ] );
 		// the Red Alert style sidebar has no idle keys (layoutSidebar); restoreClassicWindows brings them back
 		if( win && show && m_sidebarLayout )
+			hideForSidebar( win );
+		// Key Grid has the worker key on its shelf and no select army or idle infantry, vehicle and
+		// aircraft column (layoutKeyGrid); restoreClassicWindows brings them back
+		else if( win && show && m_keyGridLayout && i > 0 )
 			hideForSidebar( win );
 		else if( win )
 			win->winHide( !show || ( classic && i > 0 ) );
@@ -5920,6 +6316,10 @@ void ControlBar::showPurchaseScience( void )
 	{
 		// a fade still running out is ended first, or it would hide the screen it just showed
 		TheTransitionHandler->remove("GenExpFade");
+		// so is the arrow a rank or a point sends down at this button: a fire-once group, so setGroup
+		// queues the fade behind it, and the screen sat hidden for the rest of the arrow's 22 steps
+		// before it began to fade in
+		TheTransitionHandler->remove("ControlBarArrow");
 		TheTransitionHandler->setGroup("GenExpFade");
 	}
 		//m_generalsScreenAnimate->registerGameWindow( m_contextParent[ CP_PURCHASE_SCIENCE ], WIN_ANIMATION_SLIDE_TOP, TRUE, 200 );

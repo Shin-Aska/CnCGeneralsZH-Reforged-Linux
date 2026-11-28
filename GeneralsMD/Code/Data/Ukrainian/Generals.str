@@ -16657,20 +16657,12 @@ GUI:SuperweaponsNone
 "Без суперзброї"
 END
 
-GUI:StartShrouded
-"Темна мапа"
-END
-
 GUI:DayNight
 "День/ніч"
 END
 
 TOOLTIP:DayNight
 "Після кожних десяти хвилин дня настає ніч, і вночі кожен підрозділ бачить на п'яту частину ближче."
-END
-
-TOOLTIP:StartShrouded
-"Карта починається чорною для кожного гравця. Місцевість, якої ваша сторона не бачила, лишається чорною, доки туди не дійде ваш підрозділ, а екран завантаження не показує стартових точок. Якщо вимкнено, усі починають, бачачи всю карту під туманом, як завжди було в мережевій грі."
 END
 
 GUI:UnitLimit
@@ -16843,26 +16835,6 @@ END
 
 GUI:HudNoWorkerLeft
 "У %s не лишилося робітників"
-END
-
-GUI:HudHighestFirst
-"за спаданням"
-END
-
-GUI:HudPlayerHead
-"Гравець"
-END
-
-GUI:HudStatUnitMoney
-"$"
-END
-
-GUI:HudStatUnitIncome
-"$/хв"
-END
-
-GUI:HudStatUnitPower
-"надлишок"
 END
 
 GUI:BarIdleWorker
@@ -17305,6 +17277,10 @@ GUI:HotkeysCategoryMISC
 "Камера і чат"
 END
 
+GUI:HotkeysCategoryOBSERVER
+"Спостерігач"
+END
+
 GUI:HotkeysFamilySaveView
 "Встановити закладку %d"
 END
@@ -17693,10 +17669,6 @@ GUI:AIPersonaTooltipNormal
 "Грає так само, як комп'ютер грав завжди."
 END
 
-GUI:AIPersonaTooltipAttacker
-"Атакує рано й часто меншими хвилями, витрачає гроші так швидко, як вони надходять, і будує мало оборони."
-END
-
 GUI:AIPersonaTooltipTurtle
 "Рано ставить лінію оборони й пильнує вузькі місця, атакує пізно великими хвилями й швидше відступає, коли програє."
 END
@@ -17705,48 +17677,20 @@ GUI:AIPersonaTooltipEconomist
 "Спершу дохід і покращення, пізніша перша атака, а зайві гроші йдуть найбіднішому союзнику."
 END
 
-GUI:AIPersonaTooltipAir
-"Будує аеродроми й посилає літаки на вильоти, а коли ваша ППО потужна, відвертає від неї."
-END
-
 GUI:AIPersonaTooltipRusher
-"Кидає все в одну атаку: на третій хвилині на Hard і на четвертій з половиною на Easy, майже без оборони. Після неї грає як Нападник."
-END
-
-GUI:AIPersonaTooltipRaider
-"Посилає невеликі групи найшвидшої техніки в обхід вашої армії проти ваших збирачів і робітників: з третьої хвилини на Hard і з п'ятої на Easy."
-END
-
-GUI:AIPersonaTooltipTech
-"Сидить за оборонними спорудами й женеться за суперзброєю, а коли вона готова, грає як звичайний комп'ютер. Обрушує свої здібності на того, хто б'є союзника."
+"Кидає все в одну атаку: на третій хвилині на Hard і на четвертій з половиною на Easy, майже без оборони. Після неї далі нападає рано й часто."
 END
 
 GUI:AIPersonaTooltipInfantry
 "Спершу піхотна армія з його казарм, хвилі якої їдуть у транспорті."
 END
 
-GUI:AIPersonaTooltipArmor
-"Армія з переважанням танків, що довше збирається й атакує меншою кількістю більших хвиль."
-END
-
 GUI:AIPersonaTooltipSneaky
 "Віддає перевагу підрозділам-невидимкам, спершу витрачає очки генерала на маскування і заходить з флангів і з тилу."
 END
 
-GUI:AIPersonaTooltipOpportunist
-"Йде на найслабшого ворога в полі зору та на того, хто вже воює з кимось іншим."
-END
-
-GUI:AIPersonaTooltipSupporter
-"Приєднується до атак союзників і посилає свою вільну армію вичищати ворогів із бази союзника."
-END
-
-GUI:AIPersonaTooltipCounter
-"Уважніше читає вашу армію й будує те, що її б'є, навіть на Easy."
-END
-
 GUI:AIPersonaTooltipRandom
-"Один із характерів вище, обраний на початку матчу. Ніколи не Звичайний."
+"Один із п'яти характерів вище, обраний на початку матчу за генералом."
 END
 
 GUI:AIPersona
@@ -20685,6 +20629,10 @@ GUI:DirectStrikeIslandNote
 "Новий острів щоматчу"
 END
 
+GUI:DirectStrikeMixed
+"Змішані армії"
+END
+
 GUI:DirectStrikeMap
 "Випадковий острів"
 END
@@ -20717,18 +20665,6 @@ GUI:FactionPickCustom
 "Власний вибір"
 END
 
-GUI:FactionPickLeftOut
-"Випадковий вибір ніколи не дасть: %s. Позначте у Власному виборі, щоб додати."
-END
-
-GUI:FactionPickPool
-"Випадковий вибір бере одну з %d армій, позначених ліворуч, із %d. Клацніть армію, щоб позначити її або прибрати."
-END
-
-GUI:FactionPickRandom
-"Випадковий вибір дасть вам одну з цих армій на початку матчу."
-END
-
 GUI:FactionPickRandomAll
 "Будь-яка армія"
 END
@@ -20737,13 +20673,6 @@ GUI:FactionPickRandomSide
 "Випадково: %s"
 END
 
-GUI:FactionPickSideHint
-"Поле сторони позначає або знімає всю сторону; її назва лишає цю сторону в жеребкуванні як є."
-END
-
-GUI:FactionPickSideNameHint
-"Клацніть назву сторони, щоб грати випадковою армією цієї сторони."
-END
 
 GUI:FactionPickTitle
 "Оберіть армію"
@@ -20825,6 +20754,62 @@ GUI:HotkeysCommandREQUEST_MONEY
 "Попросити гроші в союзників"
 END
 
+GUI:HotkeysCommandOBSERVER_CAMERA_FREE
+"Вільна камера"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_FOLLOW
+"Стежити за гравцем"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_DIRECTOR
+"Режисерська камера"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_ALL
+"Бачити все"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_TEAM
+"Огляд команди"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_PLAYER
+"Огляд гравця"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_RADAR
+"Радар увімк/вимк"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_BOARD
+"Таблиця увімк/вимк"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_DOSSIER
+"Досьє увімк/вимк"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_HUD
+"Інтерфейс увімк/вимк"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_SEAT
+"Наступний гравець"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_SEAT
+"Попередній гравець"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_STAT
+"Наступний показник"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_STAT
+"Попередній показник"
+END
+
 GUI:HotkeysCommandTOGGLE_COMMAND_TAB_AIRCRAFT
 "Вкладка авіації"
 END
@@ -20841,116 +20826,60 @@ GUI:HudArmies
 "Армії"
 END
 
-GUI:HudCameraDirector
-"Режисер"
-END
-
-GUI:HudCameraDirector_Short
-"Реж."
-END
-
-GUI:HudCameraFree
-"Вільна"
-END
-
-GUI:HudCameraFree_Short
-"Вільна"
-END
-
-GUI:HudCameraPlayer
-"Гравець"
-END
-
-GUI:HudCameraPlayer_Short
-"Грав."
-END
-
-GUI:HudCamHintArmies
-"Відкриває війська кожного гравця поруч зі списком"
-END
-
-GUI:HudCamHintFog
-"Показує лише те, що бачить гравець, за яким ви стежите"
-END
-
-GUI:HudCamHintFree
-"Камеру рухаєте ви самі"
-END
-
-GUI:HudCamHintPlayer
-"Ви бачите екран вибраного гравця"
-END
-
-GUI:HudCamHintRow
-"Клацніть, щоб побачити екран цього гравця"
-END
-
-GUI:HudCamHintRowLive
-"Клацніть, щоб відпустити"
-END
-
-GUI:HudCamNextComputer
-"У комп'ютера немає екрана. Стежить режисер"
-END
-
-GUI:HudCamNextDirector
-"Камера сама переходить до найбільшого бою"
-END
-
-GUI:HudCamNextDirectorFollowed
-"Стежимо за боями гравця %ls"
-END
-
-GUI:HudCamNextFree
-"Клацніть ім'я гравця, щоб побачити його екран"
-END
-
-GUI:HudCamNextFree_Short
-"Клацніть ім'я, щоб бачити екран"
-END
-
-GUI:HudCamNextFreeFollowed
-"Клацніть, щоб повернутися: %ls"
-END
-
-GUI:HudCamNextPlayer
-"Esc або ще клік по імені, щоб відпустити"
-END
-
-GUI:HudCamNextPlayer_Short
-"Esc або ім'я ще раз відпускає"
-END
-
-GUI:HudCamNextWaiting
-"Чекаємо на камеру цього гравця"
-END
-
-GUI:HudCamStateDirector
-"Режисер"
-END
-
-GUI:HudCamStateFree
-"Вільна камера"
-END
-
-GUI:HudCamStatePlayer
-"Екран: %ls"
-END
-
-GUI:HudFog
-"Туман"
-END
-
 GUI:HudNetWorth
 "Статки"
 END
 
-GUI:HudPlayerCamera
-"КАМЕРА ГРАВЦЯ"
+GUI:ObsConTeam
+"КОМАНДА %d"
 END
 
-GUI:HudStandings
-"Таблиця"
+GUI:ObsConStatMoney
+"ГРОШІ"
+END
+
+GUI:ObsConStatIncome
+"ДОХІД"
+END
+
+GUI:ObsConStatArmy
+"АРМІЯ"
+END
+
+GUI:ObsConStatKills
+"ВБИТО"
+END
+
+GUI:ObsConStatPower
+"ЕНЕРГ."
+END
+
+GUI:ObsConStatBuilds
+"ВИРОБН."
+END
+
+GUI:ObsConStatSuper
+"СУПЕР"
+END
+
+GUI:ObsConQueue
+"ЧЕРГА"
+END
+
+GUI:ObsConPowers
+"ЗДІБНОСТІ"
+END
+
+GUI:ObsConLost
+"ВТРАЧЕНО"
+END
+
+GUI:ObsConOut
+"ВИБУВ"
+END
+
+GUI:ObsConPerMinute
+"/ХВ"
 END
 
 GUI:HudStatCash
@@ -20959,10 +20888,6 @@ END
 
 GUI:HudStatIncome
 "Дохід за хвилину"
-END
-
-GUI:HudStatIncomeValue
-"%ls/хв"
 END
 
 GUI:HudStatKills
@@ -20975,14 +20900,6 @@ END
 
 GUI:HudStatRank
 "Звання генерала"
-END
-
-GUI:HudStatRankValue
-"Звання %d"
-END
-
-GUI:HudWatch
-"Камера"
 END
 
 GUI:IncomeSharing_Short
@@ -21422,7 +21339,7 @@ GUI:OnlineLadderGamesOf
 END
 
 GUI:OnlineLadderJump
-"ДО МОЄЇ СТОРІНКИ"
+"МОЯ СТОРІНКА"
 END
 
 GUI:OnlineLadderLoading
@@ -22093,6 +22010,14 @@ GUI:RandomMapAnyTemplate
 "Будь-який"
 END
 
+GUI:RandomMapAod
+"Art of Defense (у розробці)"
+END
+
+GUI:RandomMapAodShort
+"Art of Defense (у розр.)"
+END
+
 GUI:RandomMapSize
 "Розмір карти"
 END
@@ -22397,6 +22322,126 @@ OBJECT:ApocalypseZombieRunner
 "Зомбі-бігун"
 END
 
+OBJECT:ApocalypseZombieSpitter
+"Плювун"
+END
+
+OBJECT:ApocalypseZombieBloater
+"Роздутий"
+END
+
+OBJECT:ApocalypseZombieCarrionBat
+"Трупний кажан"
+END
+
+OBJECT:ApocalypseZombieScreecher
+"Крикун"
+END
+
+OBJECT:ApocalypseZombieJuggernaut
+"Джагернаут"
+END
+
+OBJECT:ApocalypseZombieShieldBearer
+"Щитоносець"
+END
+
+OBJECT:ApocalypseZombieBoneMortar
+"Кістяна мортира"
+END
+
+OBJECT:ApocalypseZombieSiegeRam
+"Таран"
+END
+
+OBJECT:ApocalypseZombieSpineLancer
+"Списник"
+END
+
+OBJECT:ApocalypseZombieCrawler
+"Повзун"
+END
+
+OBJECT:ApocalypseZombieHound
+"Гончак"
+END
+
+OBJECT:ApocalypseZombieGasbag
+"Газовий мішок"
+END
+
+OBJECT:ApocalypseZombieBileLobber
+"Жовчометальник"
+END
+
+OBJECT:ApocalypseZombieBurner
+"Палій"
+END
+
+OBJECT:ApocalypseZombieGasDiver
+"Газовий пікірувальник"
+END
+
+OBJECT:ApocalypseZombieStalker
+"Переслідувач"
+END
+
+OBJECT:ApocalypseZombieHowler
+"Виючий"
+END
+
+OBJECT:ApocalypseZombieShocker
+"Шокер"
+END
+
+OBJECT:ApocalypseZombieBurrower
+"Землерий"
+END
+
+OBJECT:ApocalypseZombieRotmother
+"Гнила мати"
+END
+
+OBJECT:ApocalypseZombieLeech
+"П'явка"
+END
+
+OBJECT:ApocalypseZombieBreach
+"Пролом"
+END
+
+OBJECT:ApocalypseZombieAbomination
+"Мерзота"
+END
+
+OBJECT:ApocalypseZombieBloatSack
+"Роздутий мішок"
+END
+
+OBJECT:ApocalypseZombieBroodmother
+"Матка"
+END
+
+OBJECT:ApocalypseZombieSporeDrifter
+"Споровик"
+END
+
+OBJECT:ApocalypseZombieBroodCarrier
+"Носій виводку"
+END
+
+OBJECT:ApocalypseZombieColossus
+"Колос"
+END
+
+OBJECT:ApocalypseZombieWyrm
+"Змій"
+END
+
+OBJECT:ApocalypseZombiePlagueKing
+"Чумний король"
+END
+
 OBJECT:LaneWarFortress
 "Фортеця"
 END
@@ -22491,10 +22536,6 @@ END
 
 SKIN:UnitUsaDozer
 "Бульдозер США"
-END
-
-TOOLTIP:Apocalypse
-"Тримайтеся разом проти нескінченних хвиль мерців, до чотирьох гравців."
 END
 
 TOOLTIP:ArmorAFG_Comanche
@@ -22689,8 +22730,12 @@ TOOLTIP:ArmorWall
 "Стіна"
 END
 
-TOOLTIP:DirectStrike
-"Купуйте війська на свою ділянку. Кожні 30 секунд один гравець з кожної команди відправляє копію своєї ділянки вниз лінією, і перемагає команда, що першою зламає фортецю суперника. До 3 на 3, щоматчу на новому острові."
+GUI:Mods
+"МОДИ"
+END
+
+TOOLTIP:Mods
+"Direct Strike і Apocalypse."
 END
 
 TOOLTIP:Handicap
@@ -22707,10 +22752,6 @@ END
 
 TOOLTIP:OnlineKeepSignedIn
 "Ваш пароль ніколи не зберігається"
-END
-
-TOOLTIP:OnlineNeedsLauncher
-"Запускайте онлайн-гру з лаунчера"
 END
 
 TOOLTIP:UpgradeChangesHint

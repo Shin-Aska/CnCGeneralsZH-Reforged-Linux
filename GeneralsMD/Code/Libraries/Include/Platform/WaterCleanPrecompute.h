@@ -3,6 +3,7 @@
 #include "Platform/WaterCleanShore.h"
 #include "Platform/WaterWaveHeading.h"
 #include <limits>
+#include <new>
 
 // Immutable map fields. No clocks or GPU objects: tuning changes only invalidate
 // the angle lattice; packed source bytes remain the reference for that rebuild.
@@ -55,7 +56,9 @@ inline WaterWaveHeading::Vector BaseDirection(double travel,bool live) {
 inline bool BuildDepth(const WaterMediumDepth::Field &source,int side,Image &out) {
     if(source.width<2 || source.height<2 || side<source.width || side<source.height
         || side>WaterMediumDepth::MaxDimension || source.depth.size()!=size_t(source.width)*source.height)return false;
-    Image next;next.width=next.height=side;next.pixels.resize(size_t(side)*side);
+    Image next;next.width=next.height=side;
+    try { next.pixels.resize(size_t(side)*side); }
+    catch (const std::bad_alloc &) { return false; }
     auto value=[&](int x,int y) {
         return WaterMediumDepth::Encode(source.depth[size_t((std::min)(y,source.height-1))*source.width+(std::min)(x,source.width-1)])*(WaterMediumDepth::Cap/255.f);
     };
@@ -102,6 +105,12 @@ inline bool BuildRotation(const WaterMediumDepth::Field &shore,const std::vector
         || !std::isfinite(key.tile) || key.tile<=0 || !std::isfinite(key.travelAngle)
         || !std::isfinite(key.follow) || !std::isfinite(key.turn) || !std::isfinite(key.reach) || key.reach<=0
         || !std::isfinite(key.maxTurn) || heading.size()!=size_t(shore.width)*shore.height*5)return false;
+    const size_t count = size_t(shore.width) * shore.height;
+    if (shore.shoreDistance.size() != count || shore.shoreX.size() != count ||
+        shore.shoreY.size() != count || shore.shoreConfidence.size() != count) return false;
+    size_t cell = 0;
+    while (cell < count && (heading[cell * 5 + 1] >> 24) < 128) ++cell;
+    if (cell == count) return false;
     const float lo=-float(border)*spacing,hi=float(side-1)*spacing-float(border)*spacing;
     float minX=(std::numeric_limits<float>::max)(),minY=minX,maxX=-minX,maxY=-minX;
     for(float y:{lo,hi})for(float x:{lo,hi}) {
@@ -114,7 +123,8 @@ inline bool BuildRotation(const WaterMediumDepth::Field &shore,const std::vector
     next.image.width=int(std::floor(maxX))+3-next.originX;next.image.height=int(std::floor(maxY))+3-next.originY;
     if(next.image.width<2 || next.image.height<2 || next.image.width>2048 || next.image.height>2048
         || size_t(next.image.width)*next.image.height>WaterMediumDepth::MaxCells)return false;
-    next.image.pixels.resize(size_t(next.image.width)*next.image.height);
+    try { next.image.pixels.resize(size_t(next.image.width)*next.image.height); }
+    catch (const std::bad_alloc &) { return false; }
     WaterCleanShore::Settings settings;settings.tile=key.tile;settings.follow=key.follow;settings.turn=key.turn;settings.reach=key.reach;settings.maxTurn=key.maxTurn;
     // fftShoreWind negates the wind direction; WindAngle is travel minus pi.
     const auto base=BaseDirection(key.travelAngle,key.live);

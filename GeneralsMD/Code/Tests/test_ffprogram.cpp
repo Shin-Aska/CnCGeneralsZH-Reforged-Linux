@@ -66,10 +66,13 @@ bool refused( const std::vector<uint32_t> &t, const char *expect )
 unsigned be32( const unsigned char *p ) { return ((unsigned)p[0] << 24) | ((unsigned)p[1] << 16) | ((unsigned)p[2] << 8) | p[3]; }
 
 /// A member of a BIG archive, by its lower-case name, or empty
-std::string readBigEntry( const std::string &path, const std::string &entryName )
+std::string readBigEntry( const std::string &path, const std::string &entryName,
+	const std::string &fallbackPath = std::string() )
 {
 	std::string data;
 	FILE *file = fopen( path.c_str(), "rb" );
+	if (file == NULL && !fallbackPath.empty())
+		file = fopen( fallbackPath.c_str(), "rb" );
 	if (file == NULL)
 		return data;
 	unsigned char header[ 16 ];
@@ -198,7 +201,14 @@ TEST(ffprogram_decodes_every_shipped_program)
 	int decoded = 0;
 	for (size_t i = 0; i < sizeof( shipped ) / sizeof( shipped[0] ); ++i)
 	{
-		const std::string bytes = readBigEntry( std::string( dir ) + "/" + shipped[i].archive, shipped[i].name );
+		// Both supported installs carry the same base-game programs: either beside
+		// zerohour/, or in the combined Steam install's zerohour/ZH_Generals/.
+		const bool baseGame = strncmp( shipped[i].archive, "generals/", 9 ) == 0;
+		const std::string fallback = baseGame
+			? std::string( dir ) + "/zerohour/ZH_Generals/" + (shipped[i].archive + 9) : std::string();
+		const std::string bytes = readBigEntry( std::string( dir ) + "/" + shipped[i].archive, shipped[i].name, fallback );
+		if (bytes.empty() || bytes.size() % 4 != 0)
+			printf( "  could not read complete tokens for %s from %s\n", shipped[i].name, shipped[i].archive );
 		CHECK( !bytes.empty() && bytes.size() % 4 == 0 );
 		if (bytes.empty() || bytes.size() % 4 != 0)
 			continue;

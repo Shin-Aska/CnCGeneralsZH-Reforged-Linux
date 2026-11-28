@@ -32,6 +32,7 @@
 #define __VICTORYCONDITIONS_H__
 
 #include "Common/SubsystemInterface.h"
+#include "Common/Snapshot.h"
 #include "Lib/BaseType.h"
 
 class Player;
@@ -43,15 +44,16 @@ enum VictoryType
 {
 	VICTORY_NOBUILDINGS = 1,
 	VICTORY_NOUNITS = 2,
-	VICTORY_LANEWAR = 4,		///< Lane War: a player is out when his team's fortress dies, and nothing else counts (fork)
+	VICTORY_DIRECTSTRIKE = 4,		///< Direct Strike: a player is out when his team's fortress dies, and nothing else counts (fork)
 	VICTORY_APOCALYPSE = 8,	///< Apocalypse: the allied seats standing do not win; the match ends when the last of them falls (fork)
+	VICTORY_AOD = 16,				///< Art of Defense: the allied seats win only once every wave is seen off (AodDirector, fork)
 };
 
 /**
   * VictoryConditionsInterface class - maintains information about the game setup and
 	* the contents of its slot list hroughout the game.
 	*/
-class VictoryConditionsInterface : public SubsystemInterface
+class VictoryConditionsInterface : public SubsystemInterface, public Snapshot	// Snapshot: who is already out, so a load does not knock him out again
 {
 public:
 	VictoryConditionsInterface() { m_victoryConditions = 0; }

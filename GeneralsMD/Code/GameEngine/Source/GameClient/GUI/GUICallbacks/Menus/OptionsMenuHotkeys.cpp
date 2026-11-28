@@ -22,9 +22,9 @@
 // The options menu's Hotkeys page: what the launcher's Hotkeys page does, inside the game.  Every
 // command on the left with its chord, and on the right the command bar of one building or unit,
 // picked by general and object, with each button's letter.  A double click, Enter or Change waits for
-// the key; Esc lets go.  The page edits the keyboard scheme the HotkeyScheme combo shows, Classic in
-// Hotkeys.ini, Red Alert in HotkeysRedAlert.ini (HotkeyScheme_fileName); picking the other scheme
-// puts this one's edits aside and shows the other's.  Nothing is written until Accept, which writes
+// the key; Esc lets go. The page edits the independent Hotkey Scheme combo: Classic in Hotkeys.ini,
+// Red Alert in HotkeysRedAlert.ini, Key Grid in HotkeysGrid.ini
+// (HotkeyScheme_fileName); picking the other layout puts this scheme's edits aside and shows the other's.  Nothing is written until Accept, which writes
 // each scheme's file that changed, in the user data folder in the launcher's own format
 // (Hotkeys_format in HotKey.cpp), and reads every key again, so a key changed from Esc > Options in a
 // match counts from the next press.  The bars are found the way
@@ -34,7 +34,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "zhio.h"
 
+#include <map>
 #include <utility>
+#include <vector>
 
 #include "Common/FileSystem.h"
 #include "Common/file.h"
@@ -45,6 +47,10 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
+#include "GameClient/DisplayString.h"
+#include "GameClient/DisplayStringManager.h"
+#include "GameClient/GadgetCheckBox.h"
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetPushButton.h"
@@ -119,6 +125,18 @@ struct SchemeKeys
 SchemeKeys s_stash[ HOTKEY_SCHEME_COUNT ];
 Int s_scheme = HOTKEY_SCHEME_CLASSIC;			///< the scheme shown, HOTKEY_SCHEME_*
 Int s_openScheme = HOTKEY_SCHEME_CLASSIC;	///< the scheme in force when the page opened
+GameWindow *s_layoutCombo = NULL;
+GameWindow *s_gridCheck = NULL;					///< the catalog's Grid Keys box on the Interface page, which picks Key Grid's keys with its layout
+Bool s_openGridKeys = FALSE;							///< the box as the page opened: a change gives the bar its letters again on Accept
+
+/// The independent keyboard scheme shown by the catalog combo.
+Int shownScheme( void )
+{
+    Int scheme = TheGlobalData->m_hotkeyScheme;
+    if (s_schemeCombo)
+        GadgetComboBoxGetSelectedPos(s_schemeCombo, &scheme);
+    return scheme >= 0 && scheme < HOTKEY_SCHEME_COUNT ? scheme : HOTKEY_SCHEME_CLASSIC;
+}
 
 Int s_active = 0;					///< the list touched last: 0 the commands, 1 the bar
 Int s_commandRow = -1;		///< index into s_rows
@@ -245,9 +263,12 @@ const char *categoryOf( const HotkeyCommandRow& row )
 	return row.category.c_str();
 }
 
-/// The bar's letters on the page: the launcher's moves, then the player's own over them, by lower case name.
-std::map< std::string, WideChar > buttonKeys( void )
+/// The bar's letters on the page: the launcher's moves, then the player's own over them, by lower case
+/// name; with `without`, none of the player's own for that button, which leaves the key it has without him.
+std::map< std::string, WideChar > buttonKeys( const CommandButton *without = NULL )
 {
+	AsciiString skip = without ? without->getName() : AsciiString();
+	skip.toLower();
 	std::map< std::string, WideChar > keys;
 	for( int pass = 0; pass < 2; pass++ )
 	{
@@ -256,23 +277,43 @@ std::map< std::string, WideChar > buttonKeys( void )
 		{
 			AsciiString name( it->first.c_str() );
 			name.toLower();
+			if( pass == 1 && !skip.isEmpty() && strncmp( name.str(), skip.str(), skip.getLength() ) == 0
+					&& ( name.getLength() == skip.getLength() || name.getCharAt( skip.getLength() ) == '@' ) )
+				continue;
 			keys[ name.str() ] = it->second.empty() ? 0 : (WideChar)it->second[ 0 ];
 		}
 	}
 	return keys;
 }
 
-/// A button's letter in a bar's slot as text; empty for none.
-UnicodeString buttonKeyText( const BarObject *object, Int slot, const std::map< std::string, WideChar >& keys )
+/// A button's letter in a bar's slot; 0 for none.
+WideChar slotKey( const BarObject *object, Int slot, const std::map< std::string, WideChar >& keys )
 {
 	const CommandButton *button = object->slots[ slot ];
 	Int types[ BAR_SLOTS ], ranks[ BAR_SLOTS ];
 	for( Int each = 0; each < BAR_SLOTS; each++ )
 		types[ each ] = object->slots[ each ] ? object->slots[ each ]->getCommandType() : GUI_COMMAND_NONE;
 	HotKeyManager::commandBarUpgradeRanks( types, BAR_SLOTS, ranks );
-	const WideChar letter = HotKeyManager::buttonKeyIn( button->getName(),
+	return HotKeyManager::buttonKeyIn( button->getName(),
 		TheGameText->fetchEnglishHotKey( button->getTextLabel() ), button->getCommandType(), keys, slot, ranks[ slot ], s_scheme );
-	return letterText( letter );
+}
+
+/// A button's letter in a bar's slot as text; empty for none.
+UnicodeString buttonKeyText( const BarObject *object, Int slot, const std::map< std::string, WideChar >& keys )
+{
+	return letterText( slotKey( object, slot, keys ) );
+}
+
+/// The key a bar's slot has without the player's own blocks for its button.
+WideChar gameKeyIn( const BarObject *object, Int slot )
+{
+	return slotKey( object, slot, buttonKeys( object->slots[ slot ] ) );
+}
+
+/// Whether the player's blocks change a bar slot's key, his slot block or his bare one.
+Bool buttonChanged( const BarObject *object, Int slot, const std::map< std::string, WideChar >& keys )
+{
+	return slotKey( object, slot, keys ) != gameKeyIn( object, slot );
 }
 
 UnicodeString buttonName( const CommandButton *button )
@@ -373,6 +414,16 @@ const BarObject *selectedObject( void )
 	return &s_factions[ faction ].objects[ index ];
 }
 
+/// The open bar's slot of the selected button; -1 for none.
+Int selectedSlot( void )
+{
+	const BarObject *object = selectedObject();
+	for( Int slot = 0; object && s_button && slot < BAR_SLOTS; slot++ )
+		if( object->slots[ slot ] == s_button )
+			return slot;
+	return -1;
+}
+
 /// Letters two or more buttons of the open bar share, each with those buttons' names.
 std::map< KeyText, std::vector< UnicodeString > > barClashes( const BarObject *object )
 {
@@ -401,7 +452,8 @@ std::vector< UnicodeString > sameChord( const HotkeyCommandRow& row )
 	if( binding.key.empty() && binding.modifiers == "NONE" )
 		return others;
 	for( size_t each = 0; each < s_rows.size(); each++ )
-		if( !s_rows[ each ].barOnly && s_rows[ each ].id != row.id && bindingOf( s_rows[ each ] ) == binding )
+		if( !s_rows[ each ].barOnly && s_rows[ each ].id != row.id && Hotkeys_canClash( row.id, s_rows[ each ].id )
+				&& bindingOf( s_rows[ each ] ) == binding )
 			others.push_back( commandName( s_rows[ each ] ) );
 	return others;
 }
@@ -430,7 +482,7 @@ void fillCommands( void )
 	s_filling = TRUE;
 	const Int top = GadgetListBoxGetTopVisibleEntry( s_commandList );
 	GadgetListBoxReset( s_commandList );
-	static const char *const ORDER[] = { "SELECTION", "TEAM", "INFORMATION", "CONTROL", "INTERFACE", "SHORTCUTS", "GRID", "MISC" };
+	static const char *const ORDER[] = { "SELECTION", "TEAM", "INFORMATION", "CONTROL", "INTERFACE", "SHORTCUTS", "GRID", "OBSERVER", "MISC" };
 	Int selectedRow = -1;
 	for( size_t category = 0; category < sizeof( ORDER ) / sizeof( ORDER[ 0 ] ); category++ )
 	{
@@ -493,7 +545,7 @@ void fillButtons( void )
 			continue;
 		const UnicodeString key = buttonKeyText( object, slot, keys );
 		const Bool waiting = s_capture == CAPTURE_BUTTON && button == s_button;
-		const Bool changed = s_file.buttons.count( button->getName().str() ) != 0;
+		const Bool changed = buttonChanged( object, slot, keys );
 		const Int at = GadgetListBoxAddEntryImage( s_buttonList, button->getButtonImage(), -1, 0, height, height * 61 / 48 );
 		GadgetListBoxAddEntryText( s_buttonList, buttonName( button ), changed ? CHANGED_COLOR : TEXT_COLOR, at, 1 );
 		GadgetListBoxAddEntryText( s_buttonList,
@@ -574,13 +626,14 @@ void updateNote( void )
 	{
 		const WideChar fixed = HotKeyManager::fixedKey( s_button->getName(), s_button->getCommandType(), s_scheme );
 		const std::string name = s_button->getName().str();
-		changed = s_file.buttons.count( name ) != 0;
+		const Int slot = selectedSlot();
+		changed = slot >= 0 && buttonChanged( object, slot, buttonKeys() );
 		canChange = TRUE;
 		if( s_capture == CAPTURE_BUTTON )
 			note = TheGameText->fetch( "GUI:HotkeysPressLetter" );
 		else if( changed )
 		{
-			const UnicodeString key = letterText( fixed != 0 ? fixed : TheGameText->fetchEnglishHotKey( s_button->getTextLabel() ) );
+			const UnicodeString key = letterText( gameKeyIn( object, slot ) );
 			note.format( TheGameText->fetch( "GUI:HotkeysGameKey" ), key.isEmpty() ? TheGameText->fetch( "GUI:HotkeysNone" ).str() : key.str() );
 		}
 		else if( fixed != 0 )
@@ -669,10 +722,16 @@ void applySelected( const HotkeyBinding *binding, Bool backToGame )
 		setCommand( s_rows[ s_commandRow ].id, backToGame ? NULL : binding );
 	else if( s_active == 1 && s_button )
 	{
+		// the block the game reads for this slot, the button's own there before its bare one
+		const std::string name = s_button->getName().str();
+		const Int slot = selectedSlot();
 		if( backToGame )
-			s_file.buttons.erase( s_button->getName().str() );
+		{
+			const WideChar game = slot >= 0 ? gameKeyIn( selectedObject(), slot ) : 0;
+			Hotkeys_resetButton( &s_file, name, slot, game != 0 ? std::string( 1, (char)game ) : std::string() );
+		}
 		else
-			s_file.buttons[ s_button->getName().str() ] = binding->key.size() == 5 ? binding->key.substr( 4 ) : std::string();
+			s_file.buttons[ Hotkeys_buttonBlock( s_file, s_launcherButtons, name, slot ) ] = binding->key.size() == 5 ? binding->key.substr( 4 ) : std::string();
 	}
 	s_capture = CAPTURE_NONE;
 	refresh();
@@ -692,6 +751,115 @@ const char *modifierName( Bool ctrl, Bool alt, Bool shift )
 	return NAMES[ ( ctrl ? 1 : 0 ) | ( alt ? 2 : 0 ) | ( shift ? 4 : 0 ) ];
 }
 
+GameWindow *s_picked = NULL;
+std::map< std::pair< GameFont *, KeyText >, DisplayString * > s_pickedTexts;
+
+DisplayString *pickedText( const UnicodeString &text, GameFont *font )
+{
+	const std::pair< GameFont *, KeyText > key( font, KeyText( text.str() ) );
+	DisplayString *&s = s_pickedTexts[ key ];
+	if( s == NULL )
+	{
+		s = TheDisplayStringManager->newDisplayString();
+		s->setFont( font );
+		s->setText( text );
+	}
+	return s;
+}
+
+Int pickedWidth( const UnicodeString &text, GameFont *font )
+{
+	return text.isEmpty() || font == NULL ? 0 : pickedText( text, font )->getWidth( -1 );
+}
+
+Int pickedDraw( const UnicodeString &text, GameFont *font, Int x, Int middle, Color color )
+{
+	if( text.isEmpty() || font == NULL )
+		return 0;
+	DisplayString *s = pickedText( text, font );
+	Int w, h;
+	s->getSize( &w, &h );
+	s->draw( x, middle - h / 2, color, GameMakeColor( 0, 0, 0, 160 ) );
+	return w;
+}
+
+void freePickedTexts( void )
+{
+	for( std::map< std::pair< GameFont *, KeyText >, DisplayString * >::iterator it = s_pickedTexts.begin(); it != s_pickedTexts.end(); ++it )
+		TheDisplayStringManager->freeDisplayString( it->second );
+	s_pickedTexts.clear();
+}
+
+/// What is picked, under the bar's three keys (menu package 8): PICKED, its key large in a box with
+/// a cyan edge, its name, and ALSO ON THIS KEY with every other binding of that key, so a clash shows
+/// before it is played.
+void drawPicked( GameWindow *window, WinInstanceData *instData )
+{
+	Int x, y, w, h;
+	window->winGetScreenPosition( &x, &y );
+	window->winGetSize( &w, &h );
+	const Real scale = UIStyle::boardFit( TheDisplay->getWidth(), TheDisplay->getHeight() ).scale;
+	const Int unit = max( 1, REAL_TO_INT_FLOOR( 4.0f * scale + 0.5f ) );	// 4 px at 1080
+	GameFont *label = UIStyle::menuFont( UIStyle::MENU_TEXT_LABEL, TRUE );
+	GameFont *body = UIStyle::menuFont( UIStyle::MENU_TEXT_BODY );
+	GameFont *figure = UIStyle::menuFont( UIStyle::MENU_TEXT_ROW_FIGURE, TRUE );
+
+	UnicodeString name, key;
+	std::vector< UnicodeString > others;
+	if( s_active == 0 && s_commandRow >= 0 && s_commandRow < (Int)s_rows.size() )
+	{
+		const HotkeyCommandRow& row = s_rows[ s_commandRow ];
+		name = commandName( row );
+		key = chordOf( bindingOf( row ) );
+		others = sameChord( row );
+	}
+	else if( s_active == 1 && s_button )
+	{
+		const BarObject *object = selectedObject();
+		name = buttonName( s_button );
+		if( object )
+		{
+			const std::map< std::string, WideChar > keys = buttonKeys();
+			for( Int slot = 0; slot < BAR_SLOTS; slot++ )
+				if( object->slots[ slot ] == s_button )
+					key = buttonKeyText( object, slot, keys );
+			const std::map< KeyText, std::vector< UnicodeString > > clashes = barClashes( object );
+			std::map< KeyText, std::vector< UnicodeString > >::const_iterator it = clashes.find( key.str() );
+			if( it != clashes.end() )
+				for( size_t each = 0; each < it->second.size(); each++ )
+					if( it->second[ each ].compare( name ) != 0 )
+						others.push_back( it->second[ each ] );
+		}
+		if( key.isEmpty() )
+			key = TheGameText->fetch( "GUI:HotkeysNone" );
+	}
+	if( name.isEmpty() )
+		return;
+
+	UIStyle::drawTracked( UIStyle::capitals( TheGameText->fetch( "GUI:HotkeysPicked" ) ), label, x, y, UIStyle::MUTED, UIStyle::MENU_LABEL_TRACKING );
+	// the key in its box: 40 high, as wide as its word asks
+	const Int boxTop = y + 6 * unit, boxH = 10 * unit;
+	const Int kw = pickedWidth( key, figure );
+	const Int keyW = max( boxH, kw + 6 * unit );
+	TheDisplay->drawFillRect( x, boxTop, keyW, boxH, GameMakeColor( 0, 0, 0, 200 ) );
+	IRegion2D box;
+	box.lo.x = x;
+	box.lo.y = boxTop;
+	box.hi.x = x + keyW;
+	box.hi.y = boxTop + boxH;
+	UIStyle::litEdge( box, UIStyle::EDGE_LIT );
+	pickedDraw( key, figure, x + ( keyW - kw ) / 2, boxTop + boxH / 2, others.empty() ? UIStyle::INK : CLASH_COLOR );
+	pickedDraw( UIStyle::fitText( name, body, w - keyW - 4 * unit ), body, x + keyW + 4 * unit, boxTop + boxH / 2, UIStyle::INK );
+
+	if( others.empty() )
+		return;
+	const Int listTop = boxTop + boxH + 4 * unit;
+	UIStyle::drawTracked( UIStyle::capitals( TheGameText->fetch( "GUI:HotkeysAlsoOnKey" ) ), label, x, listTop, UIStyle::MUTED, UIStyle::MENU_LABEL_TRACKING );
+	Int line = listTop + 5 * unit + 3 * unit;
+	for( size_t each = 0; each < others.size() && line + 3 * unit <= y + h; each++, line += 6 * unit )
+		pickedDraw( UIStyle::fitText( others[ each ], body, w ), body, x, line, CLASH_COLOR );
+}
+
 }	// namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -707,6 +875,13 @@ void OptionsHotkeysInit( void )
 	s_clear = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:ButtonHotkeyClear" ) );
 	s_default = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:ButtonHotkeyDefault" ) );
 	s_schemeCombo = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:ComboBoxHotkeyScheme" ) );
+	freePickedTexts();
+	s_picked = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:HotkeyPicked" ) );
+	if( s_picked )
+	{
+		s_picked->winClearStatus( WIN_STATUS_SEE_THRU );
+		s_picked->winSetDrawFunc( drawPicked );
+	}
 
 	AsciiString commandMap;
 	commandMap.format( "Data\\%s\\CommandMap.ini", GetRegistryLanguage().str() );
@@ -716,12 +891,12 @@ void OptionsHotkeysInit( void )
 		loadShown( scheme, commandMapText );
 		swapShown( scheme );
 	}
-	// the combo's choice, which fillCatalogWidgets has just shown
+	// the separate keyboard scheme combo, which fillCatalogWidgets has just filled
 	s_openScheme = TheGlobalData->m_hotkeyScheme;
-	Int scheme = s_openScheme;
-	if( s_schemeCombo )
-		GadgetComboBoxGetSelectedPos( s_schemeCombo, &scheme );
-	s_scheme = scheme >= 0 && scheme < HOTKEY_SCHEME_COUNT ? scheme : HOTKEY_SCHEME_CLASSIC;
+	s_openGridKeys = TheGlobalData->m_gridKeys;
+	s_layoutCombo = TheWindowManager->winGetWindowFromId(NULL, NAMEKEY("OptionsMenu.wnd:ComboBoxHudLayout"));
+	s_gridCheck = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "OptionsMenu.wnd:CheckGridKeys" ) );
+	s_scheme = shownScheme();
 	swapShown( s_scheme );
 	s_active = 0;
 	s_commandRow = -1;
@@ -744,16 +919,25 @@ Bool OptionsHotkeysSystem( UnsignedInt msg, GameWindow *control, WindowMsgData r
 {
 	if( s_commandList == NULL || s_filling )
 		return FALSE;
-	// the scheme combo is the catalog's, so the menu goes on with it after the page follows
-	if( control != NULL && control == s_schemeCombo )
-	{
-		Int scheme = -1;
-		if( msg == GCM_SELECTED )
-			GadgetComboBoxGetSelectedPos( s_schemeCombo, &scheme );
-		if( scheme >= 0 && scheme < HOTKEY_SCHEME_COUNT && scheme != s_scheme )
-			showScheme( scheme );
-		return FALSE;
-	}
+    // Picking a layout offers its usual keys. The separate scheme combo can then override them,
+    // preserving the fork's ability to use Classic/Red Alert keys with any HUD.
+    if (control != NULL && (control == s_schemeCombo || control == s_layoutCombo
+        || (control == s_gridCheck && s_gridCheck != NULL)))
+    {
+        if (s_layoutCombo && s_schemeCombo && s_gridCheck && control != s_schemeCombo)
+        {
+            Int layout = TheGlobalData->m_hudLayout;
+            GadgetComboBoxGetSelectedPos(s_layoutCombo, &layout);
+            if (control == s_layoutCombo && msg == GCM_SELECTED)
+                GadgetCheckBoxSetChecked(s_gridCheck, layout == HUD_LAYOUT_GRID);
+            if (control == s_layoutCombo || layout == HUD_LAYOUT_GRID)
+                GadgetComboBoxSetSelectedPos(s_schemeCombo,
+                    hotkeySchemeFor(layout, GadgetCheckBoxIsChecked(s_gridCheck)));
+        }
+        if (shownScheme() != s_scheme)
+            showScheme(shownScheme());
+        return FALSE;
+    }
 	const Bool ours = control == s_commandList || control == s_buttonList || control == s_factionCombo
 		|| control == s_objectCombo || control == s_change || control == s_clear || control == s_default;
 	if( !ours )
@@ -915,8 +1099,8 @@ void OptionsHotkeysSave( void )
 		DEBUG_LOG(( "HOTKEYS: wrote %s from the options menu\n", path.str() ));
 		wrote = TRUE;
 	}
-	// saveOptions has put the combo's scheme in force by now
-	if( wrote || TheGlobalData->m_hotkeyScheme != s_openScheme )
+	// saveOptions has put the chosen scheme and Grid Keys in force
+	if( wrote || TheGlobalData->m_hotkeyScheme != s_openScheme || TheGlobalData->m_gridKeys != s_openGridKeys )
 		HotKeyManager::reloadKeys();
 }
 
@@ -925,4 +1109,6 @@ void OptionsHotkeysClose( void )
 {
 	s_commandList = NULL;
 	s_capture = CAPTURE_NONE;
+	s_picked = NULL;
+	freePickedTexts();
 }

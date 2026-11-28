@@ -393,6 +393,27 @@ int main()
     printf("sdl_program_cache_selfcheck: seven developer material profiles distinct in byte/string caches, canonical revisits reuse, terrain identity unchanged\n");
 #endif
 
+    // Vertex variants choose array storage; pixel variants choose open-sea specialization.
+    VertexPipelineDescription waterVertex={};waterVertex.FVF=0x252;waterVertex.StageCount=4;
+    for(unsigned i=0;i<4;++i)waterVertex.Stages[i].TextureCoordinateIndex=i<2?i:0;
+    const SdlProgram *waterVS[2][2]={},*waterPS[2][2]={};
+    for(unsigned clean=0;clean<2;++clean)for(unsigned array=0;array<2;++array) {
+        waterVS[clean][array]=&cache.Water_Vertex_Program(waterVertex,array,clean);
+        waterPS[clean][array]=&cache.Engine_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,waterPipeline,array,clean);
+        CHECK(waterVS[clean][array]->Shader && waterPS[clean][array]->Shader);
+        if(clean) {
+            CHECK(waterVS[clean][array]!=waterVS[0][array]);
+            CHECK(waterPS[clean][array]!=waterPS[0][array]);
+        }
+    }
+    const unsigned builtProviders=cache.Programs_Built();
+    for(unsigned clean=0;clean<2;++clean)for(unsigned array=0;array<2;++array) {
+        CHECK(&cache.Water_Vertex_Program(waterVertex,array,clean)==waterVS[clean][array]);
+        CHECK(&cache.Engine_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,waterPipeline,array,clean)==waterPS[clean][array]);
+    }
+    CHECK(cache.Programs_Built()==builtProviders);
+    printf("sdl_program_cache_selfcheck: array/open-sea and clean-main water vertex and pixel providers remain distinct and are reused\n");
+
 	check_shore_program_canonical_cache(cache);
 
 

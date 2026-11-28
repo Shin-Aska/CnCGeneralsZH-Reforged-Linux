@@ -74,6 +74,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RadarCoverageBehavior.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
@@ -1951,7 +1952,9 @@ ObjectShroudStatus PartitionData::peekShroudedStatus(Int playerIndex) const
 															ThePlayerList->getNthPlayer(playerIndex)->getRelationship(m_object->getTeam())))
 		return OBJECTSHROUD_SHROUDED;
 
-	if (m_shroudedness[playerIndex] != OBJECTSHROUD_INVALID)
+	// INVALID_BUT_PREVIOUS_VALID is no answer either: getShroudedStatus works it out again, and a load
+	// leaves it on whatever partition data the client's ghosts give their previous status to
+	if (m_shroudedness[playerIndex] != OBJECTSHROUD_INVALID && m_shroudedness[playerIndex] != OBJECTSHROUD_INVALID_BUT_PREVIOUS_VALID)
 		return m_shroudedness[playerIndex];
 
 	Int shroudedCells = 0;
@@ -2578,6 +2581,20 @@ void PartitionData::freeCoiArray()
 }
 
 //-----------------------------------------------------------------------------
+/** The intersections are counted from the geometry an object registers with.  A load registers every
+	* object with its template's and reads its own after: a GLA rebuild hole, which takes the size of the
+	* building it replaces, came back able to stand in only as many cells as the bare hole, kept no record
+	* of the rest, and a sighting saw over it there. */
+void PartitionData::resizeCoisForGeometry( void )
+{
+	if( m_object == NULL || calcMaxCoiForObject() == m_coiArrayCount )
+		return;
+	removeAllTouchedCells();
+	freeCoiArray();
+	allocCoiArray();	// may throw!
+}
+
+//-----------------------------------------------------------------------------
 void PartitionData::attachToObject(Object* object)
 {
 
@@ -2803,6 +2820,35 @@ void PartitionContactList::resetContactList()
 }
 
 //-----------------------------------------------------------------------------
+/** Standing still with nothing that answers a touch but physics: a structure with no collide module,
+	* or a unit whose AI is not moving and whose body has no velocity.  Physics hands such a pair to
+	* the AI, which pushes nobody who is not moving (AIUpdateInterface::processCollision), so touching
+	* again next frame does nothing at all.  A wreck is not at rest: physics bounces it off what it meets. */
+static Bool isRestingAgainstContact( Object *obj )
+{
+	if( !obj->isTouchedOnlyByPhysics() )
+		return FALSE;
+	if( obj->isKindOf( KINDOF_IMMOBILE ) )
+		return TRUE;
+	const AIUpdateInterface *ai = obj->getAI();
+	const PhysicsBehavior *physics = obj->getPhysics();
+	if( ai == NULL || physics == NULL || ai->isMoving() || ai->isWaitingForPath() || obj->isEffectivelyDead() )
+		return FALSE;
+	const Coord3D *velocity = physics->getVelocity();
+	return velocity->x == 0.0f && velocity->y == 0.0f && velocity->z == 0.0f;
+}
+
+//-----------------------------------------------------------------------------
+/** Two units standing on top of each other: processCollision moves one aside, but not while it is
+	* busy or using an ability, so the pair has to keep coming back until it can. */
+static Bool isStackedOn( const Object *obj, const Object *other )
+{
+	const Real dx = obj->getPosition()->x - other->getPosition()->x;
+	const Real dy = obj->getPosition()->y - other->getPosition()->y;
+	return dx*dx + dy*dy < PATHFIND_CELL_SIZE_F*PATHFIND_CELL_SIZE_F*0.25f;
+}
+
+//-----------------------------------------------------------------------------
 void PartitionContactList::processContactList()
 {
 	// newest first, the order EA's linked list was walked in.  Nothing below adds a pair, so the
@@ -2853,6 +2899,13 @@ void PartitionContactList::processContactList()
 		// NOTE also that we re-get partitiondata from the object, since it might have been
 		// removed from the partition system by the onCollide call...
 		//
+		/* Nor two things at rest against each other: re-dirtied, a parked pair came back every tick for
+			 the rest of the match to be told again that neither moves, 0.7 ms of gxcompare's idle tick.
+			 The pair is seen again the moment either is dirtied by anything else, and a unit that bumps
+			 into it is dirty because it moves, so a parked tank is still pushed when something hits it. */
+		if (!obj->isDestroyed() && !other->isDestroyed() && isRestingAgainstContact(obj) && isRestingAgainstContact(other)
+				&& !isStackedOn(obj, other))
+			continue;
 		if (!obj->isDestroyed() && obj->friend_getPartitionData() != NULL && !obj->isKindOf(KINDOF_IMMOBILE))
 		{
 //DEBUG_LOG(("%d: re-dirtying collision of %s %08lx with %s %08lx\n",TheGameLogic->getFrame(),obj->getTemplate()->getName().str(),obj,other->getTemplate()->getName().str(),other));
@@ -3023,6 +3076,8 @@ void PartitionManager::shutdown()
 {
 	m_updatedSinceLastReset = false;
 	m_cellsFromSave = FALSE;
+	m_loadedDirty.clear();
+	m_loadedCellOrder.clear();
 	ThePartitionManager->removeAllDirtyModules();
 
 	// modules still alive keep stale links, which unlinkCenter never follows while the grid is down
@@ -5298,7 +5353,7 @@ Bool PartitionManager::findPositionAround( const Coord3D *center,
 // is in Object where Allies make sense.  AddLooker literally just adds a looker for the player you specify.
 // This way, Full map reveals and Observer mode active look will not carry over to all 
 // allies.  They'll use the RevealWholeDamnMap series, which call addLooker directly.
-void PartitionManager::doShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask) 
+void PartitionManager::doShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask)
 {
 	Int cellCenterX, cellCenterY;
 	ThePartitionManager->worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -5368,7 +5423,7 @@ void PartitionManager::resetPendingUndoShroudRevealQueue()
 }
 
 //-----------------------------------------------------------------------------
-void PartitionManager::undoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask) 
+void PartitionManager::undoShroudReveal(Real centerX, Real centerY, Real radius, PlayerMaskType playerMask)
 {
 	Int cellCenterX, cellCenterY;
 	ThePartitionManager->worldToCell(centerX, centerY, &cellCenterX, &cellCenterY);
@@ -6283,18 +6338,47 @@ void PartitionManager::crc( Xfer *xfer )
 }  // end crc
 
 // ------------------------------------------------------------------------------------------------
+void PartitionManager::getShroudBandCRCs( Int playerCount, Int bandCount, Int rowsPerBand, UnsignedInt *bandCRCs ) const
+{
+	playerCount = min( playerCount, (Int)MAX_PLAYER_COUNT );
+	for (Int i = 0; i < playerCount * bandCount; ++i)
+		bandCRCs[i] = 2166136261u;
+	if (m_cells == NULL || rowsPerBand <= 0 || bandCount <= 0)
+		return;
+
+	// m_cells is row after row, the order crc() walks
+	for (Int y = 0; y < m_cellCountY; ++y)
+	{
+		const Int band = min( y / rowsPerBand, bandCount - 1 );
+		for (Int x = 0; x < m_cellCountX; ++x)
+		{
+			const PartitionCell &cell = m_cells[y * m_cellCountX + x];
+			for (Int p = 0; p < playerCount; ++p)
+			{
+				const ShroudLevel &level = cell.getShroudLevel( p );
+				const UnsignedInt value = ((UnsignedInt)(UnsignedShort)level.m_currentShroud << 16) | (UnsignedShort)level.m_activeShroudLevel;
+				UnsignedInt &hash = bandCRCs[p * bandCount + band];
+				hash = (hash ^ value) * 16777619u;
+			}
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Xfer Method
 	* Version Info:
 	* 1: Initial version
 	* 2: m_pendingUndoShroudReveals stores Unlooks waiting to happen.
 	* 3: the cells are kept as saved through the update that ends the load
+	* 4: the dirty list, which carries collisions from one frame's update into the next
+	* 5: the order of each cell's objects (m_loadedCellOrder)
 	*/
 // ------------------------------------------------------------------------------------------------
 void PartitionManager::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -6396,7 +6480,129 @@ void PartitionManager::xfer( Xfer *xfer )
 		// Version 1 save games will just not have any SightingInfos in the queue to be undone.
 	}
 
+	if( version >= 4 )
+	{
+		// the dirty list, head first: the objects the next frame's update tests for collisions
+		m_loadedDirty.clear();
+		if( xfer->getXferMode() == XFER_SAVE )
+		{
+			for( PartitionData *d = m_dirtyModules; d; d = d->friend_getNextDirty() )
+				if( d->getObject() )
+					m_loadedDirty.push_back( std::make_pair( d->getObject()->getID(), d->isInNeedOfUpdatingCells() ) );
+		}
+		UnsignedInt count = (UnsignedInt)m_loadedDirty.size();
+		xfer->xferUnsignedInt( &count );
+		if( xfer->getXferMode() == XFER_LOAD )
+		{
+			UnsignedInt objects = 0;
+			for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+				++objects;
+			if( count > objects )
+				throw SC_INVALID_DATA;
+			m_loadedDirty.resize( count );
+		}
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			xfer->xferObjectID( &m_loadedDirty[ i ].first );
+			xfer->xferBool( &m_loadedDirty[ i ].second );
+		}
+		if( xfer->getXferMode() != XFER_LOAD )
+			m_loadedDirty.clear();
+	}
+
+	if( version >= 5 )
+	{
+		m_loadedCellOrder.clear();
+		if( xfer->getXferMode() != XFER_LOAD )
+		{
+			std::vector< ObjectID > ids;
+			for( Int i = 0; i < m_totalCellCount; ++i )
+			{
+				if( m_cells[ i ].getCoiCount() < 2 )
+					continue;
+				ids.clear();
+				for( CellAndObjectIntersection *coi = m_cells[ i ].getFirstCoiInCell(); coi; coi = coi->getNextCoi() )
+					if( coi->getModule() && coi->getModule()->getObject() )
+						ids.push_back( coi->getModule()->getObject()->getID() );
+				if( ids.size() < 2 )
+					continue;
+				m_loadedCellOrder.push_back( i );
+				m_loadedCellOrder.push_back( (Int)ids.size() );
+				for( size_t k = 0; k < ids.size(); ++k )
+					m_loadedCellOrder.push_back( (Int)ids[ k ] );
+			}
+		}
+		UnsignedInt count = (UnsignedInt)m_loadedCellOrder.size();
+		xfer->xferUnsignedInt( &count );
+		if( xfer->getXferMode() == XFER_LOAD )
+		{
+			// every entry is a cell index and count, or one of the IDs an object's cells can hold
+			if( count > (UnsignedInt)m_totalCellCount * 2 + 16 * 1024 * 1024 )
+				throw SC_INVALID_DATA;
+			m_loadedCellOrder.resize( count );
+		}
+		if( count > 0 )
+			xfer->xferUser( &m_loadedCellOrder[ 0 ], count * sizeof( Int ) );
+		if( xfer->getXferMode() != XFER_LOAD )
+			m_loadedCellOrder.clear();
+	}
+
 }  // end xfer
+
+// ------------------------------------------------------------------------------------------------
+void PartitionManager::stopKeepingCellsFromSave( void )
+{
+	m_cellsFromSave = FALSE;
+
+	// each cell's objects back in their saved order (xfer 5); anything the save did not name, a ghost
+	// say, goes after them in the order it is in now
+	std::vector< CellAndObjectIntersection * > listed;
+	const size_t size = m_loadedCellOrder.size();
+	for( size_t at = 0; at + 2 <= size; )
+	{
+		const Int cellIndex = m_loadedCellOrder[ at ];
+		const Int named = m_loadedCellOrder[ at + 1 ];
+		at += 2;
+		if( cellIndex < 0 || cellIndex >= m_totalCellCount || named < 0 || (size_t)named > size - at )
+			break;
+		PartitionCell &cell = m_cells[ cellIndex ];
+		listed.clear();
+		for( Int k = 0; k < named; ++k )
+		{
+			const ObjectID id = (ObjectID)m_loadedCellOrder[ at + k ];
+			for( CellAndObjectIntersection *coi = cell.getFirstCoiInCell(); coi; coi = coi->getNextCoi() )
+			{
+				const Object *obj = coi->getModule() ? coi->getModule()->getObject() : NULL;
+				if( obj && obj->getID() == id )
+				{
+					if( std::find( listed.begin(), listed.end(), coi ) == listed.end() )
+						listed.push_back( coi );
+					break;
+				}
+			}
+		}
+		at += named;
+		for( CellAndObjectIntersection *coi = cell.getFirstCoiInCell(); coi; coi = coi->getNextCoi() )
+			if( std::find( listed.begin(), listed.end(), coi ) == listed.end() )
+				listed.push_back( coi );
+		// out, then in at the head from the back, so the list reads in the order of 'listed'
+		for( size_t k = 0; k < listed.size(); ++k )
+			cell.friend_removeFromCellList( listed[ k ] );
+		for( size_t k = listed.size(); k > 0; --k )
+			cell.friend_addToCellList( listed[ k - 1 ] );
+	}
+	m_loadedCellOrder.clear();
+
+	// back to front, each in front, so the list comes out in the saved order
+	for( size_t i = m_loadedDirty.size(); i > 0; --i )
+	{
+		Object *obj = TheGameLogic->findObjectByID( m_loadedDirty[ i - 1 ].first );
+		PartitionData *d = obj ? obj->friend_getPartitionData() : NULL;
+		if( d )
+			d->makeDirty( m_loadedDirty[ i - 1 ].second );
+	}
+	m_loadedDirty.clear();
+}
 
 // ------------------------------------------------------------------------------------------------
 /** Load post process */
@@ -6743,8 +6949,13 @@ Bool PartitionFilterRejectBuildings::allow( Object *other )
 //-----------------------------------------------------------------------------
 /** Partly in sight counts. Since hills and buildings block sight, a building hides its own back
 	cells from anyone lower than its roof and is never wholly clear, so taking only CLEAR here left
-	every unit the AI controls standing in front of an enemy base without firing a shot.
-	A beyond-vision shooter passes its player as radar and also takes what that player's radar
+	every unit the AI controls standing in front of an enemy base without firing a shot. */
+static inline Bool shroudLetsThrough( ObjectShroudStatus status )
+{
+	return status == OBJECTSHROUD_CLEAR || status == OBJECTSHROUD_PARTIAL_CLEAR;
+}
+
+/** A beyond-vision shooter passes its player as radar and also takes what that player's radar
 	tracks moving in the fog. */
 Bool PartitionFilterFreeOfFog::allow( Object *other )
 {
@@ -6763,28 +6974,29 @@ Bool PartitionFilterFreeOfFog::allow( Object *other )
 		else
 		{
 			m_peeks->objects[m_peeks->count] = other;
-			m_peeks->status[m_peeks->count] = status;
+			m_peeks->inSight[m_peeks->count] = shroudLetsThrough(status);
 			++m_peeks->count;
 		}
 		m_peeks->playerIndex = m_comparisonIndex;
 	}
 	else
 		status = other->getShroudedStatus(m_comparisonIndex);
-	return status == OBJECTSHROUD_CLEAR || status == OBJECTSHROUD_PARTIAL_CLEAR
-		|| (m_radar && RadarCoverageBehavior::isTracked(m_radar, other));
+	return shroudLetsThrough(status) || (m_radar && RadarCoverageBehavior::isTracked(m_radar, other));
 }
 
 //-----------------------------------------------------------------------------
 /** The logic thread's half of a job's shroud questions: asked again for real, in the job's order, so the
 	* caches and ghost snapshots move as the serial search would have moved them. FALSE at the first answer
-	* that differs from the job's peek, or when the job ran out of room to record. */
+	* the fog filter would judge otherwise than the job's peek, or when the job ran out of room to record.
+	* Fogged and shrouded count as one, both turned away: which of the two an immobile object gets depends
+	* on whether its player ever saw it, and that each machine's client notes differently. */
 Bool replayShroudPeeks( const ShroudPeekRecord &record )
 {
 	if (record.overflowed)
 		return FALSE;
 	for (Int i = 0; i < record.count; ++i)
 	{
-		if (record.objects[i]->getShroudedStatus(record.playerIndex) != record.status[i])
+		if (shroudLetsThrough(record.objects[i]->getShroudedStatus(record.playerIndex)) != record.inSight[i])
 			return FALSE;
 	}
 	return TRUE;

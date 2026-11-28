@@ -1,0 +1,96 @@
+#include "test_harness.h"
+#include "ffvertex.h"
+#include "engineshader.h"
+#include "sdl3target.h"
+#include "sdl3shadercompile.h"
+#include "Platform/WaterFftSampling.h"
+#include "Platform/WaterPerformanceSettings.h"
+#include "Platform/WaterHullVisual.h"
+#include <cstdio>
+
+// Linux uses separate depth/rotation textures, with texture-array and clean-main
+// variants. Exercise the same API arguments that the production program cache uses.
+TEST(clean_shader_stages_compile_with_split_cache_bindings) {
+    const auto saved=WaterPerformanceSettings::Applied();
+    const bool clean=WaterCleanSpectrum::Enabled();
+    for(unsigned resolution:{128u,256u}) {
+      WaterPerformanceSettings::Applied().activeFftResolution=resolution;
+      for(bool array:{false,true})for(bool mainLevel:{false,true}) {
+        const bool activeMain=clean && mainLevel;
+        VertexPipelineDescription description={};description.FVF=0x252;description.StageCount=4;
+        for(unsigned i=0;i<4;++i)description.Stages[i].TextureCoordinateIndex=i<2?i:0;
+        std::string vertex,pixel;PixelPipelineDescription pipeline={};
+        CHECK(VertexShader_Generate(description,VERTEX_SHADER_TARGET_D3D11,vertex));
+        CHECK(WaterFftSampling::WrapVertex(vertex,false,false,array,true,activeMain));
+        CHECK(SDL3_Shader_Retarget(vertex,true));
+        CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,pixel,
+            COMBINER_SHADER_TARGET_SDL3_GPU,false,activeMain));
+        const bool cacheBindings=clean && !WaterCleanProfile::Get().nodepth;
+        CHECK((vertex.find("FftCleanDepth :")!=std::string::npos)==cacheBindings);
+        CHECK((vertex.find("FftCleanRotation :")!=std::string::npos)==cacheBindings);
+        CHECK((pixel.find("FftCleanDepth :")!=std::string::npos)==cacheBindings);
+        CHECK((pixel.find("FftCleanRotation :")!=std::string::npos)==cacheBindings);
+        if(clean && mainLevel) {
+            CHECK(pixel.find("float3 waterWave(")==std::string::npos);
+            CHECK(pixel.find("float4 waterOceanSurface(")==std::string::npos);
+            CHECK(pixel.find("float3 causticWave=float3(0,spectral.derivativeX.z,spectral.derivativeY.z)")!=std::string::npos);
+            CHECK(vertex.find("originalHeight=0;")!=std::string::npos);
+            CHECK(pixel.find("legacyWave*=materialWindGain")==std::string::npos);
+        }
+        for(bool isVertex:{true,false}) {
+            std::vector<unsigned char> spirv;std::string log,msl;
+            const bool compiled=SDL3_Compile_HLSL_To_SPIRV(isVertex?vertex:pixel,isVertex,spirv,log);
+            if(!compiled)std::printf("array=%d main=%d vertex=%d: %s\n",array,mainLevel,isVertex,log.c_str());
+            CHECK(compiled);if(!compiled)continue;
+            unsigned samplers=0,buffers=0;SDL3_Shader_Slots(spirv,isVertex,samplers,buffers);
+            CHECK(samplers>0 && samplers<=16);
+            CHECK_EQ(buffers,isVertex?2u:(WaterHullVisual::Enabled()?4u:1u));
+            CHECK(SDL3_Translate_SPIRV_To_MSL(spirv,isVertex,msl,log));
+        }
+      }
+    }
+    WaterPerformanceSettings::Applied()=saved;
+}
+
+TEST(clean_provider_keeps_river_shader_identical) {
+    PixelPipelineDescription pipeline={};std::string standard,requested;
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_RIVER,pipeline,standard,COMBINER_SHADER_TARGET_SDL3_GPU,false,false));
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_RIVER,pipeline,requested,COMBINER_SHADER_TARGET_SDL3_GPU,true,true));
+    CHECK(standard==requested);
+}
+
+TEST(clean_provider_leaves_direct3d_programs_identical) {
+    PixelPipelineDescription pipeline={};
+    for(auto program:{ENGINE_SHADER_WATER_TRAPEZOID,ENGINE_SHADER_WATER_RIVER}) {
+        std::string standard,requested;
+        CHECK(EngineShader_Pixel_Program(program,pipeline,standard,COMBINER_SHADER_TARGET_D3D11,false,false));
+        CHECK(EngineShader_Pixel_Program(program,pipeline,requested,COMBINER_SHADER_TARGET_D3D11,true,true));
+        CHECK(standard==requested);
+        CHECK(requested.find("FftCleanDepth")==std::string::npos);
+    }
+}
+
+TEST(clean_shading_threshold_preserves_full_filtering_above_quarter_lod) {
+    CHECK_EQ(WaterCleanCollapse::ShadingLod,.25f);
+    for(unsigned resolution:{128u,256u})for(bool array:{false,true}) {
+        const auto config=WaterFftSpectrum::ForResolution(resolution);
+        const auto clean=WaterFftSampling::PixelSource(false,false,array,config,true,false,WaterCleanSpectrum::Enabled());
+        const auto ordinary=WaterFftSampling::PixelSource(false,false,array,config,false);
+        const std::string ordinarySelection="float3 shadingLod=fftShadingLod(footprint);\n    bool filtered=any(shadingLod>0.0);";
+        const std::string cleanSelection="float3 shadingLod=fftShadingLod(footprint);shadingLod*=step(0.25,shadingLod);\n    bool filtered=any(shadingLod>0.0);";
+        const bool filteredClean=WaterCleanSpectrum::Enabled() && !WaterCleanProfile::Get().nomips;
+        const size_t selection=clean.find(filteredClean?cleanSelection:ordinarySelection);
+        CHECK(selection!=std::string::npos);
+        CHECK(ordinary.find(ordinarySelection)!=std::string::npos);
+        CHECK(ordinary.find("shadingLod*=step(")==std::string::npos);
+        if(filteredClean) {
+            CHECK(clean.find("shadingLod*=step(",selection+cleanSelection.size())==std::string::npos);
+            const char *prepared=WaterCleanShore::Enabled()
+                ? "fftCleanPreparedAndShadingSurface(p,context.depth,shadingLod,context.tiles,value,shading);"
+                : "fftCleanAndShadingSurface(p,context.depth,shadingLod,value,shading);";
+            const size_t sampling=clean.find(prepared,selection);
+            CHECK(sampling!=std::string::npos && selection<sampling);
+            CHECK(clean.find("fftRawAndShadingSurface(reflected.samplePosition,shadingLod,incident,shadingIncident);",sampling)!=std::string::npos);
+        }
+    }
+}

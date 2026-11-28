@@ -32,6 +32,7 @@
 #include "Common/Player.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/ThingTemplate.h"
+#include "GameLogic/AIPlayer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -288,11 +289,12 @@ void SupplyTruckAIUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version
 	* 2: The dock action window, which now times the shortest leg between two supply dockings
-	* 3: Only the window's end; its start fed nothing but a progress bar */
+	* 3: Only the window's end; its start fed nothing but a progress bar
+	* 4: The busy latch, which a load used to clear */
 // ------------------------------------------------------------------------------------------------
 void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 {
-  XferVersion currentVersion = 3;
+  XferVersion currentVersion = 4;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
  
@@ -310,6 +312,8 @@ void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 2 )
 		xfer->xferUnsignedInt(&m_dockActionEndFrame);
+	if( version >= 4 )
+		xfer->xferBool(&m_forcedBusyPending);
 
 }  // end xfer
 
@@ -628,6 +632,10 @@ TheInGameUI->DEBUG_addFloatingText("entering regrouping state", getMachineOwner(
 	kindofnot.clear();
 	// can't do best supply center of the player's resource brain, because that adds canTransfer checks.
 	destinationObject = ownerPlayer->findClosestByKindOf( owner, kindof, kindofnot );
+	// a skirmish AI's Chinook that found no safe center does not wait at one under anti-air guns
+	AIPlayer *ai = ownerPlayer->getAIPlayer();
+	if( destinationObject && owner->isKindOf( KINDOF_AIRCRAFT ) && ai && ai->supplyCenterUnderAirGuns( destinationObject ) )
+		destinationObject = NULL;
 	if( !destinationObject )
 	{
 		kindof.clear();

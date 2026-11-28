@@ -1556,17 +1556,18 @@ void fftRawAndShadingSurface(float2 p,float3 lod,out FftSurface physical,out Fft
         CleanReplace(source,"FftCleanRotation : register(t13)","FftCleanRotation : register(t6)");
         CleanReplace(source,"FftCleanRotationSampler : register(s13)","FftCleanRotationSampler : register(s6)");
     }
-    const std::string windSurface=R"HLSL(
+    std::string windSurface=R"HLSL(
 void fftResistWind(inout FftSurface surface,float gain) {
     if(gain>=1.0)return;
     surface.displacement*=gain;
     surface.derivativeX*=gain;
     surface.derivativeY*=gain;
-    surface.contactIncident*=gain;
+)HLSL";
+    windSurface+=cleanMain ? "    fftCleanIncident(surface);\n" : R"HLSL(    surface.contactIncident*=gain;
     surface.incidentCompression=(1.0+surface.derivativeX.x)*(1.0+surface.derivativeY.y)
         -surface.derivativeX.y*surface.derivativeY.x;
-}
 )HLSL";
+    windSurface+="}\n";
     source.insert(source.find("FftSurface fftSurface(float2 p,float level,float footprint,"),windSurface);
     CleanReplace(source,"    float reflectionVariance=1.0;",
         "    float windGain=modernWaterWindGain(MaterialSurface.w);\n"

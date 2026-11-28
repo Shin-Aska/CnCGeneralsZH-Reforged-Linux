@@ -623,10 +623,11 @@ public:  // ********************************************************************
 	/// in front of it.  The logic keeps the list; see OrderQueue.h.
 	void markNextOrderQueued( OrderQueueMode mode );
 
-	void createMoveHint( const Coord3D& at, OrderHintKind kind );	///< the marker where an order lands: EA's animated ring under Classic, the order's coloured ring otherwise
+	void createMoveHint( const Coord3D& at, OrderHintKind kind, Real hull = 0.0f );	///< the marker where an order lands: EA's animated ring under Classic, the order's coloured ring otherwise; hull is an attacked object's radius
 	void createFormationMoveHints( void );											///< one marker on each station of the formation line just sent
 	virtual void createAttackHint( const GameMessage *msg );		///< An attack command has occurred, start graphical "hint"
 	virtual void createForceAttackHint( const GameMessage *msg );		///< A force attack command has occurred, start graphical "hint"
+	void markAttackTarget( const GameMessage *msg, OrderHintKind kind );	///< the aimed-at object flashes and the order's marker goes on the ground under it
 
 	virtual void createMouseoverHint( const GameMessage *msg );	///< An object is mouse hovered over, start hint if any
 	virtual void createCommandHint( const GameMessage *msg );		///< Used by HintSpy. Someone is selected so generate the right Cursor for the potential action
@@ -1116,6 +1117,10 @@ public:  // ********************************************************************
 	static Bool groundMarkersOn( void );
 	/// W3DGroundMarkers says, once, on the main thread, whether its atlas loaded
 	static void setGroundMarkersLoaded( Bool loaded );
+	/// the Machined Reticle rally point draws a production building's rally point, not EA's flag and
+	/// laser: Reforged graphics and W3DRallyMarkers' sheet loaded, which it says here once
+	static Bool rallyMarkersOn( void );
+	static void setRallyMarkersLoaded( Bool loaded );
 
 	/// what the player is aiming, kept while the cursor is up: the press is the timeline's zero
 	struct GroundMarkerAim
@@ -1137,8 +1142,6 @@ public:  // ********************************************************************
 	{
 		GroundMarkerAim aim;										///< as it stood at the click, pos the clicked point
 		UnsignedInt clickMs;
-		UnsignedInt clickFrame;									///< the logic frame then
-		ObjectID firstNewID;										///< anything the order makes carries this id or a later one
 	};
 	const GroundMarkerAim &getGroundMarkerAim( void ) const { return m_markerAim; }
 	/// a ground order (power NULL: the guard's) or a power at a location was just sent: the cursor
@@ -1193,14 +1196,21 @@ public:  // ********************************************************************
 	/// items off that building's queue; one of your own superweapons takes the camera to it
 	Bool handleHudCellClick( const ICoord2D *mouse, Bool cancel );
 
-	/// A press on the spectator's rack, at `mouse` in screen pixels: TRUE when the rack is under it,
-	/// whatever button it was; only `act`, the left button, works its controls
-	Bool handleSpectatorRackClick( const ICoord2D *mouse, Bool act );
-	/// The wheel over the rack: TRUE when the rack is under it; over the standings' head it steps the stat
-	Bool handleSpectatorRackWheel( const ICoord2D *mouse, Real notches );
 	/// The wheel over the airlift panel, drawn on the last pass: TRUE when the panel is under it; over a
 	/// unit's cell it moves the count
 	Bool handleAirliftWheel( const ICoord2D *mouse, Real notches );
+	/// The wheel over the observer board, drawn on the last pass: TRUE when the board is under it; it steps
+	/// the picked stat
+	Bool handleConsoleWheel( const ICoord2D *mouse, Real notches );
+	/// what a press on the observer HUD or one of its hotkeys does (InGameUI.cpp's ConsoleAction)
+	void runConsoleAction( Int action, Int arg );
+	/// one of the observer HUD's CommandMap commands (MSG_META_OBSERVER_*): TRUE when the local player
+	/// watches and the command was his, FALSE for anyone else, whose key goes on to the next record
+	Bool runObserverCommand( Int meta );
+	/// the watcher's Tab screen over its painting, the window's rect on the screen (Diplomacy.cpp's draw)
+	void drawObserverTab( const IRegion2D &panel );
+	/// a click on it at x, y: TRUE when a mute key took it
+	Bool clickObserverTab( Int x, Int y );
 	/// a command bar key while watching: TRUE when it picked a stat, Q W E R T Y A as shipped
 	Bool pickSpectatorStat( Int commandSlot );
 	/// a raw Q W E R T Y A press or release while watching: TRUE when the rack's stat keys took it
@@ -1474,7 +1484,7 @@ public:
 		* with the terrain so that everything drawn after the terrain covers it. */
 	virtual void drawBuildGrid( Bool shadeByShroud ) { }
 
-	/** The slot grid of every Lane War build plot, on the ground for the same reason: a unit standing
+	/** The slot grid of every Direct Strike build plot, on the ground for the same reason: a unit standing
 		* in a slot stands on top of its lines. */
 	virtual void drawLanePlotGrids( Bool shadeByShroud ) { }
 
@@ -1522,6 +1532,7 @@ public:
 		UnsignedInt frame;			///< frame the command was issued on
 		UnsignedInt bornMs;			///< and the picture's clock then, for the coloured marker
 		OrderHintKind kind;
+		Real hull;							///< an attacked object's bounding circle radius, nought on bare ground
 	};
 	const MoveHintStruct& getMoveHint( Int i ) const { return m_moveHint[ i ]; }
 	/// An order mark at (x, y) stands on water: the terrain pass paints it under the water, so the
@@ -1726,47 +1737,15 @@ protected:
 	UnsignedInt									m_hudCellPass;						///< client passes, counted by update()
 	UnsignedInt									m_hudCellDrawnPass;				///< m_hudCellPass when postDraw last laid the cells out
 
-	//
-	// The spectator's rack (drawSpectatorRack), drawers hung off the right edge under the superweapon
-	// tray while the local player watches: the camera, the fog and the armies drawer, then every
-	// player ranked by the stat its keys pick.  Where the last draw put it, for the clicks.
-	//
-	enum { RACK_ROWS = 8, RACK_ARMY_UNITS = 6 };
-	enum
-	{
-		RACK_TEXT_WATCH, RACK_TEXT_STANDINGS, RACK_TEXT_STOP, RACK_TEXT_FOG = RACK_TEXT_STOP + 3, RACK_TEXT_ARMIES,
-		RACK_TEXT_KEY, RACK_TEXT_STAT = RACK_TEXT_KEY + 7, RACK_TEXT_HINT, RACK_TEXT_PLACE_HEAD, RACK_TEXT_PLAYER_HEAD,
-		RACK_TEXT_VALUE_HEAD, RACK_TEXT_PLACE, RACK_TEXT_NAME = RACK_TEXT_PLACE + RACK_ROWS,
-		RACK_TEXT_VALUE = RACK_TEXT_NAME + RACK_ROWS, RACK_TEXT_UNITS = RACK_TEXT_VALUE + RACK_ROWS,
-		RACK_TEXT_STATE = RACK_TEXT_UNITS + RACK_ROWS * RACK_ARMY_UNITS, RACK_TEXT_STATE_NAME, RACK_TEXT_STATE_TAIL, RACK_TEXT_NEXT,
-		RACK_TEXT_PLATE_NAME, RACK_TEXT_PLATE_WORD,
-		RACK_TEXT_COUNT
-	};
-	void drawSpectatorRack( Int plateTop );	///< plateTop: the watch drawer's plate, 8 under the superweapon tray's foot
-	/// the status well under the mode cells: what the camera does, and the next step or the hovered
-	/// control's use; well FALSE when the drawer's own piece already has the well painted in
-	void drawRackStatus( Int left, Int top, Int right, const UnicodeString &hover, Bool well );
+	/// while watching: the watcher's HUD, the radar box's keys, the right box and the followed player's panel
+	void drawObserverConsole( void );
+	/// its radar box, the scheme's painting, under the windows so the radar paints on its glass
+	void drawObserverConsoleBay( void );
 	/// a player's own screen on the camera, the fog left as the watcher set it; the mode before is kept
 	void takePlayerCamera( Int playerIndex );
 	/// the player let go of: nobody followed, the camera the watcher had before
 	void letGoOfPlayerCamera( void );
-	/// while a player's screen is on the camera, his name and "player camera" at the top of the picture
-	void drawPlayerCameraPlate( Int top );
-	/// the kept string `slot` holding text in the bold face at px pixels at 1080, or a pixel smaller
-	/// where that fits room (0: any width), else abbreviated at that size (UIStyle::fitText, shortText
-	/// first, keep's words left whole); a player's name is only ever cut with an ellipsis
-	DisplayString *rackText( Int slot, const UnicodeString &text, Int px, Int room,
-		const UnicodeString &shortText = UnicodeString::TheEmptyString, const UnicodeString &keep = UnicodeString::TheEmptyString );
-	Bool												m_rackShown;							///< the last postDraw drew it
-	Int													m_rackX, m_rackY;					///< its pieces' left and the watch drawer's top
-	Int													m_rackRows;
-	Int													m_rackRowPlayer[ RACK_ROWS ];	///< the player index on each row, top down
-	Int													m_rackStat;								///< the picked SPECTATOR_STATS index
-	Bool												m_rackArmies;							///< the armies drawer is out
-	DisplayString *							m_rackText[ RACK_TEXT_COUNT ];
-	Int													m_rackTextPx[ RACK_TEXT_COUNT ];		///< the size and room each was laid out for
-	Int													m_rackTextRoom[ RACK_TEXT_COUNT ];
-	UnicodeString								m_rackTextSource[ RACK_TEXT_COUNT ];	///< the text before any shortening
+	Int													m_rackStat;								///< the console's picked SPECTATOR_STATS index
 
 	Coord2D											m_superweaponPosition;
 	DurationFramesReal												m_superweaponFlashDuration;

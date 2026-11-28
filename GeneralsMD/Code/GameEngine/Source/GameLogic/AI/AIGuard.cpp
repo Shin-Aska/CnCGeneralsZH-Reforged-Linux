@@ -54,6 +54,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponSet.h"
 
 const Real CLOSE_ENOUGH = (25.0f);
 
@@ -222,6 +224,37 @@ AIGuardMachine::~AIGuardMachine()
 }
 
 //--------------------------------------------------------------------------------------
+/** Refuses what the attack would refuse at once: a computer player's unit (or a player's on the
+	aggressive stance) does not chase a flying aircraft (AIAttackApproachTargetState::onEnter), so
+	one out of every weapon's reach was picked, dropped the same frame, and picked again 1 to 15
+	frames later by the return scan, a base guard cycling Inner, Outer, Return all match. */
+class PartitionFilterAirInReach : public PartitionFilter
+{
+	Object *m_owner;
+public:
+	PartitionFilterAirInReach(Object *owner) : m_owner(owner) { }
+	virtual Bool allow(Object *other)
+	{
+		if (!other->isKindOf(KINDOF_AIRCRAFT) || !other->isAirborneTarget())
+			return TRUE;
+		const AIUpdateInterface *ai = m_owner->getAI();
+		if (m_owner->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN && (ai == NULL || !ai->hasAggressiveStance()))
+			return TRUE;
+		const Int antiMask = WeaponSet::getVictimAntiMask(other);
+		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		{
+			const Weapon *weapon = m_owner->getWeaponInWeaponSlot((WeaponSlotType)slot);
+			if (weapon && (weapon->getAntiMask() & antiMask) != 0 && weapon->isWithinAttackRange(m_owner, other))
+				return TRUE;
+		}
+		return FALSE;
+	}
+#if defined(_DEBUG) || defined(_INTERNAL)
+	virtual const char* debugGetName() { return "PartitionFilterAirInReach"; }
+#endif
+};
+
+//--------------------------------------------------------------------------------------
 Bool AIGuardMachine::lookForInnerTarget(void)
 {
 	Object* owner = getOwner();
@@ -235,10 +268,24 @@ Bool AIGuardMachine::lookForInnerTarget(void)
 	if (owner->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget) 
 	{
 		teamVictim = owner->getTeam()->getTeamTargetObject();
-		if (teamVictim) 
+		// Only one the inner attack keeps: this unit can hit it, it stands inside the circle the attack
+		// leaves at once (AIGuardInnerState::onEnter's, the guard range round the post) and, flying, in
+		// reach. A base guard took a teammate's Comanche or a target across the map, its attack ended the
+		// same frame, and it cycled Inner, Outer, Crate, Return every few seconds: 52,257 guard state
+		// changes in one 4-player Hard match, a Microwave Tank 7,616 of them.
+		if (teamVictim)
 		{
-			setNemesisID(teamVictim->getID());
-			return true;	// Transitions to AIGuardInnerState.
+			Object* guarded = findTargetToGuardByID();
+			const Coord3D post = guarded ? *guarded->getPosition() : *getPositionToGuard();
+			const Real range = AIGuardMachine::getGuardRange(owner);
+			PartitionFilterPossibleToAttack canAttack(ATTACK_NEW_TARGET, owner, CMD_FROM_AI);
+			PartitionFilterAirInReach airInReach(owner);
+			if (sqr(teamVictim->getPosition()->x - post.x) + sqr(teamVictim->getPosition()->y - post.y) <= sqr(range) &&
+					canAttack.allow(teamVictim) && airInReach.allow(teamVictim))
+			{
+				setNemesisID(teamVictim->getID());
+				return true;	// Transitions to AIGuardInnerState.
+			}
 		}
 	}
 
@@ -365,7 +412,8 @@ Bool AIGuardMachine::lookForInnerTarget(void)
 		if (getGuardMode() == GUARDMODE_GUARD_FLYING_UNITS_ONLY)
 			gather[g++] = &f4;
 		gather[g] = NULL;
-		PartitionFilter* late[] = { &f2, &filterFogged, NULL };
+		PartitionFilterAirInReach filterAirInReach(owner);
+		PartitionFilter* late[] = { &f2, &filterFogged, &filterAirInReach, NULL };
 		SimpleObjectIterator* iter = ThePartitionManager->iterateObjectsInRange(&pos, visionRange, FROM_CENTER_2D, gather, ITER_FASTEST, searchPlayers);
 		MemoryPoolObjectHolder hold(iter);
 		target = TheAI->pickBestTarget(owner, iter, late);
@@ -374,7 +422,7 @@ Bool AIGuardMachine::lookForInnerTarget(void)
 		target = ThePartitionManager->getClosestObject(&pos, visionRange, FROM_CENTER_2D, filters, NULL, NULL, searchPlayers);
 	if (target)
 	{
-		setNemesisID(target->getID());	
+		setNemesisID(target->getID());
 		return true;	// Transitions to AIGuardInnerState.
 	}
 	else
@@ -441,12 +489,29 @@ void AIGuardInnerState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer Method */
 // ------------------------------------------------------------------------------------------------
+static void xferGuardExitConditions( Xfer *xfer, ExitConditions &exit )
+{
+	xfer->xferInt( &exit.m_conditionsToConsider );
+	xfer->xferCoord3D( &exit.m_center );
+	xfer->xferReal( &exit.m_radiusSqr );
+	xfer->xferUnsignedInt( &exit.m_attackGiveUpFrame );
+}
+
+// 2: the attack (or enter) state and its exit conditions (AIGuard_xferSubStates)
 void AIGuardInnerState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
+
+	if (version >= 2)
+	{
+		xferGuardExitConditions( xfer, m_exitConditions );
+		AIGuard_xferSubStates( xfer, getMachine(), &m_exitConditions, FALSE, m_attackState, &m_enterState );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_subStatesFromSave = TRUE;
+	}
 
 }  // end xfer
 
@@ -455,7 +520,11 @@ void AIGuardInnerState::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AIGuardInnerState::loadPostProcess( void )
 {
-	onEnter();
+	// a save older than version 2 has no attack in it, so it is built again
+	if (m_subStatesFromSave)
+		m_subStatesFromSave = FALSE;
+	else
+		onEnter();
 }  // end loadPostProcess
 
 //--------------------------------------------------------------------------------------
@@ -565,12 +634,21 @@ void AIGuardOuterState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer Method */
 // ------------------------------------------------------------------------------------------------
+// 2: the attack state and its exit conditions (AIGuard_xferSubStates)
 void AIGuardOuterState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
+
+	if (version >= 2)
+	{
+		xferGuardExitConditions( xfer, m_exitConditions );
+		AIGuard_xferSubStates( xfer, getMachine(), &m_exitConditions, FALSE, m_attackState, NULL );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_subStatesFromSave = TRUE;
+	}
 
 }  // end xfer
 
@@ -581,8 +659,12 @@ void AIGuardOuterState::loadPostProcess( void )
 {
 	// the stray class name that used to sit here turned the next line into a declaration
 	// (AIGuardOuterState onEnter();), so this whole function was a no-op and a guarding unit
-	// never rebuilt m_attackState after a load - it just dropped the chase.
-	onEnter();
+	// never rebuilt m_attackState after a load - it just dropped the chase.  From version 2 the
+	// save holds the chase itself.
+	if (m_subStatesFromSave)
+		m_subStatesFromSave = FALSE;
+	else
+		onEnter();
 }  // end loadPostProcess
 
 //--------------------------------------------------------------------------------------
@@ -688,14 +770,24 @@ void AIGuardReturnState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer Method */
 // ------------------------------------------------------------------------------------------------
+/** Version Info
+	* 1: Initial version
+	* 2: the move it inherits (where it walks back to, the path it waits on) and whether onEnter started
+	*    none.  Version 1 left them out, so a unit loaded walking back to an area it guards set off for
+	*    the corner of the map on its next repath */
 void AIGuardReturnState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-	
+
 	xfer->xferUnsignedInt(&m_nextReturnScanTime);
+	if( version >= 2 )
+	{
+		AIInternalMoveToState::xfer( xfer );
+		xfer->xferBool( &m_stayedAtPost );
+	}
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------
@@ -735,7 +827,7 @@ StateReturnType AIGuardReturnState::onEnter( void )
 	m_goalPosition = targetToGuard ? *targetToGuard->getPosition() : *getGuardMachine()->getPositionToGuard();
 
 	const PolygonTrigger *area = getGuardMachine()->getAreaToGuard();
-	if (area) 
+	if (area)
 	{
 		area->getCenterPoint(&m_goalPosition);
 	}
@@ -753,21 +845,10 @@ StateReturnType AIGuardReturnState::onEnter( void )
 	Real dy = m_goalPosition.y - pos->y;
 	m_stayedAtPost = getMachineOwner()->testStatus(OBJECT_STATUS_DEPLOYED) && dx*dx + dy*dy <= 4*PATHFIND_CELL_SIZE_F*PATHFIND_CELL_SIZE_F;
 
-	// A circle the player sized with the wheel is the ground to hold, and it can be 800 wide: after
-	// a fight a unit still inside it stays where it is rather than driving back to the one middle
-	// point with the whole group. The first walk to the post after the order is still made, and a
-	// guard without a radius (no wheel, AI, scripts, old replays) goes back as EA's did, and so does
-	// an aircraft: a guarding plane flies back to its post and circles it.
-	const Real radius = getMachineOwner()->getAI()->getGuardRadius();
-	if (!m_stayedAtPost && radius > 0.0f && getGuardMachine()->hasReachedPost()
-			&& !getMachineOwner()->isKindOf(KINDOF_AIRCRAFT)
-			&& getMachineOwner()->getAI()->getGuardTargetType() == GUARDTARGET_LOCATION)
-	{
-		const Coord3D *post = getGuardMachine()->getPositionToGuard();
-		const Real px = post->x - pos->x;
-		const Real py = post->y - pos->y;
-		m_stayedAtPost = px*px + py*py <= radius*radius;
-	}
+	// Every guard walks back to its post once its circle is clear, a wheeled one too: the wheel only
+	// sizes what the guard takes on. A wheeled guard used to stay wherever its last kill left it while
+	// inside the circle, up to 163 from its post in a six-Crusader test, and players reported their
+	// guards no longer going back to the spot. The scan above still takes the next enemy at once.
 	if (m_stayedAtPost)
 	{
 		return STATE_SUCCESS;
@@ -952,6 +1033,7 @@ AIGuardAttackAggressorState::AIGuardAttackAggressorState( StateMachine *machine 
 	State( machine, "AIGuardAttackAggressorState" )
 {
 	m_attackState = NULL;
+	m_subStatesFromSave = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1032,18 +1114,30 @@ void AIGuardAttackAggressorState::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+// 2: the attack state and its exit conditions (AIGuard_xferSubStates)
 void AIGuardAttackAggressorState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
+
+	if (version >= 2)
+	{
+		xferGuardExitConditions( xfer, m_exitConditions );
+		AIGuard_xferSubStates( xfer, getMachine(), &m_exitConditions, TRUE, m_attackState, NULL );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_subStatesFromSave = TRUE;
+	}
 
 }
 
 //-------------------------------------------------------------------------------------------------
 void AIGuardAttackAggressorState::loadPostProcess()
 {
-	onEnter();
+	if (m_subStatesFromSave)
+		m_subStatesFromSave = FALSE;
+	else
+		onEnter();
 }
 

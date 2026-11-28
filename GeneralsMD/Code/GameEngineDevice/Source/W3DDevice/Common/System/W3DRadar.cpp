@@ -55,6 +55,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/ObserverCamera.h"
+#include "GameClient/ControlBar.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Image.h"
 #include "GameClient/Line2D.h"
@@ -95,6 +96,8 @@ enum { RADAR_SHROUD_MAX_SCALE = 2, RADAR_SHROUD_MAX_TEXTURE = 512, RADAR_SHROUD_
 // two images.  Sized against the radar and clamped; landmarks of one kind closer than this many
 // radar cells are one place, a dock's eight piles one dollar.
 enum { LANDMARK_ICON_RADAR_DIVISOR = 20, LANDMARK_ICON_MIN_SIZE = 9, LANDMARK_MERGE_CELLS = 6 };
+
+extern Bool W3DControlBar_isLocalPlayerActiveForDraw( void );	// W3DControlBar.cpp, the sync point's copy
 
 // Whose the local player is shown an object is, by the rules Radar::addObject picks the radar
 // colour with: a disguise passes for its disguise to anyone not allied with its owner, and a
@@ -743,9 +746,14 @@ void W3DRadar::drawBoxLines( const ICoord2D *corners, const IRegion2D *picture )
 	//
 	if( !TheGlobalData->m_classicGraphics )
 	{
-		const Int core = max( 1, REAL_TO_INT_FLOOR( max( clipRegion.width(), clipRegion.height() ) / 165.0f ) );
+		// a watcher looking through a picked player's camera sees that camera's box in the console's gold,
+		// a pixel heavier, so the radar says whose screen is up
+		// drawn inside the overlap window, so the local player's state comes from the sync point's copy
+		const Bool followed = ThePlayerList->getLocalPlayer() != NULL && !W3DControlBar_isLocalPlayerActiveForDraw()
+			&& TheObserverCamera.isShowingPlayerView();
+		const Int core = max( 1, REAL_TO_INT_FLOOR( max( clipRegion.width(), clipRegion.height() ) / 165.0f ) ) + ( followed ? 1 : 0 );
 		const Int keyline = core + 2;
-		const Color coreColor = GameMakeColor( 255, 236, 90, 255 );
+		const Color coreColor = followed ? GameMakeColor( 242, 194, 48, 255 ) : GameMakeColor( 255, 236, 90, 255 );
 		const Color keylineColor = GameMakeColor( 10, 10, 6, 255 );	// opaque: translucent ends blend twice where they meet
 
 		// A line is drawn w wide about its centre, so the box is cut as a polygon to the picture brought
@@ -1129,6 +1137,8 @@ void W3DRadar::collectBlips( const RadarObject *listHead, Bool calcHero )
 
 	const Int playerIndex = TheObserverCamera.getShroudPlayerIndex();
 	Player *viewer = ThePlayerList->getNthPlayer( playerIndex );
+	const Player *local = ThePlayerList->getLocalPlayer();
+	const Player *dimOthers = local != NULL && !local->isPlayerActive() && TheControlBar != NULL ? TheControlBar->getObserverLookAtPlayer() : NULL;
 
 	for( const RadarObject *rObj = listHead; rObj; rObj = rObj->friend_getNext() )
 	{
@@ -1167,13 +1177,11 @@ void W3DRadar::collectBlips( const RadarObject *listHead, Bool calcHero )
  		//
  		// objects with a local only unit priority will only appear on the radar if they
  		// are controlled by the local player, or if the local player is an observer (cause
-		// they are godlike and can see everything)
+		// they are godlike and can see everything).  A watcher with the followed player's fog on
+		// sees that player's radar, whose local units are his own
  		//
-
-
- 		if( obj->getRadarPriority() == RADAR_PRIORITY_LOCAL_UNIT_ONLY &&
- 				obj->getControllingPlayer() != ThePlayerList->getLocalPlayer() &&
-				ThePlayerList->getLocalPlayer()->isPlayerActive() )
+ 		if( obj->getRadarPriority() == RADAR_PRIORITY_LOCAL_UNIT_ONLY && viewer != NULL &&
+ 				obj->getControllingPlayer() != viewer && viewer->isPlayerActive() )
  			skip = TRUE;
 
     if ( skip )
@@ -1206,6 +1214,13 @@ void W3DRadar::collectBlips( const RadarObject *listHead, Bool calcHero )
 				c = GameMakeColor( 230, 30, 30, 255 );
 		}
 
+		// a watcher with a player picked on his console sees that player's marks lit and the rest dimmed
+		if( dimOthers != NULL && apparentPlayerOf( obj ) != dimOthers )
+		{
+			UnsignedByte r, g, b, a;
+			GameGetColorComponents( c, &r, &g, &b, &a );
+			c = GameMakeColor( r / 4 + 20, g / 4 + 20, b / 4 + 20, a );
+		}
 		
 		
 		// adjust the alpha for stealth units so they "fade/blink" on the radar for the controller

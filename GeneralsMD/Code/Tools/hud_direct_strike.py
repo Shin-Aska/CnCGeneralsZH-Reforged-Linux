@@ -1,4 +1,4 @@
-"""Direct Strike's sheets: every piece of the mode (the match HUD, the lobby, the end screen) named, drawn from
+"""Direct Strike's sheets: every piece of the mode (the match HUD, the end screen, the observer's) named, drawn from
 hud_direct_strike_theme, packed one sheet a side, and written with its mapped INI in one go.
 
     python Tools/hud_direct_strike.py --png DIR            the sheets and every piece as PNG, nothing shipped
@@ -11,18 +11,16 @@ the contract the code reads.
 """
 import argparse
 import filecmp
-import io
 import os
 import shutil
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
-import bigfile
 import hud_command_bar as H
 import hud_direct_strike_theme as T
-from hud_command_bar import plate, rotated
-from hud_sidebar import box, icon_layers
+from hud_command_bar import plate, rotated, shape
+from hud_sidebar import box, icon_layers, KEY_SIZES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "Data"))
@@ -37,6 +35,8 @@ CARD = (100, 116)                               # the hand's card
 CAMEO_AT = (5, 5, 95, 77)                       # its picture well; the cameo 86x69 drawn 2 inside
 PRICE_AT = (8, 84, 92, 108)                     # its price band
 TOGGLE = (44, 22)
+UNIT_CHIP = (44, 44)                            # a chip over a plot unit: rank, upgrade or passenger
+UNIT_CHIP_WELLS = [(5, 5, 39, 26), (5, 28, 39, 39)]     # its picture well (top 3/5) and price band
 END_CARD, END_RESULT, END_HEADER, END_TIMELINE = (250, 590), (340, 452), (420, 76), (1700, 168)
 END_CARD_WELLS = [(10, 10, 240, 232), (64, 278, 186, 376), (10, 388, 240, 580)]     # portrait, MVP cameo, stats
 END_RESULT_WELLS = [(10, 10, 330, 300), (10, 316, 330, 442)]                       # portrait, result word and time
@@ -47,19 +47,9 @@ END_KEYS = {"Rematch": "rematch", "Replay": "replay", "Menu": "menu"}
 STATS = {"Waves": "waves", "Placed": "placed", "Earned": "earned", "Spent": "spent", "Kills": "kills", "Damage": "damage",
          "Middle": "middle", "Time": "time", "Fortress": "fortress"}
 ROW_H, ROW_CAP, ROW_BAR = 36, 12, 4               # a list row: the lobby's 36, its 3-slice ends, the gold bar's width
-MASTER, WELL_AT = 160, (24, 24, 136, 136)       # the 9-slices are cut from a panel this size; the well's own from this rect
+MASTER, WELL_AT = T.MASTER, (24, 24, 136, 136)  # the 9-slices are cut from a panel this size; the well's own from this rect
 BUTTON = (432, 72)                              # the wide text key the 3-slice is cut from
 LAMP, COIN = 32, 28
-# a plain side's portrait: its command centre's build button picture (SAComCentr_L, SNComCentr_L, SUHeadquarters_L,
-# 120x96 or less), cut from the installed EnglishZH.big and enlarged here to the portrait well's 172 square, so the
-# game never stretches it at 1080
-CAMEO_ARCHIVE = os.path.join(RUN, "EnglishZH.big")
-CAMEOS = {"America": ("SAUserInterface512_002.tga", (367, 1, 487, 97)),
-          "China": ("SNUserInterface512_003.tga", (1, 197, 109, 286)),
-          "Gla": ("SUUserInterface512_003.tga", (245, 197, 365, 293))}
-WELL_PICTURE = 172
-PICK_TILE = (136, 112)
-ISLAND, ISLAND_SMALL = (480, 480), (96, 60)
 
 
 def tab_lock():
@@ -140,8 +130,120 @@ def toggle(side, on):
     return img
 
 
+def obs_marks():
+    """The observer HUD's marks, each draw(d, k) in a 22 box: the operator keys' glyphs (Free a move cross, Follow a
+    person, Director a film camera, VisAll an eye with rays, VisTeam two people, VisPlayer an eye, HideRadar a framed
+    map with a sweep, HideBoard list lines with a colour tick, HideDossier a card with a portrait, Options sliders,
+    Chat a speech bubble, Quit a door with an arrow), the stat step arrows and the label icons the code tints."""
+    def move(d, k):
+        for ang in (0, 90, 180, 270):
+            a = np.radians(ang)
+            tip = (11 + 9 * np.cos(a), 11 + 9 * np.sin(a))
+            bx, by = 11 + 4.5 * np.cos(a), 11 + 4.5 * np.sin(a)
+            px, py = -np.sin(a) * 3.4, np.cos(a) * 3.4
+            d.polygon([(tip[0] * k, tip[1] * k), ((bx + px) * k, (by + py) * k), ((bx - px) * k, (by - py) * k)], fill=255)
+        d.rectangle((9.8 * k, 5 * k, 12.2 * k, 17 * k), fill=255)
+        d.rectangle((5 * k, 9.8 * k, 17 * k, 12.2 * k), fill=255)
+
+    def person(d, k):
+        d.ellipse((7 * k, 2 * k, 15 * k, 10 * k), fill=255)
+        d.pieslice((3 * k, 11 * k, 19 * k, 27 * k), 180, 360, fill=255)
+        d.rectangle((1 * k, 19.6 * k, 21 * k, 21 * k), fill=255)
+
+    def film(d, k):
+        d.rectangle((2 * k, 8 * k, 14 * k, 18 * k), fill=255)
+        d.polygon([(14 * k, 11 * k), (20 * k, 8 * k), (20 * k, 18 * k), (14 * k, 15 * k)], fill=255)
+        d.ellipse((2 * k, 1 * k, 8 * k, 7 * k), fill=255)
+        d.ellipse((8 * k, 1 * k, 14 * k, 7 * k), fill=255)
+
+    def eye(rays):
+        def draw(d, k):
+            d.chord((1 * k, 4 * k, 21 * k, 22 * k), 200, 340, fill=255)
+            d.chord((1 * k, 0 * k, 21 * k, 18 * k), 20, 160, fill=255)
+            d.ellipse((7 * k, 7 * k, 15 * k, 15 * k), fill=0)
+            d.ellipse((8.8 * k, 8.8 * k, 13.2 * k, 13.2 * k), fill=255)
+            if rays:
+                for x in (4, 11, 18):
+                    d.line([(x * k, 0), (x * k, 2.6 * k)], fill=255, width=int(1.6 * k))
+        return draw
+
+    def team(d, k):
+        for cx in (6.5, 15.5):
+            d.ellipse(((cx - 3) * k, 3 * k, (cx + 3) * k, 9 * k), fill=255)
+            d.pieslice(((cx - 5.5) * k, 10 * k, (cx + 5.5) * k, 24 * k), 180, 360, fill=255)
+        d.rectangle((0, 17.6 * k, 22 * k, 19 * k), fill=255)
+
+    def radar(d, k):
+        d.rectangle((2 * k, 2 * k, 20 * k, 20 * k), fill=255)
+        d.rectangle((4 * k, 4 * k, 18 * k, 18 * k), fill=0)
+        d.pieslice((4 * k, 4 * k, 18 * k, 18 * k), -90, -20, fill=255)
+        d.ellipse((9.6 * k, 9.6 * k, 12.4 * k, 12.4 * k), fill=255)
+
+    def board(d, k):
+        for y in (4, 10, 16):
+            d.rectangle((2 * k, y * k, 5 * k, (y + 3) * k), fill=255)
+            d.rectangle((7 * k, (y + 0.4) * k, 20 * k, (y + 2.6) * k), fill=255)
+
+    def dossier(d, k):
+        d.rectangle((2 * k, 3 * k, 20 * k, 19 * k), fill=255)
+        d.rectangle((3.8 * k, 4.8 * k, 18.2 * k, 17.2 * k), fill=0)
+        d.ellipse((6 * k, 6.5 * k, 10 * k, 10.5 * k), fill=255)
+        d.pieslice((4.5 * k, 11 * k, 11.5 * k, 19 * k), 180, 360, fill=255)
+        for y in (8, 12):
+            d.rectangle((12.5 * k, y * k, 17 * k, (y + 1.6) * k), fill=255)
+
+    def sliders(d, k):
+        for y, x in ((5, 7), (11, 15), (17, 10)):
+            d.rectangle((2 * k, (y - 0.9) * k, 20 * k, (y + 0.9) * k), fill=255)
+            d.rectangle(((x - 2) * k, (y - 3) * k, (x + 2) * k, (y + 3) * k), fill=255)
+
+    def chat(d, k):
+        d.rounded_rectangle((2 * k, 3 * k, 20 * k, 15 * k), 3 * k, fill=255)
+        d.polygon([(6 * k, 14 * k), (6 * k, 20 * k), (12 * k, 14 * k)], fill=255)
+
+    def leave(d, k):
+        d.rectangle((3 * k, 2 * k, 12 * k, 20 * k), fill=255)
+        d.rectangle((5 * k, 4 * k, 10 * k, 18 * k), fill=0)
+        d.polygon([(10 * k, 9 * k), (16 * k, 9 * k), (16 * k, 6 * k), (21 * k, 11 * k), (16 * k, 16 * k), (16 * k, 13 * k), (10 * k, 13 * k)], fill=255)
+
+    def prev(d, k):
+        d.polygon([(15 * k, 4 * k), (15 * k, 18 * k), (5 * k, 11 * k)], fill=255)
+
+    def nxt(d, k):
+        d.polygon([(7 * k, 4 * k), (7 * k, 18 * k), (17 * k, 11 * k)], fill=255)
+
+    def star(d, k):
+        d.polygon([((11 + (10 if i % 2 == 0 else 4.2) * np.cos(-np.pi / 2 + i * np.pi / 5)) * k,
+                    (11.6 + (10 if i % 2 == 0 else 4.2) * np.sin(-np.pi / 2 + i * np.pi / 5)) * k) for i in range(10)], fill=255)
+
+    def skull(d, k):
+        d.ellipse((4 * k, 2 * k, 18 * k, 15 * k), fill=255)
+        d.rectangle((7 * k, 13 * k, 15 * k, 19 * k), fill=255)
+        d.ellipse((6.5 * k, 7 * k, 10.2 * k, 10.8 * k), fill=0)
+        d.ellipse((11.8 * k, 7 * k, 15.5 * k, 10.8 * k), fill=0)
+        for x in (9, 11.4):
+            d.rectangle((x * k, 16 * k, (x + 1.2) * k, 19 * k), fill=0)
+
+    def crown(d, k):
+        d.polygon([(2 * k, 17 * k), (2 * k, 6 * k), (7 * k, 11 * k), (11 * k, 3 * k), (15 * k, 11 * k), (20 * k, 6 * k), (20 * k, 17 * k)], fill=255)
+        d.rectangle((2 * k, 18.5 * k, 20 * k, 20.5 * k), fill=255)
+
+    def bolt(d, k):
+        d.polygon([(13 * k, 2 * k), (5 * k, 12.5 * k), (10.5 * k, 12.5 * k), (8.5 * k, 20 * k), (17 * k, 9 * k), (11.5 * k, 9 * k)], fill=255)
+
+    return {"free": move, "follow": person, "director": film, "vis_all": eye(True), "vis_team": team, "vis_player": eye(False),
+            "hide_radar": radar, "hide_board": board, "hide_dossier": dossier, "options": sliders, "chat": chat, "quit": leave,
+            "prev": prev, "next": nxt, "star": star, "skull": skull, "crown": crown, "power": bolt}
+
+
+OBS_MARKS = obs_marks()
+
+
 def stat_glyph(kind, size, colour=T.INK["white"]):
-    """The end screen's stat marks in a 20 box."""
+    """The end screen's stat marks in a 20 box, and the observer HUD's (OBS_MARKS) in their 22."""
+    if kind in OBS_MARKS:
+        return T.mask((size, size), lambda d, kk: OBS_MARKS[kind](d, size / 22 * kk), colour)
+
     def draw(d, kk):
         k = size / 20 * kk
 
@@ -221,87 +323,6 @@ def button_layers(kind, build):
         return [([plate(2.5, 4.5, 19.5, 17.5)], 255), ([plate(4.4, 6.4, 17.6, 15.6)], 0), ([[(9, 7.8), (9, 14.2), (14.4, 11)]], 255)]
     return icon_layers("Options", build)
 
-
-def arrow_layers(kind):
-    if kind == "back":
-        return [([[(3.5, 11), (10, 4.5), (10, 8.6), (18.5, 8.6), (18.5, 13.4), (10, 13.4), (10, 17.5)]], 255)]
-    return [([[(17, 4), (19.4, 4), (19.4, 14.2), (8.5, 14.2), (8.5, 17.8), (2.6, 12.8), (8.5, 7.8), (8.5, 11.4), (17, 11.4)]], 255)]
-
-
-def lobby_glyphs():
-    """The marks the lobby lays on its pieces: ping, AI, an open seat, a closed one, Random's portrait, the list's
-    check."""
-    out = {}
-    green = T.INK["green"]
-    for n, col in ((1, (214, 60, 44)), (2, (236, 150, 40)), (3, (200, 214, 60)), (4, green)):
-        def bars(d, k, n=n):
-            for i in range(4):
-                h = 6 + 5 * i
-                d.rectangle(((1 + 7 * i) * k, (24 - h) * k, (6 + 7 * i) * k, 24 * k), fill=255 if i < n else 70)
-        out["LobbyPing%d" % n] = T.mask((28, 24), bars, col)
-
-    def chip(d, k):
-        d.rectangle((6 * k, 6 * k, 22 * k, 22 * k), fill=255)
-        d.rectangle((9 * k, 9 * k, 19 * k, 19 * k), fill=0)
-        d.rectangle((11.5 * k, 11.5 * k, 16.5 * k, 16.5 * k), fill=255)
-        for t in (9.5, 13.25, 17):
-            for r in ((t, 1, t + 1.6, 6), (t, 22, t + 1.6, 27), (1, t, 6, t + 1.6), (22, t, 27, t + 1.6)):
-                d.rectangle(tuple(v * k for v in r), fill=255)
-    out["LobbyAI"] = T.mask((28, 28), chip, T.INK["grey"])
-
-    def open_seat(d, k):
-        d.ellipse((4 * k, 4 * k, 68 * k, 68 * k), fill=255)
-        d.ellipse((8 * k, 8 * k, 64 * k, 64 * k), fill=0)
-        d.rectangle((33.5 * k, 20 * k, 38.5 * k, 52 * k), fill=255)
-        d.rectangle((20 * k, 33.5 * k, 52 * k, 38.5 * k), fill=255)
-    out["LobbyOpen"] = T.mask((72, 72), open_seat, T.INK["muted"])
-
-    def lock(d, k):
-        d.rounded_rectangle((8 * k, 21 * k, 40 * k, 44 * k), 3 * k, fill=255)
-        d.ellipse((13 * k, 4 * k, 35 * k, 30 * k), fill=255)
-        d.ellipse((17.5 * k, 8.5 * k, 30.5 * k, 25.5 * k), fill=0)
-        d.rectangle((17.5 * k, 16 * k, 30.5 * k, 21 * k), fill=0)
-        d.ellipse((21 * k, 28 * k, 27 * k, 34 * k), fill=0)
-        d.rectangle((22.6 * k, 31 * k, 25.4 * k, 39 * k), fill=0)
-    out["LobbyClosed"] = T.mask((48, 48), lock, T.INK["dim"])
-
-    def hoop(d, k):
-        d.ellipse((2 * k, 2 * k, 70 * k, 70 * k), fill=255)
-        d.ellipse((6 * k, 6 * k, 66 * k, 66 * k), fill=0)
-    q = T.mask((72, 72), hoop, T.INK["muted"])
-    ImageDraw.Draw(q).text((36, 38), "?", font=T.font(44), fill=T.INK["muted"] + (255,), anchor="mm")
-    out["LobbyRandom"] = q
-
-    def check(d, k):
-        d.line([(3 * k, 10 * k), (8 * k, 15 * k), (17 * k, 4 * k)], fill=255, width=int(3 * k), joint="curve")
-    out["LobbyCheck"] = T.mask((20, 20), check)
-    return out
-
-
-def island_art(w, h, seed=11):
-    """A random island: sea, an organic coast with a lane of earth across it, a question mark over the middle."""
-    from scipy import ndimage
-    k = 3
-    rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:h * k, 0:w * k].astype(np.float32)
-    n = ndimage.gaussian_filter(rng.standard_normal((h * k, w * k)), w * k * 0.05)
-    n /= n.std()
-    r = np.sqrt(((xx - w * k / 2) / (w * k * 0.42)) ** 2 + ((yy - h * k / 2) / (h * k * 0.34)) ** 2) + 0.11 * n
-    img = np.zeros((h * k, w * k, 3), np.float32)
-    img[:] = (16, 34, 54)
-    img[r < 1.06] = (26, 52, 74)
-    land = r < 1.0
-    img[land] = (48, 70, 40)
-    lane = land & (r < 0.9) & (np.abs(yy - h * k / 2 - h * k * 0.03 * np.sin(xx / (w * k) * 6.0)) < h * k * 0.07)
-    img[lane] = (92, 78, 58)
-    img *= (1 + 0.07 * ndimage.gaussian_filter(rng.standard_normal((h * k, w * k)), 2))[..., None]
-    out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((w, h), Image.BOX).convert("RGBA")
-    d = ImageDraw.Draw(out)
-    for y in range(int(h * 0.36), int(h * 0.64), 10):
-        d.line([(w / 2, y), (w / 2, y + 5)], fill=T.INK["gold"] + (230,), width=2)
-    if h >= 100:                                # the chip's small island is too small for the mark
-        T.text(d, (w / 2, h / 2), "?", int(h * 0.24), T.INK["white"] + (220,), "mm")
-    return out
 
 # ---------------------------------------------------------------------------------------------- the pieces
 
@@ -385,7 +406,7 @@ def card(side, hero=False, back=False):
 
 
 def hud(side):
-    """The match HUD's pieces, the names LaneHud.cpp reads."""
+    """The match HUD's pieces, the names DirectStrikeHud.cpp reads."""
     build = T.build_of(side)
     out = {"LaneCard": card(side), "LaneCardHero": card(side, hero=True), "LaneCardBack": card(side, back=True),
            "LaneDone": T.lamp("ready", 20), "LaneTabLock": tab_lock(), "LaneAirMark": air_mark(),
@@ -395,6 +416,7 @@ def hud(side):
            "LaneIncomeIcon": T.flat_glyph(64, 54, income_glyph(build), 2.0, 32, 27, T.INK["gold"]),
            "LaneMoneyChip": T.chip(side, 200, 66), "LaneLaneChip": T.chip(side, 490, 66), "LaneYourChip": T.chip(side, 96, 66),
            "LaneBarChip": T.chip(side, 490, 14, 4), "LaneCountChip": T.chip(side, 84, 36),
+           "LaneUnitChip": T.panel(side, *UNIT_CHIP, UNIT_CHIP_WELLS),
            "LaneCoin": T.coin(side, COIN),"LaneYourRing": T.ring(24, 11, 3)}
     for n in (1, 2, 3):
         for s in STATES:
@@ -402,6 +424,234 @@ def hud(side):
     for s in STATES:
         out["LaneAbilitiesKey" + s] = T.key(side, 44, 44, s, abilities_glyph(build), 0.7)
     return out
+
+
+CELL, CELL_GLASS = (85, 65), (7, 8, 78, 57)    # a cameo's cell: the 71x49 cameo's glass in a plate
+HEAD_H = 28                                     # the header strip's height, its glass 4 in
+OBS_BAND, OBS_BAND_END = (200, 32), 34          # the observer queue's compact band, drawn whole and cut in three
+
+
+def obs_band(side):
+    """A player's band in the observer's production queue at its closest (InGameUI's queue, 0.7 of its 44): a
+    low plate with the common frame's notched corners and stepped lip, a slot in the left jaw for the code's
+    colour lamp, one glass channel the badge and the cameos stand in, and a cap on the right with a bronze
+    hairline and two rivets where the "+N" ends the row.  Its own piece, not the lobby's ClampBand squeezed."""
+    w, h = OBS_BAND
+
+    def draw(o, b):
+        o.tiers([shape("terraced", 0, 0, w, h, 5)], T.CLOSED, T.SHELL_TOP, T.LIP_TOP, 2.4, T.LIP_BEVEL[b], 2.0)
+        T.stepped_lip(o, [shape("terraced", 3.4, 3.4, w - 3.4, h - 3.4, 3)], 3.4)
+        o.sink([shape("terraced", 6, 8, 12, h - 8, 1.2)], 2.4, 0.8)
+        o.sink([plate(14, 5, w - 15, h - 5)], T.WELL_DEPTH, T.WELL_LIP)
+        o.inlay([plate(w - 12.6, 7, w - 11.6, h - 7)], H.ACCENT, 0.3)
+        o.rivet(w - 7, 10, 1.6)
+        o.rivet(w - 7, h - 10, 1.6)
+    return T.small(side, w, h, draw)
+
+
+def watch(side):
+    """The common frame's match pieces: what DirectStrikeHud.cpp draws for a watcher, who is no side (the top's chips, the strip
+    map's marks, a seat's frame, the menu keys), and the observer panels' own (InGameUI.cpp): a header strip as a 3-slice
+    (DSHead) and a cameo's cell (DSCell); their plates are DSPanel, DSPanelLit and DSWell."""
+    build = T.build_of(side)
+    out = {"LaneAirMark": air_mark(), "LaneMapFortress": map_fortress(build), "LaneMapTower": map_tower(build),
+           "LaneEnemyPlotFrame": T.chip(side, 212, 80), "LaneLaneChip": T.chip(side, 490, 66),
+           "LaneBarChip": T.chip(side, 490, 14, 4), "LaneCountChip": T.chip(side, 84, 36),
+           "DSCell": T.panel(side, *CELL, [CELL_GLASS])}
+    out.update({"DSHead" + part: img for part, img in T.three_cut(T.chip(side, 200, HEAD_H, 4)).items()})
+    out.update({"ObsBand" + part: img for part, img in T.three_cut_ends(obs_band(side), OBS_BAND_END, OBS_BAND_END).items()})
+    for s in STATES:
+        out["SidebarKeyMenu" + s] = T.key(side, *KEY_SIZES["Menu"], s, icon_layers("Options", build), 0.55)
+        out["SidebarKeyDiplomacy" + s] = T.key(side, *KEY_SIZES["Diplomacy"], s, icon_layers("Chat", build), 0.55)
+    return out
+
+
+# The observer HUD, V1 "Ledger" (the owner's pick of 2026-11-24; the contract is the wrapper's
+# experiments/observer-console/PIECES.md): a radar module in the bottom left corner, a board flush on the right edge
+# whose height follows the seats, a dossier card left of the board while a seat is picked.  Each module is the
+# common frame's chip, its sides on the screen's edge open (no rim, the glass to the edge), the notch only on a
+# corner facing the battlefield.  The code writes every word and number; these are the frames, the heat scale, the
+# icons it tints, Turkiye's badge and the operator keys.
+OBS_RADAR, OBS_KEY, OBS_STAT_KEY, OBS_HEAT = 250, (45, 28), (28, 28), (192, 10)
+OBS_KEYS = {"Free": "free", "Follow": "follow", "Director": "director", "VisAll": "vis_all", "VisTeam": "vis_team",
+            "VisPlayer": "vis_player", "HideRadar": "hide_radar", "HideBoard": "hide_board", "HideDossier": "hide_dossier",
+            "Options": "options", "Chat": "chat", "Quit": "quit"}
+OBS_KEY_GLYPH, OBS_STAT_GLYPH = 18, 15          # the glyph's box on a key: the face (key()'s, 4.7 in) holds it whole
+OPEN_RADAR, OPEN_BOARD = (False, True, True, False), (False, True, False, True)    # open bottom and left; bottom and right
+# Each module its own housing in the common frame, a third each from the sides (the owner, 2026-11-24, "every panel
+# wears the same frame"): the radar China's scope, the board USA's machined ledger on a riveted spine, the card the
+# GLA's dossier plate with a folder tab and a bolted clamp.
+RADAR_GLASS, RADAR_CORNER = 18, 22              # the scope's glass this far in on its battlefield sides; the stepped notch
+BOARD_W, BOARD_HEAD, BOARD_GLASS = 314, 138, 16  # the ledger: its width, its head plate's height, the glass past the spine
+BOARD_HEAD_WELLS = [(BOARD_GLASS, 4, BOARD_W, 33), (BOARD_GLASS, 35, BOARD_W, 97), (BOARD_GLASS, 99, BOARD_W, 133)]
+BOARD_CORNER = 10                               # USA's 45 degree cut on the ledger's top left
+SPINE = (2, 14)                                 # the spine's rail across the board's left edge
+CARD_NINE, CARD_TOP, CARD_GLASS = 24, 9, (5, 14)  # the dossier's 9-slice corner, its top under the tab, its glass in
+CARD_TAB = [(4.0, 9.5), (6.6, 0.5), (19.6, 0.0), (22.5, 9.5)]
+CARD_CORNERS = (("cut", 0.7), ("notch", 0.6), ("cut", 1.3), ("notch", 0.35))       # every corner cut its own way
+
+
+def obs_key(side, size, kind, state, glyph):
+    """The theme's key with an observer mark on its face in the state's ink.  P is the mode in force as well as a key
+    held down: the lit face with a dark glyph."""
+    w, h = size
+    img = T.key(side, w, h, state)
+    img.alpha_composite(stat_glyph(kind, glyph, T.KEY_INK[state]), ((w - glyph) // 2, (h - glyph) // 2))
+    return img
+
+
+def heat_scale():
+    w, h = OBS_HEAT
+    img = Image.new("RGBA", (w, h), T.INK["keyline"] + (255,))
+    d = ImageDraw.Draw(img)
+    for i in range(w - 2):
+        d.line([(i + 1, 1), (i + 1, h - 2)], fill=T.heat(i / (w - 3)) + (255,))
+    return img
+
+
+def badge_turkiye():
+    """Turkiye's badge: its PlayerTemplate names America's observer picture, so the seat takes the side's own Command
+    Center cameo (TRCameoCommandCenter_L), squared and keylined as the SSObserver pictures are."""
+    rect = H.read_mapped(None, name="TRCameos")["TRCameoCommandCenter_L"]
+    cc = Image.open(os.path.join(DATA, TEXTURES, "TRCameos.tga")).convert("RGBA").crop(rect)
+    s = min(cc.size)
+    cc = cc.crop(((cc.width - s) // 2, (cc.height - s) // 2, (cc.width + s) // 2, (cc.height + s) // 2))
+    out = Image.new("RGBA", (22, 24), T.INK["keyline"] + (255,))
+    out.paste(cc.resize((20, 22), Image.LANCZOS), (1, 1))
+    return out
+
+
+def obs_radar(side):
+    """China's scope: a thick housing open on the screen's edges, its battlefield corner notched in two steps with a
+    rivet each side, a raised bezel ring round the glass and graduations along the lip."""
+    w = OBS_RADAR
+    g = RADAR_GLASS
+
+    def fit(o):
+        T.ticks(o, 8, 5.0, w - RADAR_CORNER - 18, 5.0, length=3.0)
+        T.ticks(o, w - 5.0, RADAR_CORNER + 18, w - 5.0, w - 8, length=3.0)
+        for x, y in ((w - RADAR_CORNER - 10, 9.0), (w - 9.0, RADAR_CORNER + 10)):    # either side of the stepped notch
+            o.rivet(x, y, 2.0)
+    return T.panel(side, w, w, [(g, g, w - g, w - g)], open4=OPEN_RADAR, corners=(("notch", 1.0), ("steps", 1.0),
+                   ("notch", 1.0), ("notch", 1.0)), c=RADAR_CORNER, bezel=(4.0, 2.0), fit=fit)
+
+
+def obs_board_head(side):
+    """The ledger's head: a machined plate open on the screen's right edge, USA's 45 degree top left, a bronze hairline
+    along its top lip, its three readouts (the match chip, the keys, the stat selector) each in a well of its own, the
+    spine's rail down its left."""
+    w, h = BOARD_W, BOARD_HEAD
+
+    def fit(o):
+        o.inlay([plate(BOARD_CORNER + 10, 2.2, w + T.PAD, 2.9)], H.ACCENT, 0.3)
+        T.rail(o, SPINE[0], 8, SPINE[1], h + T.PAD, first=24)
+    return T.panel(side, w, h, BOARD_HEAD_WELLS, open4=(False, False, False, True),
+                   corners=(("cut", 1.0), ("cut", 1.0), ("cut", 1.0), ("none", 0)), c=BOARD_CORNER, fit=fit)
+
+
+def obs_board(side, s):
+    """The ledger's body, square for the tiled 9-slice: open on the right and the foot, the 45 degree top left, the
+    spine's rail down its left with a rivet every 24, so its tile (192) carries it unbroken and its rivets fall on the
+    head's."""
+    return T.panel(side, s, s, [(BOARD_GLASS, T.INSET, s, s)], open4=OPEN_BOARD, c=BOARD_CORNER,
+                   corners=(("cut", 1.0), ("cut", 1.0), ("cut", 1.0), ("cut", 1.0)),
+                   fit=lambda o: T.rail(o, SPINE[0], 8, SPINE[1], s + T.PAD, first=24))
+
+
+def obs_card(side, s):
+    """The GLA's dossier plate, square for the tiled 9-slice: every corner cut its own way, a crooked folder tab over
+    the top left with a hex bolt in it, a bright clamp bolted over the top right."""
+    c = 12.0
+    tr = c * CARD_CORNERS[1][1]
+
+    def fit(o):
+        o.weld((7.0, CARD_TOP + 0.8), (21.0, CARD_TOP + 0.8), 11, 1.1)
+        o.bolt(13.2, 4.2, 1.7, 5)
+        T.clamp(o, s, CARD_TOP, -1, 1, tr, 13, 7.0, H.BRIGHT, rivet=1.7, rise=2.6, fasten="bolt")    # onto the glass
+    return T.panel(side, s, s, [(CARD_GLASS[0], CARD_GLASS[1], s - CARD_GLASS[0], s - CARD_GLASS[0])], c=c,
+                   corners=CARD_CORNERS, top=CARD_TOP, tab=CARD_TAB, fit=fit)
+
+
+# The observer screen's second round (the owner's approval of 2026-11-24, the wrapper's
+# experiments/proofs/2026-11-24/observer/README-obs2.md) is built from the lobby's own pieces after the bug-fix
+# release.  Two of its pieces are on the sheet already: the standings' column marks and the clamp key for a word (the
+# Tab screen's MAIN MENU).  The first round's desk, scope, keys, dropdown and mute key came off on 2026-11-24.
+STAT_MARK = 18
+STAT_MARKS = {"Money": 1, "Income": 2, "Army": 3, "Kills": 4, "Power": 6, "Builds": "placed", "Super": "time"}
+CLAMP_WORD, CLAMP_WORD_END = (2 * 24 + 64, 72), 24     # a clamp key for a word (MAIN MENU), the end screen round's
+
+
+def stat_mark(kind, size, colour=T.INK["white"]):
+    """A standings column's mark: round 21's rack marks (a note, a rising arrow, a tank, a reticle, a bolt) and the
+    end screen's grid and clock."""
+    mark = STAT_MARKS[kind]
+    if isinstance(mark, str):
+        return stat_glyph(mark, size, colour)
+    polys = H.stat_glyph(mark, 11, 11)
+
+    def draw(d, k):
+        s = size / 22 * k
+        for q in polys:
+            d.polygon([(x * s, y * s) for x, y in q], fill=255)
+    return T.mask((size, size), draw, colour)
+
+
+def observer_neutral(side):
+    """The observer screen's second-round pieces already on the sheet (Piece OBS_STAT_MARK_*, CLAMP_WORD_*)."""
+    out = {}
+    for kind in STAT_MARKS:
+        out["ObsStatMark" + kind] = stat_mark(kind, STAT_MARK, (255, 255, 255))
+    out.update(slices("DSClampWord", lambda st: T.three_cut_ends(clamp_key(side, *CLAMP_WORD, st), CLAMP_WORD_END, CLAMP_WORD_END),
+                      STATES))
+    return out
+
+
+def observer(side):
+    """The observer HUD's pieces, the names InGameUI.cpp's console reads (Piece OBS_*)."""
+    s = T.master(side)
+    out = {"ObsRadar": obs_radar(side), "ObsBoardHead": obs_board_head(side), "ObsHeat": heat_scale(),
+           "ObsBadgeTurkiye": badge_turkiye()}
+    out.update(observer_neutral(side))
+    out.update(slices("ObsBoard", lambda st: T.nine(side, obs_board(side, s))))
+    s32 = T.master(side, CARD_NINE)
+    out.update(slices("ObsCard", lambda st: T.nine(side, obs_card(side, s32), CARD_NINE)))
+    for name in ("Power", "Crown", "Star"):
+        out["ObsIcon" + name] = stat_glyph(name.lower(), 14, (255, 255, 255))
+    out["ObsIconSkull"] = stat_glyph("skull", 18, (255, 255, 255))
+    for name, kind in OBS_KEYS.items():
+        for st in KEY_STATES:
+            out["ObsKey" + name + st] = obs_key(side, OBS_KEY, kind, st, OBS_KEY_GLYPH)
+    for name in ("Prev", "Next"):
+        for st in STATES:
+            out["ObsStat" + name + st] = obs_key(side, OBS_STAT_KEY, name.lower(), st, OBS_STAT_GLYPH)
+    check_observer(out)
+    return out
+
+
+def check_observer(out):
+    """The sides on the screen's edge have no rim (the glass runs to the radar's left and bottom and the board's right
+    and foot), the glass is dark enough for the rows' heat tint and is where the code draws the map, the frames tile,
+    and a lit key reads far from an idle one."""
+    def rgb(name):
+        return np.asarray(out[name], np.float32)[..., :3]
+    r = rgb("ObsRadar")
+    assert r[100:130, 0].mean() < 40 and r[-1, 100:130].mean() < 40, "ObsRadar has a rim on the screen's edge"
+    assert r[30:200, 30:200].mean() < 40, "ObsRadar's glass is not where the code draws the map"
+    assert r[:6, 100:130].mean(1).max() > 80 and r[100:130, -6:].mean(0).max() > 80, "ObsRadar has no rim facing the battlefield"
+    c = rgb("ObsBoardC")
+    assert c.mean() < 40, "the board's glass is %.1f, too light for the heat tint" % c.mean()
+    for k in ("R", "BR", "B"):
+        assert rgb("ObsBoard" + k)[-1, -1].mean() < 40, "ObsBoard%s has a rim on the screen's edge" % k
+    for frame in ("ObsBoard", "ObsCard"):
+        for k in ("T", "B", "L", "R", "C"):
+            a = np.asarray(out[frame + k], np.int32)
+            assert a.shape[0] == T.TILE or a.shape[1] == T.TILE, "%s%s is not a whole tile" % (frame, k)
+    warm = lambda a: float(((a[..., 0] - a[..., 2]) > 50).mean())        # the lit face's bronze: red well over blue
+    for name in OBS_KEYS:
+        up, lit = rgb("ObsKey" + name), rgb("ObsKey" + name + "P")
+        assert warm(lit) > warm(up) + 0.1, "ObsKey%sP does not stand out from its up state (%.2f vs %.2f)" % (name, warm(lit), warm(up))
+    assert out["DSClampWordL"].size == (CLAMP_WORD_END, 72)
+    assert all(out["ObsStatMark" + kind].size == (STAT_MARK, STAT_MARK) for kind in STAT_MARKS)
 
 
 def end_card(side, won):
@@ -422,7 +672,7 @@ def end_timeline(side):
 
 
 def end(side):
-    """The end screen's pieces, the names LaneWarEndScreen.cpp reads."""
+    """The end screen's pieces, the names DirectStrikeEndScreen.cpp reads."""
     build = T.build_of(side)
     out = {"LaneEndCard": end_card(side, False), "LaneEndCardWon": end_card(side, True),
            "LaneEndResult": end_result(side, False), "LaneEndResultWon": end_result(side, True), "LaneEndHeader": end_header(side)}
@@ -436,14 +686,10 @@ def end(side):
 
 
 def lobby(side):
-    """The lobby's own pieces; its plates, keys, dropdowns, coins and lamps are the shared ones."""
-    out = {"LobbyIsland": island_art(*ISLAND)}
-    out.update(lobby_glyphs())
-    for s in T.SIDES:
-        out["LobbyHeadquarters" + s] = headquarters(s)
-    out.update(spearhead(side))
-    out.update(clamp_controls(side))
-    return out
+    """The lobby left the steel for the menu language on 2026-11-25 and is drawn in code (DirectStrikeLobby.cpp); its
+    pieces went with it.  What stays on the common sheet is the Riveted Clamp dropdown, field end and list rows, which
+    the observer screens draw under the shared names."""
+    return clamp_controls(side)
 
 # ---------------------------------------------------------------------------------------------- the Riveted Clamp controls
 # The owner's pick of 2026-11-23 (buttons study B, stage/buttons/buttons.py): every key, dropdown, list and box of the
@@ -455,28 +701,13 @@ def lobby(side):
 CLAMP_KEY_C, CLAMP_HERO_C = 7, 10               # a key's notched corner, START's
 CLAMP_BLOCK = 30                                # a dropdown's caret block
 CLAMP_END = 44                                  # a dropdown's or chip's right end: the block and the frame past it
-CLAMP_CAP = 36                                  # START's ends: the notch, the doubled frame and the clamp's arm
-CLAMP_NINE = 34                                 # a box's 9-slice corner: its notch and its clamp
-CHIP_H = 72                                     # the keys row's chips (team size, game speed)
-BAND_H = 44                                     # the map band: the head row's height
-ISLAND_BAND = (72, 30)                          # the island in the map band
-# a box's clamps, one size up from a key's and in bright steel, so they read on a full screen (the owner, 2026-11-23)
-BOX_ARM, BOX_TH, BOX_RIVET, BOX_RISE = 24, 10.0, 1.9, 2.8      # the bars reach past the lip onto the glass, so they read
 
 
 def clamp_bars(o, w, h, c, arm, th, mat, arm_v=None, rivet=1.25, rise=1.8):
     """An L clamp hugging each notched corner: two bars over the lip and a rivet at each bar's end; arm_v the down
     bar's length when it differs (a thin band)."""
-    arm_v = arm if arm_v is None else arm_v
     for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-        X, Y = (0 if sx > 0 else w), (0 if sy > 0 else h)
-
-        def r(a0, b0, a1, b1):
-            xs, ys = sorted((X + sx * a0, X + sx * a1)), sorted((Y + sy * b0, Y + sy * b1))
-            return plate(xs[0], ys[0], xs[1], ys[1])
-        o.bump([r(c + 1.5, 1.2, c + 1.5 + arm, 1.2 + th), r(1.2, c + 1.5, 1.2 + th, c + 1.5 + arm_v)], rise, 0.8, mat)
-        o.rivet(X + sx * (c + arm - 1.2), Y + sy * (1.2 + th / 2), rivet)
-        o.rivet(X + sx * (1.2 + th / 2), Y + sy * (c + arm_v - 1.2), rivet)
+        T.clamp(o, 0 if sx > 0 else w, 0 if sy > 0 else h, sx, sy, c, arm, th, mat, arm_v, rivet, rise)
 
 
 def notched(x0, y0, x1, y1, c):
@@ -558,17 +789,6 @@ def clamp_drop(side, w, h, state):
     return img
 
 
-def clamp_box(side, w=96, h=96):
-    """A box (the chat, an open list's panel, the offline island panel; at BAND_H the map band): the notched frame, a
-    bright riveted clamp on each corner, glass 6 in.  Drawn square for the 9-slice, wide for the band's 3-slice;
-    everything but the corners is plain, so it stretches."""
-    def draw(o, b):
-        o.tiers([notched(0, 0, w, h, 6)], T.CLOSED, 3, 6, 3.0, T.LIP_BEVEL["machined"], 2.4)
-        o.sink([notched(6, 6, w - 6, h - 6, 3)], 4, 1.3)
-        clamp_bars(o, w, h, 6, BOX_ARM, BOX_TH, H.BRIGHT, min(BOX_ARM, h / 2 - 10), BOX_RIVET, BOX_RISE)
-    return T.small(side, w, h, draw)
-
-
 def clamp_row(side, state):
     """An open list's row as a 3-slice (ends 12): H a faint light band, P the lit colour with brass clamp ticks on its
     four corners."""
@@ -587,142 +807,15 @@ def clamp_row(side, state):
 
 
 def clamp_controls(side):
-    """The Riveted Clamp set on a common sheet.  DSDrop, DSFieldR, DSRow and LobbyPickTile keep their names and sizes
-    (the code draws them already); the rest are new."""
+    """The Riveted Clamp dropdown, field end and list rows on a common sheet, under the shared DSDrop, DSFieldR and
+    DSRow names."""
     out = {}
-    for name, kind, size in (("DSClampBack", "back", (72, 72)), ("DSClampSend", "send", (48, 48)), ("DSClampPlus", "plus", (72, 72))):
-        for s in STATES:
-            out[name + s] = clamp_key(side, *size, s, CLAMP_GLYPHS[kind])
-    for s in STATES:                            # START: ends CLAMP_CAP, the middle the code stretches
-        out.update({"DSClampStart" + part + s: img for part, img in
-                    T.three_cut_ends(clamp_key(side, 2 * CLAMP_CAP + 64, CHIP_H, s, hero=True), CLAMP_CAP, CLAMP_CAP).items()})
     for s in ("", "H", "P"):
-        chip = T.three_cut_ends(clamp_drop(side, 160, CHIP_H, s), 16, CLAMP_END)
-        out.update({"DSClampChip" + part + s: img for part, img in chip.items()})
         drop = T.three_cut_ends(clamp_drop(side, 160, T.DROP_H, s), T.DROP_L, CLAMP_END)
         out.update({"DSDrop" + part + s: img for part, img in drop.items()})
-        out["LobbyPickTile" + s] = clamp_key(side, *PICK_TILE, s)
-    out["DSClampChipFieldR"] = clamp_drop(side, 160, CHIP_H, "F").crop((160 - CLAMP_END, 0, 160, CHIP_H))
     out["DSFieldR"] = clamp_drop(side, 160, T.DROP_H, "F").crop((160 - T.FIELD_R, 0, 160, T.DROP_H))
-    out.update(slices("DSClampBox", lambda st: T.nine_cut(clamp_box(side), CLAMP_NINE)))
-    out.update(slices("DSClampBand", lambda st: T.three_cut_ends(clamp_box(side, 160, BAND_H), CLAMP_NINE, CLAMP_NINE)))
     out.update(slices("DSRow", lambda st: clamp_row(side, st), ("H", "P")))
-    out["LobbyIslandBand"] = island_art(*ISLAND_BAND)
     return out
-
-
-CLAMP_GLYPHS = {"back": arrow_layers("back"), "send": arrow_layers("send"), "plus":[([[(9.2, 3), (12.8, 3), (12.8, 9.2), (19, 9.2), (19, 12.8), (12.8, 12.8),
-                                                         (12.8, 19), (9.2, 19), (9.2, 12.8), (3, 12.8), (3, 9.2), (9.2, 9.2)]], 255)]}
-
-# ---------------------------------------------------------------------------------------------- the Spearhead Front lobby
-# Heights are the lobby's own at 1080 (DirectStrikeLayout.h): every 3-slice is drawn at its piece's height, so each
-# plate the lobby shows at a new height is a piece of its own.  (height, left point, right point) a bar; a pointed end
-# is drawn in its own light, never flipped, so a team's piece and its mirror are two pieces.
-
-SPEAR_SEAT, SPEAR_HEAD = (148, 22), (44, 18)    # the seat card and the team head: height, the point toward the lane
-HEX = {"DSHexTitle": (72, 30, 30), "DSHexChip": (104, 22, 22), "DSHexChat": (268, 16, 16), "DSHexTall": (444, 22, 22),
-       "DSHexField": (48, 14, 0), "DSTug": (30, 14, 14)}
-HEX_WELL = {"DSHexTitle": 8, "DSHexChat": 9, "DSHexField": 5, "DSTug": 4}         # a bar with its own glass, this far in
-HEX_LIT = ("DSHexTitle",)
-HEX_BUILT = ("DSHexTitle", "DSTug")
-HEX_DROP, HEX_START = (72, 12, 12), (72, 24, 24)
-SPEAR_BACK, SPEAR_SEND = (72, 72, 18, 0), (48, 48, 0, 12)                         # whole keys: w, h, left, right point
-SEG, TUG_SEG, LED, CHEVRON = (12, 6), (14, 18), (16, 10), (14, 18)
-ISLAND_WIDE = (152, 72)
-CHEVRON_CORE = [(0, 0), (5, 0), (14, 9), (5, 18), (0, 18), (9, 9)]
-
-
-def bar_slices(full, dl, dr, side=None):
-    """The 3-slice of a Spearhead bar; a textured (tiled) frame's plates keep a whole tile for C, which the code repeats."""
-    if side is not None and T.look(side).get("tile"):
-        return T.three_tile(full, T.spear_cap(dl), T.spear_cap(dr))
-    return T.three_cut_ends(full, T.spear_cap(dl), T.spear_cap(dr))
-
-
-def ref_width(dl, dr, side=None):
-    tiled = side is not None and T.look(side).get("tile")
-    return T.spear_cap(dl) + T.spear_cap(dr) + (T.TILE + T.TILE_BLEND + 32 if tiled else 64)
-
-
-def hex_drop(side, state, field=False):
-    """The keys row's dropdown (team size, game speed): a hex key the code writes on, the caret in its right end
-    (gold on H, up and dark on P); field drops the caret, for a guest who reads the value and cannot change it."""
-    h, dl, dr = HEX_DROP
-    w = ref_width(dl, dr) + 24
-    full = T.spear_key(side, w, h, dl, dr, state)
-    cut = bar_slices(full, dl, dr)
-    cut["R"] = full.crop((w - T.spear_cap(dr) - 18, 0, w, h))   # room for the caret
-    if field:
-        return cut
-    right = cut["R"]
-    rw = right.width
-    cx, cy, half, rise, stroke = rw - dr - 16, h / 2, 7.0, 4.0, 2.75
-    colour = T.INK["on_lit"] if state == "P" else T.INK["gold"] if state == "H" else T.INK["white"]
-    tip = -1 if state == "P" else 1
-    d = ImageDraw.Draw(right)
-    d.line([(cx - 15, 22), (cx - 15, h - 22)], fill=T.INK["keyline"] + (230 if state != "P" else 110,), width=1)
-    d.line([(cx - 14, 22), (cx - 14, h - 22)], fill=(255, 255, 255, 34 if state != "P" else 70), width=1)
-
-    def chevron(dx, dy):
-        def draw(dd, k):
-            arm = [(cx - half + dx, cy - tip * rise / 2 + dy), (cx + dx, cy + tip * rise / 2 + dy), (cx + half + dx, cy - tip * rise / 2 + dy)]
-            dd.line([(x * k, y * k) for x, y in arm], fill=255, width=int(stroke * k), joint="curve")
-        return draw
-    if state != "P":
-        right.alpha_composite(T.mask((rw, h), chevron(0.8, 0.8), T.INK["keyline"]))
-    right.alpha_composite(T.mask((rw, h), chevron(0, 0), colour))
-    return cut
-
-
-def spearhead(side):
-    """The Spearhead Front lobby's pieces, all names the lobby draws by besides the shared DSWell, DSDrop, DSFieldR,
-    DSLamp, DSRow, DSCoin and the Lobby glyphs."""
-    out = {}
-    tiled = T.look(side).get("tile")
-    master = T.console(side)
-    out.update(slices("DSConsole", lambda st: T.nine_tile(master, T.CONSOLE_NINE) if tiled else T.nine_cut(master, T.CONSOLE_NINE)))
-    h, d = SPEAR_SEAT
-    for toward, dl, dr in (("Right", 0, d), ("Left", d, 0)):   # Right points right (team 1), Left left (team 2)
-        w = ref_width(dl, dr, side)
-        out.update(slices("DSSpear" + toward, lambda st: bar_slices(T.spear_plate(side, w, h, dl, dr), dl, dr, side)))
-        out.update(slices("DSSpearYou" + toward, lambda st: bar_slices(T.spear_plate(side, w, h, dl, dr, lit=True), dl, dr, side)))
-        out.update(slices("DSBay" + toward, lambda st: bar_slices(T.spear_plate(side, w, h, dl, dr, bay=True), dl, dr, side)))
-    h, d = SPEAR_HEAD
-    for toward, dl, dr in (("Right", 0, d), ("Left", d, 0)):
-        w = ref_width(dl, dr, side)
-        out.update(slices("DSSpearHead" + toward, lambda st: bar_slices(T.spear_plate(side, w, h, dl, dr, well=T.INSET), dl, dr, side)))
-    # the centre column went square on 2026-11-23 (the owner: "chat kısmı da kare olsun"): the chip, chat, offline panel
-    # and input are Riveted Clamp boxes and drops now, the keys are the clamp keys; only the title and the tug stay
-    # pointed.  hex_drop and the spear keys stay as code, not built.
-    for name in HEX_BUILT:
-        h, dl, dr = HEX[name]
-        w = ref_width(dl, dr, side)
-        out.update(slices(name, lambda st: bar_slices(T.spear_plate(side, w, h, dl, dr, name in HEX_LIT, HEX_WELL.get(name)), dl, dr, side)))
-    out["DSSeg"], out["DSSegLit"] = T.slot_piece(*SEG), T.lit_piece(*SEG)
-    out["DSTugSeg"], out["DSTugSegLit"] = T.slot_piece(*TUG_SEG), T.lit_piece(*TUG_SEG)
-    out["DSLed"], out["DSLedLit"] = T.slot_piece(*LED, (26, 30, 36)), T.lit_piece(*LED)
-    out["DSChevronR"] = T.lit_piece(*CHEVRON, [CHEVRON_CORE])
-    out["DSChevronL"] = T.lit_piece(*CHEVRON, [[(CHEVRON[0] - x, y) for x, y in CHEVRON_CORE]])
-    return out
-
-
-def headquarters(side):
-    """The side's command centre button picture as a square the well's size, like a general's portrait: the cameo's
-    centre square (its sides cut), enlarged with Lanczos and a light unsharp mask, which held its edges where a plain
-    resize went soft."""
-    texture, crop = CAMEOS[side]
-    member = "data\\english\\art\\textures\\" + texture.lower()
-    with open(CAMEO_ARCHIVE, "rb") as archive:
-        found = [(offset, size) for path, offset, size in list(bigfile._read_index(archive)) if path.lower() == member]
-        assert found, "%s has no %s" % (CAMEO_ARCHIVE, member)
-        archive.seek(found[0][0])
-        cameo = Image.open(io.BytesIO(archive.read(found[0][1]))).convert("RGBA").crop(crop)
-    side_length = min(cameo.size)
-    left, top = (cameo.width - side_length) // 2, (cameo.height - side_length) // 2
-    square = cameo.crop((left, top, left + side_length, top + side_length))
-    return square.resize((WELL_PICTURE, WELL_PICTURE), Image.LANCZOS).filter(
-        ImageFilter.UnsharpMask(radius=1.2, percent=70, threshold=2))
-
 
 def pieces(side):
     """Every piece of the side's sheet by its name after the side's prefix."""
@@ -731,7 +824,7 @@ def pieces(side):
     # shared plates, keys and lamps (the match HUD and the shell's mode picker draw them) and its match HUD
     # the common sheet's clamp dropdown and list rows replace the shared ones under the same names
     restyled = {n for n in out if n.startswith(("DSDrop", "DSFieldR", "DSRow"))} if side in T.COMMONS else set()
-    for part in ((end(side), lobby(side)) if side in T.COMMONS else (hud(side),)):
+    for part in ((end(side), lobby(side), watch(side), observer(side)) if side in T.COMMONS else (hud(side),)):
         twice = set(part) & set(out) - restyled
         assert not twice, "a name is drawn twice: %s" % sorted(twice)
         out.update(part)

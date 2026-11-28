@@ -1,5 +1,5 @@
 # Fracture proof for a shot with no blast point of its own: twenty Gattling Tanks (15 damage a round, no
-# projectile, no radius) shoot team B's Lane War watch tower straight on, so each hit lands on the side
+# projectile, no radius) shoot team B's Direct Strike watch tower straight on, so each hit lands on the side
 # of the tower facing the tanks at its middle height, spread over that face by the client. A drawn run
 # only (no -headless): read the FRACTURE HIT lines, the smallest hole (3) a hit, chipping the face
 # facing the tanks. The tower fires until it dies, so the tanks' health falls at every tally until
@@ -11,7 +11,7 @@
 #     -randommap 3 lane -autoskirmish 2 -takeover -side 0 FactionAmerica -side 1 FactionChina
 #     -seed 1 -maxframes 9000 -scenario piecetowerdirect -logPrefix piecetowerdirect_
 #
-# Team B's tower stands at 3876,1805 on this map (rmg_v22_3_6p_642c_lane); the tanks start west of
+# Team B's tower stands at 3876,1805 on this map (rmg_v23_3_6p_642c_lane); the tanks start west of
 # it, out of its reach (225).
 # Tally frames are this file's 30 Hz frames; the log's are logic frames (two thirds of them at 1.5x).
 

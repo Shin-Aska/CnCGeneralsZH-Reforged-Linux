@@ -34,7 +34,7 @@
 	rather than desyncing partway through it. The fingerprint test in
 	test_gameengine.cpp fails until the version and the recorded CRCs agree, so
 	the bump cannot be forgotten. */
-#define RANDOM_MAP_GENERATOR_VERSION 22
+#define RANDOM_MAP_GENERATOR_VERSION 23
 
 /** How much ground the map gives everybody, before the per-player share. Players see them as
 	Tiny, Small, Medium, Large and Extra Large. */
@@ -128,6 +128,18 @@ public:
 		picking the kind of map, Medium for that many players. Every peer derives the same settings and
 		so stages the same name and bytes. */
 	static RandomMapSettings quickMatchSettings( Int matchSeed, Int numPlayers );
+
+	/** The Art of Defense style's lane families (RMGLayout::buildAod): how many, each one's name, the one an
+		aod map's settings came out with (-1 for any other map), and its theme in words, ground and hour. */
+	static Int aodFamilyCount( void );
+	static const char *aodFamilyName( Int family );
+	static Int aodFamilyOf( const RandomMapSettings& settings );
+	/// how many families that map gave way past from the seed's own; aodFamilyCount() when none fit and it fell back
+	static Int aodFamiliesSkipped( const RandomMapSettings& settings );
+	static AsciiString aodThemeName( Int seed );
+	/** For the tests and the variants sheet alone: build every aod map with this family first, -1 the seed's.
+		Nothing else may call it: the family is not in the map's name. */
+	static void setAodFamilyForTests( Int family );
 };
 
 /** Generate the map and its preview and keep both in memory under a path in the
@@ -142,7 +154,7 @@ extern Bool stageRandomMap( const RandomMapSettings& settings, AsciiString& mapP
 	calls it when its seat count changes. FALSE when the path is not a generated map. */
 extern Bool restageRandomMap( const AsciiString& path, Int numPlayers, AsciiString& mapPathOut );
 
-/** The colours, ARGB, a Lane War plot's slot grid is drawn in on the lane map at this path: its
+/** The colours, ARGB, a Direct Strike plot's slot grid is drawn in on the lane map at this path: its
 	lines between slots and its outline, picked per theme to read on the theme's own ground. FALSE
 	when the path is not a generated lane map. Client side only; nothing in the simulation reads it. */
 extern Bool LaneGridColours( const AsciiString& mapPath, UnsignedInt *lineARGB, UnsignedInt *edgeARGB );

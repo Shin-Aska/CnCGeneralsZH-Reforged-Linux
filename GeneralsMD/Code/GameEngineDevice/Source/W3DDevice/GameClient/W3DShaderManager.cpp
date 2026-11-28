@@ -89,6 +89,7 @@
 #include "WW3D2/dx11runtime.h"
 #if defined(_WIN32)
 #include "dx11post.h"	//DX11Post_Set_Bloom; the library is not built off Windows
+#include "dx11device.h"	//adapterIsIntegrated: the device's adapter and its memory
 #endif
 #include "d3d8shadertranslate.h"
 #include "dx8caps.h"
@@ -503,7 +504,8 @@ static void pushProtoHazeFrame(void)
 		towardSun[1] = -objectSun.lightPos.y / length;
 		towardSun[2] = -objectSun.lightPos.z / length;
 		const Real daylight = (0.299f * objectSun.diffuse.red + 0.587f * objectSun.diffuse.green + 0.114f * objectSun.diffuse.blue - 0.25f) / 0.5f;
-		warmth = max(min(daylight, 1.0f), 0.0f);
+		// a night map's moon is no sun, however bright the Reforged style makes it
+		warmth = DayNight_mapNightCondition() ? 0.0f : max(min(daylight, 1.0f), 0.0f);
 	}
 	setGroundHaze(colour, top, rise, strength, PROTO_HAZE_REACH, water, towardSun, warmth);
 }
@@ -733,8 +735,9 @@ static void pushSunShafts(Bool denserDust)
 		const Real low = max(min((SUN_SHAFT_LOW_SUN_DEGREES - elevation) / SUN_SHAFT_LOW_SUN_SPAN, 1.0f), 0.0f);
 		const Real day = max(min((0.299f * sun.diffuse.red + 0.587f * sun.diffuse.green + 0.114f * sun.diffuse.blue - 0.25f) / 0.5f,
 			1.0f), 0.0f);
-		// the night the picture is lit by, in the light's own steps, so the shafts go with the light on screen
-		const Real night = max(min(DayNight_lightAmount(), 1.0f), 0.0f);
+		// the night the picture is lit by, in the light's own steps, so the shafts go with the light on screen;
+		// a night map is all night, its moon bright enough under the Reforged style to pass for a sun
+		const Real night = DayNight_mapNightCondition() ? 1.0f : max(min(DayNight_lightAmount(), 1.0f), 0.0f);
 		const Real dusk = 4.0f * night * (1.0f - night);
 		const SunShaftTuning &tuning = s_shaftTuning;
 		shafts.Strength = min(SUN_SHAFT_STRENGTH * low * day * (1.0f - night) * (1.0f + tuning.duskGain * dusk),
@@ -4155,6 +4158,46 @@ ChipsetType chipsetForPresets(ChipsetType detected, Bool overridden)
 	return detected;
 }
 
+#if defined(_WIN32)
+/* Whether the Direct3D 11 device draws on an integrated GPU: the driver says its memory is the processor's
+	 (UnifiedMemoryArchitecture), or the adapter has 512 MB or less of its own (an Intel UHD reports 128, an AMD
+	 APU its BIOS carve-out, WARP none).  Crash reports 5051-5053 and 5071-5073 were such adapters hanging
+	 under High and above until Windows removed the device.  No Direct3D 11 device (-d3d9) answers no. */
+static Bool adapterIsIntegrated( void )
+{
+	DX11DeviceClass *dx11 = Direct3D11_Is_Active() ? Direct3D11_Device() : NULL;
+	ID3D11Device *device = dx11 != NULL ? dx11->Get_Device() : NULL;
+	if (device == NULL)
+		return FALSE;
+
+	D3D11_FEATURE_DATA_D3D11_OPTIONS2 options;
+	memset( &options, 0, sizeof( options ) );
+	const Bool unified = SUCCEEDED( device->CheckFeatureSupport( D3D11_FEATURE_D3D11_OPTIONS2, &options, sizeof( options ) ) )
+		&& options.UnifiedMemoryArchitecture;
+
+	Bool described = FALSE;
+	DXGI_ADAPTER_DESC desc;
+	memset( &desc, 0, sizeof( desc ) );
+	IDXGIDevice *dxgiDevice = NULL;
+	if (SUCCEEDED( device->QueryInterface( __uuidof( IDXGIDevice ), reinterpret_cast<void **>( &dxgiDevice ) ) ))
+	{
+		IDXGIAdapter *adapter = NULL;
+		if (SUCCEEDED( dxgiDevice->GetAdapter( &adapter ) ))
+		{
+			described = SUCCEEDED( adapter->GetDesc( &desc ) );
+			adapter->Release();
+		}
+		dxgiDevice->Release();
+	}
+
+	const Bool integrated = unified || (described && desc.DedicatedVideoMemory <= (SIZE_T)512 * 1024 * 1024);
+	DEBUG_LOG(( "ADAPTER for the detail rating: %u MB of its own, %u MB shared, unified memory %d: %s\n",
+		(UnsignedInt)( desc.DedicatedVideoMemory / ( 1024 * 1024 ) ), (UnsignedInt)( desc.SharedSystemMemory / ( 1024 * 1024 ) ),
+		(Int)unified, integrated ? "integrated, rated Low" : "dedicated" ));
+	return integrated;
+}
+#endif
+
 Bool testMinimumRequirements(ChipsetType *videoChipType, CpuType *cpuType, Int *cpuFreq, Int *numRAM, Real *intBenchIndex, Real *floatBenchIndex, Real *memBenchIndex)
 {
 	return W3DShaderManager::testMinimumRequirements(videoChipType,cpuType,cpuFreq,numRAM,intBenchIndex,floatBenchIndex,memBenchIndex);
@@ -4166,7 +4209,14 @@ Bool W3DShaderManager::testMinimumRequirements(ChipsetType *videoChipType, CpuTy
 	{
 		// Decision 2 for the GPU: a device the chipset table cannot place counts as meeting every preset
 		// (chipsetForPresets), on every platform.
-		*videoChipType = chipsetForPresets(getChipset(), TheGlobalData != NULL && TheGlobalData->m_chipSetType != DC_UNKNOWN);
+		const Bool overridden = TheGlobalData != NULL && TheGlobalData->m_chipSetType != DC_UNKNOWN;
+		*videoChipType = chipsetForPresets(getChipset(), overridden);
+#if defined(_WIN32)
+		// An integrated GPU is rated below every LODPreset (all ask a GF3 or better), so a first launch
+		// picks Low.  Only a launch with no IdealStaticGameLOD saved asks; a saved rating or preset stands.
+		if (!overridden && adapterIsIntegrated())
+			*videoChipType = DC_TNT2;
+#endif
 	}
 
 	if (cpuType)

@@ -256,7 +256,7 @@ public:
 	/// a picture that stepped the scripted camera itself (W3DDisplay's script fast branch) skipped update():
 	/// the next update starts the scripted clock afresh instead of paying that time again
 	static void resyncScriptedClock(void);
-	virtual void forceCameraConstraintRecalc(void) { calcCameraConstraints(); }
+	virtual void forceCameraConstraintRecalc(void) { m_scriptedConstraintValid = false; calcCameraConstraints(); }
 	virtual void applyCameraConstraint( void );
 
 	virtual void setGuardBandBias( const Coord2D *gb ) { m_guardBandBias.x = gb->x; m_guardBandBias.y = gb->y; }
@@ -266,6 +266,8 @@ public:
 	virtual void setFreeCameraPose( const Coord3D *eye, Real heading, Real tilt, Real roll = 0.0f );
 	virtual void setFreeCameraScripted( Bool scripted ) { m_freeCameraScripted = scripted; }
 	virtual void getFreeCameraPose( Coord3D *eye, Real *heading, Real *tilt ) const;
+	virtual void setFreeCameraFov( Real angle );
+	virtual Real getFreeCameraFov( void ) const;
 	virtual void setFreeCameraKeys( UnsignedInt keys ) { m_freeCameraKeys = keys; }
 
 
@@ -298,6 +300,7 @@ private:
 	Real m_freeCameraHeading;												///< radians, 0 looks along +x
 	Real m_freeCameraTilt;													///< radians, 0 is level, up positive
 	Real m_freeCameraRoll;													///< radians, positive drops the right side of the picture
+	Real m_freeCameraFov;														///< radians, horizontal; 0 is the player's lens
 	Bool m_freeCameraScripted;											///< a shot list flies it; keys and mouse do nothing
 	UnsignedInt m_freeCameraKeys;										///< View::FreeCameraKeys held
 	UnsignedInt m_freeCameraLastStep;								///< Clock_Milliseconds of the last flight step
@@ -351,8 +354,15 @@ private:
 	Bool		m_freezeTimeForCameraMovement;
 	Int			m_timeMultiplier;												///< Time speedup multiplier.
 
-	Bool		m_cameraHasMovedSinceRequest;					///< If true, throw out all saved locations
-	VecPosRequests	m_locationRequests;		///< These are cached. New requests are added here
+	// screenToTerrain's last ground hit, keyed by the pick ray it cast, the logic frame it was cast on
+	// and the drawn ground's revision.  The ray carries every camera, viewport and origin change, the
+	// frame every change logic makes to bridges, the revision every change to what Cast_Ray reads.
+	Bool		m_lastPickValid;
+	UnsignedInt	m_lastPickFrame;
+	UnsignedInt	m_lastPickGround;
+	Vector3	m_lastPickRayStart;
+	Vector3	m_lastPickRayEnd;
+	Coord3D	m_lastPickWorld;
 
 	Coord3D m_cameraOffset;													///< offset for camera from view center
 	Coord3D m_previousLookAtPosition;													///< offset for camera from view center
@@ -365,6 +375,10 @@ private:
 	
 	Region2D m_cameraConstraint;										///< m_pos should be constrained to be within this area
 	Bool m_cameraConstraintValid;										///< if f, recalc cam constraints
+	IRegion2D m_cameraConstraintOpen;								///< the open view (screen less interface) the constraint was built for
+	Region2D m_scriptedConstraint;									///< where scripted moves took the camera, kept across rebuilds retail never made
+	Bool m_scriptedConstraintValid;									///< if f, no scripted move has widened the constraint since retail would have dropped it
+	void widenCameraConstraintForScript( const Coord3D &pos );	///< let a scripted move's position stand
 	Bool m_recalcCamera;														///< if t, rebuild the camera transform in the next render update
 	Bool m_isometricApplied;												///< the camera was last built isometric; the option differing rebuilds it
 

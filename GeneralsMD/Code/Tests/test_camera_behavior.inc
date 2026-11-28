@@ -182,6 +182,27 @@ TEST(camera_margin_allows_map_corners_but_bounds_large_pans)
 	}
 }
 
+TEST(camera_reach_stops_each_side_where_the_open_view_meets_the_map_edge)
+{
+	const Region3D map = {{0, 0, 0}, {3000, 2000, 100}};
+	// a bar over the bottom: the view sees 60 towards -y from the look point, 170 towards +y
+	Region2D reach;
+	reach.lo.x = 101; reach.hi.x = 101; reach.lo.y = 60; reach.hi.y = 170;
+	Region2D b = cameraBoundaryFromReach(map, reach);
+	CHECK_NEAR(b.lo.x, 101.0f, 0.0001f);
+	CHECK_NEAR(b.hi.x, 2899.0f, 0.0001f);
+	CHECK_NEAR(b.lo.y, 60.0f, 0.0001f);	// the bottom row comes up to the bar's edge
+	CHECK_NEAR(b.hi.y, 1830.0f, 0.0001f);
+
+	// a map narrower than the view on an axis centres the look point on it
+	const Region3D narrow = {{-500, 700, 0}, {-450, 730, 0}};
+	b = cameraBoundaryFromReach(narrow, reach);
+	CHECK_NEAR(b.lo.x, -475.0f, 0.0001f);
+	CHECK_NEAR(b.hi.x, -475.0f, 0.0001f);
+	CHECK_NEAR(b.lo.y, 715.0f, 0.0001f);
+	CHECK_NEAR(b.hi.y, 715.0f, 0.0001f);
+}
+
 TEST(camera_margin_preferences_load_and_rebuild_constraints)
 {
 	CHECK(bootOnce());
@@ -585,6 +606,26 @@ TEST(right_drag_pans_past_the_drag_tolerance_and_middle_drag_turns)
 	mouse(GameMessage::MSG_RAW_MOUSE_POSITION, 340, 300);
 	CHECK(f.camera.isRightDragPanning());
 	mouse(GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, 340, 300);
+	CHECK(!f.camera.isRightDragPanning());
+
+	// A Classic click that takes back a GUI command has its release eaten by SelectionXlat, which runs
+	// over the frame's messages before this translator: a press in that same frame starts no pan, and
+	// the next press does; a taken release from an earlier frame stops nothing
+	f.camera.takeRightRelease();
+	mouse(GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN, 300, 300);
+	CHECK(!f.ui->scrolling);
+	CHECK(!f.camera.isRightDragPanning());
+	mouse(GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN, 300, 300);
+	CHECK(f.camera.isRightDragPanning());
+	mouse(GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, 300, 300);
+	const UnsignedInt takenFrame = TheGameClient->getFrame();
+	f.camera.takeRightRelease();
+	TheGameClient->setFrame( takenFrame + 1 );
+	mouse(GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN, 300, 300);
+	CHECK(f.camera.isRightDragPanning());
+	TheGameClient->setFrame( takenFrame );
+	// and eaten while a pan runs, the release ends it
+	f.camera.takeRightRelease();
 	CHECK(!f.camera.isRightDragPanning());
 
 	TheGameClient = savedClient;

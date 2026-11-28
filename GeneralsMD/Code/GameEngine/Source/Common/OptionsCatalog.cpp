@@ -103,6 +103,7 @@ OPTION_BOOL_ACCESSORS( m_dynamicMusic )
 OPTION_BOOL_ACCESSORS( m_legacySound )
 OPTION_BOOL_ACCESSORS( m_muteInBackground )
 OPTION_BOOL_ACCESSORS( m_assetPreloading )
+OPTION_BOOL_ACCESSORS( m_incomeSound )
 // The missions' game speed, in percent of retail; Options.ini and the combo hold the index.  The
 // catalog loads before there is a game.  It is the game time a tick advances, fixed when a mission
 // starts, so the menu's Accept during a mission takes effect from the next one.
@@ -160,6 +161,7 @@ OPTION_INT_ACCESSORS( m_lightingStyle )
 OPTION_INT_ACCESSORS( m_healthBarMode )
 OPTION_INT_ACCESSORS( m_healthBarColors )
 OPTION_INT_ACCESSORS( m_hudLayout )
+OPTION_BOOL_ACCESSORS( m_gridKeys )
 OPTION_INT_ACCESSORS( m_hudWidth )
 OPTION_INT_ACCESSORS( m_hotkeyScheme )
 OPTION_INT_ACCESSORS( m_playerColorScheme )
@@ -168,6 +170,7 @@ OPTION_BOOL_ACCESSORS( m_showOrderLines )
 OPTION_BOOL_ACCESSORS( m_aircraftAltitudeLine )
 OPTION_BOOL_ACCESSORS( m_selectionOutlines )
 OPTION_BOOL_ACCESSORS( m_showNetBox )
+OPTION_INT_ACCESSORS( m_incomeReadout )
 OPTION_INT_ACCESSORS( m_minimapSize )
 OPTION_BOOL_ACCESSORS( m_showEmptyBuildingPips )
 OPTION_BOOL_ACCESSORS( m_hitFlash )
@@ -187,6 +190,7 @@ OPTION_BOOL_ACCESSORS( m_teamGlow )
 OPTION_BOOL_ACCESSORS( m_waterFoam )
 OPTION_BOOL_ACCESSORS( m_underwaterClarity )
 OPTION_BOOL_ACCESSORS( m_groundFoliage )
+OPTION_BOOL_ACCESSORS( m_terrainRelief )
 OPTION_BOOL_ACCESSORS( m_ragdoll )
 OPTION_BOOL_ACCESSORS( m_groundMarks )
 OPTION_BOOL_ACCESSORS( m_firelight )
@@ -215,13 +219,39 @@ unsigned msaaSamplesForLevel( Int level )
 }
 
 //-----------------------------------------------------------------------------
-static const Int TheFrameRateLimits[ FRAME_RATE_LIMIT_COUNT ] = { 0, 240, 144, 120, 60 };
+static const Int TheFrameRateLimits[ FRAME_RATE_LIMIT_COUNT ] = { 0, 240, 144, 120, 60, 180, 165 };
+// the combo box's order, entry to level: Off, 240, 180, 165, 144, 120, 60
+static const Int TheFrameRateLimitEntries[ FRAME_RATE_LIMIT_COUNT ] = { 0, 1, 5, 6, 2, 3, 4 };
 
 Int frameRateLimitForLevel( Int level )
 {
 	if( level <= 0 || level >= FRAME_RATE_LIMIT_COUNT )
 		return 0;
 	return TheFrameRateLimits[ level ];
+}
+
+static Bool isFrameRateLimit( const OptionDef& def )
+{
+	return strcmp( def.iniKey, "FrameRateLimit" ) == 0;
+}
+
+Int optionEntryForValue( const OptionDef& def, Int value )
+{
+	if( isFrameRateLimit( def ) )
+	{
+		for( Int entry = 0; entry < FRAME_RATE_LIMIT_COUNT; ++entry )
+			if( TheFrameRateLimitEntries[ entry ] == value )
+				return entry;
+		return 0;
+	}
+	return value - def.lo;
+}
+
+Int optionValueForEntry( const OptionDef& def, Int entry )
+{
+	if( isFrameRateLimit( def ) )
+		return entry >= 0 && entry < FRAME_RATE_LIMIT_COUNT ? TheFrameRateLimitEntries[ entry ] : 0;
+	return def.lo + entry;
 }
 
 //-----------------------------------------------------------------------------
@@ -234,6 +264,44 @@ Int msaaLevelForSamples( unsigned samples )
 			level = i;
 	}
 	return level;
+}
+
+//-----------------------------------------------------------------------------
+// The options screen's merged lists (OptionsCatalog.h).
+Int textureFilteringEntry( Int filter, Int anisotropy )
+{
+	if( filter < TEXTURE_FILTER_ANISOTROPIC )
+		return max( 0, filter );
+	if( anisotropy > 0 && anisotropy <= 4 )
+		return 2;
+	if( anisotropy > 4 && anisotropy <= 8 )
+		return 3;
+	return 4;
+}
+
+void textureFilteringRows( Int entry, Int *filter, Int *anisotropy )
+{
+	entry = max( 0, min( entry, (Int)TEXTURE_FILTERING_ENTRY_COUNT - 1 ) );
+	if( entry < TEXTURE_FILTER_ANISOTROPIC )
+	{
+		*filter = entry;
+		return;
+	}
+	*filter = TEXTURE_FILTER_ANISOTROPIC;
+	*anisotropy = 4 << ( entry - TEXTURE_FILTER_ANISOTROPIC );
+}
+
+Int waterReflectionsEntry( Int enabled, Int mode )
+{
+	return enabled ? 1 + max( 0, min( mode, (Int)WATER_REFLECTION_COUNT - 1 ) ) : 0;
+}
+
+void waterReflectionsRows( Int entry, Int *enabled, Int *mode )
+{
+	entry = max( 0, min( entry, (Int)WATER_REFLECTIONS_ENTRY_COUNT - 1 ) );
+	*enabled = entry > 0 ? 1 : 0;
+	if( entry > 0 )
+		*mode = entry - 1;
 }
 
 //-----------------------------------------------------------------------------
@@ -444,6 +512,14 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_muteInBackground, set_m_muteInBackground },
 
+	// The cash ding each time money comes in: a supply truck's drop, an oil derrick's tick, a hacker's
+	// pay (Money::deposit).  Off skips only the sound; the deposit, and the shared random stream the
+	// sound would have read without advancing, are untouched.  On by default, since off is what the
+	// fork added (a player's suggestion of 2026-11-28).  Read at each deposit.  On Options > Audio.
+	{ "IncomeSound",							OPT_WND( "CheckIncomeSound" ), "GUI:IncomeSound",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_incomeSound, set_m_incomeSound },
+
 	// With the move, attack move or guard key armed, a left drag over the ground spreads the
 	// selection along the line drawn instead of sending everyone to one point.  On Options > Controls.
 	{ "FormationDrag",						OPT_WND( "CheckFormationDrag" ), "GUI:FormationDrag",
@@ -651,12 +727,23 @@ const OptionDef TheOptionCatalog[] =
 	// Where the in-game interface sits: 0 Classic, the bar along the bottom, 1 the Red Alert style
 	// sidebar down the right with a command strip under the world (docs/plans/HUD-SIDEBAR-LAYOUT.md),
 	// 2 the same bar with the fork's pieces left off (HUD_LAYOUT_RETAIL, shown as Classic; 0 is shown
-	// as Reforged).
+	// as Reforged), 3 the Reforged bar with its commands as a keyboard (HUD_LAYOUT_GRID, Key Grid).
 	// Read as the bar is laid out, so Accept builds the shell and the bar again, in a match too.
-	// Every menu is fitted; MenuLayout, HudScale and the old InterfaceStyle are gone for good.
+	// Every menu is fitted; MenuLayout, HudScale and the old InterfaceStyle are gone for good.  The
+	// keyboard scheme remains a separate live preference on Linux.
 	{ "HudLayout",								OPT_WND( "ComboBoxHudLayout" ), "GUI:HudLayout",
 		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, HUD_LAYOUT_COUNT - 1,
 		get_m_hudLayout, set_m_hudLayout },
+
+	// Grid Keys, Age of Empires IV's grid hotkeys (the owner's, 2026-11-27): every command button
+	// pressed by where it stands.  Under Key Grid that is its place's letter (HOTKEY_SCHEME_GRID); on the
+	// other layouts the bar's window slots, Q W E R T Y U over A S D F G H J (HotKeyManager's
+	// commandBarGridKey, what Hotkeys.ini's CommandBarGrid block turns on too).  Off by default; the menu
+	// ticks it when Key Grid is picked and clears it when another layout is (OptionsMenuHotkeys.cpp).
+	// After HudLayout, so both lines are read before the scheme is used.  Client only.
+	{ "GridKeys",									OPT_WND( "CheckGridKeys" ), "GUI:GridKeys",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_gridKeys, set_m_gridKeys },
 
 	// How wide the interface may spread, for either layout: the whole screen, or a centred 21:9 or
 	// 16:9 area on a screen wider than that, the world still drawn edge to edge (HudAreaForScreen).
@@ -708,6 +795,13 @@ const OptionDef TheOptionCatalog[] =
 	{ "ShowNetBox",								OPT_WND( "CheckNetBox" ), "GUI:NetBox",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_showNetBox, set_m_showNetBox },
+	// The income beside the money on the command bar, over the last half minute: off, the default,
+	// per second or per minute, the second for a supply line that reads "+2/s" either way at $135 a
+	// minute (GitHub #15).  A new key: the launcher's old IncomeRate row counted 0 as per second,
+	// and a line left from it stays a key nothing reads.  Client only, no quality row.
+	{ "IncomeReadout",						OPT_WND( "ComboBoxIncomeReadout" ), "GUI:IncomeReadout",
+		OPTION_ENUM, APPLY_LIVE, 0, INCOME_READOUT_COUNT - 1,
+		get_m_incomeReadout, set_m_incomeReadout },
 
 	// The radar's size, in percent of what the bar gives it.  It grows up and to the right from the
 	// bar's bottom left corner, the rest of the bar staying as it is, so a map wider than the room
@@ -836,6 +930,14 @@ const OptionDef TheOptionCatalog[] =
 	{ "GroundFoliage",						OPT_WND( "CheckGroundFoliage" ), "GUI:GroundFoliage",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_groundFoliage, set_m_groundFoliage },
+
+	// The ground's tiles lit by the map's sun as relief made from their own pixels as the map loads,
+	// and the higher texel winning where two textures blend (TERRAIN_RELIEF_SAMPLING).  Read by the
+	// terrain draw every frame; rides on the ground's sun per pixel, so Direct3D 11 only and off under
+	// Classic graphics, greyed under -d3d9.  On Options > World beside Ground Foliage.
+	{ "TerrainRelief",						OPT_WND( "CheckTerrainRelief" ), "GUI:TerrainRelief",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_terrainRelief, set_m_terrainRelief },
 
 	// A dying soldier goes limp and falls by the last hit instead of playing his death animation.
 	// W3DRagdoll asks at each death, so a switch mid-match reaches the next one and a body already
@@ -1037,6 +1139,10 @@ const GraphicsQualityRow TheGraphicsQualityTable[] =
 	// not measured yet: Direct3D 11 does not present on the machine that would sweep it.  Ultra only,
 	// for the faults docs/plans/TODO.md still lists (shader cache, structures a script makes)
 	{ "CheckGroundFoliage",			0.0f,  {    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    1 } },
+	// a prototype of 2026-11-27, so above High until the owner has played it.  Scene GPU means, two
+	// pairs at 1920x1080 windowed -noFPSLimit, RTX 2060: Golden Oasis 1.445 off, 1.372 on; Alpine
+	// Assault 0.696 off, 0.722 on, inside the baselines' wander
+	{ "CheckTerrainRelief",			0.0f,  {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    1 } },
 	{ "ComboBoxTextureFilter",	0.1f,  {    0,    1,    2,    2,    2,    2,    2,    2,    2,    2,    2 } },
 	{ "ComboBoxBloom",					0.1f,  {    0,    1,    2,    2,    2,    2,    2,    2,    2,    2,    2 } },
 	{ "SliderAnisotropy",				0.1f,  {    2,    4,    8,   16,   16,   16,   16,   16,   16,   16,   16 } },
@@ -1250,6 +1356,94 @@ Bool graphicsQualityRowIsReforged( const GraphicsQualityRow &row )
 }
 
 //-----------------------------------------------------------------------------
+OptionsFlowResult optionsFlow( OptionsFlowItem *items, Int count, const OptionsFlowMetrics &m, Int scroll )
+{
+	OptionsFlowResult out;
+	out.contentHeight = 0;
+	out.maxScroll = 0;
+	out.end = m.top;
+
+	// a head stands only over a row that does
+	for( Int i = 0; i < count; ++i )
+	{
+		if( items[ i ].kind != OPTIONS_FLOW_HEAD )
+			continue;
+		Bool any = FALSE;
+		for( Int j = i + 1; j < count && items[ j ].kind != OPTIONS_FLOW_HEAD; ++j )
+			any = any || items[ j ].shown;
+		items[ i ].shown = any;
+	}
+
+	// what the page holds without its faders, then the faders take the rest, never under faderMin
+	Int fixed = 0;
+	Bool firstHead = TRUE;
+	Bool anyFader = FALSE;
+	for( Int i = 0; i < count; ++i )
+	{
+		if( !items[ i ].shown )
+			continue;
+		if( items[ i ].kind == OPTIONS_FLOW_HEAD )
+		{
+			if( !firstHead )
+				fixed += m.groupGap;
+			firstHead = FALSE;
+		}
+		if( items[ i ].kind == OPTIONS_FLOW_FADER )
+			anyFader = TRUE;
+		else
+			fixed += items[ i ].height;
+	}
+	const Int body = m.bottom - m.top;
+	const Int faderHeight = anyFader ? max( m.faderMin, body - fixed ) : 0;
+	out.contentHeight = fixed + faderHeight;
+	const Bool scrolls = out.contentHeight > body;
+	// scrolled to its foot, the last item stands on the body's foot
+	out.maxScroll = scrolls ? out.contentHeight - body : 0;
+	scroll = max( 0, min( scroll, out.maxScroll ) );
+
+	Int y = m.top - scroll;
+	Int lastFoot = m.top;
+	firstHead = TRUE;
+	Bool faderRowDone = FALSE;
+	Int faderTop = 0;
+	for( Int i = 0; i < count; ++i )
+	{
+		OptionsFlowItem &item = items[ i ];
+		item.top = -1;
+		item.drawnHeight = item.kind == OPTIONS_FLOW_FADER ? faderHeight : item.height;
+		if( !item.shown )
+			continue;
+		if( item.kind == OPTIONS_FLOW_HEAD )
+		{
+			if( !firstHead )
+				y += m.groupGap;
+			firstHead = FALSE;
+		}
+		Int at = y;
+		if( item.kind == OPTIONS_FLOW_FADER )
+		{
+			// the faders stand side by side in one band
+			if( !faderRowDone )
+			{
+				faderTop = y;
+				y += faderHeight;
+				faderRowDone = TRUE;
+			}
+			at = faderTop;
+		}
+		else
+			y += item.height;
+		if( at >= m.top && at + item.drawnHeight <= m.bottom )
+		{
+			item.top = at;
+			lastFoot = max( lastFoot, at + item.drawnHeight );
+		}
+	}
+	out.end = scrolls ? m.bottom : lastFoot;
+	return out;
+}
+
+//-----------------------------------------------------------------------------
 // What each row held before Options.ini reached it: GlobalData's constructor and GameData.ini, the
 // values a first run plays with.  Taken once per GlobalData, because GameData blocks parse again later
 // and by then a row holds the player's value.
@@ -1299,6 +1493,12 @@ void loadOptionsFromPreferences( UserPreferences& pref )
 
 		def.set( parseOptionValue( def, it->second ) );
 	}
+    // Upstream files have no separate keyboard key: follow their layout/Grid Keys pair.
+    // A fork preference names its scheme explicitly and always wins over that default.
+    if (pref.find(AsciiString("HotkeyScheme")) == pref.end()
+        && (pref.find(AsciiString("HudLayout")) != pref.end()
+            || pref.find(AsciiString("GridKeys")) != pref.end()))
+        set_m_hotkeyScheme(hotkeySchemeFor(TheGlobalData->m_hudLayout, TheGlobalData->m_gridKeys));
 #if defined(__linux__)
     HardwareRayTracing::SetRequested(TheWritableGlobalData->m_useHardwareRayTracing!=FALSE);
 #endif

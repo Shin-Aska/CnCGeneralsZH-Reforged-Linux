@@ -150,6 +150,16 @@ void mountTheInstall( void )
 		printf( "skip: no game data (ZH_DATA_DIR)\n" );
 		exit( 77 );
 	}
+	const std::string zerohour = std::string(data) + "/zerohour";
+	// Support both the test bundle's sibling folders and a copied Steam install's base folder.
+	std::string generals = std::string(data) + "/generals";
+	if (bigNamesIn(generals).empty())
+		generals = zerohour + "/ZH_Generals";
+	if (bigNamesIn(zerohour).empty() || bigNamesIn(generals).empty()) {
+		fprintf(stderr, "test_milesaudiomanager: required .big archives missing; expected %s and either %s/generals or %s/ZH_Generals\n",
+			zerohour.c_str(), data, zerohour.c_str());
+		exit(1);
+	}
 	const std::string root = std::string( getenv( "ZH_USER_DATA_DIR" ) ) + "/farm";
 	const std::string farm = root + "/zerohour";
 	std::string command = "chmod -R u+w '" + root + "' 2>/dev/null; rm -rf '" + root + "'";
@@ -168,7 +178,7 @@ void mountTheInstall( void )
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Sounds", farm + "/Data/Audio/Sounds" );
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Speech", farm + "/Data/Audio/Speech" );
 	chmod( (farm + "/Data/Audio").c_str(), 0555 );
-	linkArchives( std::string( data ) + "/generals", farm + "/ZH_Generals" );
+	linkArchives( generals, farm + "/ZH_Generals" );
 	chmod( (farm + "/ZH_Generals").c_str(), 0555 );
 	chmod( (farm + "/Data/INI").c_str(), 0555 );
 	chmod( (farm + "/Data").c_str(), 0555 );
@@ -504,7 +514,8 @@ TEST(a_streamed_sound_is_heard_for_as_long_as_its_file_lasts)
 TEST(a_3d_sound_leans_to_one_side_and_to_the_other_across_the_listener)
 {
 	TestAudio *audio = theAudio();
-	const Pick pick = pickEvent( AT_SoundEffect, ST_WORLD, 0, 2.0 );
+	// Spatial mixing is tested without a game world; shrouded events require its partition map.
+	const Pick pick = pickEvent( AT_SoundEffect, ST_WORLD, ST_SHROUDED, 2.0 );
 	CHECK( !pick.name.isEmpty() );
 	if (pick.name.isEmpty())
 		return;

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-// A/B experiment only: bounded, engine-independent effective depth for ZH_WATER_MEDIUM=wind.
+// Bounded, renderer-only effective wave depth; no simulation or material optics inputs change.
 namespace WaterMediumDepth {
 constexpr int MaxDimension = 2048;
 constexpr size_t MaxCells = 1024u * 1024u;
@@ -14,7 +14,7 @@ struct Field {
     int width = 0, height = 0;
     std::vector<uint8_t> shoreX,shoreY,shoreConfidence; // Optional shore direction and confidence; depth transport stays unchanged.
     std::vector<float> shoreDistance; // Optional uncoupled distance to land, capped at 3000 world units.
-    std::vector<float> depth; // Quantized once, matching the GPU's RGBA8 transport exactly.
+    std::vector<float> depth; // Quantized once to the reference RGBA8 precision before float-atlas transport.
 };
 inline uint8_t Encode(float depth) {
     if (!std::isfinite(depth)) return 0;

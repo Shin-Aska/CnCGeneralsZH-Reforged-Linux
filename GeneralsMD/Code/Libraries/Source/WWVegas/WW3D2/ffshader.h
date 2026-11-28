@@ -85,6 +85,11 @@ struct PixelPipelineDescription
 	// Set_Terrain_Relight), and the program adds the map's sun from the heights' own smooth normal
 	// before anything reads the colour (TERRAIN_RELIGHT_SAMPLING).  Key suffix ",T".
 	bool TerrainRelight = false;
+
+	// D3D11 only, and only with TerrainRelight: the Ground Relief option.  The ground's own relief at
+	// t10 bends the sun's normal and decides the blend between its two tiles (TERRAIN_RELIEF_SAMPLING).
+	// Key suffix ",N".
+	bool TerrainRelief = false;
 };
 
 struct CombinerDescription
@@ -241,6 +246,35 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"    float gap = max(sun.z - blocker_depth, 0.0) * ShadowSoftness.z;\n" \
 	"    float radius = clamp(narrowest + gap * ShadowSoftness.y, narrowest, widest);\n" \
 	"\n" \
+	"    float blocked = 0.0;\n" \
+	"    // The turned grid below reads like a square 1.25 radii to a side of the pixel (five taps\n" \
+	"    // half a radius apart, each standing for half a radius), so the narrow filter is that same\n" \
+	"    // square and the two meet without a seam where the radius crosses 1.6.\n" \
+	"    float half_side = radius * 1.25;\n" \
+	"    if (half_side <= 0.0) {\n" \
+	"        // A hard shadow is one point sample; its zero-area filter cannot be normalized.\n" \
+	"        float depth = ShadowMap.SampleLevel(ShadowSampler, map, 0).r;\n" \
+	"        blocked = (depth + bias < sun.z) ? 25.0 : 0.0;\n" \
+	"    } else if (half_side <= 2.0) {\n" \
+	"        // A narrow filter weighs each texel the square touches by how much of it lies inside.\n" \
+	"        // Point taps inside one texel all read the same answer, so a big caster's edge stepped\n" \
+	"        // in whole texels as soon as the fitted box made a texel wider than the filter; weighed\n" \
+	"        // by area the edge slides smoothly across them.  At two texels a side the five by five\n" \
+	"        // window holds the whole square.\n" \
+	"        float2 centre = map / texel;\n" \
+	"        float2 first = floor(centre) - 2.0;\n" \
+	"        for (int y = 0; y < 5; ++y) {\n" \
+	"            float row = first.y + y;\n" \
+	"            float weight_y = saturate(min(row + 1.0, centre.y + half_side) - max(row, centre.y - half_side));\n" \
+	"            for (int x = 0; x < 5; ++x) {\n" \
+	"                float column = first.x + x;\n" \
+	"                float weight_x = saturate(min(column + 1.0, centre.x + half_side) - max(column, centre.x - half_side));\n" \
+	"                float depth = ShadowMap.SampleLevel(ShadowSampler, (float2(column, row) + 0.5) * texel, 0).r;\n" \
+	"                blocked += (depth + bias < sun.z) ? weight_x * weight_y : 0.0;\n" \
+	"            }\n" \
+	"        }\n" \
+	"        blocked *= 25.0 / (4.0 * half_side * half_side);\n" \
+	"    } else {\n" \
 	"    // Five by five rather than three by three: opened up to nine texels, nine taps stand so\n" \
 	"    // far apart that a body as narrow as a helicopter's falls between them and casts nothing.\n" \
 	"    // The grid is turned by an angle, which trades the steps a fixed grid leaves across a wide\n" \
@@ -249,7 +283,6 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"    // as the camera moves, and a shadow that stands still shimmers.\n" \
 	"    float turn = frac(sin(dot(map * 4096.0, float2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n" \
 	"    float2 turn_cos_sin = float2(cos(turn), sin(turn));\n" \
-	"    float blocked = 0.0;\n" \
 	"    for (int y = -2; y <= 2; ++y) {\n" \
 	"        for (int x = -2; x <= 2; ++x) {\n" \
 	"            float2 step = float2(x, y) * 0.5;\n" \
@@ -259,6 +292,7 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"            float depth = ShadowMap.SampleLevel(ShadowSampler, at, 0).r;\n" \
 	"            blocked += (depth + bias < sun.z) ? 1.0 : 0.0;\n" \
 	"        }\n" \
+	"    }\n" \
 	"    }\n" \
 	"\n" \
 	"    // The sky is the other light in the scene and it fills a shadow back in the further its\n" \
@@ -539,7 +573,10 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"}\n" \
 	"\n"
 
-#define TERRAIN_RELIGHT_SAMPLING \
+// The relight in three pieces, so the Ground Relief option (TERRAIN_RELIEF_SAMPLING below) can put
+// one line between the normal and the light while TERRAIN_RELIGHT_SAMPLING stays the text it always
+// was, character for character: the shipped cache's ",T" programs hash it.
+#define TERRAIN_RELIGHT_HEAD \
 	"Texture2D<float> TerrainHeights : register(t4);\n" \
 	"\n" \
 	"float4 terrain_heights_row(int2 at, int2 last)\n" \
@@ -551,8 +588,9 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"                  TerrainHeights.Load(int3(clamp(at.x + 3, 0, last.x), y, 0))) * 255.0;\n" \
 	"}\n" \
 	"\n" \
-	TERRAIN_VARIATION_SAMPLING \
-	"float3 terrain_relight(float4 position, float3 base)\n" \
+	TERRAIN_VARIATION_SAMPLING
+
+#define TERRAIN_RELIGHT_NORMAL \
 	"{\n" \
 	"    float2 ndc = float2(position.x * ShadowViewport.x * 2.0 - 1.0,\n" \
 	"                        1.0 - position.y * ShadowViewport.y * 2.0);\n" \
@@ -583,7 +621,9 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"        slope_y += slope_weight_y[row] * dot(weight_x, heights);\n" \
 	"    }\n" \
 	"    float rise = NormalMapParameters.w * NormalMapParameters.y;\n" \
-	"    float3 normal = normalize(float3(-slope_x * rise, -slope_y * rise, 1.0));\n" \
+	"    float3 normal = normalize(float3(-slope_x * rise, -slope_y * rise, 1.0));\n"
+
+#define TERRAIN_RELIGHT_LIGHT \
 	"    float3 light = base + NormalLightDiffuse[3].rgb;\n" \
 	"    int count = (int)NormalMapParameters.x;\n" \
 	"    [unroll] for (int i = 0; i < 3; ++i) {\n" \
@@ -600,9 +640,99 @@ const unsigned NORMAL_MAPPED_LIGHTS = 4;
 	"    return saturate(light) * terrain_variation(world.xy, length(world.xyz - nearest.xyz / nearest.w));\n" \
 	"}\n" \
 	"\n"
+
+#define TERRAIN_RELIGHT_SAMPLING \
+	TERRAIN_RELIGHT_HEAD \
+	"float3 terrain_relight(float4 position, float3 base)\n" \
+	TERRAIN_RELIGHT_NORMAL \
+	TERRAIN_RELIGHT_LIGHT
 // The colour every later line reads, put back with the sun in it, first thing in main.
 #define TERRAIN_RELIGHT_APPLY \
 	"    input.Diffuse.rgb = terrain_relight(input.Position, input.Diffuse.rgb);\n"
+
+// The Ground Relief option, Direct3D 11 only and only beside the sun per pixel (key suffix ",N").
+// The ground has no authored relief, so the terrain atlas carries a second one made from itself as a
+// map loads (TerrainRelief.h): the tiles' luminance with everything wider than about 16 texels taken
+// out, so a stain or a painted patch is no dent, squashed to a height in blue, and its slope per atlas
+// texel in red and green, each byte 128 plus 127 times a value from -1 to 1.  It sits at t10 and is read through stage 0's sampler, the atlas's own,
+// with the atlas's coordinates, so the two line up texel for texel.
+// The slope bends the heights' smooth normal by the surface gradient (Mikkelsen, "Bump Mapping
+// Unparametrized Surfaces on the GPU", 2010): the height's change along each screen axis, carried
+// onto the surface through the world position's derivatives, so no tangent is stored and a tile the
+// atlas holds turned or a cliff cell's stretched coordinates still bend the right way.  The height
+// also decides where one texture class gives way to the next: across a blend the higher texel wins
+// the middle of the ramp (terrain_relief_blend), so sand settles between stones rather than fading
+// over them.  The ends of the ramp stay exactly the two tiles.
+// TERRAIN_RELIEF_DEPTH is the world units the 0 to 1 height stands for; TERRAIN_RELIEF_SLOPE the
+// slope, in height per texel, that a full red or green stands for (TerrainRelief::SLOPE_RANGE).
+// A texel drawn wider than a pixel shows the top level's one and two texel grass blades, and the rims
+// round every grass tuft on snow, several pixels wide as worms and pits: the wheel's closest zoom
+// draws a texel over two or three pixels.  At the match's own height a pixel covers more than one
+// texel everywhere on screen, and that is the relief the owner kept on 2026-11-28.  So below
+// TERRAIN_RELIEF_FOOTPRINT texels a pixel the sample's footprint is widened, by
+// TERRAIN_RELIEF_SPREAD texels for each texel it falls short, and the closer the zoom the more of
+// the fine relief is left out.  At or above it the sample is the plain one.
+#define TERRAIN_RELIEF_DEPTH "0.35"
+#define TERRAIN_RELIEF_SLOPE "0.25"
+#define TERRAIN_RELIEF_FOOTPRINT "1.0"
+#define TERRAIN_RELIEF_SPREAD "3.0"
+#define TERRAIN_RELIEF_FUNCTIONS \
+	"Texture2D TerrainRelief : register(t10);\n" \
+	"\n" \
+	"float3 terrain_relief_texel(float2 uv)\n" \
+	"{\n" \
+	"    uint width, height;\n" \
+	"    TerrainRelief.GetDimensions(width, height);\n" \
+	"    float2 across = ddx(uv);\n" \
+	"    float2 down = ddy(uv);\n" \
+	"    float texels = max(length(across * float2(width, height)), length(down * float2(width, height)));\n" \
+	"    float wanted = " TERRAIN_RELIEF_FOOTPRINT " + " TERRAIN_RELIEF_SPREAD " * (" TERRAIN_RELIEF_FOOTPRINT " - texels);\n" \
+	"    float widen = max(1.0, wanted / max(texels, 1e-6));\n" \
+	"    float3 relief = (TerrainRelief.SampleGrad(Sampler0, uv, across * widen, down * widen).rgb * 255.0 - 128.0) / 127.0;\n" \
+	"    return float3(relief.rg * " TERRAIN_RELIEF_SLOPE ", 0.5 + 0.5 * relief.b);\n" \
+	"}\n" \
+	"\n" \
+	"float terrain_relief_blend(float height0, float height1, float weight)\n" \
+	"{\n" \
+	"    float lean = (height1 - height0) * weight * (1.0 - weight);\n" \
+	"    return saturate(weight + lean);\n" \
+	"}\n" \
+	"\n" \
+	"float3 terrain_relief_bend(float3 normal, float3 world, float2 uv, float2 slope)\n" \
+	"{\n" \
+	"    uint width, height;\n" \
+	"    TerrainRelief.GetDimensions(width, height);\n" \
+	"    float2 rise = slope * float2(width, height) * " TERRAIN_RELIEF_DEPTH ";\n" \
+	"    float3 dp1 = ddx(world);\n" \
+	"    float3 dp2 = ddy(world);\n" \
+	"    float3 r1 = cross(dp2, normal);\n" \
+	"    float3 r2 = cross(normal, dp1);\n" \
+	"    float det = dot(dp1, r1);\n" \
+	"    if (abs(det) < 1e-12) return normal;\n" \
+	"    float3 gradient = (r1 * dot(rise, ddx(uv)) + r2 * dot(rise, ddy(uv))) / det;\n" \
+	"    return normalize(normal - gradient);\n" \
+	"}\n" \
+	"\n"
+#define TERRAIN_RELIEF_SAMPLING \
+	TERRAIN_RELIGHT_HEAD \
+	TERRAIN_RELIEF_FUNCTIONS \
+	"float3 terrain_relight(float4 position, float3 base, float2 relief_uv, float2 relief_slope)\n" \
+	TERRAIN_RELIGHT_NORMAL \
+	"    normal = terrain_relief_bend(normal, world.xyz, relief_uv, relief_slope);\n" \
+	TERRAIN_RELIGHT_LIGHT
+// The two layer ground: both texels' relief, the height blend, the light from the blended slope.
+// The opening then blends the two tiles by relief_weight in place of the vertex alpha.
+#define TERRAIN_RELIEF_APPLY \
+	"    float3 relief0 = terrain_relief_texel(input.TexCoord0);\n" \
+	"    float3 relief1 = terrain_relief_texel(input.TexCoord1);\n" \
+	"    float relief_weight = terrain_relief_blend(relief0.z, relief1.z, input.Diffuse.a);\n" \
+	"    input.Diffuse.rgb = terrain_relight(input.Position, input.Diffuse.rgb, input.TexCoord0,\n" \
+	"        lerp(relief0.xy, relief1.xy, relief_weight));\n"
+#define TERRAIN_RELIEF_OPENING "lerp(texel0, texel1, relief_weight)"
+// One layer (the 3-way tiles' generated programs): stage 0's texel's relief, no blend.
+#define TERRAIN_RELIEF_APPLY_ONE_LAYER \
+	"    float3 relief0 = terrain_relief_texel(input.TexCoord0);\n" \
+	"    input.Diffuse.rgb = terrain_relight(input.Position, input.Diffuse.rgb, input.TexCoord0, relief0.xy);\n"
 
 // A particle sprite fading out where it meets what is drawn behind it.  The scene's depth is a copy
 // taken after the opaque world was drawn (DX11BackendClass::Soft_Particle_Depth), read texel for

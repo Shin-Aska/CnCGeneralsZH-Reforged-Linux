@@ -1410,7 +1410,7 @@ Int parseNoTactics(char *args[], int num)
 	return 2;
 }
 
-/** -aiknobsoff even|odd|all engagegate,answerarmy,massunit,basewatch,strikedodge,defensequeue,costmap,abilities,maplayers,foreigntech,secondbase,killzones: those slots keep their rung with these knobs
+/** -aiknobsoff even|odd|all engagegate,answerarmy,massunit,basewatch,strikedodge,defensequeue,costmap,abilities,maplayers,foreigntech,secondbase,killzones,pressure,teamplay,dearpull,homestretch,identity,menders,bibgap,dearstay,routehome,rockvee,scouting,powerhold,harass,garrison,attention,flank,siegelead,plans,ambush,brokecenter: those slots keep their rung with these knobs
 	* of its profile off, so a batch can play Hard against Hard without them, or a scenario against the AI
 	* as it was.  A measuring aid like -notactics: read only in a single-player skirmish, never in a
 	* network game, and a replay made with it is played back with it given again. */
@@ -1435,7 +1435,29 @@ Int parseAIKnobsOff(char *args[], int num)
 		if (strstr(names.str(), "foreigntech")) mask |= AIKNOB_FOREIGN_TECH;
 		if (strstr(names.str(), "secondbase")) mask |= AIKNOB_SECOND_BASE;
 		if (strstr(names.str(), "killzones")) mask |= AIKNOB_KILL_ZONES;
+		if (strstr(names.str(), "pressure")) mask |= AIKNOB_PRESSURE;
+		if (strstr(names.str(), "teamplay")) mask |= AIKNOB_TEAM_PLAY;
+		if (strstr(names.str(), "dearpull")) mask |= AIKNOB_DEAR_PULL;
+		if (strstr(names.str(), "homestretch")) mask |= AIKNOB_HOME_STRETCH;
+		if (strstr(names.str(), "identity")) mask |= AIKNOB_IDENTITY;
+		if (strstr(names.str(), "menders")) mask |= AIKNOB_MENDERS;
+		if (strstr(names.str(), "bibgap")) mask |= AIKNOB_BIB_GAP;
+		if (strstr(names.str(), "dearstay")) mask |= AIKNOB_DEAR_STAY;
+		if (strstr(names.str(), "routehome")) mask |= AIKNOB_ROUTE_HOME;
+		if (strstr(names.str(), "rockvee")) mask |= AIKNOB_ROCKVEE;
+		if (strstr(names.str(), "scouting")) mask |= AIKNOB_SCOUTING;
+		if (strstr(names.str(), "powerhold")) mask |= AIKNOB_POWER_HOLD;
+		if (strstr(names.str(), "harass")) mask |= AIKNOB_HARASS;
+		if (strstr(names.str(), "garrison")) mask |= AIKNOB_GARRISON;
+		if (strstr(names.str(), "attention")) mask |= AIKNOB_ATTENTION;
+		if (strstr(names.str(), "flank")) mask |= AIKNOB_FLANK;
+		if (strstr(names.str(), "siegelead")) mask |= AIKNOB_SIEGE_LEAD;
+		if (strstr(names.str(), "plans")) mask |= AIKNOB_PLANS;
+		if (strstr(names.str(), "ambush")) mask |= AIKNOB_AMBUSH;
 		TheWritableGlobalData->m_aiKnobsOffMask = mask;
+		Int mask2 = 0;
+		if (strstr(names.str(), "brokecenter")) mask2 |= AIKNOB2_BROKE_CENTER;
+		TheWritableGlobalData->m_aiKnobsOffMask2 = mask2;
 	}
 	return 3;
 }
@@ -2543,7 +2565,7 @@ Int parseSupplyPileLimit(char *args[], int num)
 	return 1;
 }
 
-/* -startshrouded: the skirmish lobby's Hidden Map for an -autoskirmish run, carried the same way as
+/* -startshrouded: a ranked Quick Match's black start for an -autoskirmish run (no room offers it), carried the same way as
 	 -incomesharing (SH= in the slot list, so the replay starts black too). */
 Int parseStartShrouded(char *args[], int num)
 {
@@ -2555,8 +2577,9 @@ Int parseStartShrouded(char *args[], int num)
 }
 
 /* -daynight: the skirmish lobby's day and night cycle for an -autoskirmish run, written onto
-	 TheSkirmishGameInfo so the replay's header carries DN=1.  A network game, -netgame included, takes
-	 only the host's options string, so the switch never reaches its logic. */
+	 TheSkirmishGameInfo so the replay's header carries DN=1.  A network game takes only the host's
+	 options string; -netgame builds that string on every copy alike, so there it is the room's box
+	 (LANAPI::StartAutomatedGame), and a lobby game never reads it. */
 Int parseDayNight(char *args[], int num)
 {
 	if (TheWritableGlobalData)
@@ -2569,7 +2592,8 @@ Int parseDayNight(char *args[], int num)
 /* -gamespeed <percent>: the skirmish lobby's game speed for an -autoskirmish run, in percent of retail's
 	 pace and taken to the nearest of PLAYER_GAME_SPEED_PERCENTS (100, 125, 150, 200).  The game time
 	 each tick advances: the match still ticks LOGICFRAMES_PER_SECOND times a second, its CRC differs per
-	 speed, and the replay carries the speed (GS=).  A -netgame run always plays the native speed.  Not
+	 speed, and the replay carries the speed (GS=).  A -netgame run plays it as its room's speed (SP=),
+	 and without it a LAN room's retail pace (LANAPI::StartAutomatedGame).  Not
 	 -turbo, which fast-forwards a drawing run as fast as it goes. */
 Int parseGameSpeed(char *args[], int num)
 {
@@ -2733,6 +2757,11 @@ Int parseOnlineUser(char *args[], int num)
 Int parseOnlinePass(char *args[], int num)			{ return parseOnlineText( args, num, &GlobalData::m_onlinePass ); }
 Int parseOnlineHostGame(char *args[], int num)	{ return parseOnlineText( args, num, &GlobalData::m_onlineHostGame ); }
 Int parseOnlineJoin(char *args[], int num)			{ return parseOnlineText( args, num, &GlobalData::m_onlineJoinGame ); }
+/* -onlineparty <nick> and -onlinepartyjoin <nick>: a Team vs AI party scripted between two copies (OnlinePeer.cpp,
+	 onlinePartyScript): the first invites that friend once it is online and presses Play vs AI once it is in, the
+	 second takes that friend's invite.  Test switches like -onlinehost: what a player clicks, nothing more. */
+Int parseOnlineParty(char *args[], int num)			{ return parseOnlineText( args, num, &GlobalData::m_onlineParty ); }
+Int parseOnlinePartyJoin(char *args[], int num)	{ return parseOnlineText( args, num, &GlobalData::m_onlinePartyJoin ); }
 /* -onlinesay is chat, kept as UTF-8 like every line the service carries.  Windows hands the switch over in
 	 the ANSI code page, which on a Turkish machine made "ı" a lone 0xFD byte. */
 Int parseOnlineSay(char *args[], int num)
@@ -2767,8 +2796,11 @@ Int parseOnlineStart(char *args[], int num)
 	return hasNumber ? 2 : 1;
 }
 
-/* -onlinelogin: the online login screen at startup with empty fields, for a person trying the service by
-	 hand; the shell map goes off as it does for -onlineuser */
+/* -onlinelogin: the online login screen at startup, over the main menu; a remembered token signs in by
+	 itself and lands on the hub.  With -online this is the launcher's ONLINE key (a game started without
+	 both has no online key anywhere in the shell).  The shell map goes off here as it does for
+	 -onlineuser, and Shell::showShell turns it back on once the main menu is under the login, so Back
+	 from the online screens lands on the menu over its live map; -noshellmap and -headless keep it off. */
 Int parseOnlineLogin(char *args[], int num)
 {
 	if (TheWritableGlobalData)
@@ -3186,6 +3218,8 @@ static CommandLineParam params[] =
 	{ "-onlinehost", parseOnlineHostGame },
 	{ "-onlinejoin", parseOnlineJoin },
 	{ "-onlinesay", parseOnlineSay },
+	{ "-onlineparty", parseOnlineParty },
+	{ "-onlinepartyjoin", parseOnlinePartyJoin },
 	{ "-onlinemap", parseOnlineMap },
 	{ "-onlineoptions", parseOnlineOptions },
 	{ "-onlinestart", parseOnlineStart },

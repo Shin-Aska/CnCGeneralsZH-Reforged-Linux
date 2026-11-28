@@ -28,6 +28,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
 #include "Common/MessageStream.h"
+#include "Common/PerfTimer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -237,6 +238,10 @@ namespace
 		LogicThread::t_isLogicThread = TRUE;
 		// GameLogic::update sets it again on entry; a new thread starts on the CRT default.
 		setFPMode();
+#ifdef PERF_TIMERS
+		// the tick's scopes in the HEADLESS PERF table, as logic/ rows
+		PerfGather::gatherLogicThread();
+#endif
 
 		for( ;; )
 		{
@@ -487,7 +492,9 @@ void LogicThread::OverlapWindow::close( void )
 	if( s_overlapRunning )
 		waitOverlap();
 	// the tick no longer reads the manager's list and lookup
+	const LogicClock::time_point fileStart = LogicClock::now();
 	TheParticleSystemManager->friend_fileWindowSystems();
+	GameEngine_noteParkMS( PARK_PARTICLES, elapsedMS( fileStart, LogicClock::now() ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -628,7 +635,9 @@ void LogicThread::runTick( void )
 
 	// What the tick deferred on the drawables (phase 2, M1), the effects (M5) and the control bar (M2),
 	// here on the main thread, as after an inline tick.
+	const LogicClock::time_point flushStart = LogicClock::now();
 	flushAfterTick();
+	GameEngine_noteSerialTick( tickMS, elapsedMS( flushStart, LogicClock::now() ) );
 }
 
 //-------------------------------------------------------------------------------------------------

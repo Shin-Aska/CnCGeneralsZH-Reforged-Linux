@@ -38,14 +38,24 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/ThingTemplate.h"
 #include "GameClient/AirliftPanel.h"
+#include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
+#include "GameClient/DisplayString.h"
+#include "GameClient/DisplayStringManager.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/GadgetCheckBox.h"
+#include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetListBox.h"
+#include "GameClient/GadgetSlider.h"
+#include "GameClient/GadgetTextEntry.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GUICallbacks.h"		// ToggleQuitMenu, for quitmenu
 #include "GameClient/InGameUI.h"
 #include "GameClient/KeyDefs.h"
-#include "GameClient/LaneHud.h"
+#include "GameClient/DirectStrikeHud.h"
 #include "GameClient/Shell.h"
 #include "GameClient/View.h"
 #include "GameClient/WindowLayout.h"
@@ -77,6 +87,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -291,10 +302,44 @@ static Bool theWinsockStarted = FALSE;
 #endif
 static Bool theHandshakeDone = FALSE;
 static std::vector<char> theIncoming;
-static std::vector<AsciiString> thePendingCommands;
+
+/// a world command waiting for the next logic frame; produce, construct, sell and science reply only once they ran
+struct PendingCommand
+{
+	AsciiString line;
+	Bool replyWhenRun;
+};
+
+/// the verb a reply-when-run order answers as, or NULL for a world command that answers "queued"
+static const char *replyWhenRunVerb( ScenarioActionType action )
+{
+	switch (action)
+	{
+		case SCENARIO_ACTION_PRODUCE:		return "produce";
+		case SCENARIO_ACTION_CONSTRUCT:	return "construct";
+		case SCENARIO_ACTION_SELL:			return "sell";
+		case SCENARIO_ACTION_SCIENCE:		return "science";
+		default:												return NULL;
+	}
+}
+static std::vector<PendingCommand> thePendingCommands;
+/* What arrives while a step runs waits here until the step is answered.  A step can hand the pass back
+	 between its frames (GameEngine's lockstep burst), so a command queued straight away would land on a
+	 frame that depends on how fast the machine went. */
+static std::vector<PendingCommand> theHeldCommands;
 static Bool theQuitRequested = FALSE;
+
+/// step: the logic runs only the frames a step asks for (GameEngine asks ControlServer_stepFramesOwed)
+static Bool theLockstep = FALSE;
+static Bool theStepPending = FALSE;			///< a step is running and owes its reply
+static UnsignedInt theStepTarget = 0;		///< the frame that step ends on
+static const Int STEP_MAX_FRAMES = 300;
+/// objects lists at most this many, then says truncated
+static const Int OBJECTS_MAX = 600;
 static UnsignedInt theSaveAtFrame = 0;		///< saveat: the first poll at or past this frame saves, 0 for none
 static AsciiString theSaveAtName;
+static Bool theNetAgainPending = FALSE;	///< netagain: clear this -netgame match, then start the next one
+static Bool theNetAgainCleared = FALSE;	///< and the clear has been posted
 
 static void closeClient( void )
 {
@@ -407,7 +452,34 @@ static void sendFrame( unsigned char opcode, const char *payload, Int length )
 	for( Int i = 0; i < length; ++i )
 		frame.push_back( payload[ i ] );
 
-	send( theClientSocket, &frame[ 0 ], (Int)frame.size(), CONTROL_SEND_FLAGS );
+	// The socket is non-blocking and an objects reply runs to a hundred KB, more than a send buffer
+	// takes at once: a short send would cut the frame and wreck every frame after it, so wait the
+	// buffer out (a second at most per stall, the client is on this machine) and drop the client if not.
+	Int sent = 0;
+	while (sent < (Int)frame.size())
+	{
+		const Int n = (Int)send( theClientSocket, &frame[ sent ], (Int)frame.size() - sent, CONTROL_SEND_FLAGS );
+		if (n > 0)
+		{
+			sent += n;
+			continue;
+		}
+#if !defined(_WIN32)
+		const Bool wouldBlock = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+#else
+		const Bool wouldBlock = n < 0 && WSAGetLastError() == WSAEWOULDBLOCK;
+#endif
+		fd_set writable;
+		FD_ZERO( &writable );
+		FD_SET( theClientSocket, &writable );
+		timeval wait = { 1, 0 };
+		if (!wouldBlock || select( (int)theClientSocket + 1, NULL, &writable, NULL, &wait ) <= 0)
+		{
+			DEBUG_LOG(("CONTROL: could not send a %d byte reply, closing\n", (Int)frame.size()));
+			closeClient();
+			return;
+		}
+	}
 }
 
 static void sendText( const char *text )
@@ -621,6 +693,87 @@ static void replyError( const char *why )
 	sendText( reply );
 }
 
+/** {"ok":..,"cmd":"<verb>",<members>}, of any length: a std::string, since AsciiString throws past 32 KB
+	  and a late army's objects reply runs well past that. */
+static void replyMembers( Bool ok, const char *verb, const char *members )
+{
+	std::string reply( ok ? "{\"ok\":true,\"cmd\":\"" : "{\"ok\":false,\"cmd\":\"" );
+	reply += verb;
+	reply += "\"";
+	if (members && *members)
+	{
+		reply += ",";
+		reply += members;
+	}
+	reply += "}";
+	sendFrame( WS_OPCODE_TEXT, reply.c_str(), (Int)reply.size() );
+}
+
+static Bool isMatchRunning( void )
+{
+	return TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && !TheGameLogic->isLoadingMap();
+}
+
+Bool ControlServer_isLockstep( void )
+{
+	return theLockstep;
+}
+
+Int ControlServer_stepFramesOwed( void )
+{
+	if (!theLockstep || !theStepPending || TheGameLogic == NULL)
+		return 0;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	return theStepTarget > frame ? (Int)(theStepTarget - frame) : 0;
+}
+
+/** Once a pass: answer the step whose frames have run, and let go of lockstep, and of the produce and
+	  construct orders still waiting, when the match they were for has gone. */
+static void dropCommands( std::vector<PendingCommand> &commands )
+{
+	for (std::vector<PendingCommand>::const_iterator it = commands.begin(); it != commands.end(); ++it)
+	{
+		if (it->replyWhenRun)
+		{
+			const std::string line( it->line.str() );
+			replyMembers( FALSE, line.substr( 0, line.find( ' ' ) ).c_str(), "\"error\":\"the match ended before the order ran\"" );
+		}
+	}
+	commands.clear();
+}
+
+/** The commands held during a step go to the next logic frame, behind any already waiting. */
+static void releaseHeldCommands( void )
+{
+	thePendingCommands.insert( thePendingCommands.end(), theHeldCommands.begin(), theHeldCommands.end() );
+	theHeldCommands.clear();
+}
+
+static void updateLockstep( void )
+{
+	if (!isMatchRunning() && !(TheGameLogic && TheGameLogic->isLoadingMap()))
+	{
+		dropCommands( thePendingCommands );
+		dropCommands( theHeldCommands );
+		if (theLockstep)
+			DEBUG_LOG(("CONTROL: the match ended, lockstep released\n"));
+		theLockstep = FALSE;
+		if (theStepPending)
+			replyMembers( FALSE, "step", "\"error\":\"the match ended during the step; lockstep released\"" );
+		theStepPending = FALSE;
+		return;
+	}
+
+	if (theStepPending && TheGameLogic->getFrame() >= theStepTarget)
+	{
+		theStepPending = FALSE;
+		releaseHeldCommands();
+		char members[ 64 ];
+		sprintf( members, "\"frame\":%u", TheGameLogic->getFrame() );
+		replyMembers( TRUE, "step", members );
+	}
+}
+
 /** Share of the map, in percent, the player can see right now, from a grid of samples.  Fogged
 	ground, seen once and not watched any more, does not count; a skirmish starts with the whole map
 	fogged rather than black. */
@@ -754,6 +907,549 @@ static Bool saveTo( const AsciiString &name )
 	return TheGameState->saveGame( filename, description, SAVE_FILE_TYPE_NORMAL ) == SC_OK;
 }
 
+// ------------------------------------------------------------------------------------------------
+// the shell's windows, for Tools/ui_walk.py: what is on the screen and where a click would go
+// ------------------------------------------------------------------------------------------------
+
+static const Int UI_TREE_MAX = 3000;
+
+static void appendJsonChar( std::string &out, UnsignedInt c )
+{
+	if (c == '"' || c == '\\')
+	{
+		out += '\\';
+		out += (char)c;
+	}
+	else if (c < 0x20 || c >= 0x7F)
+	{
+		char hex[ 8 ];
+		snprintf( hex, sizeof( hex ), "\\u%04x", c > 0xFFFF ? 0xFFFD : c );
+		out += hex;
+	}
+	else
+		out += (char)c;
+}
+
+static void appendJsonString( std::string &out, const char *text )
+{
+	out += '"';
+	for( const unsigned char *at = (const unsigned char *)text; at && *at; ++at )
+		appendJsonChar( out, *at );
+	out += '"';
+}
+
+static void appendJsonString( std::string &out, const UnicodeString &text )
+{
+	out += '"';
+	for( const WideChar *at = text.str(); at && *at; ++at )
+		appendJsonChar( out, (UnsignedInt)*at );
+	out += '"';
+}
+
+static const char *uiWindowName( GameWindow *window )
+{
+	if (window == NULL)
+		return "";
+	if (BitTest( window->winGetStatus(), WIN_STATUS_DESTROYED ))
+		return "DESTROYED";
+	return window->winGetInstanceData()->m_decoratedNameString.str();
+}
+
+static const char *uiGadgetKind( GameWindow *window )
+{
+	const UnsignedInt style = window->winGetStyle();
+	if (style & GWS_COMBO_BOX)				return "combo";
+	if (style & GWS_SCROLL_LISTBOX)		return "list";
+	if (style & GWS_PUSH_BUTTON)			return "button";
+	if (style & GWS_CHECK_BOX)				return "check";
+	if (style & GWS_RADIO_BUTTON)			return "radio";
+	if (style & GWS_HORZ_SLIDER)			return "hslider";
+	if (style & GWS_VERT_SLIDER)			return "vslider";
+	if (style & GWS_ENTRY_FIELD)			return "entry";
+	if (style & GWS_TAB_CONTROL)			return "tab";
+	if (style & GWS_STATIC_TEXT)			return "static";
+	if (style & GWS_PROGRESS_BAR)			return "progress";
+	return "window";
+}
+
+/** The text's size in the window's own font: one line, or wrapped at wrap pixels when wrap is above 0. */
+static void uiMeasureText( GameWindow *window, const UnicodeString &text, Int wrap, Int *width, Int *height )
+{
+	*width = 0;
+	*height = 0;
+	GameFont *font = window->winGetFont();
+	if (text.isEmpty() || font == NULL || TheDisplayStringManager == NULL)
+		return;
+	DisplayString *string = TheDisplayStringManager->newDisplayString();
+	if (string == NULL)
+		return;
+	string->setFont( font );
+	string->setUseHotkey( BitTest( window->winGetStatus(), WIN_STATUS_HOTKEY_TEXT ) );
+	if (wrap > 0)
+		string->setWordWrap( wrap );
+	string->setText( text );
+	string->getSize( width, height );
+	TheDisplayStringManager->freeDisplayString( string );
+}
+
+/** Who holds the pointer and the keyboard, and which screen is up: the WINOWNERS line, as JSON members. */
+static void appendUiState( std::string &out )
+{
+	char piece[ 256 ];
+	WindowLayout *screen = TheShell ? TheShell->top() : NULL;
+	snprintf( piece, sizeof( piece ), "\"frame\":%u,\"display\":[%d,%d],\"anim\":%d,\"screens\":%d,\"screen\":",
+						TheGameClient ? TheGameClient->getFrame() : 0,
+						TheDisplay ? (Int)TheDisplay->getWidth() : 0, TheDisplay ? (Int)TheDisplay->getHeight() : 0,
+						TheShell && !TheShell->isAnimFinished() ? 1 : 0, TheShell ? TheShell->getScreenCount() : 0 );
+	out += piece;
+	appendJsonString( out, screen ? screen->getFilename().str() : "" );
+	out += ",\"modal\":";
+	appendJsonString( out, uiWindowName( TheWindowManager->winGetModalWindow() ) );
+	/* the lone window outlives its list: a pick hides the list (HideListBox) and the pointer is let go only
+		 by the next release elsewhere, as in retail, so an open drop-down is a lone combo box whose list shows */
+	GameWindow *lone = TheWindowManager->winGetLoneWindow();
+	if (lone && BitTest( lone->winGetStyle(), GWS_COMBO_BOX ) && lone->winGetUserData())
+	{
+		GameWindow *list = ((ComboBoxData *)lone->winGetUserData())->listBox;
+		if (list == NULL || list->winIsHidden())
+			lone = NULL;
+	}
+	out += ",\"lone\":";
+	appendJsonString( out, uiWindowName( lone ) );
+	out += ",\"captor\":";
+	appendJsonString( out, uiWindowName( TheWindowManager->winGetCapture() ) );
+	out += ",\"grab\":";
+	appendJsonString( out, uiWindowName( TheWindowManager->winGetGrabWindow() ) );
+	out += ",\"focus\":";
+	appendJsonString( out, uiWindowName( TheWindowManager->winGetFocus() ) );
+}
+
+/** One visible window and then its visible children, front first as the hit test asks them: index,
+	parent index, depth, screen rect, kind, enabled with its parents, takes no input, has an input
+	callback of its own (a drawn screen's hot spots live behind one), name, text with its
+	one-line size and its height wrapped at the window's width, and the gadget's value. */
+static void describeUiWindow( std::string &out, GameWindow *window, Int parent, Int depth, Int *count, Bool withHidden )
+{
+	if ((!withHidden && window->winIsHidden()) || BitTest( window->winGetStatus(), WIN_STATUS_DESTROYED ) || *count >= UI_TREE_MAX)
+		return;
+	const Int index = (*count)++;
+	Int x = 0, y = 0, w = 0, h = 0;
+	window->winGetScreenPosition( &x, &y );
+	window->winGetSize( &w, &h );
+	const char *kind = uiGadgetKind( window );
+
+	char piece[ 256 ];
+	snprintf( piece, sizeof( piece ), "%s{\"i\":%d,\"p\":%d,\"d\":%d,\"r\":[%d,%d,%d,%d],\"t\":\"%s\",\"e\":%d,\"ni\":%d,\"in\":%d,\"n\":",
+						index > 0 ? "," : "", index, parent, depth, x, y, w, h, kind,
+						TheWindowManager->isEnabled( window ) ? 1 : 0,
+						BitTest( window->winGetStatus(), WIN_STATUS_NO_INPUT ) ? 1 : 0,
+						window->winGetInputFunc() != TheWindowManager->getDefaultInput() ? 1 : 0 );
+	out += piece;
+	appendJsonString( out, uiWindowName( window ) );
+
+	// an entry keeps what was typed in its own string, not in the window's text
+	const UnicodeString text = BitTest( window->winGetStyle(), GWS_ENTRY_FIELD ) ? GadgetTextEntryGetText( window ) : window->winGetText();
+	if (!text.isEmpty())
+	{
+		Int lineW = 0, lineH = 0, wrapW = 0, wrapH = 0;
+		uiMeasureText( window, text, 0, &lineW, &lineH );
+		uiMeasureText( window, text, w, &wrapW, &wrapH );
+		out += ",\"tx\":";
+		appendJsonString( out, text );
+		snprintf( piece, sizeof( piece ), ",\"tw\":%d,\"th\":%d,\"wh\":%d", lineW, lineH, wrapH );
+		out += piece;
+	}
+
+	piece[ 0 ] = 0;
+	const UnsignedInt style = window->winGetStyle();
+	if (style & GWS_COMBO_BOX)
+	{
+		Int selected = -1;
+		GadgetComboBoxGetSelectedPos( window, &selected );
+		const ComboBoxData *combo = (const ComboBoxData *)window->winGetUserData();
+		snprintf( piece, sizeof( piece ), ",\"v\":%d,\"rows\":%d", selected, combo ? combo->entryCount : 0 );
+	}
+	else if (style & GWS_SCROLL_LISTBOX)
+	{
+		const ListboxData *list = (const ListboxData *)window->winGetUserData();
+		if (list)
+			snprintf( piece, sizeof( piece ), ",\"v\":%d,\"rows\":%d,\"sc\":%d,\"sh\":%d,\"dh\":%d",
+								list->selectPos, (Int)list->endPos, list->displayPos, list->totalHeight, list->displayHeight );
+	}
+	else if (style & GWS_ALL_SLIDER)
+		snprintf( piece, sizeof( piece ), ",\"v\":%d", GadgetSliderGetPosition( window ) );
+	else if (style & (GWS_CHECK_BOX | GWS_RADIO_BUTTON | GWS_PUSH_BUTTON))
+		snprintf( piece, sizeof( piece ), ",\"v\":%d", BitTest( window->winGetInstanceData()->m_state, WIN_STATE_SELECTED ) ? 1 : 0 );
+	out += piece;
+	if (withHidden && TheWindowManager->isHidden( window ))
+		out += ",\"h\":1";
+	out += '}';
+
+	for( GameWindow *child = window->winGetChild(); child; child = child->winGetNext() )
+		describeUiWindow( out, child, index, depth + 1, count, withHidden );
+}
+
+/** A top-level window holds the point: GameWindowManager.cpp's topWindowHolds. */
+static Bool uiTopWindowHolds( GameWindow *window, Int x, Int y )
+{
+	Int left = 0, top = 0, w = 0, h = 0;
+	window->winGetScreenPosition( &left, &top );
+	window->winGetSize( &w, &h );
+	if (x >= left && x <= left + w && y >= top && y <= top + h)
+		return TRUE;
+	return TheControlBar != NULL && TheControlBar->holdsRaisedRadarPoint( window, x, y );
+}
+
+/** Where a left click at that pixel goes, between presses: GameWindowManager::winProcessMouseEvent's
+	search step for step (captor, open drop-down, modal box, then the window list above, level and
+	below), then its rule that a window taking no input hands the click to the combo box it is part of,
+	or to nobody.  getWindowUnderCursor is not it: it drops a combo box's own edit box. */
+static GameWindow *uiInputTarget( Int x, Int y )
+{
+	GameWindow *window = NULL;
+	GameWindow *captor = TheWindowManager->winGetCapture();
+	if (captor)
+		window = captor->winPointInChild( x, y );
+	else
+	{
+		GameWindow *lone = TheWindowManager->winGetLoneWindow();
+		if (lone && !lone->winIsHidden())
+		{
+			Int left = 0, top = 0, w = 0, h = 0;
+			lone->winGetScreenPosition( &left, &top );
+			lone->winGetSize( &w, &h );
+			if (x >= left && x <= left + w && y >= top && y <= top + h)
+				window = lone->winPointInChild( x, y );
+		}
+		GameWindow *modal = TheWindowManager->winGetModalWindow();
+		if (window == NULL && modal)
+			window = modal->winPointInChild( x, y );
+		else if (window == NULL)
+		{
+			for (Int pass = 0; pass < 3 && window == NULL; ++pass)
+			{
+				for (GameWindow *top = TheWindowManager->winGetWindowList(); top; top = top->winGetNext())
+				{
+					const UnsignedInt status = top->winGetStatus();
+					const Bool level = pass == 0 ? BitTest( status, WIN_STATUS_ABOVE ) != 0
+						: (pass == 1 ? !BitTest( status, WIN_STATUS_ABOVE | WIN_STATUS_BELOW ) : BitTest( status, WIN_STATUS_BELOW ) != 0);
+					if (!level || BitTest( status, WIN_STATUS_HIDDEN ) || !uiTopWindowHolds( top, x, y ))
+						continue;
+					if (BitTest( status, WIN_STATUS_ENABLED ))
+					{
+						window = top->winPointInChild( x, y );
+						break;
+					}
+				}
+			}
+		}
+	}
+	if (window && BitTest( window->winGetStatus(), WIN_STATUS_NO_INPUT ))
+	{
+		GameWindow *parent = window->winGetParent();
+		window = parent && BitTest( parent->winGetStyle(), GWS_COMBO_BOX ) ? parent : NULL;
+	}
+	return window;
+}
+
+/** {"x":..,"y":..,"hit":"<name>","chain":[<names up to the top window>]} */
+static void appendUiHit( std::string &out, Int x, Int y )
+{
+	char piece[ 64 ];
+	snprintf( piece, sizeof( piece ), "{\"x\":%d,\"y\":%d,\"hit\":", x, y );
+	out += piece;
+	GameWindow *window = uiInputTarget( x, y );
+	appendJsonString( out, uiWindowName( window ) );
+	out += ",\"chain\":[";
+	for( GameWindow *at = window; at; at = at->winGetParent() )
+	{
+		if (at != window)
+			out += ',';
+		appendJsonString( out, uiWindowName( at ) );
+	}
+	out += "]}";
+}
+
+/** The window of that layout name (MainMenu.wnd:ButtonOnline) and its centre on screen, or an offset
+	from its top left corner when one is given. */
+static GameWindow *uiFindWindow( const char *name, Int *x, Int *y, Bool offset )
+{
+	GameWindow *window = TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( AsciiString( name ) ) );
+	if (window == NULL)
+		return NULL;
+	Int left = 0, top = 0, w = 0, h = 0;
+	window->winGetScreenPosition( &left, &top );
+	window->winGetSize( &w, &h );
+	if (offset)
+	{
+		*x += left;
+		*y += top;
+	}
+	else
+	{
+		*x = left + w / 2;
+		*y = top + h / 2;
+	}
+	return window;
+}
+
+/** A mouse message the way Mouse::createStreamMessages builds one: the pixel and the modifiers, and for a
+	button the time too (0, which every click-or-drag test reads as a quick click). */
+static void appendUiMouseButton( GameMessage::Type type, Int x, Int y, Bool button = TRUE )
+{
+	ICoord2D pixel;
+	pixel.x = x;
+	pixel.y = y;
+	GameMessage *msg = TheMessageStream->appendMessage( type );
+	msg->appendPixelArgument( pixel );
+	msg->appendIntegerArgument( KEY_STATE_NONE );
+	if (button)
+		msg->appendIntegerArgument( 0 );
+}
+
+/* uitree, uihit, uiclick, uiclickat, uidrag, uirclick, uihover, uiscroll, uirow and uitype: the shell's windows for a
+	 script that clicks every control and checks what happened (Tools/ui_walk.py).  The clicks, the wheel
+	 and the pointer go down the message stream the way Mouse.cpp sends a real one, so a modal box, a
+	 captured pointer or an open drop-down takes them exactly as it would take the player's; uihit asks
+	 where a click at a pixel would go without sending one.  Client side only: nothing here is a logic
+	 message. */
+static Bool handleUiCommand( const AsciiString &command )
+{
+	const char *line = command.str();
+	if (strncmp( line, "ui", 2 ) != 0 || TheWindowManager == NULL)
+		return FALSE;
+
+	// uitree [all]: all keeps the hidden windows too, marked "h", for a drawn screen that works its hidden boxes
+	if (command == "uitree" || command == "uitree all" || command == "uistate")
+	{
+		const Bool withHidden = command == "uitree all";
+		std::string out( "{\"ok\":true,\"cmd\":\"" );
+		out += command == "uistate" ? "uistate" : "uitree";
+		out += "\",";
+		appendUiState( out );
+		if (command != "uistate")
+		{
+			out += ",\"windows\":[";
+			Int count = 0;
+			for( GameWindow *window = TheWindowManager->winGetWindowList(); window; window = window->winGetNext() )
+				describeUiWindow( out, window, -1, 0, &count, withHidden );
+			out += "]";
+		}
+		out += "}";
+		sendFrame( WS_OPCODE_TEXT, out.c_str(), (Int)out.size() );
+		return TRUE;
+	}
+
+	// uihit <x> <y> [<x> <y> ...]: a grid in one round trip
+	if (strncmp( line, "uihit ", 6 ) == 0)
+	{
+		std::string out( "{\"ok\":true,\"cmd\":\"uihit\",\"hits\":[" );
+		const char *at = line + 6;
+		Int x = 0, y = 0, used = 0, hits = 0;
+		while (sscanf( at, "%d %d%n", &x, &y, &used ) == 2)
+		{
+			if (hits++ > 0)
+				out += ',';
+			appendUiHit( out, x, y );
+			at += used;
+		}
+		out += "]}";
+		if (hits == 0)
+			replyMembers( FALSE, "uihit", "\"error\":\"uihit <x> <y> [<x> <y> ...]\"" );
+		else
+			sendFrame( WS_OPCODE_TEXT, out.c_str(), (Int)out.size() );
+		return TRUE;
+	}
+
+	/* uidrag <name> <dx0> <dy0> <dx1> <dy1>: press at the first point from the window's top left, drag to the
+		 second in eight steps and let go there, as Mouse.cpp sends a held button moving (a fader, a slider's
+		 thumb, a scroll bar) */
+	if (strncmp( line, "uidrag ", 7 ) == 0)
+	{
+		char name[ 256 ] = "";
+		Int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+		if (sscanf( line + 7, "%255s %d %d %d %d", name, &x0, &y0, &x1, &y1 ) != 5)
+		{
+			replyMembers( FALSE, "uidrag", "\"error\":\"uidrag <name> <dx0> <dy0> <dx1> <dy1> from its top left\"" );
+			return TRUE;
+		}
+		Int left = 0, top = 0;
+		if (uiFindWindow( name, &left, &top, TRUE ) == NULL)
+		{
+			replyMembers( FALSE, "uidrag", "\"error\":\"no such window\"" );
+			return TRUE;
+		}
+		const Int startX = left + x0, startY = top + y0;
+		std::string members( "\"at\":" );
+		appendUiHit( members, startX, startY );
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_POSITION, startX, startY, FALSE );
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, startX, startY, TRUE );
+		const Int STEPS = 8;
+		ICoord2D was = { startX, startY };
+		for (Int step = 1; step <= STEPS; ++step)
+		{
+			ICoord2D now, delta;
+			now.x = left + x0 + (x1 - x0) * step / STEPS;
+			now.y = top + y0 + (y1 - y0) * step / STEPS;
+			delta.x = now.x - was.x;
+			delta.y = now.y - was.y;
+			GameMessage *drag = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_LEFT_DRAG );
+			drag->appendPixelArgument( now );
+			drag->appendPixelArgument( delta );
+			drag->appendIntegerArgument( KEY_STATE_NONE );
+			was = now;
+		}
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, was.x, was.y, TRUE );
+		if (TheMouse)
+			TheMouse->setPosition( was.x, was.y );
+		replyMembers( TRUE, "uidrag", members.c_str() );
+		return TRUE;
+	}
+
+	// uiclickat <x> <y>: uiclick at a screen pixel, for a list's row (uirow says where) or a drawn screen's part
+	if (strncmp( line, "uiclickat ", 10 ) == 0)
+	{
+		Int x = 0, y = 0;
+		if (sscanf( line + 10, "%d %d", &x, &y ) != 2)
+		{
+			replyMembers( FALSE, "uiclickat", "\"error\":\"uiclickat <x> <y>\"" );
+			return TRUE;
+		}
+		if (TheMouse)
+			TheMouse->setPosition( x, y );
+		std::string members( "\"at\":" );
+		appendUiHit( members, x, y );
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_POSITION, x, y, FALSE );
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, x, y, TRUE );
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, x, y, TRUE );
+		replyMembers( TRUE, "uiclickat", members.c_str() );
+		return TRUE;
+	}
+
+	// uiclick|uirclick|uihover|uiscroll <name> ...: the window's centre, or <dx> <dy> from its corner
+	const Bool isClick = strncmp( line, "uiclick ", 8 ) == 0;
+	const Bool isRightClick = strncmp( line, "uirclick ", 9 ) == 0;
+	const Bool isHover = strncmp( line, "uihover ", 8 ) == 0;
+	const Bool isScroll = strncmp( line, "uiscroll ", 9 ) == 0;
+	if (isClick || isRightClick || isHover || isScroll)
+	{
+		const char *verb = isClick ? "uiclick" : (isRightClick ? "uirclick" : (isHover ? "uihover" : "uiscroll"));
+		char name[ 256 ] = "";
+		Int a = 0, b = 0;
+		const Int read = sscanf( line + strlen( verb ) + 1, "%255s %d %d", name, &a, &b );
+		if (read < 1 || (isScroll && read < 2))
+		{
+			replyMembers( FALSE, verb, isScroll ? "\"error\":\"uiscroll <name> <notches, + up, - down>\""
+				: "\"error\":\"<verb> <name> [<dx> <dy> from its top left]\"" );
+			return TRUE;
+		}
+		Int x = isScroll ? 0 : a, y = isScroll ? 0 : b;
+		GameWindow *window = uiFindWindow( name, &x, &y, !isScroll && read == 3 );
+		if (window == NULL)
+		{
+			replyMembers( FALSE, verb, "\"error\":\"no such window\"" );
+			return TRUE;
+		}
+		// the game's own pointer only: the Windows one stays where the owner left it
+		if (TheMouse)
+			TheMouse->setPosition( x, y );
+		/* the pointer arrives first, as a hand's does: the move lights the gadget up (GWM_MOUSE_ENTERING),
+			 and a check box or a combo takes a release only while it is lit */
+		appendUiMouseButton( GameMessage::MSG_RAW_MOUSE_POSITION, x, y, FALSE );
+		if (isClick || isRightClick)
+		{
+			appendUiMouseButton( isClick ? GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN : GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN, x, y );
+			appendUiMouseButton( isClick ? GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP : GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, x, y );
+		}
+		else if (isScroll)
+		{
+			ICoord2D pixel;
+			pixel.x = x;
+			pixel.y = y;
+			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_WHEEL );
+			msg->appendPixelArgument( pixel );
+			msg->appendRealArgument( (Real)a );
+			msg->appendIntegerArgument( KEY_STATE_NONE );
+		}
+		// where it went, read before the press lands (the next pass takes it)
+		std::string members( "\"at\":" );
+		appendUiHit( members, x, y );
+		replyMembers( TRUE, verb, members.c_str() );
+		return TRUE;
+	}
+
+	// uirow <list or combo> <row>: the centre of that row's first column on screen, while it shows
+	if (strncmp( line, "uirow ", 6 ) == 0)
+	{
+		char name[ 256 ] = "";
+		Int row = 0;
+		if (sscanf( line + 6, "%255s %d", name, &row ) != 2)
+		{
+			replyMembers( FALSE, "uirow", "\"error\":\"uirow <list or combo> <row>\"" );
+			return TRUE;
+		}
+		Int x = 0, y = 0;
+		GameWindow *window = uiFindWindow( name, &x, &y, FALSE );
+		if (window && BitTest( window->winGetStyle(), GWS_COMBO_BOX ) && window->winGetUserData())
+			window = ((ComboBoxData *)window->winGetUserData())->listBox;
+		const ListboxData *list = window && BitTest( window->winGetStyle(), GWS_SCROLL_LISTBOX ) ? (const ListboxData *)window->winGetUserData() : NULL;
+		if (list == NULL || row < 0 || row >= list->endPos)
+		{
+			replyMembers( FALSE, "uirow", "\"error\":\"not a list or combo box, or no such row\"" );
+			return TRUE;
+		}
+		// getListboxEntryBasedOnCoord, the other way round
+		Int left = 0, top = 0, w = 0, h = 0;
+		window->winGetScreenPosition( &left, &top );
+		window->winGetSize( &w, &h );
+		if (window->winGetInstanceData()->getTextLength())
+			top += TheWindowManager->winFontHeight( window->winGetInstanceData()->getFont() ) + 1;
+		const Int rowTop = list->listData[ row ].listHeight - list->listData[ row ].height - list->displayPos;
+		const Int rowBottom = list->listData[ row ].listHeight - list->displayPos;
+		const Int firstColumn = list->columnWidth && list->columnWidth[ 0 ] > 0 ? list->columnWidth[ 0 ] : w;
+		char piece[ 128 ];
+		snprintf( piece, sizeof( piece ), "\"x\":%d,\"y\":%d,\"shown\":%s,\"tx\":", left + (firstColumn < w ? firstColumn : w) / 2, top + (rowTop + rowBottom) / 2,
+							rowTop >= 0 && rowBottom <= list->displayHeight ? "true" : "false" );
+		std::string members( piece );
+		appendJsonString( members, GadgetListBoxGetText( window, row, 0 ) );
+		replyMembers( TRUE, "uirow", members.c_str() );
+		return TRUE;
+	}
+
+	// uitype <text>: each character to the window holding the keyboard, as IMEManager hands it a WM_CHAR
+	if (strncmp( line, "uitype ", 7 ) == 0)
+	{
+		GameWindow *focus = TheWindowManager->winGetFocus();
+		if (focus == NULL)
+		{
+			replyMembers( FALSE, "uitype", "\"error\":\"no window has the keyboard; uiclick the entry first\"" );
+			return TRUE;
+		}
+		/* the socket's text is UTF-8: each sequence is one character, sent wide as WM_CHAR brings it, so a
+			 Turkish c-cedilla typed here reaches the box as one letter, the way the player's keyboard types it */
+		Int typed = 0;
+		for( const unsigned char *at = (const unsigned char *)line + 7; *at; ++typed )
+		{
+			UnsignedInt c = *at++;
+			Int more = c >= 0xF0 ? 3 : ( c >= 0xE0 ? 2 : ( c >= 0xC0 ? 1 : 0 ) );
+			if (more > 0)
+				c &= 0x3F >> more;
+			for( ; more > 0 && ( *at & 0xC0 ) == 0x80; --more )
+				c = ( c << 6 ) | ( *at++ & 0x3F );
+			TheWindowManager->winSendInputMsg( focus, GWM_IME_CHAR, (WindowMsgData)( c > 0xFFFF ? 0xFFFD : c ), 0 );
+		}
+		std::string members( "\"to\":" );
+		appendJsonString( members, uiWindowName( focus ) );
+		char piece[ 32 ];
+		snprintf( piece, sizeof( piece ), ",\"typed\":%d", typed );
+		members += piece;
+		replyMembers( TRUE, "uitype", members.c_str() );
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
 /** Everything that changes the world is queued; see the header for why. */
 static void handleCommand( const AsciiString &command )
 {
@@ -789,6 +1485,8 @@ static void handleCommand( const AsciiString &command )
 		// a driven run never reaches the unattended report: net_check reads the census from here
 		LogicThread::report();
 		theQuitRequested = TRUE;
+		// the quit is taken up in a logic frame (ControlServer_runCommands), which lockstep would never run
+		theLockstep = FALSE;
 		replyOk( "\"quitting\":true" );
 		return;
 	}
@@ -818,6 +1516,45 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
+	/* aim <CommandButton> [<Object>]: what pressing that button does, on the local player's first object
+		 that owns its power (or, for a button with none, such as Command_Guard, the first unit that can
+		 move), of that template when one is named, selected first.  The cursor is then up and follows the
+		 pointer, so hover draws the ground marker and click fires it.  Read the way airliftopen reads; for
+		 recording the aims' programs (Tools/record-dx11-shaders.ps1 has no way to aim a power). */
+	if (strncmp( command.str(), "aim ", 4 ) == 0)
+	{
+		char buttonName[ 128 ] = "", templateName[ 128 ] = "";
+		sscanf( command.str() + 4, "%127s %127s", buttonName, templateName );
+		const CommandButton *button = TheControlBar ? TheControlBar->findCommandButton( AsciiString( buttonName ) ) : NULL;
+		Player *player = ThePlayerList ? ThePlayerList->getLocalPlayer() : NULL;
+		if (button == NULL || player == NULL || TheGameLogic == NULL || TheInGameUI == NULL)
+		{
+			replyError( "aim <CommandButton>, in a match" );
+			return;
+		}
+		const SpecialPowerTemplate *power = button->getSpecialPowerTemplate();
+		Object *caster = NULL;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj && caster == NULL; obj = obj->getNextObject())
+		{
+			if (obj->getControllingPlayer() != player || obj->isEffectivelyDead() || obj->getDrawable() == NULL)
+				continue;
+			if (templateName[ 0 ] != 0 && obj->getTemplate()->getName().compareNoCase( templateName ) != 0)
+				continue;
+			if (power ? obj->getSpecialPowerModule( power ) != NULL : ( obj->getAI() != NULL && !obj->isKindOf( KINDOF_STRUCTURE ) ))
+				caster = obj;
+		}
+		if (caster == NULL)
+		{
+			replyError( "nothing of the local player's fires that button" );
+			return;
+		}
+		TheInGameUI->deselectAllDrawables();
+		TheInGameUI->selectDrawable( caster->getDrawable() );
+		TheInGameUI->setGUICommand( button );
+		replyOk( "\"aimed\":true" );
+		return;
+	}
+
 	if (command == "airliftpanel")
 	{
 		char members[ 3072 ];
@@ -828,8 +1565,8 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
-	/* lanehud <grid> <col> <row>: where the Lane War HUD has the local player's slot on screen and the
-		 chips it last raised over a plot unit, for a script that drags with the mouse (LaneHud_describe) */
+	/* lanehud <grid> <col> <row>: where the Direct Strike HUD has the local player's slot on screen and the
+		 chips it last raised over a plot unit, for a script that drags with the mouse (DirectStrikeHud_describe) */
 	if (strncmp( command.str(), "lanehud ", 8 ) == 0)
 	{
 		Int grid = 0, col = 0, row = 0;
@@ -839,12 +1576,75 @@ static void handleCommand( const AsciiString &command )
 			return;
 		}
 		char members[ 2048 ];
-		LaneHud_describe( grid, col, row, members, sizeof( members ) );
+		DirectStrikeHud_describe( grid, col, row, members, sizeof( members ) );
 		char reply[ 2100 ];
 		snprintf( reply, sizeof( reply ), "{\"ok\":true,%s}", members );
 		sendText( reply );
 		return;
 	}
+
+	/* pick <Template> [add]: selects every one of the local player's objects of that template, the way
+		 a double click selects a unit's kind but for buildings too; add keeps what is already selected.
+		 For a script that gives several buildings one rally point (an rclick on the ground then does). */
+	if (strncmp( command.str(), "pick ", 5 ) == 0)
+	{
+		char templateName[ 128 ] = "", add[ 8 ] = "";
+		sscanf( command.str() + 5, "%127s %7s", templateName, add );
+		Player *player = ThePlayerList ? ThePlayerList->getLocalPlayer() : NULL;
+		if (templateName[ 0 ] == 0 || player == NULL || TheGameLogic == NULL || TheInGameUI == NULL)
+		{
+			replyError( "pick <Template> [add], in a match" );
+			return;
+		}
+		if (strcmp( add, "add" ) != 0)
+			TheInGameUI->deselectAllDrawables();
+		Int picked = 0;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		{
+			if (obj->getControllingPlayer() != player || obj->isEffectivelyDead() || obj->getDrawable() == NULL
+					|| obj->getTemplate()->getName().compareNoCase( templateName ) != 0)
+				continue;
+			TheInGameUI->selectDrawable( obj->getDrawable() );
+			++picked;
+		}
+		AsciiString field;
+		field.format( "\"picked\":%d", picked );
+		replyOk( field.str() );
+		return;
+	}
+
+	/* rallyat <x> <y>: what a right click on that ground does with buildings selected, every selected
+		 object's MSG_SET_RALLY_POINT there (CommandXlat), so a script sets a rally point at a world point
+		 rather than at whatever the camera puts under a screen pixel. */
+	if (strncmp( command.str(), "rallyat ", 8 ) == 0)
+	{
+		Coord3D at;
+		at.zero();
+		if (sscanf( command.str() + 8, "%f %f", &at.x, &at.y ) != 2 || TheTerrainLogic == NULL || TheInGameUI == NULL)
+		{
+			replyError( "rallyat <x> <y>, in a match" );
+			return;
+		}
+		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		Int sent = 0;
+		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+		for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+		{
+			if ((*it)->getObject() == NULL)
+				continue;
+			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_SET_RALLY_POINT );
+			msg->appendObjectIDArgument( (*it)->getObject()->getID() );
+			msg->appendLocationArgument( at );
+			++sent;
+		}
+		AsciiString field;
+		field.format( "\"rallies\":%d", sent );
+		replyOk( field.str() );
+		return;
+	}
+
+	if (handleUiCommand( command ))
+		return;
 
 	if (command == "select all")
 	{
@@ -1022,6 +1822,8 @@ static void handleCommand( const AsciiString &command )
 			surrender->appendBooleanArgument( TRUE );
 		}
 		TheMessageStream->appendMessage( GameMessage::MSG_CLEAR_GAME_DATA );
+		// the message needs a logic frame to land, and lockstep would hold the match until the next step
+		theLockstep = FALSE;
 		replyOk( "\"leaving\":true" );
 		return;
 	}
@@ -1192,6 +1994,25 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
+	/* wheel <notches>
+		 The mouse wheel turned that many notches, up positive, as Mouse.cpp sends it: the zoom, the
+		 freecam's lens and a list box's scroll all read it.  Fractions are a touchpad's small turns. */
+	if (strncmp( command.str(), "wheel ", 6 ) == 0)
+	{
+		Real notches = 0.0f;
+		if (sscanf( command.str() + 6, "%f", &notches ) != 1 || TheMouse == NULL)
+		{
+			replyError( "wheel wants a number of notches, up positive" );
+			return;
+		}
+		GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_WHEEL );
+		msg->appendPixelArgument( TheMouse->getMouseStatus()->pos );
+		msg->appendRealArgument( notches );
+		msg->appendIntegerArgument( KEY_STATE_NONE );
+		replyOk( "\"wheeled\":true" );
+		return;
+	}
+
 	/* spectator <action>
 		 One of the spectator's actions by name: camera:director, follow:3, fog, flip:camera and the
 		 rest that InGameUI::runSpectatorAction knows. */
@@ -1205,6 +2026,117 @@ static void handleCommand( const AsciiString &command )
 		}
 		TheInGameUI->runSpectatorAction( command.str() + 10 );
 		replyOk( "\"done\":true" );
+		return;
+	}
+
+	/* step <frames> | step release
+		 Lockstep: from the first step the logic runs only the frames a step asks for, as fast as the
+		 machine goes, and the reply comes once they have run.  An offline skirmish only: a network game
+		 has its own clock, and a replay or a guarded match is not this machine's to hold. */
+	if (command == "step" || strncmp( command.str(), "step ", 5 ) == 0)
+	{
+		AsciiString arg( command.str() + 4 );
+		arg.trim();
+		if (arg == "release")
+		{
+			const Bool was = theLockstep;
+			theLockstep = FALSE;
+			if (theStepPending)
+				replyMembers( FALSE, "step", "\"error\":\"released before its frames ran\"" );
+			theStepPending = FALSE;
+			releaseHeldCommands();
+			char members[ 64 ];
+			sprintf( members, "\"released\":%s,\"frame\":%d", was ? "true" : "false", TheGameLogic ? (Int)TheGameLogic->getFrame() : 0 );
+			replyMembers( TRUE, "step", members );
+			return;
+		}
+		const Int frames = atoi( arg.str() );
+		if (arg.isEmpty() || strspn( arg.str(), "0123456789" ) != (size_t)arg.getLength() || frames < 1 || frames > STEP_MAX_FRAMES)
+		{
+			replyMembers( FALSE, "step", "\"error\":\"step wants a frame count from 1 to 300, or release\"" );
+			return;
+		}
+		if (!isMatchRunning())
+		{
+			replyMembers( FALSE, "step", "\"error\":\"no match is running\"" );
+			return;
+		}
+		if (TheNetwork != NULL || TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInReplayGame() || isGuardedMatch())
+		{
+			replyMembers( FALSE, "step", "\"error\":\"step only holds an offline skirmish: not a network match, a replay or a guarded match\"" );
+			return;
+		}
+		if (theStepPending)
+		{
+			replyMembers( FALSE, "step", "\"error\":\"a step is already running\"" );
+			return;
+		}
+		if (!theLockstep)
+			DEBUG_LOG(("CONTROL: lockstep from frame %u\n", TheGameLogic->getFrame()));
+		theLockstep = TRUE;
+		theStepPending = TRUE;
+		theStepTarget = TheGameLogic->getFrame() + (UnsignedInt)frames;
+		return;		// replied by updateLockstep once the frames have run
+	}
+
+	/* objects <slot>: what a seat owns, read now.  In a guarded match only the local player's seat,
+		 since the rest is behind the fog. */
+	if (strncmp( command.str(), "objects ", 8 ) == 0 || strncmp( command.str(), "buildspot ", 10 ) == 0)
+	{
+		const Bool isObjects = command.str()[ 0 ] == 'o';
+		const char *verb = isObjects ? "objects" : "buildspot";
+		Int slot = 0;
+		char templateName[ 256 ] = "";
+		Real x = 0.0f, y = 0.0f, radius = 0.0f;
+		const Bool parsed = isObjects ? sscanf( command.str() + 8, "%d", &slot ) == 1
+			: sscanf( command.str() + 10, "%d %255s %f %f %f", &slot, templateName, &x, &y, &radius ) == 5;
+		if (!parsed)
+		{
+			replyMembers( FALSE, verb, isObjects ? "\"error\":\"objects wants <slot>\"" : "\"error\":\"buildspot wants <slot> <template> <x> <y> <radius>\"" );
+			return;
+		}
+		if (!isMatchRunning())
+		{
+			replyMembers( FALSE, verb, "\"error\":\"no match is running\"" );
+			return;
+		}
+		const Player *local = ThePlayerList->getLocalPlayer();
+		if (isGuardedMatch() && (local == NULL || ThePlayerList->getSlotIndex( local->getPlayerIndex() ) != slot))
+		{
+			replyMembers( FALSE, verb, "\"error\":\"a guarded match shows only the local player's seat\"" );
+			return;
+		}
+
+		AsciiString members;
+		if (isObjects)
+		{
+			std::string list;
+			if (!ScenarioDrill_describeObjects( slot, OBJECTS_MAX, &list ))
+			{
+				replyMembers( FALSE, verb, "\"error\":\"nobody is sitting in that slot\"" );
+				return;
+			}
+			members.format( "\"frame\":%u,\"slot\":%d,", TheGameLogic->getFrame(), slot );
+			replyMembers( TRUE, verb, (members.str() + list).c_str() );
+			return;
+		}
+		if (radius < 0.0f || radius > 2000.0f)
+		{
+			replyMembers( FALSE, verb, "\"error\":\"radius runs from 0 to 2000\"" );
+			return;
+		}
+		Coord3D found;
+		AsciiString why;
+		if (!ScenarioDrill_findBuildSpot( slot, AsciiString( templateName ), x, y, radius, &found, &why ))
+		{
+			members.set( "\"error\":\"" );
+			members.concat( why );
+			members.concat( "\"" );
+			replyMembers( FALSE, verb, members.str() );
+			return;
+		}
+		members.format( "\"x\":%.1f,\"y\":%.1f", found.x, found.y );
+		replyMembers( TRUE, verb, members.str() );
 		return;
 	}
 
@@ -1245,6 +2177,40 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
+	/* netagain [<speed percent>] [map]: a -netgame copy plays a second match in the same process, on its
+		 slot list and seed, at that speed (or -gamespeed's, or retail's) on that map (or the last one).
+		 The match under way is cleared locally (no surrender, the room is meant to follow suit or be a
+		 fresh copy at the same address) and the next starts from ControlServer_poll once nothing is in
+		 game.  A test route for what one match leaves the next. */
+	if (command == "netagain" || strncmp( command.str(), "netagain ", 9 ) == 0)
+	{
+		if (TheGlobalData->m_netGameHosts.isEmpty())
+		{
+			replyError( "netagain needs a -netgame run" );
+			return;
+		}
+		const char *rest = command.getLength() > 9 ? command.str() + 9 : "";
+		Int speed = 0;
+		Int used = 0;
+		if (sscanf( rest, "%d%n", &speed, &used ) == 1)
+		{
+			rest += used;
+			while (*rest == ' ')
+				++rest;
+		}
+		else
+			speed = 0;
+		extern void LANAPI_setAutomatedGameSpeed( Int percent );
+		LANAPI_setAutomatedGameSpeed( speed );
+		if (*rest != 0)
+			TheWritableGlobalData->m_mapName.set( rest );
+		theNetAgainPending = TRUE;
+		theNetAgainCleared = FALSE;
+		theLockstep = FALSE;
+		replyOk( "\"starting\":true" );
+		return;
+	}
+
 	/* Anything else is a world command, and world commands are the scenario grammar with the frame
 		 number left off - so put one back on and hand it to the same parser the files go through. One
 		 grammar, two front ends, and a line that works in a file works down the socket. */
@@ -1277,14 +2243,33 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
-	if ((Int)thePendingCommands.size() >= CONTROL_MAX_COMMANDS_PER_FRAME)
+	/* The socket's produce, construct, sell and science act for any seat, outside the command stream, so in
+		 a -netgame match or on an online test server they would put this machine's game on its own.  spawn and
+		 the rest keep the terms above on purpose; these are an offline learner's. */
+	const char *orderVerb = replyWhenRunVerb( action.action );
+	const Bool replyWhenRun = orderVerb != NULL;
+	if (replyWhenRun && (TheGameLogic->isInMultiplayerGame() || TheNetwork != NULL))
+	{
+		replyMembers( FALSE, orderVerb,
+									"\"error\":\"produce, construct, sell and science run only in an offline skirmish: one machine's order would split a network match\"" );
+		return;
+	}
+
+	if ((Int)(thePendingCommands.size() + theHeldCommands.size()) >= CONTROL_MAX_COMMANDS_PER_FRAME)
 	{
 		replyError( "too many commands queued for one frame" );
 		return;
 	}
 
-	thePendingCommands.push_back( command );
-	replyOk( "\"queued\":true" );
+	/* produce, construct, sell and science answer with what happened, once the logic frame has run them
+		 (ScenarioDrill_controlOrder); in lockstep that is inside the next step, ahead of its own reply.
+		 Sent during a step, a command waits for that step's reply and runs on the next one's first frame. */
+	PendingCommand pending;
+	pending.line = command;
+	pending.replyWhenRun = replyWhenRun;
+	(theStepPending ? theHeldCommands : thePendingCommands).push_back( pending );
+	if (!pending.replyWhenRun)
+		replyOk( "\"queued\":true" );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1303,6 +2288,28 @@ void ControlServer_poll( void )
 		DEBUG_LOG(("CONTROL: saveat %s %s at frame %u\n", theSaveAtName.str(), saved ? "saved" : "FAILED", TheGameLogic->getFrame()));
 		theSaveAtFrame = 0;
 	}
+
+	if (theNetAgainPending && TheGameLogic != NULL)
+	{
+		if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+		{
+			if (!theNetAgainCleared)
+			{
+				TheMessageStream->appendMessage( GameMessage::MSG_CLEAR_GAME_DATA );
+				theNetAgainCleared = TRUE;
+				DEBUG_LOG(("CONTROL: netagain clears the match at frame %u\n", TheGameLogic->getFrame()));
+			}
+		}
+		else
+		{
+			theNetAgainPending = FALSE;
+			DEBUG_LOG(("CONTROL: netagain starts '%s'\n", TheGlobalData->m_mapName.str()));
+			extern void GameEngine_startNetGame( void );
+			GameEngine_startNetGame();
+		}
+	}
+
+	updateLockstep();
 
 	if (theListenSocket == INVALID_SOCKET)
 	{
@@ -1401,17 +2408,24 @@ void ControlServer_runCommands( void )
 	if (theQuitRequested && TheGameEngine)
 		TheGameEngine->setQuitting( TRUE );
 
-	for( std::vector<AsciiString>::iterator it = thePendingCommands.begin();
+	for( std::vector<PendingCommand>::iterator it = thePendingCommands.begin();
 			 it != thePendingCommands.end(); ++it )
 	{
 		AsciiString asScenarioLine;
 		asScenarioLine.set( "0 " );
-		asScenarioLine.concat( *it );
+		asScenarioLine.concat( it->line );
 
 		ScenarioAction action;
 		if (ScenarioDrill_parseLine( asScenarioLine.str(), &action ) != SCENARIO_PARSE_OK)
 			continue;
 
+		if (it->replyWhenRun)
+		{
+			AsciiString members;
+			const Bool took = ScenarioDrill_controlOrder( action, &members );
+			replyMembers( took, replyWhenRunVerb( action.action ), members.str() );
+			continue;
+		}
 		ScenarioDrill_execute( action );
 	}
 

@@ -208,7 +208,7 @@ namespace UIStyle
 	/// the tier a rating falls in: general from 30, colonel 25, major 20, captain 15, lieutenant 10,
 	/// sergeant 5, private under that; unranked under RANKED_GAMES games or with the count unknown
 	/// (-1).  A ladder rating goes through playerTier.  elo reads rating as the ladder's Elo, on the site's
-	/// TIERS: general from 1500, colonel 1350, major 1250, captain 1150, lieutenant 1075, sergeant 1000.
+	/// TIERS: general from 2000, colonel 1800, major 1600, captain 1400, lieutenant 1200, sergeant 1000.
 	RatingTier ratingTier( Real rating, Int games, Bool elo = FALSE );
 	/// the same tiers for an AI rating, which is an Elo and has no tier from the site: Easy's 800 is
 	/// private, Medium's 1300 captain, Hard's 1800 general, each step between at its share of the ladder's
@@ -262,18 +262,26 @@ namespace UIStyle
 	Color changeColor( Real change );
 
 	//-----------------------------------------------------------------------------------------------
-	// The online pages: the hub, Quick Match, Custom games, Ladder and Skins stand in one frame, the
-	// room's panel, header and button row, with five tabs on the score screen's tab row and the
-	// player's line at its right end.  Their masters (Tools/online_layout.py) are authored at
-	// 1920x1080 and fitted, so the header is drawn on the same fitted board (boardX, boardY, px).
+	// The online pages in the menu language (MENU-REDESIGN.md packages 9 to 11, the design in
+	// screens/online-entry/README-online-entry.md and header.py): the hub, Quick Match, Custom games,
+	// Ladder and Skins stand in frame A on the board with five tabs on its tab row; the login is a
+	// dialog with the same head.  Their masters (Tools/online_layout.py) are authored at 1920x1080 and
+	// fitted at one scale, centred, the board's own fit.
 	//-----------------------------------------------------------------------------------------------
-	const Real ROOM_INSET_RIGHT = 1796.0f;				///< ROOM_INSET mirrored: the content's right edge
-	const Real ONLINE_TABS_TOP = 158.0f;					///< the score screen's tab row
-	const Real ONLINE_TABS_BOTTOM = 190.0f;
-	const Real ONLINE_CONTENT_TOP = 206.0f;
-	const Real ONLINE_CONTENT_BOTTOM = 916.0f;
-	const Real ONLINE_SIDE_WIDTH = 540.0f;				///< the side column; the main column takes the rest
+	const Int ONLINE_LEFT = 60;										///< the content's edges, 28 in from the panel
+	const Int ONLINE_RIGHT = 1860;
+	const Real ONLINE_CONTENT_TOP = 182.0f;				///< MENU_CONTENT_TOP
+	const Real ONLINE_CONTENT_BOTTOM = 946.0f;		///< 16 over the foot rule
+	const Real ONLINE_SIDE_WIDTH = 600.0f;				///< the side column; the main column takes the rest
 	const Real ONLINE_COLUMN_GAP = 24.0f;
+	/// the login's dialog: the head keeps its offsets from the corner, content from 102 under its top
+	const Int ONLINE_LOGIN_LEFT = 340;
+	const Int ONLINE_LOGIN_TOP = 241;
+	const Int ONLINE_LOGIN_RIGHT = 1580;
+	const Int ONLINE_LOGIN_BOTTOM = 839;
+	const Real ROOM_INSET_RIGHT = 1796.0f;				///< TEMP package 9: goes once its callers convert
+	const Real ONLINE_TABS_TOP = 158.0f;
+	const Real ONLINE_TABS_BOTTOM = 190.0f;
 
 	/// a length that holds text on a code-drawn online page, by the height's scale.  px takes the
 	/// smaller axis, 0.75 at 1440x1080, while adjustFontSize keeps the type at 1080's size there, so
@@ -281,10 +289,21 @@ namespace UIStyle
 	/// main column narrows instead.  The same as px on any screen 16:9 or wider.
 	Int tallPx( Real at1080 );
 	/// the online pages' content band, ONLINE_CONTENT_TOP to ONLINE_CONTENT_BOTTOM on the board: a
-	/// side column ONLINE_SIDE_WIDTH wide (tallPx) ending at ROOM_INSET_RIGHT, and the main column
-	/// from ROOM_INSET to ONLINE_COLUMN_GAP before it.  1108 and 540 at 16:9; at 4:3 the side keeps
-	/// its width and the main column narrows.
+	/// side column ONLINE_SIDE_WIDTH wide (tallPx) ending at ONLINE_RIGHT, and the main column from
+	/// ONLINE_LEFT to ONLINE_COLUMN_GAP before it.  1176 and 600 at 16:9; at 4:3 the side keeps its
+	/// width and the main column narrows.
 	void onlineColumns( IRegion2D &main, IRegion2D &side );
+	/// the page's panel on the screen: frame A's, or the login's dialog on a page with no tabs
+	IRegion2D onlinePanel( void );
+	/// a box inside a page: black at 70 in a 1 px FRAME edge
+	void onlineBox( const IRegion2D &box );
+	/** A box's section head: words in 14 px bold capitals, ACTIVE, with their top at top, and a lit
+		* 1 px FRAME rule from left to right 24 under it.  Returns the y 26 under top, where the section's
+		* content starts.  This sets the words' font. */
+	Int onlineSection( DisplayString *words, Int left, Int right, Int top );
+	/// a chip: 14 px bold capitals in a 1 px box 22 high, centred on middle from x; lit is an EDGE
+	/// wash and edge with INK words (a win, Playing, the notice), else FRAME and MUTED.  Its width.
+	Int onlineChip( DisplayString *label, Int x, Int middle, Bool lit );
 	/// a ping light for a round trip in milliseconds, the lobby's rule (LobbyPingImage) on
 	/// TheGameSpyConfig's cut-offs: Ping03 good, Ping02 middling, Ping01 bad; NULL for an unknown (< 0)
 	const Image *pingImage( Int ms );
@@ -305,21 +324,31 @@ namespace UIStyle
 		ONLINE_TAB_COUNT
 	};
 	/** An online page's init: finds the tab buttons of layout ("WOLLadderScreen.wnd") under parent by
-		* name, gives them the score screen's tab art with open's label ACTIVE, puts their labels in
-		* capitals fitted to their boxes, and makes the header's words.  A page with no tabs (the login)
-		* passes ONLINE_TAB_NONE and gets the header without the player's line.  Pair it with
-		* onlinePageShutdown, from the page's shutdown. */
+		* name, puts their labels in capitals, sizes each to its words (16 px bold plus 28 a side) and
+		* stands them 8 apart from ONLINE_LEFT on the tab row, drawn as menuTab with open's tab open, and
+		* makes the header's words.  A page with no tabs (the login) passes ONLINE_TAB_NONE and gets the
+		* dialog's head with the wordmark.  Pair it with onlinePageShutdown, from the page's shutdown. */
 	void onlinePageInit( GameWindow *parent, const char *layout, OnlineTab open );
 	/// frees what onlinePageInit made, unless a later page's init (pushed in the same step) owns it now
 	void onlinePageShutdown( GameWindow *parent );
-	/** The header, from the page's draw callback: the wordmark at the right of the title line and the
-		* player's line at the right end of the tab row (nick, tier, ladder rating, AI rating, from what
-		* the server said about the local player); with a title, also the title in capitals from x 120
-		* in the Generals face and the two-pixel FRAME rule at 147.  An empty title is for a master that
-		* carries its own title and rule (StaticTextTitle).  The subtitle follows the title's text, ours
-		* or the master's, MUTED and cut with an ellipsis before the wordmark; an empty one is the
-		* server line, its ping light before the milliseconds as the mockups have it. */
+	/// an online page with this head is up: it carries the server's notice itself (InGameUI's plate stands down)
+	Bool onlinePageShowing( void );
+	/** The head, from the draw callback of the page's panel window (before its children draw): the glass
+		* and frame A round onlinePanel, the title in 40 px bold capitals at the content's left (title, or
+		* with none the words of the master's hidden StaticTextTitle), a MUTED subtitle after it, the lit
+		* header rule at 110.  Signed in, the title row's right end is the player's line, right to left:
+		* the Bot ELO and the ELO as a label and a figure, the tier, the nick in gold, the tier's rank
+		* portrait (a "?" well while unranked); the server's notice stands between it and the title as
+		* a chip and its words; the tab row's right end is the server, its ping light (pingImage) and
+		* round trip.  The friends package's FRIENDS key goes left of that server line, its invite toast
+		* under the head's right end.  Signed out (the login) the wordmark takes the player's line's place. */
 	void onlineHeader( const UnicodeString &title, const UnicodeString &subtitle = UnicodeString::TheEmptyString );
+	/// the friends package's FRIENDS key: onlineHeader keeps width1080 (and 24 of air) clear at the
+	/// left of the server's words on the tab row, the name cut shorter for it; 0 for no key
+	void onlineReserveFriendsKey( Int width1080 );
+	/// where the last onlineHeader stood that key, on the screen, 36 high on the tab row's middle;
+	/// empty (lo.x == hi.x) when the header drew none (signed out, nothing reserved, no page)
+	IRegion2D onlineFriendsKeyRect( void );
 	/// a page's way out to a tab: its Back with the tab as the argument (see onlineTabClicked)
 	typedef void (*OnlineLeave)( OnlineTab to );
 	/** For the page's GBM_SELECTED: TRUE when control is one of its tabs, and the page then returns
@@ -335,6 +364,202 @@ namespace UIStyle
 	/// the tab the last click went to, so WOLLadderScreen.wnd opens as Skins; read it before
 	/// onlinePageInit, which clears it
 	OnlineTab onlineTabAsked( void );
+
+	//===============================================================================================
+	// The menu language (docs/plans/MENU-REDESIGN.md, "The foundation in code"): thin lit lines over
+	// see-through dark, drawn by code and never from EA's art.  Everything is placed on the 1920x1080
+	// board, scaled by the smaller axis and centred, so 21:9 and 4:3 letterbox with the backdrop
+	// round it.  A converted screen uses these; the parts above stay for screens not yet converted.
+	// UI-STYLE.md in the wrapper's docs/reference is the guide, with a worked example.
+	//===============================================================================================
+
+	/// frame A's grid on the board, every number at 1080
+	const Int BOARD_WIDTH = 1920;
+	const Int BOARD_HEIGHT = 1080;
+	const Int MENU_PANEL_LEFT = 32;				///< the panel, 28 to 32 px off the screen's edges
+	const Int MENU_PANEL_TOP = 28;
+	const Int MENU_PANEL_RIGHT = 1888;
+	const Int MENU_PANEL_BOTTOM = 1052;
+	const Int MENU_INSET = 64;						///< content left; MENU_PANEL_RIGHT - 32 is its right
+	const Int MENU_TITLE_TOP = 46;				///< the title row
+	const Int MENU_TITLE_BOTTOM = 94;
+	const Int MENU_HEADER_RULE = 110;			///< the lit header rule
+	const Int MENU_TABS_TOP = 126;
+	const Int MENU_TABS_BOTTOM = 162;
+	const Int MENU_CONTENT_TOP = 182;
+	const Int MENU_FOOT_RULE = 962;				///< the faint rule over the key row
+	const Int MENU_KEYS_TOP = 976;
+	const Int MENU_KEYS_BOTTOM = 1028;
+	const Int MENU_KEY_WIDTH = 300;
+	const Int MENU_KEY_GAP = 16;
+
+	/// the board on a screen: scale is min( width / 1920, height / 1080 ), x and y its top left
+	struct BoardFit
+	{
+		Real scale;
+		Int x, y;
+	};
+	BoardFit boardFit( Int screenWidth, Int screenHeight );
+	/// a 1080 rectangle (left, top, right, bottom) on that screen's board; pure, for tests
+	IRegion2D boardRectOn( Int left, Int top, Int right, Int bottom, Int screenWidth, Int screenHeight );
+	/// the same on this display
+	IRegion2D boardRect( Int left, Int top, Int right, Int bottom );
+	/// a length at 1080 on that screen, rounded, never under 1 when the length is not 0
+	Int pxOn( Real at1080, Int screenWidth, Int screenHeight );
+
+	/// The five sizes at 1080 (hud-artist.md, "Menu HUD"): a screen's title, a team's key figure,
+	/// a row's key figure, body text and the 14 px capital labels.  The box family adds three of
+	/// its own: its title 26, a key's word 20 and the foot's hint 15.  No text is under 14 at 1080.
+	const Int MENU_TEXT_TITLE = 40;
+	const Int MENU_TEXT_TEAM_FIGURE = 40;
+	const Int MENU_TEXT_ROW_FIGURE = 24;
+	const Int MENU_TEXT_BODY = 18;
+	const Int MENU_TEXT_LABEL = 14;
+	const Int MENU_TEXT_BOX_TITLE = 26;
+	const Int MENU_TEXT_KEY = 20;
+	const Int MENU_TEXT_HINT = 15;
+	/// the smallest em menuFont draws, whatever the screen: 14 at 1080 is 9.3 at 720
+	const Int MENU_TEXT_FLOOR = 9;
+	/// the em in screen pixels a size at 1080 draws at on that screen, never under MENU_TEXT_FLOOR
+	Int menuTextPixels( Int px1080, Int screenWidth, Int screenHeight );
+	/// the point size whose em is that many pixels (the font library sets an em of points * 96 / 72)
+	Int menuFontPoints( Int emPixels );
+	/// Arial at a size given at 1080, its em scaled with the board: the one call for menu text
+	GameFont *menuFont( Int px1080, Bool bold = FALSE );
+
+	/// The backdrop.  Direct3D 11 blurs what is behind (radius 14) when a world is on the screen;
+	/// on Direct3D 9 and SDL3 the backdrop is the dim alone.  veil darkens the whole screen;
+	/// glass is a panel's see-through black over what is behind it (blurred when it can be).
+	void veil( Int alpha );
+	void glass( const IRegion2D &panel, Int alpha = 168 );
+	/// the world outside a panel dimmed, as frame A stands on a dark shell
+	void dimOutside( const IRegion2D &panel, Int alpha = 120 );
+	/// whether glass blurs on this display right now (Display::drawBackdropBlur)
+	Bool backdropBlurs( void );
+
+	/// A line with its soft light: two wider passes at low alpha, then the line.  Only for the lines
+	/// that matter: the panel edge, the header rule, a team's bar, the open tab, the primary key.
+	void litLine( Int x, Int y, Int width, Int height, Color color );
+	/// a 1 px rectangle's edge, its four sides each a litLine
+	void litEdge( const IRegion2D &box, Color color );
+
+	/// Frame A, the measured edge: the panel's 1 px lit EDGE line, ruler ticks standing out of it
+	/// (4 px every 8, 8 every 40, 14 every 200, counted from the top left corner), a bright return
+	/// 20 px off each corner, one cyan accent over the title.  panel is on the screen; the ticks are
+	/// placed by the board's scale.  It dims the world outside the panel itself (dimOutside 120).
+	void frameA( const IRegion2D &panel );
+	/// the length at 1080 of the tick index steps of 8 px from the corner: 14, 8 or 4
+	Int frameTickLength( Int index );
+	const Int FRAME_TICK_STEP = 8;
+	const Int FRAME_RETURN = 20;
+
+	/// The title row of a converted screen: the title in MENU_TEXT_TITLE bold capitals at
+	/// MENU_INSET, a MUTED subtitle after it, and the lit FRAME header rule at MENU_HEADER_RULE.
+	/// words are the caller's strings; this sets their fonts.
+	void menuHeader( DisplayString *title, DisplayString *subtitle );
+
+	/// A tab: a 1 px TAB_EDGE box over black; the open one green with a lit line under it, the
+	/// hovered one cyan.  The label (MENU_TEXT_LABEL + 2 bold) is centred; this sets its font.
+	void menuTab( const IRegion2D &box, DisplayString *label, Bool open, Bool hovered );
+
+	/// A key (a button): outline only.  Normal is a 1 px EDGE line; hover lifts it white with a
+	/// cyan edge; pressed washes it EDGE; disabled is a FRAME line and a MUTED word.  The primary,
+	/// lit key (exactly one on a screen: CONTINUE, START, the box key Enter presses) is the three
+	/// line edge, EDGE, EDGE_LIT, EDGE, in its soft light over an EDGE wash.  The word is
+	/// MENU_TEXT_KEY bold, centred; this sets its font.
+	enum KeyState { KEY_NORMAL, KEY_HOVER, KEY_PRESSED, KEY_DISABLED };
+	void menuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool primary );
+	/** A push button drawn as menuKey from its own state (hilite, selected, enabled) and text.
+		* primary puts the lit key on it.  A debug build asserts when two primaries under one top
+		* level window are drawn in one frame. */
+	void setMenuKey( GameWindow *button, Bool primary );
+
+	/// A check box gadget drawn in the language: a 1 px box (EDGE, cyan on hover), a lit ACTIVE tick
+	/// when checked, its label in body type at its right.
+	void setMenuCheckBox( GameWindow *checkBox );
+	/// A combo box gadget: its field a 1 px FRAME box over black (cyan on hover), its drop-down
+	/// button the caret block, an EDGE square with a down caret.  The list it opens keeps its draw.
+	void setMenuComboBox( GameWindow *comboBox );
+	/// the caret block alone, for a code-drawn control
+	void caretBlock( const IRegion2D &box, Bool hovered );
+
+	/// A row's state.  LOCAL is the local player's: a gold edge light and a gold wash fading right
+	/// (gold means him and nothing else).  HOVER is a white lift with a cyan edge light.  zebra lays
+	/// the faint wash of an odd row at dense sizes.  No hairlines between rows.
+	enum RowState { ROW_PLAIN, ROW_LOCAL, ROW_HOVER };
+	void menuRow( const IRegion2D &row, RowState state, Bool zebra = FALSE );
+	/// A column head in MENU_TEXT_LABEL bold capitals with its right edge at right; the sorted one
+	/// ACTIVE with a caret before it.  This sets its font.
+	void columnHead( DisplayString *words, Int right, Int middle, Bool sorted );
+
+	/// The box: the message box pattern at three widths.  Every number is at 1080.
+	enum BoxWidth { BOX_MENU = 560, BOX_QUESTION = 720, BOX_LIST = 1040 };
+	const Int BOX_PAD = 32;					///< the content's inset
+	const Int BOX_HEAD = 82;				///< the title band, down to the lit rule's foot
+	const Int BOX_FOOT = 84;				///< the key band under the faint rule
+	const Int BOX_LINE = 28;				///< a body line; the box grows a line at a time
+	const Int BOX_KEY_WIDTH = 170;	///< three keys fit a question box
+	const Int BOX_KEY_GAP = 16;			///< the 8 px grid, as MENU_KEY_GAP
+	const Int BOX_KEY_HEIGHT = 48;
+	const Int BOX_BAR_TOP = 832;		///< the command bar's highest plate: a box over a match ends 44 over it
+	const Int BOX_TOP_MIN = 56;
+	/// a question box holding lines of body: the head, a line of air, the lines, a line, the foot
+	Int questionBoxHeight( Int lines );
+	/// the most body lines a question box holds on the board
+	Int questionBoxMaxLines( void );
+	/// where a box of that size stands on the board: centred over a menu; over a match centred in
+	/// the world above the bar and never reaching it
+	IRegion2D boxRect1080( Int width, Int height, Bool overMatch );
+	/// a key's rectangle on the board: index 0 is the rightmost (Enter's), counting left
+	IRegion2D boxKeyRect1080( const IRegion2D &box, Int index );
+	/** Words broken into lines no wider than widest, on spaces and on '\n'; a word wider than the
+		* line stands alone on its own.  measure is the font's width on screen (or a test's rule). */
+	void wrapLines( const UnicodeString &text, Int widest, TextMeasure measure, void *context,
+		std::vector< UnicodeString > &lines );
+	/** The box's shell on the screen: over a menu the screen steps back (veil 150), then the
+		* glass (black 200), frame A, the title in MENU_TEXT_BOX_TITLE bold capitals from the top
+		* left and the lit FRAME rule under the title band.  title may be NULL (the Victory band).
+		* box is boardRect of boxRect1080.  This sets the title's font. */
+	void boxShell( const IRegion2D &box, DisplayString *title, Bool overMatch );
+	/// the faint rule over the box's foot
+	void boxFootRule( const IRegion2D &box );
+
+	//-----------------------------------------------------------------------------------------------
+	// Added for the rooms (package 3a found the gaps): tracked capitals, heads from a left edge, a
+	// tab's count, a pinned combo, a combo's text-only field and the open list.
+	//-----------------------------------------------------------------------------------------------
+
+	/** Words letter-spaced, as the designs set their capitals (14 px labels at 1.2, a box title at 12
+		* percent of its size).  DisplayString cannot do it: Render2DSentenceClass builds a whole string
+		* into one texture with its glyphs edge to edge, and spacing there would be a change to WW3D2 and
+		* to every getWidth.  So each letter is drawn from a cached string of its own (one per font and
+		* letter, kept for the run) at its advance plus the tracking.  tracking1080 is the space added
+		* after each letter at 1080, scaled with the board.  Returns the width drawn. */
+	Int drawTracked( const UnicodeString &text, GameFont *font, Int x, Int y, Color color, Real tracking1080 );
+	Int trackedWidth( const UnicodeString &text, GameFont *font, Real tracking1080 );
+	/// the pure part: the letters' advances summed, trackingPx between each two
+	Int trackedWidthOf( const UnicodeString &text, Int trackingPx, TextMeasure measure, void *context );
+	const Real MENU_LABEL_TRACKING = 1.2f;		///< the 14 px capitals' spacing at 1080
+
+	/// columnHead from its left edge, in color (MUTED, the design's heads), tracked; the sorted one
+	/// ACTIVE with its caret before it.  This sets the words' font.
+	void columnHeadAt( DisplayString *words, Int left, Int middle, Color color = MUTED, Bool sorted = FALSE,
+		Real tracking1080 = MENU_LABEL_TRACKING );
+
+	/// menuTab with a count after its label in the label's colour (a closed chat's unread lines), two
+	/// spaces after it; no count when count is 0 or less
+	void menuTab( const IRegion2D &box, DisplayString *label, Bool open, Bool hovered, Int count );
+
+	/// setMenuComboBox, pinned: while the combo is disabled (nobody here may change it) it draws as its
+	/// value's words alone, no box and no caret
+	void setMenuComboBoxPinned( GameWindow *comboBox );
+	/// a combo's field as its words alone, in the field's font (GadgetComboBoxSetFont sets the field's,
+	/// never the combo's own), INK, 10 px in, clipped to the field; setMenuComboBox leaves EA's draw
+	void setMenuComboField( GameWindow *comboBox );
+	/// a list box (a combo's open list: GadgetComboBoxGetListBox) on EA's colour draw in the language:
+	/// near opaque black, a 1 px EDGE edge (cyan while hovered), the picked row an EDGE wash edged cyan.
+	/// Its scroll bar keeps EA's art.
+	void setMenuListBox( GameWindow *listBox );
 }
 
 #endif // _UISTYLE_H_

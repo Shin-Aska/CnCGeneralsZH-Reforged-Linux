@@ -52,6 +52,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/ParticleClosedForm.h"
 #include "GameClient/Shadow.h"
 #include "GameClient/Snow.h"
 #include "Platform/FireSmokePolicy.h"
@@ -392,6 +393,7 @@ Particle::Particle( ParticleSystem *system, const ParticleInfo *info )
 
 	m_inSystemList = m_inOverallList = FALSE;
 	m_systemPrev = m_systemNext = m_overallPrev = m_overallNext = NULL;
+	m_gpuTwin = NULL;
 
 	// add this particle to the global list, retaining particle creation order
 	TheParticleSystemManager->addParticle(this, system->getPriority() );
@@ -420,6 +422,9 @@ Particle::~Particle()
 
 	// remove from the global list
 	TheParticleSystemManager->removeParticle(this);
+
+	delete m_gpuTwin;
+	m_gpuTwin = NULL;
 
 	//DEBUG_ASSERTLOG(!(totalParticleCount % 100 == 0), ( "TotalParticleCount = %d\n", m_totalParticleCount ));
 }
@@ -887,37 +892,17 @@ void Particle::doWindMotion( void )
 	Coord3D systemPos;
 	m_system->getPosition( &systemPos );
 
-	// when we're attached objects and drawables we offset by that position as well
-	if( ObjectID attachedObj = m_system->getAttachedObject() )
+	// when we're attached objects and drawables we offset by that position as well, as the sync point
+	// read it (ParticleSystem::takeAttachForUpdate): this runs on the job pool inside the overlap window
+	if( m_system->getAttachedObject() || m_system->getAttachedDrawable() )
 	{
-		Object *obj = TheGameLogic->findObjectByID( attachedObj );
-
-		if( obj )
+		if( const Coord3D *attachPos = m_system->getWindOriginOffset() )
 		{
-			const Coord3D *objPos = obj->getPosition();
-
-			systemPos.x += objPos->x;
-			systemPos.y += objPos->y;
-			systemPos.z += objPos->z;
-
-		}  // end if
-
-	}  // end if
-	else if( DrawableID attachedDraw = m_system->getAttachedDrawable() )
-	{
-		Drawable *draw = TheGameClient->findDrawableByID( attachedDraw );
-
-		if( draw )
-		{
-			const Coord3D *drawPos = draw->getPosition();
-
-			systemPos.x += drawPos->x;
-			systemPos.y += drawPos->y;
-			systemPos.z += drawPos->z;
-
-		}  // end if
-
-	}  // end else if
+			systemPos.x += attachPos->x;
+			systemPos.y += attachPos->y;
+			systemPos.z += attachPos->z;
+		}
+	}
 
 	//
 	// compute a vector from the system position in the world to the particle ... we will use
@@ -1514,6 +1499,14 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_attachedToObjectID = INVALID_ID;
 	m_rodeObject = FALSE;
 	m_attachedObjectDrawableForDraw = INVALID_DRAWABLE_ID;
+	m_attachTakenFrame = 0xFFFFFFFFu;
+	m_attachFound = FALSE;
+	m_attachShrouded = FALSE;
+	m_attachWindOffsetSet = FALSE;
+	m_attachTransform.Make_Identity();
+	m_attachPos.zero();
+	m_attachWindOffset.zero();
+	m_attachedDrawableObjectForDraw = INVALID_ID;
 
 	m_isLocalIdentity = true;
 	m_localTransform.Make_Identity();
@@ -1640,6 +1633,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_gpuEligible = TheParticleSystemManager->acceptsGpuParticles() && sysTemplate->isGpuEligible();
 	m_gpuSpawnTotal = 0;
 	m_gpuLastDeathFrame = 0;
+	memset( &m_gpuCheck, 0, sizeof( m_gpuCheck ) );
 
 	// A system logic makes inside a tick is built after it (LOGIC-THREAD.md M5).  The load path's
 	// systems have no id yet and are never made in a tick.
@@ -2283,7 +2277,11 @@ Particle *ParticleSystem::createParticle( const ParticleInfo *info,
 				// this NULL from a refusal by getGpuSpawnTotal.  A player who set no particles at all
 				// gets none there either.
 				if (m_gpuEligible && TheGlobalData->m_maxParticleCount != 0 && spawnOnGpu( info ))
+				{
+					if (TheGlobalData->m_gpuParticleCheck)
+						makeGpuTwin( info );
 					return NULL;
+				}
 
 				if( TheParticleSystemManager->removeOldestParticles((UnsignedInt) numInExcess, priority) != numInExcess )
 					return NULL;  // could not remove enough particles, don't create new stuff
@@ -2325,6 +2323,92 @@ Bool ParticleSystem::spawnOnGpu( const ParticleInfo *info )
 		m_gpuLastDeathFrame = death;
 	return TRUE;
 }
+
+// ------------------------------------------------------------------------------------------------
+/** -gpuparticlecheck's twin: a real Particle past the cap, drawn and counted like any other, with
+	* the spawn record the GPU was handed. */
+// ------------------------------------------------------------------------------------------------
+void ParticleSystem::makeGpuTwin( const ParticleInfo *info )
+{
+	Particle *p = newInstance(Particle)( this, info );
+	p->m_gpuTwin = new ParticleGpuSpawn;
+	particleGpuSpawnPack( *info, ParticleSystemManager::getParticleFrame(), 0, 0, p->m_gpuTwin );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** A twin after its update k, against the closed form at the same k as the device takes it.  The
+	* entry is the system's as the manager builds it for its slot, drift with the weather and all.
+	* A system with ground collision (its INI, or the ParticleBounce option on every template) bounces
+	* on the CPU where the device clamps, and the closed form models neither, so a twin's position
+	* leaves the comparison for good once it has touched the ground: the record's unused m_pad marks it. */
+// ------------------------------------------------------------------------------------------------
+void ParticleSystem::checkGpuTwin( Particle *p, Bool alive, ParticleGpuSystemEntry *entry, Bool *entryBuilt )
+{
+	if (!*entryBuilt)
+	{
+		particleGpuSystemEntryBuild( *this, entry );
+		const Coord3D drift = getDriftWithWeather();
+		entry->m_drift[ 0 ] = drift.x;
+		entry->m_drift[ 1 ] = drift.y;
+		*entryBuilt = TRUE;
+	}
+
+	ParticleGpuSpawn &spawn = *p->m_gpuTwin;
+	const Real k = (Real)( ParticleSystemManager::getParticleFrame() - spawn.m_birthFrame + 1 );
+	ParticleClosedFormState state;
+	particleClosedFormEvaluate( spawn, *entry, k, &state );
+
+	GpuCheckErrors &e = m_gpuCheck;
+	if (!alive)
+	{
+		if (!state.m_dead)
+			++e.cpuDiedFirst;
+		return;
+	}
+	++e.compared;
+	if (state.m_dead)
+		++e.closedDiedFirst;
+
+	const Coord3D *pos = p->getPosition();
+	if (spawn.m_pad == 0 && m_groundCollision && TheTerrainLogic != NULL
+			&& pos->z <= TheTerrainLogic->getGroundHeight( pos->x, pos->y ) + 0.01f)
+	{
+		spawn.m_pad = 1;
+		++e.grounded;
+	}
+	if (spawn.m_pad == 0)
+	{
+		const Real dx = pos->x - state.m_pos.x, dy = pos->y - state.m_pos.y, dz = pos->z - state.m_pos.z;
+		e.pos = max( e.pos, sqrtf( dx * dx + dy * dy + dz * dz ) );
+	}
+	e.size = max( e.size, fabsf( p->getSize() - state.m_size ) );
+	e.angle = max( e.angle, fabsf( p->getAngle() - state.m_angleZ ) );
+
+	const RGBColor *color = p->getColor();
+	const Real colorError = max( fabsf( color->red - state.m_color.red ),
+		max( fabsf( color->green - state.m_color.green ), fabsf( color->blue - state.m_color.blue ) ) );
+	const Real alphaError = fabsf( p->getAlpha() - state.m_alpha );
+
+	UnsignedInt fadeFrames = (UnsignedInt)spawn.m_lifetime / PARTICLE_CLOSED_FORM_FADE_LIFETIME_DIVISOR;
+	if (fadeFrames > PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES)
+		fadeFrames = PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES;
+	else if (fadeFrames == 0)
+		fadeFrames = 1;
+	if (p->getLifetimeLeft() <= fadeFrames)
+	{
+		e.fadeAlpha = max( e.fadeAlpha, alphaError );
+		e.fadeColor = max( e.fadeColor, colorError );
+	}
+	else
+	{
+		e.alpha = max( e.alpha, alphaError );
+		e.color = max( e.color, colorError );
+	}
+}
+
+/// every system's GpuCheckErrors since the last GPUPARTICLECHECK line, and the template of the worst position
+static ParticleSystem::GpuCheckErrors s_gpuCheckTotal;
+static const ParticleSystemTemplate *s_gpuCheckWorstPos = NULL;		///< templates live as long as the manager
 
 // ------------------------------------------------------------------------------------------------
 /** Generate a new, random set of ParticleInfo
@@ -2445,6 +2529,61 @@ const ParticleInfo *ParticleSystem::generateParticleInfo( Int particleNum, Int p
 // ------------------------------------------------------------------------------------------------
 /** Update this particle system, potentially generating new particles */
 // ------------------------------------------------------------------------------------------------
+void ParticleSystem::takeAttachForUpdate( Int localPlayerIndex )
+{
+	m_attachTakenFrame = TheGameLogic->getFrame();
+	m_attachFound = FALSE;
+	m_attachShrouded = FALSE;
+	m_attachWindOffsetSet = FALSE;
+
+	// Particle::doWindMotion's order: the object first, then the drawable
+	if (m_attachedToObjectID)
+	{
+		if (const Object *obj = TheGameLogic->findObjectByID( m_attachedToObjectID ))
+		{
+			m_attachWindOffset = *obj->getPosition();
+			m_attachWindOffsetSet = TRUE;
+		}
+	}
+	else if (m_attachedToDrawableID)
+	{
+		if (const Drawable *draw = TheGameClient->findDrawableByID( m_attachedToDrawableID ))
+		{
+			m_attachWindOffset = *draw->getPosition();
+			m_attachWindOffsetSet = TRUE;
+		}
+	}
+
+	// updateEmission's: the drawable first, then the object
+	if (m_attachedToDrawableID)
+	{
+		const Drawable *attachedTo = TheGameClient->findDrawableByID( m_attachedToDrawableID );
+		if (attachedTo)
+		{
+			m_attachFound = TRUE;
+			m_attachShrouded = attachedTo->getFullyObscuredByShroud();
+			m_attachTransform = *attachedTo->getTransformMatrix();
+			m_attachPos = *attachedTo->getPosition();
+			const Object *obj = attachedTo->getObject();
+			m_attachedDrawableObjectForDraw = obj ? obj->getID() : INVALID_ID;
+		}
+	}
+	else if (m_attachedToObjectID)
+	{
+		const Object *objectAttachedTo = TheGameLogic->findObjectByID( m_attachedToObjectID );
+		if (objectAttachedTo)
+		{
+			m_attachFound = TRUE;
+			m_attachShrouded = objectAttachedTo->getShroudedStatus(localPlayerIndex) >= OBJECTSHROUD_FOGGED;
+			const Drawable *draw = objectAttachedTo->getDrawable();
+			m_attachedObjectDrawableForDraw = draw ? draw->getID() : INVALID_DRAWABLE_ID;
+			m_attachTransform = draw ? *draw->getTransformMatrix() : *objectAttachedTo->getTransformMatrix();
+			m_attachPos = *objectAttachedTo->getPosition();
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 {
 	if (TheGlobalData->m_useFX == FALSE)
@@ -2478,55 +2617,28 @@ Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 	const Matrix3D *parentXfrm = NULL;
 	Bool isShrouded = false;
 
-	if (m_attachedToDrawableID)
+	// what the drawable or object read at the sync point (takeAttachForUpdate); outside the window a
+	// system that missed that walk reads it now.  Inside, one that missed it (made by this update) rides
+	// on nothing until the next.
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if ((m_attachedToDrawableID || m_attachedToObjectID) && m_attachTakenFrame != frame && !LogicThread::isInsideWindow())
+		takeAttachForUpdate( localPlayerIndex );
+	if ((m_attachedToDrawableID || m_attachedToObjectID) && m_attachTakenFrame == frame)
 	{
-		Drawable *attachedTo = TheGameClient->findDrawableByID( m_attachedToDrawableID );
-
-		if (attachedTo)
+		if (m_attachFound)
 		{
-			if (attachedTo->getFullyObscuredByShroud())
-				isShrouded = true;
-
-			parentXfrm = attachedTo->getTransformMatrix();
-
+			isShrouded = m_attachShrouded;
+			parentXfrm = &m_attachTransform;
 			m_lastPos = m_pos;
-			m_pos = *attachedTo->getPosition();
+			m_pos = m_attachPos;
 		}
 		else
-		{ 
-			// Drawable has been destroyed - lose our attachment to it
-			m_attachedToDrawableID = INVALID_DRAWABLE_ID;
-
-			// destroy ourselves
-			destroy();
-		}
-	}
-	else if (m_attachedToObjectID)
-	{
-		Object *objectAttachedTo = TheGameLogic->findObjectByID( m_attachedToObjectID );
-
-		if (objectAttachedTo)
 		{
-			if (!isShrouded)
-				isShrouded = (objectAttachedTo->getShroudedStatus(localPlayerIndex) >= OBJECTSHROUD_FOGGED);
- 
-      const Drawable * draw = objectAttachedTo->getDrawable();
-			m_attachedObjectDrawableForDraw = draw ? draw->getID() : INVALID_DRAWABLE_ID;
-      if ( draw )
-  			parentXfrm = draw->getTransformMatrix();
-      else
-  			parentXfrm = objectAttachedTo->getTransformMatrix();
-      
-
-
-
-			m_lastPos = m_pos;
-			m_pos = *objectAttachedTo->getPosition();
-		}
-		else
-		{ 
-			// Drawable has been destroyed - lose our attachment to it
-			m_attachedToObjectID = INVALID_ID;
+			// the drawable or object has been destroyed - lose our attachment to it
+			if (m_attachedToDrawableID)
+				m_attachedToDrawableID = INVALID_DRAWABLE_ID;
+			else
+				m_attachedToObjectID = INVALID_ID;
 
 			// destroy ourselves
 			destroy();
@@ -2740,11 +2852,16 @@ Bool ParticleSystem::update( Int localPlayerIndex )
 	ParticleUpdateContext context;
 	makeUpdateContext( &context );
 
+	ParticleGpuSystemEntry checkEntry;
+	Bool checkEntryBuilt = FALSE;
 	Particle *p = m_systemParticlesHead;
 	Particle *oldParticle;
 	while (p)
 	{
-		if (p->update( context ) == false)
+		const Bool alive = p->update( context );
+		if (p->m_gpuTwin)
+			checkGpuTwin( p, alive, &checkEntry, &checkEntryBuilt );
+		if (alive == false)
 		{
 			oldParticle = p;
 			p = p->m_systemNext;
@@ -2787,10 +2904,14 @@ void ParticleSystem::updateParticlesMark( void )
 	makeUpdateContext( &context );
 	particleShadowBlobReset( &m_pendingShadowBlob );
 	m_pendingDeaths = 0;
+	ParticleGpuSystemEntry checkEntry;
+	Bool checkEntryBuilt = FALSE;
 
 	for (Particle *p = m_systemParticlesHead; p; p = p->m_systemNext)
 	{
 		const Bool alive = p->update( context );
+		if (p->m_gpuTwin)
+			checkGpuTwin( p, alive, &checkEntry, &checkEntryBuilt );
 		p->setDiesThisUpdate( !alive );
 		if (!alive)
 			++m_pendingDeaths;
@@ -2833,6 +2954,25 @@ Bool ParticleSystem::reapAndFinishUpdate( void )
 // ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::finishUpdate( const ParticleShadowBlob *blob )
 {
+	if (m_gpuCheck.compared || m_gpuCheck.cpuDiedFirst)
+	{
+		GpuCheckErrors &t = s_gpuCheckTotal;
+		if (m_gpuCheck.pos > t.pos)
+			s_gpuCheckWorstPos = m_template;
+		t.pos = max( t.pos, m_gpuCheck.pos );
+		t.size = max( t.size, m_gpuCheck.size );
+		t.angle = max( t.angle, m_gpuCheck.angle );
+		t.alpha = max( t.alpha, m_gpuCheck.alpha );
+		t.color = max( t.color, m_gpuCheck.color );
+		t.fadeAlpha = max( t.fadeAlpha, m_gpuCheck.fadeAlpha );
+		t.fadeColor = max( t.fadeColor, m_gpuCheck.fadeColor );
+		t.compared += m_gpuCheck.compared;
+		t.cpuDiedFirst += m_gpuCheck.cpuDiedFirst;
+		t.closedDiedFirst += m_gpuCheck.closedDiedFirst;
+		t.grounded += m_gpuCheck.grounded;
+		memset( &m_gpuCheck, 0, sizeof( m_gpuCheck ) );
+	}
+
 	if (m_pendingCastsGroundShadow)
 	{
 		ParticleShadowBlob footprint = *blob;
@@ -3660,6 +3800,8 @@ const FieldParse ParticleSystemTemplate::m_fieldParseTable[] =
 	{ "PerParticleAttachedSystem",		INI::parseAsciiString,								NULL,		offsetof( ParticleSystemTemplate, m_attachedSystemName ) },
 	{ "ExplosionDebrisTrail",				INI::parseBool,												NULL,		offsetof( ParticleSystemTemplate, m_explosionDebrisTrail ) },
 	{ "FireLook",										INI::parseBool,												NULL,		offsetof( ParticleSystemTemplate, m_fireLook ) },
+	{ "HeatHaze",										INI::parseBool,												NULL,		offsetof( ParticleSystemTemplate, m_heatHaze ) },
+	{ "ClassicLook",								INI::parseAsciiString,								NULL,		offsetof( ParticleSystemTemplate, m_classicLookName ) },
 	{ "Emissive",										INI::parseBool,												NULL,		offsetof( ParticleSystemTemplate, m_emissive ) },
 	{ "FlipbookGrid",								parseFlipbookGrid,										NULL,		offsetof( ParticleSystemTemplate, m_flipbookGridLog2 ) },
 	{ "FlipbookRate",								INI::parseReal,												NULL,		offsetof( ParticleSystemTemplate, m_flipbookRate ) },
@@ -3840,6 +3982,7 @@ ParticleSystemTemplate::ParticleSystemTemplate( const AsciiString &name ) :
 	//
 	m_explosionDebrisTrail = FALSE;
 	m_fireLook = FALSE;
+	m_heatHaze = FALSE;
 	m_emissive = FALSE;
 	m_flipbookGridLog2 = 0;
 	m_flipbookRate = 0.0f;
@@ -4137,12 +4280,48 @@ static void markSystemParticles( Int index, void *context )
 	systems[ index ]->updateParticlesMark();
 }
 
+/* LOGIC-THREAD.md 7.4: held by an update inside the overlap window, which deletes systems beside the
+	 tick.  A tick that looks up a filed system (LaserUpdate, the uplink cannon) waits it out, and the
+	 system it gets then lives until the window closes.  The device takes it before the window opens
+	 (holdForWindowUpdate), so a tick woken by the opening cannot find a system before the update runs.
+	 Recursive, because the update takes it again under the device's hold.
+	 ponytail: one lock for the whole update; per-system handles if the tick ever looks systems up often */
+static std::recursive_mutex s_windowUpdateLock;
+/* Set by the update inside the window, on the main thread.  The lock shuts the tick out of the list
+	 and the lookup then, so a system the update makes (a particle's attached system) is filed at once and
+	 updates in this pass, as it did before the update moved into the window. */
+static Bool s_updateFilesDirectly = FALSE;
+
+std::unique_lock<std::recursive_mutex> ParticleSystemManager::holdForWindowUpdate( void )
+{
+	return std::unique_lock<std::recursive_mutex>( s_windowUpdateLock );
+}
+
+void ParticleSystemManager::takeReadsForUpdate( void )
+{
+	if (m_lastLogicFrameUpdate == TheGameLogic->getFrame())
+		return;
+	for (ParticleSystemListIt it = m_allParticleSystemList.begin(); it != m_allParticleSystemList.end(); ++it)
+	{
+		ParticleSystem *sys = *it;
+		if (sys && (sys->m_attachedToDrawableID || sys->m_attachedToObjectID))
+			sys->takeAttachForUpdate( m_localPlayerIndex );
+	}
+}
+
 DECLARE_PERF_TIMER(ParticleSystemManager)
 void ParticleSystemManager::update( void )
 {
 	if (m_lastLogicFrameUpdate == TheGameLogic->getFrame()) {
 		return;
 	}
+	std::unique_lock<std::recursive_mutex> windowLock( s_windowUpdateLock, std::defer_lock );
+	const Bool inWindow = LogicThread::isInsideWindow();
+	if (inWindow)
+		windowLock.lock();
+	else
+		takeReadsForUpdate();
+	s_updateFilesDirectly = inWindow;
 
 	// update the last logic frame.
 	m_lastLogicFrameUpdate = TheGameLogic->getFrame();
@@ -4205,6 +4384,7 @@ void ParticleSystemManager::update( void )
 			++m_groundShadowCount;
 	}
 	m_independentUpdates.clear();
+	s_updateFilesDirectly = FALSE;
 
 	// The one number that says what a particle switch actually did, and the only way to compare two
 	// runs at all: two launches of the same seed and the same scenario do not produce the same
@@ -4216,6 +4396,20 @@ void ParticleSystemManager::update( void )
 		DEBUG_LOG(("PARTICLES frame %d: %d particles in %d systems, %d ground shadows\n",
 							 m_lastLogicFrameUpdate, m_particleCount, m_particleSystemCount,
 							 m_groundShadowCount));
+
+		// -gpuparticlecheck: the closed form the GPU ages its ring with, against the CPU twins over the
+		// last REPORT_INTERVAL frames.  "fade" is the last quarter of a life, where the closed form only
+		// caps; "died first" counts updates on which the two disagree about whether the particle lives.
+		if (TheGlobalData->m_gpuParticleCheck)
+		{
+			const ParticleSystem::GpuCheckErrors &t = s_gpuCheckTotal;
+			DEBUG_LOG(("GPUPARTICLECHECK frame %d: %u twin updates, largest error pos %.5f size %.5f angle %.5f alpha %.5f colour %.5f;"
+								 " in the fade alpha %.5f colour %.5f; died first: twin %u, closed form %u; %u grounded; worst pos in %s\n",
+								 m_lastLogicFrameUpdate, t.compared, t.pos, t.size, t.angle, t.alpha, t.color, t.fadeAlpha, t.fadeColor,
+								 t.cpuDiedFirst, t.closedDiedFirst, t.grounded, s_gpuCheckWorstPos ? s_gpuCheckWorstPos->getName().str() : "none"));
+			memset( &s_gpuCheckTotal, 0, sizeof( s_gpuCheckTotal ) );
+			s_gpuCheckWorstPos = NULL;
+		}
 	}
 }
 
@@ -4289,6 +4483,9 @@ ParticleSystem *ParticleSystemManager::findParticleSystem( ParticleSystemID id )
 	}
 
 	LOGIC_CENSUS( CENSUS_PARTICLES );
+	std::unique_lock<std::recursive_mutex> windowLock( s_windowUpdateLock, std::defer_lock );
+	if (LogicThread::t_isLogicThread)
+		windowLock.lock();
 	ParticleSystemIDMap::const_iterator it = m_allParticleSystemMap.find( id );
 	return (it != m_allParticleSystemMap.end()) ? it->second : NULL;
 
@@ -4490,7 +4687,7 @@ void ParticleSystemManager::removeParticle( Particle *particleToRemove)
 void ParticleSystemManager::friend_addParticleSystem( ParticleSystem *particleSystemToAdd )
 {
 	// the tick beside the render reads the list and the lookup; filed once the window closes
-	if (LogicThread::isInsideWindow())
+	if (LogicThread::isInsideWindow() && !s_updateFilesDirectly)
 	{
 		m_windowSystems.push_back(particleSystemToAdd);
 		return;

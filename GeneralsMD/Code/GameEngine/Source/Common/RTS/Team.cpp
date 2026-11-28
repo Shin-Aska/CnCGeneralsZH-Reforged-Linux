@@ -32,6 +32,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include "zhio.h"
+#include <atomic>
 #include "Common/GameState.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -98,6 +99,8 @@ void TeamRelationMap::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void TeamRelationMap::xfer( Xfer *xfer )
 {
+
+	Team::noteRelationsChanged();
 
 	// version
 	XferVersion currentVersion = 1;
@@ -451,6 +454,10 @@ void TeamFactory::xfer( Xfer *xfer )
 	// unique team ID counter
 	xfer->xferUser( &m_uniqueTeamID, sizeof( TeamID ) );
 
+	// the prototypes below remake their teams through createTeamOnPrototype, which counts the counter up
+	// once a team; the saved count is put back after them
+	const TeamID savedUniqueTeamID = m_uniqueTeamID;
+
 	// how many team prototypes of data do we have to write
 	UnsignedShort prototypeCount = m_prototypes.size();
 	xfer->xferUnsignedShort( &prototypeCount );
@@ -520,6 +527,8 @@ void TeamFactory::xfer( Xfer *xfer )
 
 		}  // end for, i
 
+		m_uniqueTeamID = savedUniqueTeamID;
+
 	}  // end else, loading
 
 /*
@@ -564,9 +573,13 @@ fclose( fp );
 void TeamFactory::loadPostProcess( void )
 {
 
-	// set the next unique team and prototype ID to just over the highest one in use
-	m_uniqueTeamID = 0;
-	m_uniqueTeamPrototypeID = 0;
+	//
+	// Both counters are pre-incremented when an ID is handed out, so each holds the last ID given, not
+	// the next.  Setting them to one past the highest in use gave every team made after a load an ID
+	// one higher than the game that was saved gave it.  The team counter is the save's (TeamFactory::xfer)
+	// and the prototype counter the map load's; either only rises here, for a save that holds an ID
+	// past its own counter.
+	//
 	TeamPrototypeMap::iterator prototypeIt;
 	TeamPrototype *prototype;
 	Team *team;
@@ -577,16 +590,16 @@ void TeamFactory::loadPostProcess( void )
 		prototype = prototypeIt->second;
 
 		// do protype ID check
-		if( prototype->getID() >= m_uniqueTeamPrototypeID )
-			m_uniqueTeamPrototypeID = prototype->getID() + 1;
+		if( prototype->getID() > m_uniqueTeamPrototypeID )
+			m_uniqueTeamPrototypeID = prototype->getID();
 
 		// iterate team instances on each prototype and do the team ID check
 		for( DLINK_ITERATOR<Team> iter = prototype->iterate_TeamInstanceList(); !iter.done(); iter.advance() ) 
 		{
 
 			team = iter.cur();
-			if( team->getID() >= m_uniqueTeamID )
-				m_uniqueTeamID = team->getID() + 1;
+			if( team->getID() > m_uniqueTeamID )
+				m_uniqueTeamID = team->getID();
 
 		}  // end for
 
@@ -906,6 +919,7 @@ void TeamPrototype::setControllingPlayer(Player *newController)
 		m_owningPlayer->removeTeamFromList(this);
 
 	m_owningPlayer = newController;
+	Team::noteRelationsChanged();
 
 	// impossible to get here with a NULL pointer.
 	m_owningPlayer->addTeamToList(this);
@@ -1221,13 +1235,18 @@ void TeamPrototype::crc( Xfer *xfer )
 // ------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: m_attackPriorityName
+	* 3: the prototype's own copies of its production condition and generic scripts (fork).  EA's
+	*    save dropped them, so a load duplicated them afresh from the map on first use: the AI
+	*    evaluated the production condition at once instead of waiting out its delay, and every copy
+	*    lost its cached condition answers and a power-ready condition's next look (Script::xfer). */
 // ------------------------------------------------------------------------
 void TeamPrototype::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1237,6 +1256,7 @@ void TeamPrototype::xfer( Xfer *xfer )
 		owningPlayerIndex = m_owningPlayer->getPlayerIndex();
 	xfer->xferInt( &owningPlayerIndex );
 	m_owningPlayer = ThePlayerList->getNthPlayer( owningPlayerIndex );
+	Team::noteRelationsChanged();
 
 	if (version>=2) {
 		xfer->xferAsciiString(&m_attackPriorityName);
@@ -1247,6 +1267,50 @@ void TeamPrototype::xfer( Xfer *xfer )
 
 	// team template information
 	xfer->xferSnapshot( &m_teamTemplate );
+
+	// the script copies; a load makes them again from the map, as the first use did, and reads the
+	// saved state into them.  An older save leaves them to be made on first use.
+	if( version >= 3 )
+	{
+		Bool hasProductionScript = m_productionConditionScript != NULL;
+		xfer->xferBool( &hasProductionScript );
+		if( hasProductionScript )
+		{
+			if( xfer->getXferMode() == XFER_LOAD && m_productionConditionScript == NULL )
+			{
+				const Script *script = TheScriptEngine->findScriptByName( m_teamTemplate.m_productionCondition );
+				if( script == NULL )
+				{
+					DEBUG_CRASH(( "TeamPrototype::xfer - production condition '%s' not found\n",
+												m_teamTemplate.m_productionCondition.str() ));
+					throw SC_INVALID_DATA;
+				}
+				m_productionConditionScript = script->duplicate();
+			}
+			xfer->xferSnapshot( m_productionConditionScript );
+		}
+
+		Bool retrievedGenericScripts = m_retrievedGenericScripts;
+		xfer->xferBool( &retrievedGenericScripts );
+		if( retrievedGenericScripts )
+		{
+			if( xfer->getXferMode() == XFER_LOAD )
+				getGenericScript( 0 );	// duplicates every slot at once
+			for( Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i )
+			{
+				Bool hasGenericScript = m_genericScriptsToRun[ i ] != NULL;
+				xfer->xferBool( &hasGenericScript );
+				if( !hasGenericScript )
+					continue;
+				if( m_genericScriptsToRun[ i ] == NULL )
+				{
+					DEBUG_CRASH(( "TeamPrototype::xfer - generic script %d of '%s' not found\n", i, m_name.str() ));
+					throw SC_INVALID_DATA;
+				}
+				xfer->xferSnapshot( m_genericScriptsToRun[ i ] );
+			}
+		}
+	}
 
 	// xfer team instance count
 	UnsignedShort teamInstanceCount = 0;
@@ -1286,6 +1350,7 @@ void TeamPrototype::xfer( Xfer *xfer )
 		//
 
 		// read each block
+		std::vector< Team * > loadedTeams;
 		for( UnsignedShort i = 0; i < teamInstanceCount; ++i )
 		{
 
@@ -1312,8 +1377,21 @@ void TeamPrototype::xfer( Xfer *xfer )
 
 			// xfer team data
 			xfer->xferSnapshot( teamInstance );
+			loadedTeams.push_back( teamInstance );
 
 		}  // end for, i
+
+		//
+		// A team made here goes in front of the list, so the loaded list ran the other way round from
+		// the saved one, and every frame's team scripts ran in that order: two one-man teams starting
+		// their sequential scripts on the same frame took each other's group numbers.  Laid out again
+		// in the saved order, back to front, each to the front.
+		//
+		for( size_t i = loadedTeams.size(); i > 0; --i )
+		{
+			removeFrom_TeamInstanceList( loadedTeams[ i - 1 ] );
+			prependTo_TeamInstanceList( loadedTeams[ i - 1 ] );
+		}
 
 	}  // end else, load
 	
@@ -1360,6 +1438,8 @@ Team::Team(TeamPrototype *proto, TeamID id ) :
 	// allocate new relation map pools
 	m_playerRelations = newInstance(PlayerRelationMap);
 	m_teamRelations = newInstance(TeamRelationMap);
+	// a team may take the address of one deleted before it
+	noteRelationsChanged();
 
 	if (proto)
 	{
@@ -1414,6 +1494,7 @@ Team::~Team()
 	// delete the relation maps (the destructor clears the actual map if any data is present)
 	m_teamRelations->deleteInstance();
 	m_playerRelations->deleteInstance();
+	noteRelationsChanged();
 
 	// make sure the xfer list is clear
 	m_xferMemberIDList.clear();
@@ -1491,34 +1572,76 @@ Int Team::getTargetableCount() const
 }
 
 // ------------------------------------------------------------------------
+/* Every "is that my enemy" of a fight lands here, and the answer is a pure function of the two teams'
+	 relation maps and controllers, so the last answers for a pair are kept per thread, a mood search's
+	 job included. An answer stamped with an older generation is never used: noteRelationsChanged bumps
+	 it on every write those maps and controllers see, and GameLogic::update on every frame, so a write
+	 that bypassed it could cost at most the rest of that frame. The slot is picked by the two
+	 addresses, which decides only what is asked again, never an answer. */
+namespace
+{
+	struct RelationMemo
+	{
+		const Team		*mine;
+		const Team		*theirs;
+		UnsignedInt		generation;
+		Relationship	answer;
+	};
+
+	enum { RELATION_MEMO_SLOTS = 256 };		///< a power of two: the pairs a big match asks for, with room
+
+	std::atomic<UnsignedInt> theRelationsGeneration( 1 );		///< 0 is never current, so an empty slot never answers
+	thread_local RelationMemo theRelationMemo[ RELATION_MEMO_SLOTS ];
+}
+
+void Team::noteRelationsChanged()
+{
+	theRelationsGeneration.fetch_add( 1, std::memory_order_relaxed );
+}
+
 Relationship Team::getRelationship(const Team *that) const
 {
-	// do we have an override for that particular team? if so, return it.
-	if (!m_teamRelations->m_map.empty() && that != NULL)
-	{
-		TeamRelationMapType::const_iterator it = m_teamRelations->m_map.find(that->getID());
-		if (it != m_teamRelations->m_map.end())
-		{
-			return (*it).second;
-		}
-	}
+	const UnsignedInt generation = theRelationsGeneration.load( std::memory_order_relaxed );
+	const uintptr_t pairKey = ( (uintptr_t)this >> 4 ) * 31u ^ ( (uintptr_t)that >> 4 );
+	RelationMemo &memo = theRelationMemo[ pairKey & ( RELATION_MEMO_SLOTS - 1 ) ];
+	if (memo.generation == generation && memo.mine == this && memo.theirs == that)
+		return memo.answer;
 
-	// hummm... well, do we have an override for that team's player?
-	if (!m_playerRelations->m_map.empty() && that != NULL)
+	const Relationship answer = [this, that]() -> Relationship
 	{
-		Player* thatPlayer = that->getControllingPlayer();
-		if (thatPlayer != NULL)
+		// do we have an override for that particular team? if so, return it.
+		if (!m_teamRelations->m_map.empty() && that != NULL)
 		{
-			Relationship r;
-			if (m_playerRelations->lookup(thatPlayer->getPlayerIndex(), &r))
+			TeamRelationMapType::const_iterator it = m_teamRelations->m_map.find(that->getID());
+			if (it != m_teamRelations->m_map.end())
 			{
-				return r;
+				return (*it).second;
 			}
 		}
-	}
 
-	// nope -- go with our Player's view on the matter.
-	return getControllingPlayer()->getRelationship(that);
+		// hummm... well, do we have an override for that team's player?
+		if (!m_playerRelations->m_map.empty() && that != NULL)
+		{
+			Player* thatPlayer = that->getControllingPlayer();
+			if (thatPlayer != NULL)
+			{
+				Relationship r;
+				if (m_playerRelations->lookup(thatPlayer->getPlayerIndex(), &r))
+				{
+					return r;
+				}
+			}
+		}
+
+		// nope -- go with our Player's view on the matter.
+		return getControllingPlayer()->getRelationship(that);
+	}();
+
+	memo.mine = this;
+	memo.theirs = that;
+	memo.generation = generation;
+	memo.answer = answer;
+	return answer;
 }
 
 // ------------------------------------------------------------------------
@@ -1606,6 +1729,7 @@ Object *Team::getTeamTargetObject(void)
 // ------------------------------------------------------------------------
  void Team::setOverrideTeamRelationship( TeamID teamID, Relationship r)
 {
+	noteRelationsChanged();
 	if (teamID != TEAM_ID_INVALID )
 	{
 		// note that this creates the entry if it doesn't exist.
@@ -1616,6 +1740,7 @@ Object *Team::getTeamTargetObject(void)
 // ------------------------------------------------------------------------
 Bool Team::removeOverrideTeamRelationship( TeamID teamID )
 {
+	noteRelationsChanged();
 	if (!m_teamRelations->m_map.empty())
 	{
 		if (teamID == TEAM_ID_INVALID)
@@ -2870,6 +2995,19 @@ void Team::loadPostProcess( void )
 
 	// since we prepended the object member pointers, reverse that list so it's just like before
 //	reverse_TeamMemberList();
+	//
+	// The objects put themselves on the team in the order they loaded, each one in front, and that
+	// is not the order the saved game had: a script's "team stop" groups the members in list order
+	// (AIGroup::addTeam), so the loaded game made a group whose members ran the other way round and
+	// moved them differently from the next frame on.  Laid out again in the saved order, back to
+	// front, each to the front.
+	//
+	for( std::list< ObjectID >::const_reverse_iterator rit = m_xferMemberIDList.rbegin(); rit != m_xferMemberIDList.rend(); ++rit )
+	{
+		obj = TheGameLogic->findObjectByID( *rit );
+		removeFrom_TeamMemberList( obj );
+		prependTo_TeamMemberList( obj );
+	}
 
 	// we're done with the xfer list now
 	m_xferMemberIDList.clear();

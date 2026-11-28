@@ -73,6 +73,9 @@ void Direct3D11_Set_Terrain_Relight(bool) {}
 void Direct3D11_Set_Terrain_Light(const float *) {}
 bool Direct3D11_Set_Terrain_Heights(const unsigned char *, unsigned, unsigned) { return false; }
 bool Direct3D11_Holds_Terrain_Heights() { return false; }
+void Direct3D11_Set_Terrain_Relief(bool) {}
+bool Direct3D11_Set_Terrain_Relief_Map(const unsigned char *, unsigned, unsigned) { return false; }
+bool Direct3D11_Holds_Terrain_Relief() { return false; }
 void Direct3D11_Set_Soft_Particles(bool) {}
 void Direct3D11_Take_Scene_Depth() {}
 void Direct3D11_Allow_Soft_Particles(bool) {}
@@ -138,8 +141,11 @@ void Direct3D11_Set_VSync(bool) {}
 // understand it for, so every chain is refused.
 bool Direct3D11_Post_Chain(const char *) { return false; }
 const char * Direct3D11_Post_Diagnostic() { return "post-process off"; }
-void Direct3D11_Finish_Scene() {}
+void Direct3D11_Finish_Scene(bool) {}
 void Direct3D11_Finish_Frame() {}
+// The menu backdrop stays the plain dim here.
+bool Direct3D11_Draw_Backdrop(int, int, int, int, float) { return false; }
+void Direct3D11_Stale_Backdrop() {}
 
 unsigned char * Direct3D11_Capture_Back_Buffer(unsigned & width, unsigned & height, unsigned & pitch)
 {

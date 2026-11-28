@@ -31,7 +31,7 @@
 #      match FAILED with the game's own CRC mismatch, and exit 1 - so a pass in 1 is a comparison that
 #      can fail.
 #   3. The playback check, live to the end and aligned to both kinds of recording: copy 0's replay has
-#      its CRCs at frame 1500 changed by one bit and must be reported out of sync at exactly frame 1500,
+#      its first CRC frame at or after 1500 changed by one bit and must report out of sync at that frame,
 #      while copy 1's has its frame 0 CRC records removed (shaped like a retail or pre-d9eccdda replay)
 #      and must align as "legacy: frame 0 missing" and play back clean.
 #
@@ -159,8 +159,9 @@ check 'printf "%s" "$out" | grep -q "copy 0: HEADLESS CRC AT LIMIT 0x[0-9A-Fa-f]
 out="$(bash "$HARNESS" --generals "$GENERALS" --frames 1800 --corrupt-at 1500 --legacy-replay 2>&1)"
 status=$?
 printf '%s\n' "$out"
-check '[ $status -eq 1 ] && printf "%s" "$out" | grep -q "^FAILED: copy 0.s replay: out of sync on frame 1500: [^;]*;$"' \
-	"a recorded CRC corrupted at frame 1500 is reported at frame 1500, and nothing else fails (exit $status)"
+corrupted_frame="$(printf '%s\n' "$out" | sed -n "s/^  copy 0's replay: every recorded CRC at frame \([0-9][0-9]*\) changed by one bit.*/\1/p")"
+check '[ "$status" -eq 1 ] && [[ "$corrupted_frame" =~ ^[0-9]+$ ]] && [ "$corrupted_frame" -ge 1500 ] && printf "%s" "$out" | grep -q "^FAILED: copy 0.s replay: out of sync on frame $corrupted_frame: [^;]*;$"' \
+	"a recorded CRC corrupted at frame ${corrupted_frame:-missing} is reported at that frame, and nothing else fails (exit $status)"
 check 'printf "%s" "$out" | grep -q "copy 1.s replay played back: .*its CRCs: legacy: frame 0 missing$"' \
 	"a replay without its frame 0 CRC aligns as legacy and plays back clean"
 

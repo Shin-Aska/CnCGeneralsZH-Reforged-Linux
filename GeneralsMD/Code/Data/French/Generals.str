@@ -16697,20 +16697,12 @@ TOOLTIP:Superweapons
 "Combien de superarmes un joueur peut avoir debout. Autoriser : autant qu'il peut en payer. Limiter : une, et quatre pour le Général superarme USA. Pas de superarmes : aucune, sauf pour le Général superarme, qui en garde une. Il fait exception parce que ses superarmes sont ce qu'il obtient en échange d'une armée plus faible. Sans superarmes, chacun, l'ordinateur aussi, peut encore bâtir un silo de missile nucléaire pour y acheter les améliorations de la Chine. Il n'a pas de missile, ni bouton de tir, ni compte à rebours, ni annonce."
 END
 
-GUI:StartShrouded
-"Carte cachée"
-END
-
 GUI:DayNight
 "Jour/nuit"
 END
 
 TOOLTIP:DayNight
 "La nuit tombe toutes les dix minutes de jour, et de nuit chaque unité voit un cinquième moins loin."
-END
-
-TOOLTIP:StartShrouded
-"La carte commence noire pour chaque joueur. Le terrain que votre camp n'a pas vu reste noir jusqu'à ce qu'une de vos unités y arrive, et l'écran de chargement ne montre pas les points de départ. Désactivée, chacun commence avec toute la carte visible sous le brouillard, comme le multijoueur l'a toujours fait."
 END
 
 GUI:UnitLimit
@@ -16883,26 +16875,6 @@ END
 
 GUI:HudNoWorkerLeft
 "%s n'a plus d'ouvrier"
-END
-
-GUI:HudHighestFirst
-"du plus haut au plus bas"
-END
-
-GUI:HudPlayerHead
-"Joueur"
-END
-
-GUI:HudStatUnitMoney
-"$"
-END
-
-GUI:HudStatUnitIncome
-"$/min"
-END
-
-GUI:HudStatUnitPower
-"excédent"
 END
 
 GUI:BarIdleWorker
@@ -17385,6 +17357,10 @@ GUI:HotkeysCategoryMISC
 "Caméra et discussion"
 END
 
+GUI:HotkeysCategoryOBSERVER
+"Observateur"
+END
+
 GUI:HotkeysFamilySaveView
 "Créer le signet %d"
 END
@@ -17773,10 +17749,6 @@ GUI:AIPersonaTooltipNormal
 "Joue exactement comme l'ordinateur l'a toujours fait."
 END
 
-GUI:AIPersonaTooltipAttacker
-"Attaque tôt et souvent par petites vagues, dépense son argent aussitôt gagné et construit peu de défenses."
-END
-
 GUI:AIPersonaTooltipTurtle
 "Monte tôt une ligne de défense et des tourelles aux passages étroits, attaque tard par grosses vagues et se replie plus vite quand il perd."
 END
@@ -17785,48 +17757,20 @@ GUI:AIPersonaTooltipEconomist
 "Les revenus et les améliorations d'abord, une première attaque plus tardive, et son argent en trop va à l'allié le plus pauvre."
 END
 
-GUI:AIPersonaTooltipAir
-"Construit des aérodromes et envoie ses avions en sorties, et s'en détourne quand votre défense antiaérienne est forte."
-END
-
 GUI:AIPersonaTooltipRusher
-"Jette tout dans une seule attaque, à trois minutes en Difficile et quatre et demie en Facile, avec presque aucune défense. Ensuite, il joue comme un Attaquant."
-END
-
-GUI:AIPersonaTooltipRaider
-"Envoie de petits groupes de ses véhicules les plus rapides contourner votre armée pour frapper vos collecteurs et vos ouvriers, dès la troisième minute en Difficile et la cinquième en Facile."
-END
-
-GUI:AIPersonaTooltipTech
-"Reste derrière ses défenses et fonce vers la superarme, puis joue comme l'ordinateur normal une fois qu'elle est debout. Tourne ses pouvoirs contre quiconque frappe un allié."
+"Jette tout dans une seule attaque, à trois minutes en Difficile et quatre et demie en Facile, avec presque aucune défense. Ensuite, il continue d'attaquer tôt et souvent."
 END
 
 GUI:AIPersonaTooltipInfantry
 "Une armée d'infanterie formée d'abord dans ses casernes, ses vagues amenées en transports."
 END
 
-GUI:AIPersonaTooltipArmor
-"Une armée riche en chars qui attend plus longtemps pour se rassembler et attaque en vagues moins nombreuses mais plus grosses."
-END
-
 GUI:AIPersonaTooltipSneaky
 "Préfère les unités qui deviennent invisibles, dépense d'abord ses points de général en furtivité et arrive par les flancs et par la porte de derrière."
 END
 
-GUI:AIPersonaTooltipOpportunist
-"S'en prend à l'ennemi le plus faible en vue, et à quiconque se bat déjà contre quelqu'un d'autre."
-END
-
-GUI:AIPersonaTooltipSupporter
-"Se joint aux attaques de ses alliés et envoie son armée inactive chasser les ennemis de la base d'un allié."
-END
-
-GUI:AIPersonaTooltipCounter
-"Analyse mieux votre armée et construit ce qui la bat, même en Facile."
-END
-
 GUI:AIPersonaTooltipRandom
-"Une des personnalités ci-dessus, tirée au début de la partie. Jamais Normal."
+"Une des cinq ci-dessus, tirée au début de la partie selon le général."
 END
 
 GUI:AIPersona
@@ -18977,8 +18921,16 @@ GUI:RandomMapAnyTemplate
 "Surprenez-moi"
 END
 
+GUI:RandomMapAod
+"Art of Defense (en développement)"
+END
+
+GUI:RandomMapAodShort
+"Art of Defense (en dév.)"
+END
+
 GUI:RandomMapSize
-"Taille de la carte"
+"Taille de carte"
 END
 
 GUI:RandomMapSizeTiny
@@ -19017,18 +18969,6 @@ GUI:FactionPickConfirm
 "Confirmer %s"
 END
 
-GUI:FactionPickRandom
-"Aléatoire choisit pour vous l'une de ces armées au début de la partie."
-END
-
-GUI:FactionPickLeftOut
-"Aléatoire ne tire jamais : %s. Cochez-la sous Sélection personnalisée pour l'ajouter."
-END
-
-GUI:FactionPickPool
-"Aléatoire choisit l'une des %d armées cochées à gauche, sur %d. Cliquez sur une armée pour la cocher ou la retirer."
-END
-
 GUI:FactionPickRandomSide
 "%s aléatoire"
 END
@@ -19039,6 +18979,10 @@ END
 
 GUI:FactionPickSideNameHint
 "Cliquez sur le nom d'un camp pour jouer une armée aléatoire de ce camp."
+END
+
+CONTROLBAR:ToolTipEvacuateAt
+"Se rend à l'endroit choisi et ordonne à toutes les unités de sortir.\nAlt : débarquer ici"
 END
 
 GUI:OptionsTabWater
@@ -19151,10 +19095,6 @@ END
 
 TOOLTIP:WaterReflection
 "Eau moderne avec reflets de scène. Hybride par défaut. Le tracé de chemin expérimental utilise le réglage matériel de Graphismes, sinon le logiciel. Appliqué avec Accepter."
-END
-
-CONTROLBAR:ToolTipEvacuateAt
-"Se rend à l'endroit choisi et ordonne à toutes les unités de sortir.\nAlt : débarquer ici"
 END
 
 GUI:SlotEasyAI
@@ -20977,6 +20917,10 @@ GUI:DirectStrikeIslandNote
 "Une nouvelle île à chaque partie"
 END
 
+GUI:DirectStrikeMixed
+"Armées mixtes"
+END
+
 GUI:DirectStrikeMap
 "Île aléatoire"
 END
@@ -21077,6 +21021,62 @@ GUI:HotkeysCommandREQUEST_MONEY
 "Demander de l'argent aux alliés"
 END
 
+GUI:HotkeysCommandOBSERVER_CAMERA_FREE
+"Caméra libre"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_FOLLOW
+"Suivre le joueur"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_DIRECTOR
+"Caméra réalisateur"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_ALL
+"Tout voir"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_TEAM
+"Vision de l'équipe"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_PLAYER
+"Vision du joueur"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_RADAR
+"Afficher/masquer le radar"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_BOARD
+"Afficher/masquer le tableau"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_DOSSIER
+"Afficher/masquer le dossier"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_HUD
+"Afficher/masquer l'interface"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_SEAT
+"Joueur suivant"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_SEAT
+"Joueur précédent"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_STAT
+"Statistique suivante"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_STAT
+"Statistique précédente"
+END
+
 GUI:HotkeysCommandTOGGLE_COMMAND_TAB_AIRCRAFT
 "Onglet avions"
 END
@@ -21093,116 +21093,60 @@ GUI:HudArmies
 "Armées"
 END
 
-GUI:HudCameraDirector
-"Réalisateur"
-END
-
-GUI:HudCameraDirector_Short
-"Réal."
-END
-
-GUI:HudCameraFree
-"Libre"
-END
-
-GUI:HudCameraFree_Short
-"Libre"
-END
-
-GUI:HudCameraPlayer
-"Joueur"
-END
-
-GUI:HudCameraPlayer_Short
-"Joueur"
-END
-
-GUI:HudCamHintArmies
-"Affiche les unités de chaque joueur à côté de la liste"
-END
-
-GUI:HudCamHintFog
-"N'affiche que ce que voit le joueur suivi"
-END
-
-GUI:HudCamHintFree
-"Vous déplacez la caméra vous-même"
-END
-
-GUI:HudCamHintPlayer
-"Vous voyez l'écran du joueur choisi"
-END
-
-GUI:HudCamHintRow
-"Cliquez pour voir l'écran de ce joueur"
-END
-
-GUI:HudCamHintRowLive
-"Cliquez pour le lâcher"
-END
-
-GUI:HudCamNextComputer
-"Les ordinateurs n'ont pas d'écran. Le réalisateur prend le relais"
-END
-
-GUI:HudCamNextDirector
-"La caméra va d'elle-même au plus gros combat"
-END
-
-GUI:HudCamNextDirectorFollowed
-"Suit les combats de %ls"
-END
-
-GUI:HudCamNextFree
-"Cliquez sur le nom d'un joueur pour voir son écran"
-END
-
-GUI:HudCamNextFree_Short
-"Un nom pour voir son écran"
-END
-
-GUI:HudCamNextFreeFollowed
-"Cliquez pour revenir : %ls"
-END
-
-GUI:HudCamNextPlayer
-"Échap ou un nouveau clic sur le nom pour lâcher"
-END
-
-GUI:HudCamNextPlayer_Short
-"Échap ou le nom pour lâcher"
-END
-
-GUI:HudCamNextWaiting
-"En attente de la caméra de ce joueur"
-END
-
-GUI:HudCamStateDirector
-"Réalisateur"
-END
-
-GUI:HudCamStateFree
-"Caméra libre"
-END
-
-GUI:HudCamStatePlayer
-"Écran de %ls"
-END
-
-GUI:HudFog
-"Brouillard"
-END
-
 GUI:HudNetWorth
 "Valeur nette"
 END
 
-GUI:HudPlayerCamera
-"CAMÉRA JOUEUR"
+GUI:ObsConTeam
+"ÉQUIPE %d"
 END
 
-GUI:HudStandings
-"Classement"
+GUI:ObsConStatMoney
+"ARGENT"
+END
+
+GUI:ObsConStatIncome
+"REVENU"
+END
+
+GUI:ObsConStatArmy
+"ARMÉE"
+END
+
+GUI:ObsConStatKills
+"TUÉS"
+END
+
+GUI:ObsConStatPower
+"ÉNERGIE"
+END
+
+GUI:ObsConStatBuilds
+"PROD."
+END
+
+GUI:ObsConStatSuper
+"SUPER"
+END
+
+GUI:ObsConQueue
+"FILE"
+END
+
+GUI:ObsConPowers
+"POUVOIRS"
+END
+
+GUI:ObsConLost
+"PERDUS"
+END
+
+GUI:ObsConOut
+"HORS"
+END
+
+GUI:ObsConPerMinute
+"/MIN"
 END
 
 GUI:HudStatCash
@@ -21211,10 +21155,6 @@ END
 
 GUI:HudStatIncome
 "Revenu par minute"
-END
-
-GUI:HudStatIncomeValue
-"%ls/min"
 END
 
 GUI:HudStatKills
@@ -21227,14 +21167,6 @@ END
 
 GUI:HudStatRank
 "Grade du général"
-END
-
-GUI:HudStatRankValue
-"Grade %d"
-END
-
-GUI:HudWatch
-"Caméra"
 END
 
 GUI:IncomeSharing_Short
@@ -22609,6 +22541,126 @@ OBJECT:ApocalypseZombieRunner
 "Zombie coureur"
 END
 
+OBJECT:ApocalypseZombieSpitter
+"Cracheur"
+END
+
+OBJECT:ApocalypseZombieBloater
+"Gonflé"
+END
+
+OBJECT:ApocalypseZombieCarrionBat
+"Chauve-souris charognarde"
+END
+
+OBJECT:ApocalypseZombieScreecher
+"Hurleur"
+END
+
+OBJECT:ApocalypseZombieJuggernaut
+"Mastodonte"
+END
+
+OBJECT:ApocalypseZombieShieldBearer
+"Porte-bouclier"
+END
+
+OBJECT:ApocalypseZombieBoneMortar
+"Mortier d'os"
+END
+
+OBJECT:ApocalypseZombieSiegeRam
+"Bélier"
+END
+
+OBJECT:ApocalypseZombieSpineLancer
+"Lancier d'échine"
+END
+
+OBJECT:ApocalypseZombieCrawler
+"Rampant"
+END
+
+OBJECT:ApocalypseZombieHound
+"Molosse"
+END
+
+OBJECT:ApocalypseZombieGasbag
+"Sac à gaz"
+END
+
+OBJECT:ApocalypseZombieBileLobber
+"Cracheur de bile"
+END
+
+OBJECT:ApocalypseZombieBurner
+"Brûleur"
+END
+
+OBJECT:ApocalypseZombieGasDiver
+"Plongeur à gaz"
+END
+
+OBJECT:ApocalypseZombieStalker
+"Traqueur"
+END
+
+OBJECT:ApocalypseZombieHowler
+"Braillard"
+END
+
+OBJECT:ApocalypseZombieShocker
+"Électrocuteur"
+END
+
+OBJECT:ApocalypseZombieBurrower
+"Fouisseur"
+END
+
+OBJECT:ApocalypseZombieRotmother
+"Mère putride"
+END
+
+OBJECT:ApocalypseZombieLeech
+"Sangsue"
+END
+
+OBJECT:ApocalypseZombieBreach
+"Brèche"
+END
+
+OBJECT:ApocalypseZombieAbomination
+"Abomination"
+END
+
+OBJECT:ApocalypseZombieBloatSack
+"Sac gonflé"
+END
+
+OBJECT:ApocalypseZombieBroodmother
+"Mère couveuse"
+END
+
+OBJECT:ApocalypseZombieSporeDrifter
+"Spore flottante"
+END
+
+OBJECT:ApocalypseZombieBroodCarrier
+"Porte-couvée"
+END
+
+OBJECT:ApocalypseZombieColossus
+"Colosse"
+END
+
+OBJECT:ApocalypseZombieWyrm
+"Wyrm"
+END
+
+OBJECT:ApocalypseZombiePlagueKing
+"Roi de la peste"
+END
+
 OBJECT:LaneWarFortress
 "Forteresse"
 END
@@ -22697,12 +22749,12 @@ SKIN:UnitUsaDozer
 "Engin de chantier USA"
 END
 
-TOOLTIP:Apocalypse
-"Tenez bon ensemble face à des vagues sans fin de morts-vivants, jusqu'à quatre joueurs."
+GUI:Mods
+"Mods"
 END
 
-TOOLTIP:DirectStrike
-"Achetez des unités sur votre parcelle. Toutes les 30 secondes, un joueur de chaque équipe envoie une copie de sa parcelle dans le couloir, et la première équipe qui brise la forteresse adverse gagne. Jusqu'à 3 contre 3, sur une nouvelle île à chaque partie."
+TOOLTIP:Mods
+"Direct Strike et Apocalypse."
 END
 
 TOOLTIP:Handicap
@@ -22719,10 +22771,6 @@ END
 
 TOOLTIP:OnlineKeepSignedIn
 "Votre mot de passe n'est jamais enregistré"
-END
-
-TOOLTIP:OnlineNeedsLauncher
-"Lancez le jeu en ligne depuis le lanceur"
 END
 
 TOOLTIP:OnlinePlayerInfo

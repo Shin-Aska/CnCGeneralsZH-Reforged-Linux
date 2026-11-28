@@ -68,7 +68,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/LaneWarStats.h"
+#include "GameLogic/DirectStrikeStats.h"
 #include "GameLogic/Locomotor.h"
 
 #include "GameLogic/Module/AIUpdate.h"
@@ -2999,16 +2999,28 @@ void Object::setTriggerAreaFlagsForChangeInPosition()
 	if (m_enteredOrExitedFrame != 0 && m_enteredOrExitedFrame != now)
 		updateTriggerAreaFlags();
 
+	// A load makes every object on the neutral player's default team and then puts it where it was:
+	// that is no step into an area, and it marked the neutral team as having entered one for the
+	// scripts of the frame after the load.  The object's own flags are read back from the save after
+	// this, and the team's flag is in the save as well.
+	const Bool marksTeam = !TheGameState->isInLoadGame();
+
 	// Check for exited.
 	Int i;
-	for (i=0; i<m_numTriggerAreasActive; i++) 
+	for (i=0; i<m_numTriggerAreasActive; i++)
 	{
-		if (!m_triggerInfo[i].pTrigger->pointInTrigger(m_iPos)) 
+		// A load whose area name the map no longer has stores NULL (getTriggerAreaByName in xfer).  Left
+		// alone, as compares against a real area never match it.  Crash report 4742 died here on no load:
+		// a fresh shell-map object at its first setPosition, a count of 1 or more over the constructor's NULL entry,
+		// which no trigger code writes; something else wrote the count.
+		if (m_triggerInfo[i].pTrigger == NULL)
+			continue;
+		if (!m_triggerInfo[i].pTrigger->pointInTrigger(m_iPos))
 		{
 			m_triggerInfo[i].isInside = false;
 			m_triggerInfo[i].exited = true;
 			m_enteredOrExitedFrame = now;
-			if (m_team) 
+			if (m_team && marksTeam)
 				m_team->setEnteredExited();
 			TheGameLogic->updateObjectsChangedTriggerAreas();
 #ifdef _DEBUG
@@ -3045,7 +3057,7 @@ void Object::setTriggerAreaFlagsForChangeInPosition()
 				m_triggerInfo[m_numTriggerAreasActive].exited = false;
 				m_triggerInfo[m_numTriggerAreasActive].pTrigger = pTrig;  
 				m_enteredOrExitedFrame = now;
-				if (m_team) 
+				if (m_team && marksTeam)
 					m_team->setEnteredExited();
 				TheGameLogic->updateObjectsChangedTriggerAreas();
 				++m_numTriggerAreasActive;
@@ -3424,8 +3436,8 @@ void Object::scoreTheKill( const Object *victim )
 		return;
 	}
 
-	// a Lane War wave unit's kill, for the match's record
-	TheLaneWarStats->onKill( this, victim );
+	// a Direct Strike wave unit's kill, for the match's record
+	TheDirectStrikeStats->onKill( this, victim );
 
 	if (controller)
 	{
@@ -4816,6 +4828,9 @@ void Object::xfer( Xfer *xfer )
 
 	// geometry info
 	xfer->xferSnapshot( &m_geometryInfo );
+	// newObject registered this one with its template's geometry; a hole wears its building's
+	if( xfer->getXferMode() == XFER_LOAD && m_partitionData )
+		m_partitionData->resizeCoisForGeometry();
 
 	// sighting info, last look - must be saved cause we save PartitionCell::m_shroudLevel
 	xfer->xferSnapshot( m_partitionLastLook );
@@ -4980,6 +4995,10 @@ void Object::xfer( Xfer *xfer )
 	}
 	// Layer object is pathing on.
 	xfer->xferUser(&m_layer, sizeof(m_layer));
+	// the height above ground is measured from the layer (setLayer drops it too): a read earlier in
+	// this load cached it over the ground layer, and a tank on a bridge came back flying
+	if (xfer->getXferMode() == XFER_LOAD)
+		invalidateAltitudeCache();
 
 	// Layer of current path goal.
 	xfer->xferUser(&m_destinationLayer, sizeof(m_destinationLayer));
@@ -5131,6 +5150,8 @@ void Object::xfer( Xfer *xfer )
 
 		// do the weaponSet itself after all the weapon-related stuff, just in case
 		xfer->xferSnapshot(&m_weaponSet);
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_weaponSet.friend_takeOwnTemplateSet( getTemplate() );
 
 		m_specialPowerBits.xfer( xfer );
 

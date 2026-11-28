@@ -3130,14 +3130,38 @@ AGAIN:
 			}
 			else
 			{
+				const Int64 tViewStart = Clock_Ticks();
 				smoothMotionBegin();
 //				if(TheGlobalData->m_loadScreenRender != TRUE)
 					updateViews();
-#ifdef DEBUG_LOGGING
-				Int64 tParticleStart, tParticleEnd;
-				tParticleStart = Clock_Ticks();
+				GameEngine_notePark( PARK_VIEW, tViewStart );
+
+				// a draw from inside a tick (the load screen the map start paints) is the tick's own.  The
+				// tick runs beside a render that reads logic only through the sync point's copies, which
+				// rules out the scripted camera's loop of renders, the debug overlays and displays that walk
+				// the objects live, -cinema's own interface, a blend on the models (the tick reads live
+				// bones; smoothMotionApply below makes one exactly when this holds) and the load screen.
+				const Bool blends = TheSmoothMotionActive && !s_smoothBehind;
+				Bool mayOverlap = !loopForCameraMovement && rendersThisPass() && !blends
+					&& m_debugDisplayCallback == NULL && !TheGlobalData->m_loadScreenRender
+					&& !TheGlobalData->m_breakTheMovie && !TheGlobalData->m_disableRender	// takeReadsForRender took nothing
+					&& !TheGlobalData->m_showLanes && !CinemaDirector_hidesHud()
+					&& !TheObserverCamera.isWindowDrawn();
+#if defined(_DEBUG) || defined(_INTERNAL)
+				mayOverlap = mayOverlap && !TheGlobalData->m_debugAI && !TheGlobalData->m_debugCamera
+					&& !TheGlobalData->m_showAudioLocations;
+#else
+				mayOverlap = mayOverlap && !TheGlobalData->m_debugAI;
 #endif
-	     		TheParticleSystemManager->update();//LORENZEN AND WILCZYNSKI MOVED THIS FROM ITS NATIVE POSITION, ABOVE
+				// LOGIC-THREAD.md 7.4: a window that may carry a tick runs the particle update inside it,
+				// beside the tick, on what takeReadsForRender took for it.  Everywhere else it runs here.
+				const Bool opensWindow = !TheGameLogic->isInGameLogicUpdate();
+				const Bool particlesInWindow = opensWindow && mayOverlap;
+				Int64 tParticleStart = 0, tParticleEnd = 0;
+				if( !particlesInWindow )
+				{
+					tParticleStart = Clock_Ticks();
+					TheParticleSystemManager->update();//LORENZEN AND WILCZYNSKI MOVED THIS FROM ITS NATIVE POSITION, ABOVE
 	                                           //FOR THE PURPOSE OF LETTING THE PARTICLE SYSTEM LOOK UP THE RENDER OBJECT"S
 	                                           //TRANSFORM MATRIX, WHILE IT IS STILL VALID (HAVING DONE ITS CLIENT TRANSFORMS
 	                                           //BUT NOT YET RESETTING TOT HE LOGICAL TRANSFORM)
@@ -3145,39 +3169,39 @@ AGAIN:
 	                                           //MOVE WITH THE CLIENT TRANSFORMS, NOW.
 	                                           //REVOLUTIONARY!
 	                                           //-LORENZEN
-
+					tParticleEnd = Clock_Ticks();
+					GameEngine_notePark( PARK_PARTICLES, tParticleStart );
 #ifdef DEBUG_LOGGING
-				tParticleEnd = Clock_Ticks();
-				TheParticleUpdateMS = w3dElapsedMS( tParticleStart, tParticleEnd );
+					TheParticleUpdateMS = w3dElapsedMS( tParticleStart, tParticleEnd );
 #endif
+				}
+				const Int64 tReadsStart = Clock_Ticks();
 				takeReadsForRender( rendersThisPass() );
 				// R1: after the particles read the logic bones (Lorenzen's note above) and the sync point
 				// flushed the models' conditions, before anything renders and before a tick may start
 				smoothMotionApply();
-				pictureStart = Clock_Ticks();
+				GameEngine_notePark( PARK_READS, tReadsStart );
 #ifdef DEBUG_LOGGING
 				tOverlapStart = Clock_Ticks();
 #endif
-				// a draw from inside a tick (the load screen the map start paints) is the tick's own.  The
-				// tick runs beside a render that reads logic only through the sync point's copies, which
-				// rules out the scripted camera's loop of renders, the debug overlays and displays that walk
-				// the objects live, -cinema's own interface, a blend on the models (the tick reads live
-				// bones) and the load screen.
-				if( !TheGameLogic->isInGameLogicUpdate() )
-				{
-					Bool mayOverlap = !loopForCameraMovement && rendersThisPass() && !s_smoothApplied
-						&& m_debugDisplayCallback == NULL && !TheGlobalData->m_loadScreenRender
-						&& !TheGlobalData->m_breakTheMovie && !TheGlobalData->m_disableRender	// takeReadsForRender took nothing
-						&& !TheGlobalData->m_showLanes && !CinemaDirector_hidesHud()
-						&& !TheObserverCamera.isWindowDrawn();
-#if defined(_DEBUG) || defined(_INTERNAL)
-					mayOverlap = mayOverlap && !TheGlobalData->m_debugAI && !TheGlobalData->m_debugCamera
-						&& !TheGlobalData->m_showAudioLocations;
-#else
-					mayOverlap = mayOverlap && !TheGlobalData->m_debugAI;
-#endif
+				// held from before the opening, so the tick it wakes finds no system until the update is done
+				std::unique_lock<std::recursive_mutex> particleHold;
+				if( particlesInWindow )
+					particleHold = TheParticleSystemManager->holdForWindowUpdate();
+				if( opensWindow )
 					overlapWindow.open( mayOverlap );
+				if( particlesInWindow )
+				{
+					// no model is blended (mayOverlap), so the bones it reads are the logic ones, as above
+					tParticleStart = Clock_Ticks();
+					TheParticleSystemManager->update();
+					particleHold.unlock();
+					tParticleEnd = Clock_Ticks();
+#ifdef DEBUG_LOGGING
+					TheParticleUpdateMS = w3dElapsedMS( tParticleStart, tParticleEnd );
+#endif
 				}
+				pictureStart = Clock_Ticks();
 			}
 
 			// After the smooth motion, so a lamp's light sits where its model is drawn this frame.
@@ -3426,9 +3450,12 @@ AGAIN:
 					const long removedReason = Direct3D11_Device_Removed_Reason();
 					if( removedReason != 0 )
 					{
-						char reason[ 256 ];
-						snprintf( reason, ARRAY_SIZE(reason), "Graphics device removed at frame %d (DXGI reason 0x%08X): the graphics driver reset or the graphics card stopped responding",
-							TheGameLogic->getFrame(), (UnsignedInt)removedReason );
+						/* Mostly an integrated GPU hanging under High or above (reports 5051-5053, 5071-5073), so
+							 the box tells the player what to change, in his language (UTF-8; ReleaseCrash shows it). */
+						char reason[ 1024 ];
+						snprintf( reason, ARRAY_SIZE(reason), "Graphics device removed at frame %d (DXGI reason 0x%08X): the graphics driver reset or the graphics card stopped responding\n\n%s",
+							TheGameLogic->getFrame(), (UnsignedInt)removedReason,
+							TheGameText ? WideCharAsUtf8( TheGameText->fetch( "GUI:GraphicsDeviceRemovedHint" ).str() ).str() : "" );
 						ReleaseCrash( reason );
 					}
 				}
@@ -3495,7 +3522,9 @@ AGAIN:
 
 	// LOGIC-THREAD.md phase 3, step 3b: the tick that ran beside the render hands the client its work here,
 	// after the restore, so the transforms it gives the models are the ones they keep
+	const Int64 tFlushStart = Clock_Ticks();
 	LogicThread::flushOverlap();
+	GameEngine_notePark( PARK_FLUSH, tFlushStart );
 
 #ifdef EXTENDED_STATS
 	if (DX8Wrapper::stats.m_disableOverhead) {
@@ -4550,6 +4579,28 @@ VideoBuffer*	W3DDisplay::createVideoBuffer( void )
 	return buffer;
 }
 
+
+// W3DDisplay::drawBackdropBlur ===============================================
+/** The menu backdrop, on Direct3D 11 alone.  The batch goes down first, so what the 2D calls drew
+	* before this is in the blur and nothing they drew lands on top of it afterwards. */
+//=============================================================================
+Bool W3DDisplay::drawBackdropBlur( Int startX, Int startY, Int endX, Int endY )
+{
+	// UI-STYLE.md's backdrop: radius 14 at 1080, the backend scaling it with the screen's height
+	static const Real MENU_BACKDROP_BLUR_RADIUS = 14.0f;
+
+	if( isRecording() ) { record( [=]() { drawBackdropBlur( startX, startY, endX, endY ); } ); return FALSE; }
+	if( endX > startX && endY > startY )
+		flush2D();
+	return Direct3D11_Draw_Backdrop( startX, startY, endX, endY, MENU_BACKDROP_BLUR_RADIUS ) ? TRUE : FALSE;
+
+}  // end drawBackdropBlur
+
+void W3DDisplay::staleBackdrop( void )
+{
+	if( isRecording() ) { record( [=]() { staleBackdrop(); } ); return; }
+	Direct3D11_Stale_Backdrop();
+}
 
 //============================================================================
 // W3DDisplay::drawVideoBuffer

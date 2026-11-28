@@ -32,10 +32,12 @@
 #define __GUIUTIL_H__
 
 #include "Common/NameKeyGenerator.h"		// NameKeyType, which LobbyTabClicked takes
+#include "GameNetwork/NetworkDefs.h"		// MAX_SLOTS, which the room plan holds
 
 class GameWindow;
 class GameInfo;
 class GameSlot;
+class MapMetaData;
 
 // Hides the named windows of a room while a popup (a map list) lies over them; showing brings back
 // only the ones the last hide took down, so a box hidden for its own reason stays hidden.
@@ -44,8 +46,9 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 
 // Every seat a lobby can offer - Open, Closed and the six rungs of the AI ladder - in one list,
 // each entry tagged with the SlotState it stands for.  allowTakeover adds the empty seat you
-// take over in game, which only the skirmish lobby offers.
-void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover);
+// take over in game, which only the skirmish lobby offers.  allowComputers FALSE leaves the ladder out
+// (an Apocalypse room: Open, Closed and players only)
+void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers = TRUE);
 void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver = FALSE);
 // directStrike leaves out the sides that mode does not offer (Turkiye)
 void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool allowObservers, Bool directStrike = FALSE );
@@ -94,8 +97,7 @@ const char *SuperweaponCaption(Int restriction);
 void UpdateUnitLimitCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
 // The Pro Rules check box, the same thing for PR.
 void UpdateProRulesCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
-// The Hidden Map check box, the same thing for SH, the black start a ranked Quick Match also plays.
-void UpdateStartShroudedCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
+// The day and night box, the same thing for DN.
 void UpdateDayNightCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
 
 // The income sharing dropdown, one entry per IncomeSharing in GameInfo.h, travelling as IS.
@@ -135,8 +137,8 @@ void InitLobbyTabs(GameWindow *parent, const char *layoutFilename,
 Bool LobbyTabClicked(NameKeyType controlID);
 void ShutdownLobbyTabs(void);
 
-// The personality column: one combo box a seat, one entry per AIPersonality in enum order with the
-// value as item data, shown only on a computer player's seat and changed only by the host; on any
+// The personality column: one combo box a seat, one entry per personality aiPersonalityOffered keeps,
+// in enum order with the value as item data, shown only on a computer player's seat and changed only by the host; on any
 // other seat UpdateAIPersonaComboBoxes widens the player box over the empty column.  The
 // layout in a stale Run/Window may not have the column, so a box that is not there stays NULL and
 // its seat plays Normal.  HandleAIPersonaSelection answers TRUE when the click was one of the boxes
@@ -218,7 +220,7 @@ enum { SHIPPED_MAP_MAX_PLAYERS = 8 };
 // or fewer (a preset's eight on a four-player map); a map that holds them is kept.
 Bool GenerateMapForCrowdedRoom(GameInfo *game, Bool whenTooSmall = FALSE);
 
-// Direct Strike, the Lane War director's mode, in a staging room.  The mode is the map: a room whose
+// Direct Strike, the Direct Strike director's mode, in a staging room.  The mode is the map: a room whose
 // map is a generated lane map ("-randommap <seed> lane", RMG_v<n>_<seed>_6p_..._lane) is a Direct
 // Strike room on every machine, so nothing new travels in the options string and a joiner, a replay
 // and the game list all read the mode off the map's name.  There is no map choice: the host stages a
@@ -239,37 +241,133 @@ Bool FitDirectStrikeRoom(GameInfo *game);
 // which of the first six slots shows at which seat, DirectStrikeLobby_seats over the slot list: the
 // same answer on every machine of the room
 void DirectStrikeSeats(const GameInfo *game, Int seatOf[], Int slotAt[]);
-// TRUE when a player may move to `seat`: a seat of the six whose slot is open.  A host checks a
-// joiner's request with it, so a seat closed or taken meanwhile is refused
-Bool DirectStrikeSeatIsOpen(const GameInfo *game, Int seat);
+// TRUE when the player in `slot` may move to `seat`: a seat of the six whose slot is open or holds a
+// computer.  DirectStrikeTakeSeat moves him: an open seat's start becomes his, a computer there swaps
+// starts with him.  The host and a skirmish take a seat with it, and the host takes a joiner's request
+// ("StartPos=") with it, so a seat closed or taken by a human meanwhile is refused.  TRUE when it moved
+Bool DirectStrikeCanTakeSeat(const GameInfo *game, Int slot, Int seat);
+Bool DirectStrikeTakeSeat(GameInfo *game, Int slot, Int seat);
 // The room's look (SkirmishGameOptionsMenu, LanGameOptionsMenu, WOLGameSetupMenu): the Direct Strike
 // lobby over the room's layout, DirectStrikeLobby.h, its three seat cards a team facing each other.  A
 // room calls it after every slot list repaint; ShutdownLobbySeatVisuals takes it off.
 void LayoutDirectStrikeRoom(GameWindow *parent, const char *layoutFilename, const GameInfo *game);
-enum { APOCALYPSE_SEATS = 4 };	///< RMG_APOC_SEATS_MOST, which clampSettings holds the map to
+enum
+{
+	APOCALYPSE_SEATS = 4,					///< a network room's co-op seats: RMG_APOC_SEATS_MOST, which clampSettings holds the map to
+	APOCALYPSE_SKIRMISH_SEATS = 1,		///< the skirmish room's: the player alone (the owner, 2026-11-27)
+};
 // Apocalypse in the skirmish room: like Direct Strike the map's name carries the mode
 // (ApocalypseDirector wakes on its waypoints), so nothing travels in the options string.  A fresh
 // Apocalypse map for the room's seats, staged, in the cache and the game's, CRC and size with it
 Bool SetApocalypseMap(GameInfo *game, Bool allSeats = FALSE);	// allSeats: four starts, so a network room opens four seats
-// Seats past four closed (the map's starts, clampSettings), the seated players on starts 1..n in seat
-// order (the day waves' first front faces start 1), and the rules that mean nothing in a co-op survival
-// off; TRUE when it changed anything
-Bool FitApocalypseRoom(GameInfo *game);
+// No computer seats (the owner, 2026-11-27): one becomes Open within the room's seats and Closed past
+// them, as does any empty seat past them; the seated players on starts 1..n in seat order (the day
+// waves' first front faces start 1), and the rules that mean nothing in a co-op survival off.  seats is
+// APOCALYPSE_SEATS for a network room, APOCALYPSE_SKIRMISH_SEATS for the skirmish room; TRUE when it
+// changed anything
+Bool FitApocalypseRoom(GameInfo *game, Int seats = APOCALYPSE_SEATS);
+// the SlotState FitApocalypseRoom gives seat `seat` of a room of `seats` that holds SlotState `state`
+Int ApocalypseSeatState(Int seat, Int seats, Int state);
 // a generated Apocalypse map ("rmg_v<n>_<seed>_<n>p_<cells>c_apocalypse"), by its name or its folder's,
 // '\' or '/' paths alike: how a joiner, a game list and a network room know the mode
 Bool IsApocalypseMap(const AsciiString &map);
+// A generated Art of Defense map (its name's "_aod" tail). Humans only (the owner, 2026-11-28): a room on
+// one has no computer seats, FitRandomMapToRoom opens any it finds, and the map is built for the humans.
+Bool IsAodMap(const AsciiString &map);
 // An Apocalypse room shows its four seats only: every window of the layout's seat rows from this row on
 // hidden.  A room calls it after each slot list repaint, which would show them again
 void HideLobbySeatRowsFrom(GameWindow *parent, const char *layoutFilename, Int firstHiddenRow);
+// The Apocalypse room's figures (MENU-REDESIGN.md package 3b, README-apocalypse-room.md), read from the
+// director's constants and roster so the room never says what the match does not do.  Game seconds from
+// the start to the fall of night `night` (from 1): day and dusk, then a whole cycle a night
+Int ApocalypseNightFallsAt(Int night);
+/// game seconds as the clock on the wall reads them at that game speed percent (150 plays them 1.5x)
+Int ApocalypseWallSeconds(Int gameSeconds, Int speedPercent);
+/// the roster rows a roll may draw that first come on night `night` (0 for day one), in roster order,
+/// at most `most` into kinds; how many there are.  Bosses and what only a brood leaves are not rolled
+Int ApocalypseNewKindsOfNight(Int night, Int kinds[], Int most);
+
+// The Classic room in the menu language (docs/plans/MENU-REDESIGN.md package 3a in the wrapper, the
+// design README-classic-room.md).  The three rooms keep their layouts' windows; InitLobbySeatVisuals
+// gives them frame A, the heads, the drawn rows and the menu's keys, and UpdateLobbySeatVisuals lays
+// the seat rows out from a team-grouped order: one head a team, teams from the fewest seats to the
+// most (seated players with no team first, open and closed seats with no team last), a scroll past
+// what the seat column holds, every row the same size at 32 seats as at 8.  A team change takes its
+// row to its new group only once the team list has closed.  Everything at 1080, in board pixels.
+enum
+{
+	LOBBY_ROW_SEAT = 56,				///< every seat's row, seated, open or closed: one line of 40 tall boxes, 16 between rows
+	LOBBY_ROW_HEAD = 32,				///< a team's head: a multiple of 8, so the rows' boxes stay on the grid across it (34 left 50 between them)
+	LOBBY_ROW_STRIP = 26,				///< "n SEATS ABOVE" or "BELOW" at the window's edge
+	LOBBY_SEATS_TOP = 160,
+	LOBBY_SEATS_BOTTOM = 952,
+	LOBBY_GROUP_ALONE = -1,			///< seated players with no team, under NO TEAM, EACH ALONE
+	LOBBY_GROUP_UNSEATED = -2		///< open and closed seats with no team, under NO TEAM YET
+};
+struct LobbySeatState
+{
+	Int team;			///< the team the order sorts the seat by, -1 for none
+	Bool seated;	///< a human or a computer sits there
+};
+struct LobbyRoomItem
+{
+	Bool head;		///< a team's head; else a seat's row
+	Int group;		///< the team, or LOBBY_GROUP_ALONE / LOBBY_GROUP_UNSEATED
+	Int slot;			///< the seat a row shows, -1 for a head
+	Int count;		///< the seats in the group, for a head
+	Int top;			///< from the window's top
+	Int height;
+};
+struct LobbyRoomPlan
+{
+	LobbyRoomItem items[ 2 * MAX_SLOTS ];
+	Int itemCount;
+	Int order[ MAX_SLOTS ];		///< every seat, in the order the room shows them
+	Int orderCount;
+	Int scroll;								///< the first seat shown, an index into order
+	Int maxScroll;
+	Int above, below;					///< seats past the window's top and foot
+};
+/// the seats of count slots in the room's order: groups as above, slots in order inside a group;
+/// group[] is each ordered seat's group
+void LobbyOrderSeats( const LobbySeatState seats[], Int count, Int order[], Int group[] );
+/// the window of that order from scroll (clamped) in height pixels, at most mostShown rows: the first
+/// seat's head always (a group the window cuts repeats it), whole rows only, a strip for what is past
+/// either edge
+void LobbyPlanRoom( const LobbySeatState seats[], Int count, Int scroll, Int height, Int mostShown, LobbyRoomPlan &plan );
+/// the Apocalypse room's window instead: the survivors' head, then `count` seats in seat order, every
+/// row a seated row's height (an open seat says what it adds), at most mostShown, no scroll
+void ApocalypsePlanRoom( Int count, Int mostShown, LobbyRoomPlan &plan );
+/// FALSE while a Direct Strike lobby lies over the room, which reads its seats by the layout's rows:
+/// the room then binds rows to seats one to one and lays nothing out.  Each room says it at init and
+/// a network room again once a joiner learns the mode.
+void SetLobbyRoomClassic( Bool classic );
+/// The skirmish room has fewer rows than seats: the plan hands it the seats the window shows (seat 0
+/// first when shown), and it points its rows at them and repaints them.  The network rooms have a row
+/// a seat and set none.
+typedef void (*LobbyRowBinder)( const Int seats[], Int count );
+void SetLobbyRowBinder( LobbyRowBinder binder );
+/// The room's map at its own shape in the right column: a wide map 542 wide and at most 278 tall
+/// with its name under it, a squarer one 324 tall at the left with its name beside it.  Only the
+/// room's own map window moves; a picker's passes through.  positionStartSpots calls it first.
+void FitLobbyRoomMap( GameWindow *mapWindow, const MapMetaData *map );
+/// a room's Update: lays the rows out again when a held team change or a scroll is owed
+void LobbyRoomUpdate( void );
+/// a room's Input: the wheel over the seats and a click on a strip or the track scroll them, a press
+/// on the track's thumb drags it (the room passes its GWM_LEFT_DRAG and GWM_LEFT_UP too); TRUE when
+/// it took the message
+Bool LobbyRoomInput( UnsignedInt msg, UnsignedIntPtr mData1 );
 
 // The mode a host's room is for, the Create Game and Host buttons' question.  Set by the lobby that
 // asked, read by the room it opens: LAN spends it at room init, online keeps it while hosting
 // (OnlinePeer's game.host and the options it holds back until the mode's map is staged).
 enum HostGameMode { HOST_MODE_CLASSIC = 0, HOST_MODE_DIRECT_STRIKE, HOST_MODE_APOCALYPSE };
 extern Int TheHostGameMode;
-// Create Game's question, which mode the room is for: GameModeBox.wnd's Classic, Direct Strike and
-// Apocalypse, and Cancel, which answers nothing.  The answer gets the HostGameMode picked
-void AskGameMode(void (*answer)(Int mode));
+// The mode question, a box in the menu language (GameModeBox.wnd's windows, drawn by code): three
+// cards, Classic lit as Enter's, and Cancel, which answers nothing.  `modsOnly` TRUE is the old Mods
+// buttons' question without the Classic card; FALSE asks all three, Create Game's.  `solo` words it
+// for Solo Play (its facts count the computer seats).  The answer gets the HostGameMode picked
+void AskGameMode(void (*answer)(Int mode), Bool modsOnly = TRUE, Bool solo = FALSE);
 /// a mode's name with its version tag after it ("Direct Strike v1.0"): the name's key, then the one key
 /// that holds the version for every place the mode is named; the bare name when that key is missing or empty
 UnicodeString ModeNameWithVersion(const char *nameKey, const char *versionKey);

@@ -110,7 +110,7 @@ public:
 	virtual float					Get_Max_Screen_Size(int lod_index) const;
 	// A visible part can be absent from a coarse LOD. Bone zero restores the authored LOD choices.
 	void Set_Required_LOD_Bone(int bone);
-	int Get_LOD_With_Required_Bone(int lod) const { return lod + Lod[lod].RequiredBoneLodOffset; }
+	int Get_LOD_With_Required_Bone(int lod) const { WWASSERT(lod >= 0 && lod < LodCount); return lod + Lod[lod].RequiredBoneLodOffset; }
 	
 	virtual int						Get_Lod_Count(void) const;
 	virtual int						Get_Lod_Model_Count (int lod_index) const;

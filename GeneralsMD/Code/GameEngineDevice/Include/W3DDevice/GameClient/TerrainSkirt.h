@@ -22,8 +22,9 @@
 //
 // It is picture only.  Nothing in logic, the pick or the pathfinder knows it is there, and its
 // hills come from a hash of the world position, never a game random stream.  Leaving the edge it
-// starts on the edge sample's own height, slides over to a blur of the edge round it, then to the
-// mean of the edge's land, and low hills grow out of that.  Past an edge under water it stays sea
+// carries the map's own relief on, mirrored about the edge (carried), so a ridge or a mountain at the
+// border goes on past it; a few hundred units out that gives way to a blur of the edge round it, then
+// to the mean of the edge's land, and low hills grow out of that.  Past an edge under water it stays sea
 // floor under the water instead (seaHeight), and a coast mixes the two.  Toward the rim it fades
 // into the horizon's colour, which drawSkirtFade also lays over the void past it in the tactical view,
 // so it ends in what lies past it.
@@ -58,24 +59,43 @@ namespace TerrainSkirt
 	const float LEVEL_RAMP = 450.0f;	///< 900 carried the edge's own ridges out as long parallel ribs
 	/// Samples either way along the edge the blur averages.
 	const int PROFILE_RADIUS = 12;
+	/** The map's relief carried past the edge (carried): whole out to CARRY_HOLD, gone CARRY_RAMP further,
+		where the blur, the mean and the hills have it.  Pulled to the blur from the edge as before, a
+		mountain at the border died within LEVEL_RAMP, cut off along the heightmap's edge (owner, 2026-11-27). */
+	const float CARRY_HOLD = 250.0f;
+	const float CARRY_RAMP = 450.0f;
+	/// How many cells in from the edge the carried relief reads at most.
+	const int CARRY_CELLS = (int)((CARRY_HOLD + CARRY_RAMP) / CELL);
+	/** Out of the edge the slope goes on and turns into the mirror over about CREST units, between half
+		and one and a half of it by a slow noise of CREST_WAVELENGTH, so the turn wanders: a plain mirror
+		creased every slope into a ridge or a gully straight down the heightmap's edge. */
+	const float CREST = 80.0f;
+	const float CREST_WAVELENGTH = 330.0f;
 	/** The texture past the edge (tileLayers).  Beside the edge, a band PATCH_NEAR tiles deep give or
 		take half carries the edge on as it is.  Past it the ground is patches about PATCH_TILES tiles
-		across, each one texture class, taken from the edge near the patch's centre and moved along the
-		edge by up to PATCH_SHIFT cells plus PATCH_SPREAD of the centre's distance out, in cells; never
-		further in than PATCH_SHIFT.  Neighbours blend over 2 PATCH_BLEND tiles along borders wandering by
-		PATCH_WOBBLE tiles on a PATCH_WOBBLE_SIZE lattice. */
+		across, each one texture class, taken from the mirror of the patch's centre as the relief is
+		(carried), never further in than PATCH_SHIFT, moved by up to PATCH_SHIFT_NEAR cells each way and,
+		past the carried relief's reach, along the edge by PATCH_SPREAD of the distance beyond it, in
+		cells.  Neighbours blend over 2 PATCH_BLEND tiles along borders wandering by PATCH_WOBBLE tiles on
+		a PATCH_WOBBLE_SIZE lattice. */
 	const float PATCH_NEAR = 1.5f;
 	const float PATCH_TILES = 12.0f;
 	const float PATCH_SHIFT = 12.0f;
+	const float PATCH_SHIFT_NEAR = 4.0f;	///< 12 along the edge put grass on a mountain carried out of rock
 	const float PATCH_SPREAD = 0.6f;
 	const float PATCH_BLEND = 1.5f;
 	const float PATCH_WOBBLE = 1.5f;
 	const float PATCH_WOBBLE_SIZE = 3.0f;
 	/** The skirt starts a cell inside the map and goes under it there, edge samples included, by this
 		much, world units, so the subdivided ground's edge, which bends between its samples, never opens
-		a crack onto the clear colour and the skirt's long quads never poke up through the first cell. */
+		a crack onto the clear colour and the skirt's long quads never poke up through the first cell.
+		Only the quads wholly over the map.  One reaching past it takes its corners on the map at the
+		lowest of their samples and those round them, which keeps its two-cell chord under the odd sample
+		between; whatever the ground's bend opens over it looks onto the sunk quads, not the clear colour.
+		Sunk by SINK it dug a trench a quad wide along every edge, which under shallow water read as a
+		dark line, and a lip of 1 under the samples still drew one a pixel wide. */
 	const float SINK = 4.0f;
-	/// Past an edge under water the sea floor stays at least this far below the water, world units.
+	/// Past an edge under water the sea floor stays this far below the water, world units, or as far as the edge sample lies if less (seaHeight).
 	const float SEA_MARGIN = 6.0f;
 	/** How many cells out from an edge sample the sea past it is asked for: past the side of a polygon
 		drawn a little outside the heightmap.  One cell fell short of Tournament Island's west side at
@@ -126,9 +146,20 @@ namespace TerrainSkirt
 		return cell < 0 ? -cell : (cell > last ? cell - last : 0);
 	}
 
+	/** Sample `x` of a row whose samples run 0 to `last`, mirrored about either end and again past the
+		other, so a sample any way out has one on the map and a corner mirrors through its sample. */
+	inline int mirrorSample(int x, int last)
+	{
+		if (last <= 0)
+			return 0;
+		const int period = 2 * last;
+		const int m = (x % period + period) % period;
+		return m > last ? period - m : m;
+	}
+
 	/** One texture layer of a skirt tile: the map cell (lower left, on a width by height heightmap) its
 		texture class comes from, and its patch, 0 for the map's own order from the nearest cell and
-		otherwise a hash that is the same over the whole patch. */
+		otherwise a hash that is the same over one grain of a patch (grainHash). */
 	struct PatchLayer
 	{
 		unsigned patch;
@@ -175,8 +206,9 @@ namespace TerrainSkirt
 	/// The most layers one point of the skirt mixes (pointShares).
 	const int POINT_LAYERS = 3;
 	/** The most layers one skirt tile wears, each laid over those before it: its corners' together.  A
-		tile that dropped one its neighbour kept would cut a seam between them. */
-	const int MOST_LAYERS = 6;
+		tile that dropped one its neighbour kept would cut a seam between them.  Six held the patches
+		alone; with the grains about 1.5% of tiles want seven or more. */
+	const int MOST_LAYERS = 10;
 
 	inline unsigned siteHash(const PatchSite &site)
 	{
@@ -184,28 +216,82 @@ namespace TerrainSkirt
 		return patch == 0 ? 1u : patch;
 	}
 
-	/** The cell a patch reads: from the edge its centre lies past (or, over the map, nearest), a little
-		in from it, moved along the edge by up to PATCH_SHIFT plus PATCH_SPREAD of the centre's distance
-		out; past a corner, along one of the two.  The centre alone decides, so a patch is one picture on
-		every tile it covers; decided by the tile, a patch over a corner's diagonal changed class across it. */
+	/** Inside one patch its class's block is laid again every class width (four or eight tiles), so a
+		patch of twelve laid the same rock ridges in rows of three however the patch turned it.  Each patch
+		is cut again into grains about GRAIN_TILES across, the tiles nearest each of a second jittered grid
+		of centres, each laying the patch's class moved and turned its own way, crossfading over
+		2 GRAIN_BLEND tiles along straight borders (wobbled like the patches' they cost more layers, and
+		the class on both sides is the same).  The grains are the same everywhere; only which patch's class
+		they lay comes from the patches.  It costs blend quads: 2.1 a skirt tile became 3.0. */
+	const float GRAIN_TILES = 7.0f;
+	const float GRAIN_BLEND = 0.5f;
+	/// The most grains one point mixes.
+	const int GRAIN_LAYERS = 2;
+	/// Grid cells either way searched: a grain three off is past any nearest grain plus the blend.
+	const int GRAIN_SEARCH = 2;
+	const int GRAIN_COUNT = (2 * GRAIN_SEARCH + 1) * (2 * GRAIN_SEARCH + 1);
+
+	inline PatchSite grainSite(int i, int j)
+	{
+		PatchSite site;
+		site.i = i;
+		site.j = j;
+		site.x = (i + lattice(i + 71, j - 53)) * GRAIN_TILES;
+		site.y = (j + lattice(i - 29, j + 83)) * GRAIN_TILES;
+		return site;
+	}
+
+	/// The layer a patch's grain lays: never 0, the band's, and well mixed, since scatterTile reads its bits.
+	inline unsigned grainHash(unsigned patch, const PatchSite &grain)
+	{
+		unsigned h = patch ^ ((unsigned)grain.i * 0x8da6b343u + (unsigned)grain.j * 0xd8163841u);
+		h ^= h >> 15;
+		h *= 0x2c1b3c6du;
+		h ^= h >> 12;
+		h *= 0x297a2d39u;
+		h ^= h >> 15;
+		return h == 0 ? 1u : h;
+	}
+
+	/// How far in a patch reads for a centre `depth` cells out (or in), moved by `across`: its mirror, at most PATCH_SHIFT.
+	inline int patchDepth(int depth, float across)
+	{
+		const float d = (depth < (int)PATCH_SHIFT ? (float)depth : PATCH_SHIFT) + across;
+		return clampCell((int)floorf(d + 0.5f), (int)PATCH_SHIFT);
+	}
+
+	/** The cell a patch reads: the mirror of its centre about the edge it lies past (or, over the map,
+		is nearest), as the relief is carried, but never deeper in than PATCH_SHIFT, moved by up to
+		PATCH_SHIFT_NEAR each way and, past the carried relief, along the edge by PATCH_SPREAD of the
+		centre's distance beyond it; past a corner, along one of the two.  The centre alone decides, so a
+		patch is one picture on every tile it covers; decided by the tile, a patch over a corner's
+		diagonal changed class across it.  Moved along the edge by 12 cells and more, a patch beside a
+		mountain carried out of the map's rock read the grass beside it. */
 	inline PatchLayer siteLayer(const PatchSite &site, int width, int height)
 	{
 		const int cx = (int)floorf(2.0f * site.x + 0.5f), cy = (int)floorf(2.0f * site.y + 0.5f);
 		const int outX = cellsOut(cx, width - 2), outY = cellsOut(cy, height - 2);
+		const int out = outX > outY ? outX : outY;
 		const float along = (lattice(site.i + 5, site.j + 9) - 0.5f) * 2.0f
-			* (PATCH_SHIFT + PATCH_SPREAD * (float)(outX > outY ? outX : outY));
-		const int inward = (int)(lattice(site.i - 3, site.j + 11) * PATCH_SHIFT);
+			* (PATCH_SHIFT_NEAR + PATCH_SPREAD * (float)(out > CARRY_CELLS ? out - CARRY_CELLS : 0));
+		const float across = (lattice(site.i - 3, site.j + 11) - 0.5f) * 2.0f * PATCH_SHIFT_NEAR;
 		int sx = clampCell(cx, width - 2), sy = clampCell(cy, height - 2);
 		const int toX = sx < width - 2 - sx ? sx : width - 2 - sx, toY = sy < height - 2 - sy ? sy : height - 2 - sy;
 		const bool alongX = outX == 0 && outY == 0 ? toY < toX : outY > 0 && (outX == 0 || lattice(site.i, site.j - 7) < 0.5f);
 		if (alongX)
 		{
+			if (outX > 0)	// past a corner, mirrored both ways
+				sx = cx < 0 ? patchDepth(outX, 0.0f) : width - 2 - patchDepth(outX, 0.0f);
 			sx += (int)floorf(along + 0.5f);
+			const int inward = patchDepth(outY > 0 ? outY : toY, across);
 			sy = 2 * sy < height - 2 ? inward : height - 2 - inward;
 		}
 		else
 		{
+			if (outY > 0)
+				sy = cy < 0 ? patchDepth(outY, 0.0f) : height - 2 - patchDepth(outY, 0.0f);
 			sy += (int)floorf(along + 0.5f);
+			const int inward = patchDepth(outX > 0 ? outX : toX, across);
 			sx = 2 * sx < width - 2 ? inward : width - 2 - inward;
 		}
 		PatchLayer layer;
@@ -222,49 +308,122 @@ namespace TerrainSkirt
 		wander.  Then every share gives up the POINT_LAYERS + 1st largest, so no point mixes more than
 		POINT_LAYERS and none jumps.  The point alone decides, so every tile round a corner takes the same
 		mix there and three patches meet as softly as two. */
-	inline void pointShares(float x, float y, int width, int height, const PatchSite *sites, int count, float *shares)
+	/// The point (x, y), in tiles, moved by up to PATCH_WOBBLE so the borders wander.
+	inline void wobble(float x, float y, float *movedX, float *movedY)
 	{
-		const float band = 1.0f - smooth(0.5f + 0.5f * bandField(x, y, width, height) / PATCH_BLEND)
-			* smooth(tilesOutside(x, y, width, height));
-		const float movedX = x + (valueNoise(x / PATCH_WOBBLE_SIZE + 7.1f, y / PATCH_WOBBLE_SIZE - 3.3f) - 0.5f) * 2.0f * PATCH_WOBBLE;
-		const float movedY = y + (valueNoise(x / PATCH_WOBBLE_SIZE - 5.7f, y / PATCH_WOBBLE_SIZE + 2.9f) - 0.5f) * 2.0f * PATCH_WOBBLE;
+		*movedX = x + (valueNoise(x / PATCH_WOBBLE_SIZE + 7.1f, y / PATCH_WOBBLE_SIZE - 3.3f) - 0.5f) * 2.0f * PATCH_WOBBLE;
+		*movedY = y + (valueNoise(x / PATCH_WOBBLE_SIZE - 5.7f, y / PATCH_WOBBLE_SIZE + 2.9f) - 0.5f) * 2.0f * PATCH_WOBBLE;
+	}
+
+	/// Each of `count` centres' share at a point, more the nearer it is to the nearest one, nothing once 2 `blend` further; they sum to one.
+	inline void nearestShares(float x, float y, const PatchSite *sites, int count, float blend, float *shares)
+	{
 		float nearest = 1.0e30f;
 		for (int s = 0; s < count; ++s)
 		{
-			const float dx = sites[s].x - movedX, dy = sites[s].y - movedY;
+			const float dx = sites[s].x - x, dy = sites[s].y - y;
 			shares[s] = sqrtf(dx * dx + dy * dy);
 			nearest = shares[s] < nearest ? shares[s] : nearest;
 		}
 		float sum = 0.0f;
 		for (int s = 0; s < count; ++s)
 		{
-			shares[s] = 1.0f - smooth((shares[s] - nearest) / (2.0f * PATCH_BLEND));
+			shares[s] = 1.0f - smooth((shares[s] - nearest) / (2.0f * blend));
 			sum += shares[s];
 		}
 		for (int s = 0; s < count; ++s)
-			shares[s] *= (1.0f - band) / sum;
-		shares[count] = band;
+			shares[s] /= sum;
+	}
+
+	/** Every one of `count` shares gives up the `keep` + 1st largest and the rest sum to one again, so no
+		point mixes more than `keep` (up to POINT_LAYERS) and none jumps as one leaves. */
+	inline void keepLargest(float *shares, int count, int keep = POINT_LAYERS)
+	{
 		float largest[POINT_LAYERS + 1];
-		for (int l = 0; l <= POINT_LAYERS; ++l)
+		for (int l = 0; l <= keep; ++l)
 			largest[l] = 0.0f;
-		for (int s = 0; s <= count; ++s)
-			for (int l = 0; l <= POINT_LAYERS; ++l)
+		for (int s = 0; s < count; ++s)
+			for (int l = 0; l <= keep; ++l)
 				if (shares[s] > largest[l])
 				{
-					for (int m = POINT_LAYERS; m > l; --m)
+					for (int m = keep; m > l; --m)
 						largest[m] = largest[m - 1];
 					largest[l] = shares[s];
 					break;
 				}
-		const float cut = largest[POINT_LAYERS];
-		sum = 0.0f;
-		for (int s = 0; s <= count; ++s)
+		const float cut = largest[keep];
+		float sum = 0.0f;
+		for (int s = 0; s < count; ++s)
 		{
 			shares[s] = shares[s] > cut ? shares[s] - cut : 0.0f;
 			sum += shares[s];
 		}
-		for (int s = 0; s <= count; ++s)
+		for (int s = 0; s < count; ++s)
 			shares[s] /= sum;
+	}
+
+	inline void pointShares(float x, float y, int width, int height, const PatchSite *sites, int count, float *shares)
+	{
+		const float band = 1.0f - smooth(0.5f + 0.5f * bandField(x, y, width, height) / PATCH_BLEND)
+			* smooth(tilesOutside(x, y, width, height));
+		float movedX, movedY;
+		wobble(x, y, &movedX, &movedY);
+		nearestShares(movedX, movedY, sites, count, PATCH_BLEND, shares);
+		for (int s = 0; s < count; ++s)
+			shares[s] *= 1.0f - band;
+		shares[count] = band;
+		keepLargest(shares, count + 1);
+	}
+
+	/// One layer's share at a point: the band (patch < 0), or patch `patch`'s grain `grain`.
+	struct GrainShare
+	{
+		int patch, grain;
+		float share;
+	};
+
+	/** The layers at point (x, y) once the patches are cut into grains: each patch's share split over the
+		grains by theirs (nearestShares over GRAIN_BLEND, at most GRAIN_LAYERS), the band whole, then
+		at most POINT_LAYERS kept.  Returns how many in `out`, every one above nought. */
+	inline int grainShares(float x, float y, int width, int height, const PatchSite *sites, int count,
+		const PatchSite *grains, int grainCount, GrainShare out[POINT_LAYERS + 1])
+	{
+		float patchShares[SITE_COUNT + 1];
+		pointShares(x, y, width, height, sites, count, patchShares);
+		float grainShare[GRAIN_COUNT];
+		nearestShares(x, y, grains, grainCount, GRAIN_BLEND, grainShare);
+		keepLargest(grainShare, grainCount, GRAIN_LAYERS);
+		GrainShare all[POINT_LAYERS * GRAIN_LAYERS + 1];
+		float shares[POINT_LAYERS * GRAIN_LAYERS + 1];
+		int n = 0;
+		for (int s = 0; s <= count; ++s)
+		{
+			if (patchShares[s] <= 0.0f)
+				continue;
+			if (s == count)
+			{
+				all[n].patch = -1;
+				all[n].grain = -1;
+				shares[n++] = patchShares[s];
+				continue;
+			}
+			for (int g = 0; g < grainCount; ++g)
+				if (grainShare[g] > 0.0f)
+				{
+					all[n].patch = s;
+					all[n].grain = g;
+					shares[n++] = patchShares[s] * grainShare[g];
+				}
+		}
+		keepLargest(shares, n);
+		int kept = 0;
+		for (int k = 0; k < n; ++k)
+			if (shares[k] > 0.0f)
+			{
+				out[kept] = all[k];
+				out[kept++].share = shares[k];
+			}
+		return kept;
 	}
 
 	/** The texture past the edge: the layers a tile wears, the first under the rest, and how much of
@@ -272,7 +431,8 @@ namespace TerrainSkirt
 		(x, y+1).  Beside the edge a band PATCH_NEAR tiles deep give or take half carries the edge on as it
 		is; past it the ground is patches about PATCH_TILES tiles across, the tiles nearest each of a grid
 		of centres jittered by a hash, each one texture class, blending into one another over a few tiles
-		(pointShares) as the map's own blend tiles do.  Two layers a tile cut a hard edge wherever a third
+		(pointShares) as the map's own blend tiles do, and each cut into grains that lay the class turned
+		their own way (grainShares).  Two layers a tile cut a hard edge wherever a third
 		patch came near, as grass rectangles with stair-step corners in the rock.  The layers go in one
 		order every tile keeps, the band then by patch, so two tiles laying different sets agree along
 		the side they share.  Returns how many, the band alone on the map. */
@@ -294,22 +454,46 @@ namespace TerrainSkirt
 		for (int j = cellJ - SITE_SEARCH; j <= cellJ + SITE_SEARCH; ++j)
 			for (int i = cellI - SITE_SEARCH; i <= cellI + SITE_SEARCH; ++i)
 				sites[count++] = patchSite(i, j);
-		// the band's share last, after the centres'
+		PatchSite grains[GRAIN_COUNT];
+		const int grainI = (int)floorf(centreX / GRAIN_TILES), grainJ = (int)floorf(centreY / GRAIN_TILES);
+		int grainCount = 0;
+		for (int j = grainJ - GRAIN_SEARCH; j <= grainJ + GRAIN_SEARCH; ++j)
+			for (int i = grainI - GRAIN_SEARCH; i <= grainI + GRAIN_SEARCH; ++i)
+				grains[grainCount++] = grainSite(i, j);
 		const float cornerX[4] = { (float)tileX, tileX + 1.0f, tileX + 1.0f, (float)tileX };
 		const float cornerY[4] = { (float)tileY, (float)tileY, tileY + 1.0f, tileY + 1.0f };
-		float shares[4][SITE_COUNT + 1];
-		float most[SITE_COUNT + 1] = {};
+		// every layer any corner takes, keyed by its hash (the band's 0), and its share at each corner
+		const int MOST_TAKEN = 4 * (POINT_LAYERS + 1);
+		GrainShare taken[MOST_TAKEN];
+		unsigned order[MOST_TAKEN];
+		float shares[MOST_TAKEN][4];
+		float most[MOST_TAKEN];
+		int layerCount = 0;
 		for (int k = 0; k < 4; ++k)
 		{
-			pointShares(cornerX[k], cornerY[k], width, height, sites, count, shares[k]);
-			for (int s = 0; s <= SITE_COUNT; ++s)
-				most[s] = shares[k][s] > most[s] ? shares[k][s] : most[s];
+			GrainShare point[POINT_LAYERS + 1];
+			const int n = grainShares(cornerX[k], cornerY[k], width, height, sites, count, grains, grainCount, point);
+			for (int p = 0; p < n; ++p)
+			{
+				const unsigned key = point[p].patch < 0 ? 0u : grainHash(siteHash(sites[point[p].patch]), grains[point[p].grain]);
+				int l = 0;
+				while (l < layerCount && order[l] != key)
+					++l;
+				if (l == layerCount)
+				{
+					taken[l] = point[p];
+					order[l] = key;
+					shares[l][0] = shares[l][1] = shares[l][2] = shares[l][3] = 0.0f;
+					most[l] = 0.0f;
+					++layerCount;
+				}
+				shares[l][k] = point[p].share;
+				most[l] = point[p].share > most[l] ? point[p].share : most[l];
+			}
 		}
-		int chosen[SITE_COUNT + 1];
-		int layerCount = 0;
-		for (int s = 0; s <= SITE_COUNT; ++s)
-			if (most[s] > 0.0f)
-				chosen[layerCount++] = s;
+		int chosen[MOST_TAKEN];
+		for (int l = 0; l < layerCount; ++l)
+			chosen[l] = l;
 		while (layerCount > MOST_LAYERS)	// the least taken goes
 		{
 			int least = 0;
@@ -317,15 +501,10 @@ namespace TerrainSkirt
 				least = most[chosen[l]] < most[chosen[least]] ? l : least;
 			chosen[least] = chosen[--layerCount];
 		}
-		unsigned order[SITE_COUNT + 1];
-		for (int l = 0; l < layerCount; ++l)
-			order[l] = chosen[l] == SITE_COUNT ? 0u : siteHash(sites[chosen[l]]);
+		// the band then by hash, the order every tile keeps
 		for (int l = 1; l < layerCount; ++l)
-			for (int m = l; m > 0 && order[m] < order[m - 1]; --m)
+			for (int m = l; m > 0 && order[chosen[m]] < order[chosen[m - 1]]; --m)
 			{
-				const unsigned key = order[m];
-				order[m] = order[m - 1];
-				order[m - 1] = key;
 				const int index = chosen[m];
 				chosen[m] = chosen[m - 1];
 				chosen[m - 1] = index;
@@ -334,10 +513,17 @@ namespace TerrainSkirt
 		float below[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		for (int l = 0; l < layerCount; ++l)
 		{
-			layers[l] = chosen[l] == SITE_COUNT ? band : siteLayer(sites[chosen[l]], width, height);
+			const GrainShare &layer = taken[chosen[l]];
+			if (layer.patch < 0)
+				layers[l] = band;
+			else
+			{
+				layers[l] = siteLayer(sites[layer.patch], width, height);
+				layers[l].patch = order[chosen[l]];
+			}
 			for (int k = 0; k < 4; ++k)
 			{
-				const float share = shares[k][chosen[l]];
+				const float share = shares[chosen[l]][k];
 				below[k] += share;
 				alpha[l][k] = below[k] > 0.0f ? share / below[k] : 1.0f;
 			}
@@ -451,22 +637,52 @@ namespace TerrainSkirt
 		return (n1 + 0.4f * n2 + 0.12f * n3) / 1.52f;
 	}
 
+	/** The map's relief carried on past the edge: `mirrored` is the map's height at the point mirrored
+		about the edge (mirrorSample both ways), `dry` the same up to any water over it, `edge` the nearest
+		edge sample.  Beside the edge it is the point mirrored through the edge sample, so the slope the
+		map meets the edge with goes on; it turns into the plain mirror over about CREST, so a hill climbing
+		to the edge crests a little past it and comes down as it went up, a ridge across the edge runs
+		straight on, and nothing leaves the map's own range by more than the slope times an eighth of the
+		turn.  The slope from the bare heights, the mirror from the dry ones: a river bed meeting the edge
+		mixed with its own surface dug a trench past where the water stops. */
+	inline float carried(float edge, float mirrored, float dry, float outside, float worldX, float worldY)
+	{
+		const float crest = CREST * (0.5f + valueNoise(worldX / CREST_WAVELENGTH + 3.7f, worldY / CREST_WAVELENGTH - 8.1f));
+		const float turn = smooth(outside / crest);
+		return turn * dry + (1.0f - turn) * (2.0f * edge - mirrored);
+	}
+
 	/** The skirt's height, world units, at a world point `outside` units past the edge: `edge` is the
-		nearest edge sample, `blurred` the edge round it, `mean` the whole edge's.  At the edge itself it
-		is the edge sample, so the skirt meets the ground. */
-	inline float height(float edge, float blurred, float mean, float outside, float worldX, float worldY)
+		nearest edge sample, `mirrored` and `dry` the map's height mirrored about the edge (carried),
+		`blurred` the edge round it, `mean` the whole edge's.  The map's relief carried on out to
+		CARRY_HOLD, then over CARRY_RAMP the edge's blur, its mean and the hills.  At the edge itself it is
+		the edge sample, so the skirt meets the ground. */
+	inline float height(float edge, float mirrored, float dry, float blurred, float mean, float outside, float worldX, float worldY)
 	{
 		float base = edge + (blurred - edge) * smooth(outside / PROFILE_RAMP);
 		base += (mean - base) * smooth(outside / LEVEL_RAMP);
-		return base + HILL_HEIGHT * hills(worldX, worldY) * smooth(outside / HILL_RAMP);
+		const float level = base + HILL_HEIGHT * hills(worldX, worldY) * smooth(outside / HILL_RAMP);
+		const float carry = 1.0f - smooth((outside - CARRY_HOLD) / CARRY_RAMP);
+		return level + (carried(edge, mirrored, dry, outside, worldX, worldY) - level) * carry;
 	}
+
+	/// The least a sea floor past the edge keeps under the water, world units (seaHeight).
+	const float SEA_MARGIN_LEAST = 2.0f;
 
 	/** Past an edge under water: the edge sample sliding to the blurred edge as on land, but held under
 		the water and with no hills and no pull to the land's mean, so a sea map's skirt stays sea floor
-		where it would otherwise climb out as a beach. */
+		where it would otherwise climb out as a beach.  Held as deep as the blurred edge lies under the
+		water, down to SEA_MARGIN_LEAST and no deeper than SEA_MARGIN: Tournament Island's sea floor is 4
+		under its water, and dropped to SEA_MARGIN past the edge it stood as a darker sea round a lighter
+		square of the map's own.  The blur, not the sample, or every rock on the edge ran out to the rim
+		as a ridge.  A blur that comes up out of the water (a beach along the edge) goes back to the whole
+		SEA_MARGIN over the last SEA_MARGIN_LEAST of depth, so the floor never steps along the ring. */
 	inline float seaHeight(float edge, float blurred, float waterZ, float outside)
 	{
-		const float floorZ = blurred < waterZ - SEA_MARGIN ? blurred : waterZ - SEA_MARGIN;
+		const float depth = waterZ - blurred;
+		const float margin = depth >= SEA_MARGIN_LEAST ? (depth < SEA_MARGIN ? depth : SEA_MARGIN)
+			: (depth <= 0.0f ? SEA_MARGIN : SEA_MARGIN - (SEA_MARGIN - SEA_MARGIN_LEAST) * depth / SEA_MARGIN_LEAST);
+		const float floorZ = blurred < waterZ - margin ? blurred : waterZ - margin;
 		return edge + (floorZ - edge) * smooth(outside / PROFILE_RAMP);
 	}
 

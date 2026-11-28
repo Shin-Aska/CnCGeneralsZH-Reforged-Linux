@@ -90,6 +90,31 @@ static MultiListClass<MeshModelClass>			_RegisteredMeshList;
 static TextureCategoryList							texture_category_delete_list;
 static FVFCategoryList								fvf_category_container_delete_list;
 
+/* A texture or render target the device refuses for want of memory calls _Invalidate_Mesh_Cache
+	 (dx8wrapper.cpp), and a texture is made the first time a draw applies it: inside Flush's walk of
+	 the containers and their categories, which Invalidate deletes under it (crash report 4651's
+	 candidate).  While a walk runs, Invalidate only notes the wish, and the outermost Flush runs it as
+	 it ends.  Flush_Shadow_Casters leaves the wish for the Flush that follows it (its one caller,
+	 W3DVolumetricShadow's sun pass): run between the two, it would delete the categories holding the
+	 casters it had just queued.  Outside a walk nothing changes. */
+static int													_FlushDepth = 0;
+static bool													_InvalidateDeferred = false;
+
+class FlushWindowClass
+{
+public:
+	FlushWindowClass(bool runs_deferred) : RunsDeferred(runs_deferred) { ++_FlushDepth; }
+	~FlushWindowClass(void)
+	{
+		if (--_FlushDepth == 0 && RunsDeferred && _InvalidateDeferred) {
+			_InvalidateDeferred = false;
+			TheDX8MeshRenderer.Invalidate();
+		}
+	}
+private:
+	bool RunsDeferred;
+};
+
 // helper data structure
 class PolyRemover : public MultiListObjectClass
 {
@@ -110,15 +135,24 @@ typedef MultiListIterator<PolyRemover>		PolyRemoverListIterator;
 ** for this frame.  Since MeshClass instances can share meshmodels
 ** (and therefore their dx8 polygon renderers) this record contains
 ** a pointer to the polygon renderer and the MeshClass instance that
-** it is being rendered for. 
+** it is being rendered for.
+**
+** Crash reports 4651 (a task with no mesh) and 5081 (a mesh whose vtable pointer was a heap
+** address, v4.4.0, paused, quit menu open) read tasks that were never tasks of that category.
+** A MeshClass pool slot, freed or not, holds a MeshClass vtable (the pool keeps its blobs and its
+** free link sits in the block header), so 5081's pointer came out of memory that was no task.  A task now names the category that queued it and the W3D frame it was
+** queued in; the destructor clears the category, which the pool's free link (the first eight
+** bytes) does not reach, so a task given back and still linked fails Belongs_To too.
 */
 class PolyRenderTaskClass : public AutoPoolClass<PolyRenderTaskClass, 256>
 {
 public:
-	PolyRenderTaskClass(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh) :
+	PolyRenderTaskClass(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh,DX8TextureCategoryClass * p_category) :
 		Renderer(p_renderer),
 		Mesh(p_mesh),
-		NextVisible(NULL)
+		NextVisible(NULL),
+		Category(p_category),
+		QueuedFrame(WW3D::Get_Frame_Count())
 	{
 		WWASSERT(Renderer != NULL);
 		WWASSERT(Mesh != NULL);
@@ -127,11 +161,16 @@ public:
 
 	~PolyRenderTaskClass(void)
 	{
-		Mesh->Release_Ref();
+		if (Mesh != NULL) Mesh->Release_Ref();
+		// volatile: a store into an object about to be freed is otherwise a dead store
+		*(DX8TextureCategoryClass * volatile *)&Category = NULL;
 	}
 
 	DX8PolygonRendererClass *	Peek_Polygon_Renderer(void)							{ return Renderer; }
 	MeshClass *						Peek_Mesh(void)											{ return Mesh; }
+	void								Forget_Mesh(void)											{ Mesh = NULL; }	// a freed mesh: no Release_Ref
+	bool								Belongs_To(const DX8TextureCategoryClass * c)	{ return Category == c; }
+	unsigned							Get_Queued_Frame(void)									{ return QueuedFrame; }
 
 	PolyRenderTaskClass *		Get_Next_Visible(void)									{ return NextVisible; }
 	void								Set_Next_Visible(PolyRenderTaskClass * prtc)		{ NextVisible = prtc; }
@@ -141,6 +180,8 @@ protected:
 	DX8PolygonRendererClass *	Renderer;
 	MeshClass *						Mesh;
 	PolyRenderTaskClass *		NextVisible;
+	DX8TextureCategoryClass *	Category;
+	unsigned							QueuedFrame;
 
 };
 
@@ -241,11 +282,38 @@ DX8TextureCategoryClass::~DX8TextureCategoryClass()
 
 void DX8TextureCategoryClass::Add_Render_Task(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh)
 {
-	PolyRenderTaskClass * new_prt = new PolyRenderTaskClass(p_renderer,p_mesh);
+	PolyRenderTaskClass * new_prt = new PolyRenderTaskClass(p_renderer,p_mesh,this);
 	new_prt->Set_Next_Visible(render_task_head);
 	render_task_head = new_prt;
 
 	container->Add_Visible_Texture_Category(this,pass);
+}
+
+static DX8TextureCategoryClass * Category_Or_Say(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh)
+{
+	DX8TextureCategoryClass * category = (p_renderer != NULL) ? p_renderer->Get_Texture_Category() : NULL;
+	static int s_saidNoCategory = 0;
+	if (category == NULL && s_saidNoCategory < 4) {
+		++s_saidNoCategory;
+		WWRELEASE_SAY(("DX8TextureCategoryClass: mesh '%s' skipped, polygon renderer %p has no texture category "
+			"(W3D frame %u)\n", (p_mesh != NULL && p_mesh->Get_Name() != NULL) ? p_mesh->Get_Name() : "?",
+			(void *)p_renderer, WW3D::Get_Frame_Count()));
+	}
+	return category;
+}
+
+bool DX8TextureCategoryClass::Queue_Render_Task(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh)
+{
+	DX8TextureCategoryClass * category = Category_Or_Say(p_renderer,p_mesh);
+	if (category == NULL) return false;
+	category->Add_Render_Task(p_renderer,p_mesh);
+	return true;
+}
+
+DX8FVFCategoryContainer * DX8TextureCategoryClass::Peek_Container_Of(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh)
+{
+	DX8TextureCategoryClass * category = Category_Or_Say(p_renderer,p_mesh);
+	return (category != NULL) ? category->Get_Container() : NULL;
 }
 
 void DX8TextureCategoryClass::Add_Polygon_Renderer(DX8PolygonRendererClass* p_renderer,DX8PolygonRendererClass* add_after_this)
@@ -1292,6 +1360,13 @@ DX8SkinFVFCategoryContainer::DX8SkinFVFCategoryContainer(bool sorting)
 
 DX8SkinFVFCategoryContainer::~DX8SkinFVFCategoryContainer()
 {
+	// An Invalidate (or the pending delete list) can take a skin container with skins queued.  Left
+	// linked, each of those meshes kept its NextVisibleSkin, Add_Visible_Skin refused it in every
+	// later container, and its skin draws were gone for good.  The meshes are alive here: every one
+	// in the chain was queued first (MeshClass::Render: a render task, or a material pass task in
+	// this container), and those tasks, leaked with this container and its categories, still hold
+	// their references.
+	clearVisibleSkinList();
 }
 
 // ----------------------------------------------------------------------------
@@ -1800,12 +1875,91 @@ void DX8TextureCategoryClass::Render(void)
 
 	while (prt) {
 
+		// Not a task this category queued (crash reports 4651, 5081): a freed task still linked, or
+		// the walk came here through freed memory.  Nothing past it is trusted: the list is cut here,
+		// and the rest of it is left where it lies (leaked) rather than read.
+		if (!prt->Belongs_To(this)) {
+			static int s_saidForeign = 0;
+			if (s_saidForeign < 4) {
+				++s_saidForeign;
+				WWRELEASE_SAY(("DX8TextureCategoryClass::Render: cut the list at a task this category never queued "
+					"(task %p, category %p pass %d, W3D frame %u)\n", (void *)prt, (void *)this, pass,
+					WW3D::Get_Frame_Count()));
+			}
+			if (last_prt == NULL) {
+				render_task_head = NULL;
+			} else {
+				last_prt->Set_Next_Visible(NULL);
+			}
+			break;
+		}
+
 		/*
 		** Dig out the parameters for this render task
 		*/
 		DX8PolygonRendererClass * renderer = prt->Peek_Polygon_Renderer();
 		MeshClass * mesh = prt->Peek_Mesh();
-		
+
+		// A real task whose mesh has no reference left was over-released somewhere: the task's own
+		// reference should keep it at one at least.  A W3D pool never hands a blob back, so the count
+		// reads safely; the mesh is forgotten (no Release_Ref into a freed slot) and the task freed.
+		// A task queued in an earlier W3D frame was meant for a pass that has ended (a skin stuck
+		// waiting for room, or a draw queued after its pass flushed): said once and dropped.
+		const bool freed_mesh = (mesh != NULL && mesh->Num_Refs() <= 0);
+		// Anything that queues meshes before the frame's first flush (W3DDisplay.cpp:3051, updateRenderTargetTextures) and leaves the flush to a later pass is dropped here.
+		const bool old_task = mesh != NULL && !freed_mesh && prt->Get_Queued_Frame() != WW3D::Get_Frame_Count();
+		if (freed_mesh || old_task) {
+			static int s_saidFreedMesh = 0;
+			static bool s_saidOldTask = false;
+			if (freed_mesh && s_saidFreedMesh < 4) {
+				++s_saidFreedMesh;
+				WWRELEASE_SAY(("DX8TextureCategoryClass::Render: dropped a render task whose mesh %p has %d references "
+					"(task %p, category %p pass %d, queued W3D frame %u, now %u)\n", (void *)mesh, mesh->Num_Refs(),
+					(void *)prt, (void *)this, pass, prt->Get_Queued_Frame(), WW3D::Get_Frame_Count()));
+			}
+			if (old_task && !s_saidOldTask) {
+				s_saidOldTask = true;
+				WWRELEASE_SAY(("DX8TextureCategoryClass::Render: dropped a render task queued in W3D frame %u, now %u "
+					"(mesh '%s', task %p, category %p pass %d), said once\n", prt->Get_Queued_Frame(),
+					WW3D::Get_Frame_Count(), mesh->Get_Name() != NULL ? mesh->Get_Name() : "?",
+					(void *)prt, (void *)this, pass));
+			}
+			PolyRenderTaskClass * next_prt = prt->Get_Next_Visible();
+			if (last_prt == NULL) {
+				render_task_head = next_prt;
+			} else {
+				last_prt->Set_Next_Visible(next_prt);
+			}
+			if (freed_mesh) prt->Forget_Mesh();
+			delete prt;
+			prt = next_prt;
+			continue;
+		}
+
+		// Crash report 4651 (v4.3.2, AV read 0x324, mesh->Get_Base_Vertex_Offset below) reached a task
+		// with no mesh.  Add_Render_Task never builds one (the constructor refs the mesh unguarded) and a
+		// pooled slot given back keeps its old pointer, so this was never a task: the list got here
+		// through a freed or overwritten link.  How is not known yet.  It is unlinked and not deleted
+		// (that would release a mesh it never held and free a slot the pool may still own).
+		if (mesh == NULL || renderer == NULL) {
+			static int s_saidBadTasks = 0;
+			if (s_saidBadTasks < 4) {
+				++s_saidBadTasks;
+				WWRELEASE_SAY(("DX8TextureCategoryClass::Render: dropped a render task with no %s (task %p, renderer %p, "
+					"mesh '%s', category %p pass %d, W3D frame %u)\n", mesh == NULL ? "mesh" : "renderer", (void *)prt,
+					(void *)renderer, (mesh != NULL && mesh->Get_Name() != NULL) ? mesh->Get_Name() : "?", (void *)this,
+					pass, WW3D::Get_Frame_Count()));
+			}
+			PolyRenderTaskClass * next_prt = prt->Get_Next_Visible();
+			if (last_prt == NULL) {
+				render_task_head = next_prt;
+			} else {
+				last_prt->Set_Next_Visible(next_prt);
+			}
+			prt = next_prt;
+			continue;
+		}
+
 		if (mesh->Get_Base_Vertex_Offset() == VERTEX_BUFFER_OVERFLOW)	//check if this mesh is valid
 		{	//skip this mesh so it gets rendered later after vertices are filled in.
 			last_prt = prt;
@@ -2439,6 +2593,10 @@ static int Describe_Shadow_Caster_Piece(DX8PolygonRendererClass * renderer, bool
 	ShadowCasterPiece & record)
 {
 	DX8TextureCategoryClass * category = renderer->Get_Texture_Category();
+	if (category == NULL) {
+		// between categories (crash reports 3839, 4137): the old way, where Queue_Render_Task skips it
+		return DX8MeshRendererClass::SHADOW_OLD_NO_BASE_PASS;
+	}
 	const ShaderClass shader = category->Get_Shader();
 	DX8FVFCategoryContainer * container = category->Get_Container();
 	if (shader.Get_Src_Blend_Func() != ShaderClass::SRCBLEND_ONE
@@ -2664,6 +2822,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 		return;
 	}
 	WWPROFILE("DX8MeshRenderer::Flush_Shadow_Casters");
+	FlushWindowClass window(false);	// the pieces name renderers an Invalidate would delete; the Flush after runs it
 
 	// The sun's view is set but waits in the wrapper for the next draw; the backend reads it here.
 	DX8Wrapper::Apply_Render_State_Changes();
@@ -2829,7 +2988,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 					const DX11ShadowCasterRun & refused = _ShadowCasterRuns[run];
 					DX8PolygonRendererClass * renderer = _ShadowCasterPieces[_ShadowCasterRunPieces[run]].Renderer;
 					for (unsigned instance = 0; instance < refused.InstanceCount; ++instance) {
-						renderer->Get_Texture_Category()->Add_Render_Task(renderer,
+						DX8TextureCategoryClass::Queue_Render_Task(renderer,
 							_ShadowCasterOrdered[refused.FirstInstance + instance]);
 						++Shadow_Old_Meshes[SHADOW_OLD_REFUSED];
 					}
@@ -2848,11 +3007,14 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 			MeshModelClass * model = mesh->Peek_Model();
 			DX8PolygonRendererListIterator it(&(model->PolygonRendererList));
 			for (; !it.Is_Done(); it.Next()) {
-				it.Peek_Obj()->Get_Texture_Category()->Add_Render_Task(it.Peek_Obj(), mesh);
+				DX8TextureCategoryClass::Queue_Render_Task(it.Peek_Obj(), mesh);
 			}
 			if (model->Get_Flag(MeshGeometryClass::SKIN)) {
-				DX8FVFCategoryContainer * container = model->PolygonRendererList.Peek_Head()->Get_Texture_Category()->Get_Container();
-				static_cast<DX8SkinFVFCategoryContainer *>(container)->Add_Visible_Skin(mesh);
+				DX8FVFCategoryContainer * container = DX8TextureCategoryClass::Peek_Container_Of(
+					model->PolygonRendererList.Peek_Head(), mesh);
+				if (container != NULL) {
+					static_cast<DX8SkinFVFCategoryContainer *>(container)->Add_Visible_Skin(mesh);
+				}
 			}
 			++Shadow_Old_Meshes[SHADOW_OLD_REFUSED];
 		}
@@ -2870,7 +3032,8 @@ void DX8MeshRendererClass::Flush(void)
 
 	WWPROFILE("DX8MeshRenderer::Flush");
 	if (!camera) return;
-	Log_Statistics_String(true);	
+	FlushWindowClass window(true);
+	Log_Statistics_String(true);
 
 	/*
 	** Render the FVF categories.  Note that it is critical that skins be 
@@ -2957,6 +3120,29 @@ static void Invalidate_FVF_Category_Container_List(FVFCategoryList& list)
 void DX8MeshRendererClass::Invalidate( bool shutdown)
 {
 	WWMEMLOG(MEM_RENDERER);
+	// Asked from inside Flush's walk: run when the walk ends (FlushWindowClass), not under it.
+	if (!shutdown && _FlushDepth > 0) {
+		// Each is the moment a walk would have lost its containers (reports 4651, 5081).  The first 8
+		// are said in full; after that a card short of memory refuses every create inside a flush, so
+		// at most one line a second carries the running count.
+		static unsigned s_deferredCount = 0;
+		static unsigned s_lastSummaryMs = 0;
+		++s_deferredCount;
+		if (s_deferredCount <= 8) {
+			WWRELEASE_SAY(("DX8MeshRendererClass::Invalidate asked mid-flush, put off to its end (W3D frame %u, flush depth %d%s)\n",
+				WW3D::Get_Frame_Count(), _FlushDepth, _InvalidateDeferred ? ", one already waiting" : ""));
+		} else {
+			const unsigned now = WWProfile_Get_System_Time();
+			if (now - s_lastSummaryMs >= 1000) {
+				s_lastSummaryMs = now;
+				WWRELEASE_SAY(("DX8MeshRendererClass::Invalidate asked mid-flush %u times so far (W3D frame %u)\n",
+					s_deferredCount, WW3D::Get_Frame_Count()));
+			}
+		}
+		_InvalidateDeferred = true;
+		return;
+	}
+	_InvalidateDeferred = false;	// this one does what a put-off one would
 	// The other NULL-writing way (crash reports 4137, 3839): every category goes, and a mesh queued
 	// for this frame keeps renderers that point at none.  Map loads land here too, so the first few
 	// calls are said, with the frame, and a mid-match one reads as such beside the crash.

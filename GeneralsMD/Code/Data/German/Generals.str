@@ -14893,20 +14893,12 @@ GUI:SuperweaponsNone
 "Keine Superwaffen"
 END
 
-GUI:StartShrouded
-"Verd. Karte"
-END
-
 GUI:DayNight
 "Tag/Nacht"
 END
 
 TOOLTIP:DayNight
 "Nach jeweils zehn Minuten Tag bricht die Nacht herein, und nachts sieht jede Einheit ein Fünftel weniger weit."
-END
-
-TOOLTIP:StartShrouded
-"Die Karte beginnt für jeden Spieler schwarz. Was deine Seite noch nicht gesehen hat, bleibt schwarz, bis eine deiner Einheiten dort ist, und der Ladebildschirm verrät die Startpunkte nicht. Aus beginnt jeder mit der ganzen Karte unter dem Nebel, wie es im Mehrspieler immer war."
 END
 
 GUI:UnitLimit
@@ -15067,26 +15059,6 @@ END
 
 GUI:HudNoWorkerLeft
 "%s hat keinen Arbeiter mehr"
-END
-
-GUI:HudHighestFirst
-"höchste zuerst"
-END
-
-GUI:HudPlayerHead
-"Spieler"
-END
-
-GUI:HudStatUnitMoney
-"$"
-END
-
-GUI:HudStatUnitIncome
-"$/Min."
-END
-
-GUI:HudStatUnitPower
-"Überschuss"
 END
 
 GUI:BarIdleWorker
@@ -15483,6 +15455,10 @@ END
 
 GUI:HotkeysCategoryMISC
 "Kamera und Chat"
+END
+
+GUI:HotkeysCategoryOBSERVER
+"Beobachter"
 END
 
 GUI:HotkeysFamilySaveView
@@ -18605,22 +18581,6 @@ GUI:AIPersonaTooltip
 "Wie dieser Computerspieler spielt, unabhängig vom Schwierigkeitsgrad"
 END
 
-GUI:AIPersonaTooltipAir
-"Baut Flugfelder und schickt seine Flugzeuge auf Einsätze, dreht aber ab, wenn deine Luftabwehr stark ist."
-END
-
-GUI:AIPersonaTooltipArmor
-"Eine panzerlastige Armee, die länger sammelt und in weniger, dafür größeren Wellen angreift."
-END
-
-GUI:AIPersonaTooltipAttacker
-"Greift früh und oft mit kleineren Wellen an, gibt sein Geld so schnell aus, wie es hereinkommt, und baut wenig Verteidigung."
-END
-
-GUI:AIPersonaTooltipCounter
-"Liest deine Armee genauer und baut, was sie schlägt, sogar auf Leicht."
-END
-
 GUI:AIPersonaTooltipEconomist
 "Erst Einkommen und Upgrades, ein späterer erster Angriff, und überschüssiges Geld geht an den ärmsten Verbündeten."
 END
@@ -18633,32 +18593,16 @@ GUI:AIPersonaTooltipNormal
 "Spielt genau so, wie der Computer immer gespielt hat."
 END
 
-GUI:AIPersonaTooltipOpportunist
-"Geht auf den schwächsten Feind in Sicht los und auf jeden, der schon mit jemand anderem kämpft."
-END
-
-GUI:AIPersonaTooltipRaider
-"Schickt kleine Gruppen seiner schnellsten Fahrzeuge um deine Armee herum zu deinen Sammlern und Arbeitern, auf Schwer ab der dritten Minute, auf Leicht ab der fünften."
-END
-
 GUI:AIPersonaTooltipRandom
-"Einer der Charaktere oben, ausgelost beim Start der Partie. Nie Normal."
+"Einer der fünf oben, beim Start der Partie je nach General ausgelost."
 END
 
 GUI:AIPersonaTooltipRusher
-"Wirft alles in einen einzigen Angriff, auf Schwer nach drei Minuten, auf Leicht nach viereinhalb, fast ohne Verteidigung. Danach spielt er als Angreifer."
+"Wirft alles in einen einzigen Angriff, auf Schwer nach drei Minuten, auf Leicht nach viereinhalb, fast ohne Verteidigung. Danach greift er weiter früh und oft an."
 END
 
 GUI:AIPersonaTooltipSneaky
 "Bevorzugt Einheiten, die sich tarnen, gibt seine Generalspunkte zuerst für Tarnung aus und kommt über die Flanken und die Hintertür."
-END
-
-GUI:AIPersonaTooltipSupporter
-"Schließt sich den Angriffen seiner Verbündeten an und schickt seine untätige Armee, um Feinde aus der Basis eines Verbündeten zu räumen."
-END
-
-GUI:AIPersonaTooltipTech
-"Sitzt hinter seiner Verteidigung und rast zur Superwaffe, danach spielt er wie der normale Computer, sobald sie steht. Richtet seine Fähigkeiten gegen jeden, der einen Verbündeten angreift."
 END
 
 GUI:AIPersonaTooltipTurtle
@@ -18809,6 +18753,10 @@ GUI:DirectStrikeIslandNote
 "Jede Partie eine neue Insel"
 END
 
+GUI:DirectStrikeMixed
+"Gemischte Heere"
+END
+
 GUI:DirectStrikeMap
 "Zufällige Insel"
 END
@@ -18841,18 +18789,6 @@ GUI:FactionPickCustom
 "Eigene Auswahl"
 END
 
-GUI:FactionPickLeftOut
-"Zufall lost nie aus: %s. Hake es unter Eigene Auswahl an, um es hinzuzufügen."
-END
-
-GUI:FactionPickPool
-"Zufall wählt eine der %d links angehakten Armeen, von %d. Klicke eine Armee an, um sie an- oder abzuhaken."
-END
-
-GUI:FactionPickRandom
-"Zufall wählt beim Start der Partie eine dieser Armeen für dich."
-END
-
 GUI:FactionPickRandomAll
 "Alles zufällig"
 END
@@ -18861,13 +18797,6 @@ GUI:FactionPickRandomSide
 "%s zufällig"
 END
 
-GUI:FactionPickSideHint
-"Das Kästchen einer Seite hakt die ganze Seite an oder ab; ihr Name lässt diese Seite in der Auslosung unberührt."
-END
-
-GUI:FactionPickSideNameHint
-"Klicke auf den Namen einer Seite, um eine zufällige Armee dieser Seite zu spielen."
-END
 
 GUI:FactionPickTitle
 "Armee wählen"
@@ -18981,6 +18910,62 @@ GUI:HotkeysCommandREQUEST_MONEY
 "Verbündete um Geld bitten"
 END
 
+GUI:HotkeysCommandOBSERVER_CAMERA_FREE
+"Freie Kamera"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_FOLLOW
+"Spieler folgen"
+END
+
+GUI:HotkeysCommandOBSERVER_CAMERA_DIRECTOR
+"Regiekamera"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_ALL
+"Alles sehen"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_TEAM
+"Sicht des Teams"
+END
+
+GUI:HotkeysCommandOBSERVER_VISION_PLAYER
+"Sicht des Spielers"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_RADAR
+"Radar ein/aus"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_BOARD
+"Tafel ein/aus"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_DOSSIER
+"Dossier ein/aus"
+END
+
+GUI:HotkeysCommandOBSERVER_TOGGLE_HUD
+"HUD ein/aus"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_SEAT
+"Nächster Spieler"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_SEAT
+"Vorheriger Spieler"
+END
+
+GUI:HotkeysCommandOBSERVER_NEXT_STAT
+"Nächster Wert"
+END
+
+GUI:HotkeysCommandOBSERVER_PREV_STAT
+"Vorheriger Wert"
+END
+
 GUI:HotkeysCommandTOGGLE_COMMAND_TAB_AIRCRAFT
 "Reiter Flugzeuge"
 END
@@ -18997,120 +18982,64 @@ GUI:HudArmies
 "Armeen"
 END
 
-GUI:HudCameraDirector
-"Regie"
-END
-
-GUI:HudCameraDirector_Short
-"Regie"
-END
-
-GUI:HudCameraFree
-"Frei"
-END
-
-GUI:HudCameraFree_Short
-"Frei"
-END
-
-GUI:HudCameraPlayer
-"Spieler"
-END
-
-GUI:HudCameraPlayer_Short
-"Spl."
-END
-
-GUI:HudCamHintArmies
-"Öffnet die Einheiten jedes Spielers neben der Liste"
-END
-
-GUI:HudCamHintFog
-"Zeigt nur, was der beobachtete Spieler sieht"
-END
-
-GUI:HudCamHintFree
-"Du bewegst die Kamera selbst"
-END
-
-GUI:HudCamHintPlayer
-"Du siehst den Bildschirm des gewählten Spielers"
-END
-
-GUI:HudCamHintRow
-"Klicken, um den Bildschirm dieses Spielers zu sehen"
-END
-
-GUI:HudCamHintRowLive
-"Klicken zum Loslassen"
-END
-
-GUI:HudCamNextComputer
-"Computer haben keinen Bildschirm. Regie folgt"
-END
-
-GUI:HudCamNextDirector
-"Die Kamera geht von selbst zum größten Kampf"
-END
-
-GUI:HudCamNextDirectorFollowed
-"Folgt den Kämpfen von %ls"
-END
-
-GUI:HudCamNextFree
-"Klicke auf einen Spielernamen, um seinen Bildschirm zu sehen"
-END
-
-GUI:HudCamNextFree_Short
-"Name anklicken für seinen Bildschirm"
-END
-
-GUI:HudCamNextFreeFollowed
-"Klicken zum Zurückkehren: %ls"
-END
-
-GUI:HudCamNextPlayer
-"Esc oder erneuter Klick auf den Namen lässt los"
-END
-
-GUI:HudCamNextPlayer_Short
-"Esc oder Name lässt los"
-END
-
-GUI:HudCamNextWaiting
-"Warte auf die Kamera dieses Spielers"
-END
-
-GUI:HudCamStateDirector
-"Regie"
-END
-
-GUI:HudCamStateFree
-"Freie Kamera"
-END
-
-GUI:HudCamStatePlayer
-"Bildschirm von %ls"
-END
-
-GUI:HudFog
-"Kriegsnebel"
-END
-
 GUI:HudNetWorth
 "Gesamtwert"
-END
-
-GUI:HudPlayerCamera
-"SPIELERKAMERA"
 END
 
 GUI:HudReconSiha
 "SIHA-AUFKLÄRUNG"
 END
 
-GUI:HudStandings
-"Stand"
+GUI:ObsConTeam
+"TEAM %d"
+END
+
+GUI:ObsConStatMoney
+"GELD"
+END
+
+GUI:ObsConStatIncome
+"EINK."
+END
+
+GUI:ObsConStatArmy
+"ARMEE"
+END
+
+GUI:ObsConStatKills
+"ABSCH."
+END
+
+GUI:ObsConStatPower
+"STROM"
+END
+
+GUI:ObsConStatBuilds
+"BAU"
+END
+
+GUI:ObsConStatSuper
+"SUPER"
+END
+
+GUI:ObsConQueue
+"PRODUKTION"
+END
+
+GUI:ObsConPowers
+"KRÄFTE"
+END
+
+GUI:ObsConLost
+"VERLOREN"
+END
+
+GUI:ObsConOut
+"RAUS"
+END
+
+GUI:ObsConPerMinute
+"/MIN"
 END
 
 GUI:HudStatCash
@@ -19119,10 +19048,6 @@ END
 
 GUI:HudStatIncome
 "Einkommen pro Minute"
-END
-
-GUI:HudStatIncomeValue
-"%ls/Min."
 END
 
 GUI:HudStatKills
@@ -19135,14 +19060,6 @@ END
 
 GUI:HudStatRank
 "Generalsrang"
-END
-
-GUI:HudStatRankValue
-"Rang %d"
-END
-
-GUI:HudWatch
-"Kamera"
 END
 
 GUI:IncomeSharing_Short
@@ -20361,6 +20278,14 @@ GUI:RandomMapAnyTemplate
 "Überrasch mich"
 END
 
+GUI:RandomMapAod
+"Art of Defense (in Arbeit)"
+END
+
+GUI:RandomMapAodShort
+"Art of Defense (in Arbeit)"
+END
+
 GUI:RandomMapSize
 "Kartengröße"
 END
@@ -20709,6 +20634,126 @@ OBJECT:ApocalypseZombieRunner
 "Zombie-Läufer"
 END
 
+OBJECT:ApocalypseZombieSpitter
+"Spucker"
+END
+
+OBJECT:ApocalypseZombieBloater
+"Blähbauch"
+END
+
+OBJECT:ApocalypseZombieCarrionBat
+"Aasfledermaus"
+END
+
+OBJECT:ApocalypseZombieScreecher
+"Kreischer"
+END
+
+OBJECT:ApocalypseZombieJuggernaut
+"Moloch"
+END
+
+OBJECT:ApocalypseZombieShieldBearer
+"Schildträger"
+END
+
+OBJECT:ApocalypseZombieBoneMortar
+"Knochenmörser"
+END
+
+OBJECT:ApocalypseZombieSiegeRam
+"Rammbock"
+END
+
+OBJECT:ApocalypseZombieSpineLancer
+"Dornspeer"
+END
+
+OBJECT:ApocalypseZombieCrawler
+"Kriecher"
+END
+
+OBJECT:ApocalypseZombieHound
+"Hetzhund"
+END
+
+OBJECT:ApocalypseZombieGasbag
+"Gassack"
+END
+
+OBJECT:ApocalypseZombieBileLobber
+"Gallenspeier"
+END
+
+OBJECT:ApocalypseZombieBurner
+"Brenner"
+END
+
+OBJECT:ApocalypseZombieGasDiver
+"Gasstürzer"
+END
+
+OBJECT:ApocalypseZombieStalker
+"Pirscher"
+END
+
+OBJECT:ApocalypseZombieHowler
+"Heuler"
+END
+
+OBJECT:ApocalypseZombieShocker
+"Schocker"
+END
+
+OBJECT:ApocalypseZombieBurrower
+"Wühler"
+END
+
+OBJECT:ApocalypseZombieRotmother
+"Faulmutter"
+END
+
+OBJECT:ApocalypseZombieLeech
+"Egel"
+END
+
+OBJECT:ApocalypseZombieBreach
+"Bresche"
+END
+
+OBJECT:ApocalypseZombieAbomination
+"Scheusal"
+END
+
+OBJECT:ApocalypseZombieBloatSack
+"Blähsack"
+END
+
+OBJECT:ApocalypseZombieBroodmother
+"Brutmutter"
+END
+
+OBJECT:ApocalypseZombieSporeDrifter
+"Sporentreiber"
+END
+
+OBJECT:ApocalypseZombieBroodCarrier
+"Brutträger"
+END
+
+OBJECT:ApocalypseZombieColossus
+"Koloss"
+END
+
+OBJECT:ApocalypseZombieWyrm
+"Lindwurm"
+END
+
+OBJECT:ApocalypseZombiePlagueKing
+"Pestkönig"
+END
+
 OBJECT:LaneWarFortress
 "Festung"
 END
@@ -20807,10 +20852,6 @@ END
 
 SKIN:UnitUsaDozer
 "USA-Dozer"
-END
-
-TOOLTIP:Apocalypse
-"Haltet gemeinsam gegen endlose Wellen von Untoten durch, mit bis zu vier Spielern."
 END
 
 TOOLTIP:ArmorAFG_Comanche
@@ -21009,8 +21050,12 @@ TOOLTIP:DiplomacyNet
 "Ping ist die Rundreise des Spielers zum Host in Millisekunden (der Host hat keinen), FPS, mit wie vielen Spielbildern pro Sekunde sein Rechner mithält. Gelbe Zahlen markieren den langsamsten Spieler, und die ganze Partie läuft in seinem Tempo."
 END
 
-TOOLTIP:DirectStrike
-"Kauf Einheiten auf dein Baufeld. Alle 30 Sekunden schickt ein Spieler jedes Teams eine Kopie seines Baufelds die Bahn hinunter, und das Team, das zuerst die Festung des anderen bricht, gewinnt. Bis zu 3 gegen 3, auf einer neuen Insel in jeder Partie."
+GUI:Mods
+"MODS"
+END
+
+TOOLTIP:Mods
+"Direct Strike und Apocalypse."
 END
 
 TOOLTIP:Handicap
@@ -21027,10 +21072,6 @@ END
 
 TOOLTIP:OnlineKeepSignedIn
 "Angemeldet bleiben. Dein Passwort wird nie gespeichert"
-END
-
-TOOLTIP:OnlineNeedsLauncher
-"Starte das Online-Spiel über den Launcher"
 END
 
 TOOLTIP:StatPerSecond

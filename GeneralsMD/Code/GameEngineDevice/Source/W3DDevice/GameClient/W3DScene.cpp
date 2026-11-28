@@ -61,9 +61,11 @@
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DInGameUI.h"
 #include "W3DDevice/GameClient/W3DGroundMarkers.h"
+#include "W3DDevice/GameClient/W3DRallyMarkers.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DParticleSys.h"
 #include "W3DDevice/GameClient/FireLights.h"
+#include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/W3DGranny.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DVolumetricShadow.h"
@@ -666,7 +668,7 @@ static void chooseLODByScreenSize(RenderObjClass *robj, CameraClass &camera)
 	// level that keeps the model whole
 	const Int withRoom = std::max(lowest, coarsestLODHolding(hlod, count, area / (1.0f - LOD_SCREEN_SIZE_MARGIN)));
 	const Int stretched = std::max(lowest, coarsestLODHolding(hlod, count, area / (1.0f + LOD_SCREEN_SIZE_MARGIN)));
-	const Int preferred = std::clamp(drawn, stretched, withRoom);
+	const Int preferred = std::min(std::max(drawn, stretched), withRoom);	// stretched <= withRoom; C++14 has no std::clamp
 	const Int lod = hlod->Get_LOD_With_Required_Bone(preferred);
 	if (lod != drawn)
 		hlod->Set_LOD_Level(lod);
@@ -951,8 +953,11 @@ static unsigned chooseDrawEffect( const Drawable *draw, Bool translucentPass, fl
 		// Detected, the amber stays on for as long as it lasts; on the pulse alone it showed for a few
 		// frames a sweep and was never seen.  It eases in and out (Drawable::getStealthAmber).  Four
 		// more for an enemy's cloak (effect_cloak): its fades go between paint and nothing, no glass.
+		// Eight more for an own or allied building, which keeps a stronger ghost of its paint: at a
+		// unit's third a base under Camo Netting read as empty sand to its own player.
 		effect = DRAW_EFFECT_CLOAK;
-		strength = draw->getStealthAmber() + ( draw->getStealthEnemy() ? 4.0f : 0.0f );
+		strength = draw->getStealthAmber() + ( draw->getStealthEnemy() ? 4.0f
+			: ( draw->isKindOf( KINDOF_STRUCTURE ) ? 8.0f : 0.0f ) );
 	}
 	else if ( draw->getObjectForDraw().hasObject && !draw->isObjectDeadForDraw() )
 	{
@@ -1350,7 +1355,10 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	// the ground markers' quads that stand on water, at its surface: painted in the terrain pass they
 	// lay on the seabed under it (W3DGroundMarkers).  Not in a mirror, a custom pass or the wireframe
 	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE && !modernFullMirror)
+	{
 		W3DGroundMarkers_drawOnWater();
+		W3DRallyMarkers_drawOnWater();		// and the rally point's (W3DRallyMarkers)
+	}
 
 	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 	{
@@ -1630,9 +1638,11 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 		colours go over divided by the map's terrain light, the way the headlights' gain is worked out
 		(W3DModelDraw::lightHeadlights), so the shader multiplies the lit pixel by one plus the sum.
 		Lights the terrain relight would skip (a near reach under a tenth of a unit) are skipped here
-		too.  Client only: the lights are what FX lists put up and nothing in logic reads them. */
-static void handBlastLights(RefRenderObjListClass &dynamicLights, const Vector3 &camera)
+		too.  Client only: the lights are what FX lists put up and nothing in logic reads them.  The
+		night lights (W3DModelDraw::pickNightLights) follow the fires, the same way. */
+static void handBlastLights(RefRenderObjListClass &dynamicLights, const CameraClass &sceneCamera)
 {
+	const Vector3 camera = sceneCamera.Get_Position();
 	if (!RenderLighting::LightsPerPixel())
 		return;
 
@@ -1679,6 +1689,20 @@ static void handBlastLights(RefRenderObjListClass &dynamicLights, const Vector3 
 		slot[4] = fire.red / base[0]; slot[5] = fire.green / base[1]; slot[6] = fire.blue / base[2];
 		slot[7] = fire.inner;
 		slot[8] = slot[4] * FireLights::AMBIENT_SHARE; slot[9] = slot[5] * FireLights::AMBIENT_SHARE; slot[10] = slot[6] * FireLights::AMBIENT_SHARE;
+		slot[11] = 0.0f;
+	}
+	// Lit windows, street lamps and searchlights at night, after the fires and before the pulses, so
+	// a barrage cannot put a street out for a frame; NightLights::MAX_LIGHTS leaves the pulses ten.
+	NightLights::Light nights[NightLights::MAX_LIGHTS];
+	const Int nightCount = W3DModelDraw::pickNightLights(sceneCamera, nights);
+	for (Int i = 0; i < nightCount && count < BLAST_LIGHT_SLOTS; ++i)
+	{
+		const NightLights::Light &night = nights[i];
+		float *slot = lights[count++];
+		slot[0] = night.x; slot[1] = night.y; slot[2] = night.z; slot[3] = night.reach;
+		slot[4] = night.red / base[0]; slot[5] = night.green / base[1]; slot[6] = night.blue / base[2];
+		slot[7] = night.inner;
+		slot[8] = slot[4] * night.ambient; slot[9] = slot[5] * night.ambient; slot[10] = slot[6] * night.ambient;
 		slot[11] = 0.0f;
 	}
 	for (size_t i = 0; i < nearest.size() && count < BLAST_LIGHT_SLOTS; ++i)
@@ -1772,7 +1796,7 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 
 	// After the lights' fade has stepped and before the terrain and the models are lit.
 	if (m_customPassMode == SCENE_PASS_DEFAULT && !ShaderClass::Is_Backface_Culling_Inverted())
-		handBlastLights(m_dynamicLightList, rinfo.Camera.Get_Position());
+		handBlastLights(m_dynamicLightList, rinfo.Camera);
 
 	//terrain needs to be rendered first
 	if (terrainObject)	// Don't check visibility - terrain is always visible. jba.
@@ -1838,7 +1862,12 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 		TheGrannyRenderObjSystem->Flush();
 	}
 #endif
-	
+
+	// the lamps' and searchlights' cards, which handBlastLights' night pick found in view
+	if (m_customPassMode == SCENE_PASS_DEFAULT && !ShaderClass::Is_Backface_Culling_Inverted()
+		&& Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE && RenderLighting::LightsPerPixel())
+		W3DModelDraw::drawNightGlows(rinfo);
+
 	//Tell shadow manager to render shadows at the end of this frame
 	//Don't draw shadows if there is no terrain present.
 	if (TheW3DShadowManager && terrainObject && !ShaderClass::Is_Backface_Culling_Inverted() &&

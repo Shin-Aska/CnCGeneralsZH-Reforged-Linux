@@ -827,7 +827,7 @@ static const RMGStyle theStyles[] =
 };
 static const Int RMG_STYLE_COUNT = sizeof(theStyles) / sizeof(theStyles[0]);
 
-/** The Lane War map (RMGLayout::buildLane) is a style past the table: "-randommap <seed> lane", named
+/** The Direct Strike map (RMGLayout::buildLane) is a style past the table: "-randommap <seed> lane", named
 	"RMG_v<version>_<seed>_6p_332c_lane". Its ground has no size or player count of its own, so
 	clampSettings pins both; the seed picks only its look. */
 static const Int RMG_STYLE_LANE = RMG_STYLE_COUNT + 1;
@@ -836,12 +836,18 @@ static const Int RMG_STYLE_LANE = RMG_STYLE_COUNT + 1;
 	<players> [size] apocalypse". Any player count; the seed picks the look and the gates' bearing. */
 static const Int RMG_STYLE_APOCALYPSE = RMG_STYLE_COUNT + 2;
 
+/** The Art of Defense map (RMGLayout::buildAod), a third: "-randommap <seed> [players] [size] aod". Two to
+	six seats; the seed picks the look, one or two lanes from the west edge to the east and how they wind. */
+static const Int RMG_STYLE_AOD = RMG_STYLE_COUNT + 3;
+
 static const char *rmgStyleName( Int style )
 {
 	if( style == RMG_STYLE_LANE )
 		return "lane";
 	if( style == RMG_STYLE_APOCALYPSE )
 		return "apocalypse";
+	if( style == RMG_STYLE_AOD )
+		return "aod";
 	return style > 0 && style <= RMG_STYLE_COUNT ? theStyles[style - 1].m_name : "";
 }
 
@@ -968,11 +974,11 @@ struct RMGObject
 	Int m_waypointID;		///< 0 for anything that is not a waypoint
 	Int m_flags;			///< MapObject's own flags; the road ones are the only ones used here
 	AsciiString m_pathLabel;	///< a waypoint on a skirmish approach path: "Center3", "Flank1" ...
-	AsciiString m_objectName;	///< the name a script or the Lane War director finds it by; empty for most
+	AsciiString m_objectName;	///< the name a script or the Direct Strike director finds it by; empty for most
 	AsciiString m_owner;		///< originalOwner, "StartOwner:1,3,5" for a seat's own (GameLogic.cpp); empty: neutral, "team"
 };
 
-/** A named trigger area that is not water, in playable cells: the Lane War map's build plateaus and
+/** A named trigger area that is not water, in playable cells: the Direct Strike map's build plateaus and
 	middle. */
 struct RMGArea
 {
@@ -1232,6 +1238,8 @@ public:
 	std::vector<RMGObject> m_objects;
 	std::vector< std::pair<Int, Int> > m_waypointLinks;	///< waypointID to waypointID, for WaypointsList
 	std::vector<RMGArea> m_areas;		///< named areas past the lakes and the base perimeters (buildLane)
+	Int m_aodFamily;					///< an Art of Defense map's lane family (buildAod), -1 on any other
+	Int m_aodSkipped;					///< families it gave way past from the seed's; RMG_AOD_FAMILIES when none fit (the fallback)
 
 	/// The blend table the BlendTileData chunk carries; entry 0 is the "no blend" default.
 	struct RMGBlend
@@ -1249,6 +1257,7 @@ public:
 private:
 	void buildLane( void );
 	void buildApocalypse( void );
+	void buildAod( void );
 	void placeBowlStarts( void );
 	Real bowlRimAt( Real unitX, Real unitY ) const;
 	Real bowlHeight( Real cellX, Real cellY, Real noise ) const;
@@ -4239,7 +4248,9 @@ void RMGLayout::ringStarts( const std::vector<RMGStartCandidate>& candidates, Re
 			}
 		}
 
-		if( !anyUnused )
+		// a ring with no site clear of the floor seats nobody, as one that ran out of sites: ladder seed
+		// 312's river ring put its two seats 3 cells apart, and the search after it keeps the floor
+		if( !anyUnused || ( !m_starts.empty() && !foundClear ) )
 			break;
 
 		used[best] = 1;
@@ -4307,6 +4318,20 @@ void RMGLayout::searchStarts( const std::vector<RMGStartCandidate>& candidates )
 				bestScore = score;
 				bestCandidate = i;
 				foundClearOne = clearOfTheFloor;
+			}
+		}
+
+		/* Every candidate left inside the floor: the flat sites can all sit in one patch of ground (two
+			starts 3 cells apart on ladder seeds 312 and 315), so the seat goes to the dry cell furthest
+			from the others, which flattenBases levels, when that one clears the floor. */
+		if( foundAny && !foundClearOne && addDryStart() )
+		{
+			const RMGPoint dry = m_starts.back();
+			m_starts.pop_back();
+			if( distanceToNearestStart( dry.m_cellX, dry.m_cellY ) >= hardFloor )
+			{
+				m_starts.push_back( dry );
+				continue;
 			}
 		}
 
@@ -9751,10 +9776,10 @@ void RMGLayout::clearLockedGround( void )
 }
 
 //-----------------------------------------------------------------------------
-// The Lane War map
+// The Direct Strike map
 //-----------------------------------------------------------------------------
 
-/* Lane War (docs/plans/LANE-MODE.md in the wrapper) plays on this map, built here rather than in
+/* Direct Strike (docs/plans/DIRECT-STRIKE.md in the wrapper) plays on this map, built here rather than in
 	WorldBuilder so that a change to it is a change to code. Its layout follows the Warcraft III
 	Direct Strike map and is the same for every seed; the seed picks only the look round it. Below, x
 	runs along the lane and y across it, in playable cells of 10 world units, and every figure comes
@@ -9780,7 +9805,7 @@ void RMGLayout::clearLockedGround( void )
 	along the lane by 32 across. The wave copy is 32 cells wide now on the 45-cell lane, so its middle
 	seven or eight columns meet the 14-cell fortress head on and go round it through the 15.5 cells
 	either side, where the outer columns already walk. Behind each column a strip RMG_LANE_DERRICK_CLEAR
-	cells deep stays clear of props: the client stands a player's income derricks there (LaneHud).
+	cells deep stays clear of props: the client stands a player's income derricks there (DirectStrikeHud).
 
 	The lane and the plots are flat at RMG_LANE_GROUND, and nothing walls them in: the director holds
 	a plot's units where they were bought and sends a wave straight down its lines, so the terrain
@@ -9837,7 +9862,7 @@ static const char *const RMG_LANE_MIDDLE_TEMPLATE = NULL;	///< a structure in th
 #define RMG_LANE_MIDDLE_SIDES	16
 #define RMG_LANE_PATH_STEP		15.0f	///< cells between two waypoints of a lane path
 #define RMG_LANE_PLOT_GAP		14		///< cells of green between a lane's end and the front of its team's plots
-#define RMG_LANE_PLOT_ALONG		24		///< a plot's cells along the lane, front to back: 12 slots of LANEWAR_SLOT_SIZE (32, 16 slots, on 2026-11-21)
+#define RMG_LANE_PLOT_ALONG		24		///< a plot's cells along the lane, front to back: 12 slots of DIRECTSTRIKE_SLOT_SIZE (32, 16 slots, on 2026-11-21)
 #define RMG_LANE_PLOT_ACROSS	32		///< and across it, the width of its front: 16 slots (24, 12 slots, on 2026-11-21)
 #define RMG_LANE_PLOT_PITCH		42		///< cells between the middles of two neighbouring plots of a column: 10 of green between them, as at 24 across and 34
 #define RMG_LANE_DERRICK_CLEAR	7		///< cells behind a plot column's back edge no prop stands in, room for the client's income derricks (a 46 by 42 TechOilDerrick 1 cell off the edge reaches 5.6)
@@ -11062,6 +11087,1498 @@ void RMGLayout::buildApocalypse( void )
 }
 
 //-----------------------------------------------------------------------------
+// The Art of Defense map
+//-----------------------------------------------------------------------------
+
+/* Art of Defense plays on this map (AodDirector.h). A lane is a trench cut into a plateau; its walls are
+	cliffs, so no wave climbs out of it and no seat's vehicle gets down into it: the waves walk the whole lane
+	and the seats shoot into it from the high ground beside it. Every unit that reaches the lane's end
+	vanishes there and costs the seats a life.
+
+	One seat: one lane in at the west edge and out at the east edge, winding north and south through the
+	middle band of the map, long runs joined by narrow runs east; the seat builds on the strip south of it.
+	Two to six: one lane a seat, the map turned on itself so every seat has the same lane and the same
+	ground (the owner, 2026-11-28: "kaç oyuncu varsa harita o şekilde mirror olmalı"). A seat's sector is a
+	slice of a round plateau. Its lane comes in from the mountain round the plateau's rim and winds in
+	towards the middle in arcs at falling radii joined by narrow radial steps, then runs into the pit in the
+	middle where every lane ends. The seat builds on the rim of its sector and between the lane's arcs.
+
+	AOD_Entry_1 to _N       waypoints, where each lane's waves come in
+	AOD_Path_N_1 to _K      waypoints down lane N, AOD_Entry_N linked to the first, the last in the exit
+	AOD_Exit                trigger area, the strip along the east edge (one seat) or the pit in the middle:
+	                        a wave unit in it has got out */
+#define RMG_AOD_FLOOR			24.0f	///< height bytes of a lane's floor
+#define RMG_AOD_HIGH			62.0f	///< and of the plateau: 38 bytes, 24 world units, over the floor
+/* Cells a trench wall rises over: 30 bytes a cell, 19 world units, a cliff twice the pathfinder's 9.8. At 1.6
+	cells, 24 bytes, a wall turned to some angles of a five- or six-way mirror left a cell or two walkable. */
+#define RMG_AOD_FACE			1.25f
+/* The bridges every lane gets (Roads.ini): EA's stone arch, its snow dress on a winter map. Its two ends and one
+	arch span measure 202 units at scale 1 (CBBridgeArc: ends -105 to -32 and 24 to 97, the span 56 between), so the
+	20-cell deck takes one span at its own size; the Concrete before it, 209 units of ends alone, was squeezed. */
+#define RMG_AOD_BRIDGE			"EuropeanBridge"
+#define RMG_AOD_BRIDGE_SNOW		"EuropeanBridgeSNOW"
+#define RMG_AOD_BRIDGE_HALF		10.0f	///< cells from a lane's middle to each end of a bridge over it
+#define RMG_AOD_POCKET			60		///< cells of walkable plateau a region needs before it must have a bridge to it
+#define RMG_AOD_BRIDGE_APART	30.0f	///< cells at the least between two bridges over one stretch of trench, middle to middle
+#define RMG_AOD_APEX			24.0f	///< cells of flat at every turn of a family whose legs would meet in a point
+#define RMG_AOD_SLIVER			2.0f	///< cells: plateau less than twice this wide between two trenches goes down to the floor
+#define RMG_AOD_RUN_HALF		5.5f	///< cells from a lane's middle to its wall along a run north or south
+#define RMG_AOD_STEP_HALF		3.5f	///< and along a run east between two of them: the narrow places
+#define RMG_AOD_BAND_MARGIN		14.0f	///< cells a run turns short of its band's edge
+#define RMG_AOD_ENDS			40.0f	///< cells from each edge to the first and the last run
+#define RMG_AOD_EXIT			14.0f	///< cells of the east edge the exit area takes
+#define RMG_AOD_ENTRY_IN		6.0f	///< cells in from the west edge an entry stands
+#define RMG_AOD_WAYPOINT_EVERY	22.0f	///< cells between two waypoints of a lane, at the most
+#define RMG_AOD_WOBBLE			3.5f	///< cells a run wanders east and west
+#define RMG_AOD_START_FLAT		26.0f	///< cells of level ground round a start
+#define RMG_AOD_SEATS_MOST		6
+#define RMG_AOD_PROPS_MOST		1500	///< trees and stones on the whole map at most
+#define RMG_AOD_ARCS			4		///< arcs a ring lane winds through
+#define RMG_AOD_ROW				34.0f	///< cells between two arcs, middle to middle
+/* Cells a ring lane runs, arcs as long as its sector lets them be up to this: a Technical, wave 1, walks it
+	in about 70 game seconds (95 world units a game second, measured on the first build), a Rebel in five
+	minutes. */
+#define RMG_AOD_LANE_LENGTH		650.0f
+#define RMG_AOD_RIM_BASE		70.0f	///< cells of plateau between the outermost arc and the rim, where the starts stand
+#define RMG_AOD_MOUNTAIN		48.0f	///< height bytes the mountain past the rim stands over the plateau
+#define RMG_AOD_PIT				12.0f	///< cells of exit round the middle of a ring map
+
+/** A lane map's plan in playable cells, y north. One seat: a band of m_band cells across the middle between
+	two strips of m_strip. More: a round plateau of radius m_rim, a lane a seat whose arcs sweep m_span radians
+	from m_inner out by RMG_AOD_ROW, and a mountain round it to the square's edge. */
+struct RMGAodShape
+{
+	Int m_lanes;			///< one a seat
+	Int m_runs;				///< runs north and south the one-seat lane winds through, three or four
+	Real m_strip;			///< cells of plateau each strip is deep (one seat)
+	Real m_band;			///< and the lane's band
+	Real m_inner;			///< the innermost arc's radius (ring)
+	Real m_span;			///< every arc's sweep, radians
+	Real m_rim;				///< and the plateau's edge
+	Int m_cells;			///< the playable square's side
+};
+
+/* The lane's shape, one of RMG_AOD_FAMILIES the seed picks (the owner, 2026-11-28: "çeşitli yol varyasyonları
+	üret"). A family draws the lane in its own frame, u from 0 at the entry to 1 at the end of the winding and v
+	across the lane's room from -1 to 1, with a repeat count k and a reach s across; buildAod lays that frame over
+	the band (one seat) or the sector (a ring), tries each k and s, and keeps the one whose lane comes nearest
+	RMG_AOD_LANE_LENGTH with every stretch of trench clear of every other. A family no k or s fits gives way to
+	the next. side holds trench off the waves' way: a fork's other branch, a comb's bays.
+	The owner, 2026-11-28 later: "yollar oldukları yerde daire de çizebilirler", so "circles" winds a switchback
+	whose every run turns a near full circle where it is, round an island of plateau a bridge reaches.
+	"spiral" winds in to the middle (an owner's reference, 2026-11-28: a community map whose one lane spirals in to
+	the centre under a stone bridge): one seat's from the band's west edge round and round in to an exit in the
+	band's middle, a ring's lanes as interleaved arms round the pit, every ring of it bridged on a ray from the
+	middle (buildAod). */
+enum { RMG_AOD_FAMILIES = 13, RMG_AOD_SPIRAL = 11, RMG_AOD_MIXED = 12 };
+/* "mixed" is a lane of two or three stretches of other families in a row (the owner, 2026-11-28: "karışımları da
+	olabilir hem kare hem daire vs"); a third of the seeds draw it (buildAod), the rest one family alone. */
+static const char *const theAodFamilies[RMG_AOD_FAMILIES] =
+	{ "switchback", "zigzag", "wide S", "wiggle", "hairpins", "terraces", "comb", "fork", "sawtooth", "loops", "circles", "spiral", "mixed" };
+/// cells of lane walked between two bridges over it, each family's: fewer where the lane winds tight (the spiral's rings take theirs on rays)
+static const Real theAodBridgeEvery[RMG_AOD_FAMILIES] = { 150.0f, 150.0f, 170.0f, 170.0f, 190.0f, 150.0f, 150.0f, 130.0f, 150.0f, 190.0f, 110.0f, 320.0f, 140.0f };
+static Int theAodFamilyForTests = -1;		///< RandomMapGenerator::setAodFamilyForTests; -1, the seed's
+
+struct RMGAodPlan
+{
+	std::vector<RMGPoint> path;							///< m_cellX is u, m_cellY is v
+	std::vector< std::vector<RMGPoint> > side;
+	Bool pit;		///< the lane ends inside the room, at its last point (one seat's spiral): the exit is a pit round it
+	Bool spiral;	///< it winds a spiral, whose rings buildAod bridges on a ray from the middle
+};
+
+/** the repeat counts a family tries; its reach across is bisected to the length. Circles stops at 4: past it a ring's
+	runs stand too close for a loop of 14 cells (0.3 of the step), and the lane would be a plain switchback. The spiral
+	has one (its reach is how far round it winds); 2 is its count inside a mixed lane, no room left for the starts. */
+static void rmgAodRepeats( Int family, std::vector<Int>& repeats )
+{
+	static const Int theRepeats[RMG_AOD_FAMILIES][8] =
+	{
+		{ 3, 4, 5, 6, 7, 8, 0, 0 }, { 3, 4, 5, 6, 7, 9, 11, 14 }, { 2, 3, 4, 0, 0, 0, 0, 0 }, { 5, 6, 7, 8, 10, 12, 14, 0 },
+		{ 3, 5, 7, 0, 0, 0, 0, 0 }, { 1, 2, 3, 4, 0, 0, 0, 0 }, { 3, 4, 5, 6, 7, 8, 0, 0 }, { 2, 3, 4, 5, 6, 0, 0, 0 },
+		{ 2, 3, 4, 5, 6, 7, 0, 0 }, { 3, 5, 7, 0, 0, 0, 0, 0 }, { 4, 3, 2, 0, 0, 0, 0, 0 }, { 1, 0, 0, 0, 0, 0, 0, 0 },
+		{ 3, 2, 0, 0, 0, 0, 0, 0 },
+	};
+	repeats.clear();
+	for( Int i = 0; i < 8 && theRepeats[family][i] > 0; i++ )
+		repeats.push_back( theRepeats[family][i] );
+}
+
+/* uCells and vCells: the cells one unit of u and of v spans (v at the room's middle on a ring). Two straight legs
+	meeting at a sharp point leave a wedge of plateau between them too thin to build on, its tip a sliver that
+	buildAod cuts away; so a family whose legs meet at a point (zigzag, sawtooth, the fork's branches) runs a flat
+	stretch RMG_AOD_APEX cells long at every turn instead. */
+/* variety: the seed's own draws (the owner, 2026-11-28: "haritalar her zaman rasgele değil mi? köşeli kısımlar da
+	yapabilirsin 45 açılar da yapabilirsin"). A family is a preset; within it the seed moves every run along the room,
+	gives each its own reach across, and turns each corner square, cut at 45 degrees or round, so two seeds of one
+	family wind apart. The draws are hashed from the seed and the run's number, never from k or s, so the reach the
+	caller bisects for still grows the lane smoothly. */
+/* sectorV: a seat's sector of a ring in units of v (the lanes repeat that far round), nought on one seat's band. */
+static void rmgAodPlan( Int family, Int k, Real s, Real uCells, Real vCells, Real sectorV, UnsignedInt variety, RMGAodPlan& plan )
+{
+	plan.path.clear();
+	plan.side.clear();
+	plan.pit = plan.spiral = FALSE;
+	std::vector<RMGPoint>& p = plan.path;
+	auto add = [&]( std::vector<RMGPoint>& line, Real u, Real v ) { const RMGPoint q = { u, v }; line.push_back( q ); };
+	// hashed twice: once, neighbouring seeds drew alike for the first runs
+	auto rnd = [&]( Int i, Int salt ) -> Real { return (Real)( hashCell( hashCell( variety, i, salt ), salt, i ) % 4096U ) / 4096.0f; };
+	const Real a = 0.06f, b = 0.94f;
+	const Real flat = RMG_AOD_APEX / uCells;
+	const Real half = 0.5f * std::min( flat, 0.5f * ( b - a ) / (Real)std::max( 1, k ) );		///< half an apex flat, in u
+	// a run's place along the room, moved up to a fifth of a step either way (not the first or the last), and its reach
+	auto runU = [&]( Int i, Int count ) -> Real
+	{
+		const Real step = ( b - a ) / (Real)std::max( 1, count - 1 );
+		const Real jitter = i > 0 && i + 1 < count ? ( rnd( i, 1 ) - 0.5f ) * 0.4f * step : 0.0f;
+		return a + step * (Real)i + jitter;
+	};
+	// the waves draw less (a six-seat ring's wide S has no length to spare)
+	const Real least = family == 2 ? 0.85f : family == 3 ? 0.6f : 0.65f;
+	auto reachOf = [&]( Int i ) -> Real { return s * ( least + ( 1.0f - least ) * rnd( i, 2 ) ); };
+	switch( family )
+	{
+		default:
+		case 0:		// switchback: runs across the room at even steps along it, the steps the narrow places
+		case 6:		// comb: the same, with a dead-end bay off the middle of every run
+		{
+			Real v = -reachOf( 0 );
+			add( p, 0.0f, v );
+			for( Int i = 0; i < k; i++ )
+			{
+				const Real u = runU( i, k );
+				add( p, u, v );
+				v = v < 0.0f ? reachOf( i + 1 ) : -reachOf( i + 1 );
+				add( p, u, v );
+				if( family == 6 )
+				{
+					// a bay a third of the way to the next run, off whichever side has room
+					const Real gap = ( b - a ) / (Real)( k - 1 ), out = ( i + 1 < k ? 0.33f : -0.33f ) * gap;
+					std::vector<RMGPoint> bay;
+					add( bay, u, 0.0f );
+					add( bay, u + out, 0.0f );
+					plan.side.push_back( bay );
+				}
+			}
+			add( p, 1.0f, v );
+			break;
+		}
+		case 1:		// zigzag: straight legs from one side of the room to the other, a short flat at every turn
+		{
+			Real v = -reachOf( 0 );
+			add( p, 0.0f, v );
+			add( p, a + half, v );
+			for( Int i = 1; i <= k; i++ )
+			{
+				v = v < 0.0f ? reachOf( i ) : -reachOf( i );
+				const Real u = runU( i, k + 1 );
+				add( p, u - half, v );
+				if( i < k )
+					add( p, u + half, v );
+			}
+			add( p, 1.0f, v );
+			break;
+		}
+		case 2:		// wide S, and 3, wiggle: a smooth wave across the room, k half waves
+		case 3:
+		{
+			/* The wiggle's crests broadened (the square root of the wave): its half waves are narrow, and a plain
+				wave's turns there are as sharp as a zigzag's. */
+			/* The seed shifts the wave's phase up to a third of a half wave and warps its spacing (t + w sin(2 pi m t) /
+				2 pi m, |w| under 0.6, so it still runs one way), so the crests stand unevenly and in other places. */
+			const Int points = 24 * k;
+			// the wide S warps less: on a six-seat ring it has no length to spare
+			const Real phase = ( rnd( 0, 10 ) - 0.5f ) * 0.66f * PI, warp = ( rnd( 0, 11 ) - 0.5f ) * ( family == 2 ? 0.6f : 1.2f );
+			const Real warpWaves = rnd( 0, 12 ) < 0.5f ? 1.0f : 2.0f;
+			for( Int i = 0; i <= points; i++ )
+			{
+				const Real t0 = (Real)i / (Real)points;
+				const Real t = t0 + warp * Sin( 2.0f * PI * warpWaves * t0 ) / ( 2.0f * PI * warpWaves );
+				Real c = Cos( PI * (Real)k * t + phase );
+				if( family == 3 )
+					c = c < 0.0f ? -sqrtf( -c ) : sqrtf( c );
+				// each crest its own reach, eased from one crest to the next across the crossing between them
+				const Real at = (Real)k * t;
+				const Int wave = (Int)floorf( at );
+				const Real f = at - (Real)wave, ease = f * f * ( 3.0f - 2.0f * f );
+				const Real reach = reachOf( wave ) + ( reachOf( wave + 1 ) - reachOf( wave ) ) * ease;
+				if( i == 0 )
+					add( p, 0.0f, -reach * c );
+				add( p, a + ( b - a ) * t0, -reach * c );
+			}
+			add( p, 1.0f, p.back().m_cellY );
+			break;
+		}
+		case 4:		// hairpins: k long runs up and down the room's length, side by side, turned square
+		case 9:		// loops: the same turned round
+		{
+			// here the reach is how far along the room the runs go; they stand side by side right across it
+			const Real lo0 = 0.5f - ( family == 9 ? 0.4f : 0.44f ) * s, hi0 = 0.5f + ( family == 9 ? 0.4f : 0.44f ) * s;
+			// the outermost runs a tenth in from the room's sides, clear of the starts on a six-seat ring
+			const Real edge0 = 0.9f;
+			// each turn's place along the room drawn: up to an eighth of the runs' length in from the end
+			auto turnAt = [&]( Int j, Bool atHi ) -> Real { const Real in = 0.12f * rnd( j, 3 ) * ( hi0 - lo0 ); return atHi ? hi0 - in : lo0 + in; };
+			/* The seed spaces the runs unevenly (an inner run moved up to 0.15 of the spacing either way) and picks each
+				turn's kind: a half circle, bulging 0.03 to 0.07 of the room, on three of four of the loops' turns and two
+				of five of the hairpins', square on the rest. */
+			auto runV = [&]( Int j ) -> Real
+			{
+				const Real spacing = 2.0f * edge0 / (Real)( k - 1 );
+				return -edge0 + spacing * (Real)j + ( j > 0 && j + 1 < k ? ( rnd( j, 13 ) - 0.5f ) * 0.3f * spacing : 0.0f );
+			};
+			Real from = lo0;
+			add( p, 0.0f, -edge0 );
+			for( Int j = 0; j < k; j++ )
+			{
+				const Real v = runV( j );
+				const Bool down = ( j & 1 ) == 0;
+				const Real to = j + 1 < k ? turnAt( j, down ) : ( down ? hi0 : lo0 );
+				add( p, from, v );
+				add( p, to, v );
+				if( j + 1 < k )
+				{
+					const Real next = runV( j + 1 );
+					if( rnd( j, 14 ) < ( family == 9 ? 0.75f : 0.4f ) )
+					{
+						// a half circle round to the next run
+						const Real mid = 0.5f * ( v + next ), rv = 0.5f * ( next - v ), ru = 0.03f + 0.04f * rnd( j, 15 );
+						for( Int q = 1; q < 12; q++ )
+						{
+							const Real th = PI * (Real)q / 12.0f;
+							add( p, to + ( down ? ru : -ru ) * Sin( th ), mid - rv * Cos( th ) );
+						}
+					}
+					add( p, to, next );
+					from = to;
+				}
+			}
+			add( p, 1.0f, p.back().m_cellY );
+			break;
+		}
+		case 5:		// terraces: a staircase across the room and back, k times, every step a short run and a turn
+		{
+			/* Four steps up, a flat across the top, four down, a flat across the bottom: the top and bottom treads a
+				whole apex flat long, so the last riser up and the first down stand that far apart. */
+			Real u = a, v = -s;
+			add( p, 0.0f, v );
+			add( p, u, v );
+			const Real apex = 2.0f * half;
+			const Real du = std::max( 0.0f, ( b - a ) - (Real)( 2 * k - 1 ) * apex ) / (Real)( 6 * k + 1 ), dv = 0.5f * s;
+			// each flight's four risers of drawn heights that still add up to the whole climb
+			auto riser = [&]( Int i ) -> Real
+			{
+				Real sum = 0.0f;
+				for( Int m = 0; m < 4; m++ )
+					sum += 0.6f + 0.8f * rnd( ( i / 4 ) * 4 + m, 4 );
+				return 4.0f * dv * ( 0.6f + 0.8f * rnd( i, 4 ) ) / sum;
+			};
+			for( Int i = 0; i < 8 * k; i++ )
+			{
+				const Bool top = ( i % 8 ) == 4, bottom = i > 0 && ( i % 8 ) == 0;
+				u += top || bottom ? apex : du;
+				add( p, u, v );
+				v += ( ( i / 4 ) & 1 ) ? -riser( i ) : riser( i );
+				add( p, u, v );
+			}
+			add( p, 1.0f, v );
+			break;
+		}
+		case 7:		// fork: two branches round an island, each in battlements, the waves sent down one
+		{
+			/* Square battlements and not a zigzag: a branch has half the room to wind in, and a zigzag that dense
+				turns in points (the first build gave way on every ring). */
+			const Real split = 0.1f, join = 0.9f, span = join - split - 0.06f, step = 0.5f * span / (Real)k;
+			const Real low = 0.12f, high = 0.25f + 0.75f * s;
+			add( p, 0.0f, 0.0f );
+			add( p, split, 0.0f );
+			std::vector<RMGPoint> other;
+			add( other, split, 0.0f );
+			for( Int i = 0; i < k; i++ )
+			{
+				const Real u = split + 0.03f + 2.0f * step * (Real)i;
+				const Real tall = low + ( high - low ) * ( 0.7f + 0.3f * rnd( i, 5 ) );		// each merlon its own height
+				const Real us[4] = { u, u + step, u + step, u + 2.0f * step }, vs[4] = { tall, tall, low, low };
+				for( Int c = 0; c < 4; c++ )
+				{
+					add( p, us[c], vs[c] );
+					add( other, us[c], -vs[c] );
+				}
+			}
+			add( p, join, 0.0f );
+			add( other, join, 0.0f );
+			add( p, 1.0f, 0.0f );
+			plan.side.push_back( other );
+			break;
+		}
+		case 8:		// sawtooth: a long slant across, a short run straight back, again
+		{
+			// a flat before the run back and one after it, so neither of the slant's ends meets it in a point
+			add( p, 0.0f, -s );
+			add( p, a, -s );
+			for( Int i = 1; i <= k; i++ )
+			{
+				const Real u = runU( i, k + 1 ), tooth = reachOf( i );
+				add( p, u - 2.0f * half, tooth );
+				add( p, u, tooth );
+				add( p, u, -s );
+				if( i < k )
+					add( p, u + 2.0f * half, -s );
+			}
+			add( p, 1.0f, -s );
+			break;
+		}
+		case 10:	// circles: a switchback whose every run turns a near full circle at its middle
+		{
+			/* A loop of 280 degrees, the 80 left open at the run, so the trench coming in and the trench going out
+				stand 1.29 radii apart there: from 14 cells of radius that is past the 17.5 the lanes keep. Every loop
+				but the last run's bulges towards the next run (one bulging back met the loop before it), at most 0.3
+				of the step between runs and 20 cells short of the run's end. Drawn in cells and turned into u and v. */
+			/* And every step from one run to the next turns a loop at its middle out towards the room's side, as
+				large as the room left past the run's end lets it (1.77 radii of bulge, 8 cells spare): on the
+				one-seat band the runs are short and those are the big loops. */
+			const Real step = ( b - a ) / (Real)std::max( 1, k - 1 );
+			const Real radius = std::min( 26.0f, std::min( 0.3f * step * uCells, s * vCells - 20.0f ) );
+			const Real outRadius = std::min( 26.0f, std::min( 0.3f * step * uCells, ( ( 1.0f - s ) * vCells - 8.0f ) / 1.77f ) );
+			const Real gap = 40.0f * PI / 180.0f;
+			/* Runs stay even here (a moved run left too little room for its loop). The seed draws which runs and steps
+				get a loop (three of four, at least one), where it sits along its run or step, and its size. */
+			Bool runLoop[16], stepLoop[16], any = FALSE;
+			for( Int i = 0; i < 16; i++ )
+			{
+				runLoop[i] = i + 1 < k && radius >= 14.0f && rnd( i, 16 ) < 0.75f;
+				stepLoop[i] = i > 0 && i < k && outRadius >= 14.0f && rnd( i, 17 ) < 0.75f;
+				any = any || runLoop[i] || stepLoop[i];
+			}
+			if( !any )
+			{
+				if( outRadius >= 14.0f && k > 1 )
+					stepLoop[1] = TRUE;
+				else if( radius >= 14.0f && k > 1 )
+					runLoop[0] = TRUE;
+			}
+			Real v = -s;
+			add( p, 0.0f, v );
+			for( Int i = 0; i < k; i++ )
+			{
+				const Real u = a + step * (Real)i;
+				const Real outR = outRadius >= 14.0f ? std::max( 14.0f, outRadius * ( 0.75f + 0.25f * rnd( i, 6 ) ) ) : outRadius;
+				const Real runR = radius >= 14.0f ? std::max( 14.0f, radius * ( 0.75f + 0.25f * rnd( i, 7 ) ) ) : radius;
+				if( i < 16 && stepLoop[i] )
+				{
+					// the step runs along u at v; the loop's side is outwards, the sign of v; anywhere from 0.35 to 0.65 of it
+					const Real middle = u - ( 0.65f - 0.3f * rnd( i, 19 ) ) * step, out = v < 0.0f ? -1.0f : 1.0f;
+					for( Int q = 0; q <= 28; q++ )
+					{
+						const Real t = -0.5f * PI - gap - ( 2.0f * PI - 2.0f * gap ) * (Real)q / 28.0f;
+						add( p, middle + outR * Cos( t ) / uCells, v + out * ( outR * Cos( gap ) + outR * Sin( t ) ) / vCells );
+					}
+				}
+				add( p, u, v );
+				const Real dir = v < 0.0f ? 1.0f : -1.0f, side = 1.0f;
+				if( i < 16 && runLoop[i] )
+				{
+					// the run's direction d is along v (dir), the loop's side n along u (side); the centre stands off the run,
+					// moved along it as far as leaves 6 cells to either end
+					const Real room = std::max( 0.0f, s * vCells - 6.0f - runR ) / vCells;
+					const Real along = ( rnd( i, 18 ) - 0.5f ) * 1.6f * room;
+					const Real centreU = u + side * runR * Cos( gap ) / uCells;
+					for( Int q = 0; q <= 28; q++ )
+					{
+						const Real t = -0.5f * PI - gap - ( 2.0f * PI - 2.0f * gap ) * (Real)q / 28.0f;
+						add( p, centreU + side * runR * Sin( t ) / uCells, along + dir * runR * Cos( t ) / vCells );
+					}
+				}
+				v = -v;
+				add( p, u, v );
+			}
+			add( p, 1.0f, v );
+			break;
+		}
+		case RMG_AOD_SPIRAL:	// spiral: round and round in to the middle
+		{
+			plan.spiral = TRUE;
+			const Bool whole = k <= 1;		///< the whole lane, not a mixed lane's last stretch
+			// the seed's wobble of the winding: the gap between two rings grows and shrinks by up to a fifth along it
+			const Real wobble = ( rnd( 0, 30 ) - 0.5f ) * 0.4f;
+			if( sectorV > 0.0f )
+			{
+				/* A ring: lane 0 is one arm of a spiral of as many arms as seats, its v winding on past its sector into
+					the others' (the frame is polar, so a straight line in u and v is an Archimedean spiral), the other
+					lanes the arms between. The arm before it passes a gap g = R sectorV / sweep further in, R the cells
+					the arm winds in over. The seats stand on the rim 20 cells in from where the arms start, half a sector
+					round, so a whole lane's arm first runs straight in from the mountain until it passes the first seat
+					START_FLAT + 8 cells and 4 more clear of it: prefix + g / 2 >= 58. */
+				const Real sweep = 16.0f * s;
+				const Real share = sectorV / sweep;
+				Real prefix = 0.0f;
+				if( whole )
+				{
+					const Real need = RMG_AOD_START_FLAT + 8.0f + 20.0f + 4.0f;
+					prefix = share < 1.9f ? ( need - 0.5f * uCells * share ) / ( 1.0f - 0.5f * share ) : 10.0f;
+					prefix = std::max( 10.0f, std::min( prefix, 0.6f * uCells ) );
+				}
+				// the entry moved back from the seat the arm turns towards, up to 0.3 of the room
+				const Real f = prefix / uCells, v0 = whole ? -0.3f * rnd( 0, 31 ) : 0.0f;
+				add( p, 0.0f, v0 );
+				if( f > 0.0f )
+					add( p, f, v0 );
+				// a point every 8 cells or so, so no piece of the winding counts as a narrow place
+				const Int points = std::max( 64, (Int)( 24.0f * sweep ) );
+				for( Int i = 1; i <= points; i++ )
+				{
+					const Real t = (Real)i / (Real)points;
+					add( p, f + ( 1.0f - f ) * ( t + wobble * Sin( 2.0f * PI * t ) / ( 2.0f * PI ) ), v0 + sweep * t );
+				}
+				break;
+			}
+			/* One seat: an ellipse wound in from the band's edge to a pit in the middle, the lane coming along the band's
+				middle from the west edge to the ellipse's west point. The middle stands where the stretch has room, the
+				width drawn 1.1 to 1.7 times the height (less where the stretch is narrow), the inner end 20 cells out,
+				then straight in to the middle, where the exit is. */
+			const Real inner = RMG_AOD_PIT + 8.0f;
+			const Real rx = std::min( ( 1.1f + 0.6f * rnd( 0, 32 ) ) * 0.95f * vCells, 0.5f * uCells - 30.0f );
+			const Real ry = std::min( 0.95f * vCells, rx / 0.8f );
+			const Real cx = 0.5f * uCells + ( rnd( 0, 33 ) - 0.5f ) * 2.0f * std::max( 0.0f, 0.5f * uCells - rx - 30.0f );
+			const Real sweep = 7.0f * PI * s;
+			add( p, 0.0f, 0.0f );
+			const Int points = std::max( 48, (Int)( 12.0f * sweep ) );
+			for( Int i = 0; i <= points; i++ )
+			{
+				const Real t = (Real)i / (Real)points, th = PI + sweep * t;
+				const Real shrink = 1.0f - ( 1.0f - inner / ry ) * ( t + wobble * Sin( 2.0f * PI * t ) / ( 2.0f * PI ) );
+				add( p, ( cx + rx * shrink * Cos( th ) ) / uCells, ry * shrink * Sin( th ) / vCells );
+			}
+			add( p, cx / uCells, 0.0f );
+			plan.pit = TRUE;
+			break;
+		}
+		case RMG_AOD_MIXED:	// mixed: k stretches (two or three) of other families one after the other along the room
+		{
+			/* Each stretch a family the seed picks (never the one before it), drawn with its own draws in its share of
+				the room and its own cells, so its turns and loops keep their size. A run straight across the room joins
+				two stretches, 20 cells clear of each. The fork, the comb, the hairpins and the loops stay out: a
+				fork's branch or a comb's bay at a joint, and runs the room's whole width, would meet the next stretch.
+				The spiral comes only last, since it ends in its middle, and on one seat's band only where its stretch
+				has 140 cells to wind in. */
+			/* Each stretch takes as many repeats as its cells hold (mixK), the runs, legs or half waves far enough apart
+				that the seed's jitter and warp leave them clear of each other; a family the stretch is too short for
+				gives way to the next. Fixed counts crowded the short stretches: of every failed mixed lane at 1, 4 and 6
+				seats the fits gave crowding as the reason (2026-11-28). A ring's room is short along u (164 cells in
+				from the rim at most), so a ring's mixed lane has two stretches. */
+			static const Int theMix[8] = { 0, 1, 2, 3, 5, 8, 10, RMG_AOD_SPIRAL };
+			auto mixK = [&]( Int f, Real cells ) -> Int
+			{
+				const Real room = 0.88f * cells;		///< what lies between a family's first run and its last, b - a
+				switch( f )
+				{
+					case 0:	return room >= 40.0f ? std::min( 5, (Int)( room / 40.0f ) + 1 ) : 0;		// runs 40 apart, 24 after the jitter
+					case 1:	return room >= 36.0f ? std::min( 6, (Int)( room / 36.0f ) ) : 0;			// legs
+					case 2:	return room >= 45.0f ? std::min( 3, (Int)( room / 45.0f ) ) : 0;			// half waves, warped by up to 0.3
+					case 3:	return room >= 110.0f ? std::min( 6, (Int)( room / 55.0f ) ) : 0;		// warped by up to 0.6
+					case 5:	return room >= 230.0f ? 2 : room >= 110.0f ? 1 : 0;						// risers 12 apart
+					case 8:	return room >= 80.0f ? std::min( 5, (Int)( room / 40.0f ) - 1 ) : 0;		// teeth
+					case 10: return room >= 50.0f ? std::min( 3, (Int)( room / 50.0f ) + 1 ) : 0;	// a loop of 14 cells is 0.3 of a step
+					case RMG_AOD_SPIRAL: return sectorV > 0.0f ? ( cells >= 50.0f ? 2 : 0 ) : ( cells >= 140.0f ? 2 : 0 );
+				}
+				return 0;
+			};
+			const Int parts = sectorV > 0.0f ? 2 : std::max( 2, std::min( 3, k ) );
+			const Real margin = 20.0f / uCells;
+			Int last = -1;
+			RMGAodPlan sub;
+			for( Int j = 0; j < parts; j++ )
+			{
+				const Real u0 = (Real)j / (Real)parts, u1 = (Real)( j + 1 ) / (Real)parts;
+				const Real lo = u0 + ( j > 0 ? margin : 0.0f ), hi = u1 - ( j + 1 < parts ? margin : 0.0f );
+				Int pick = (Int)( hashCell( variety, j, 40 ) % 8U );
+				for( Int tries = 0; tries < 8 && ( theMix[pick] == last || mixK( theMix[pick], uCells * ( hi - lo ) ) == 0
+					|| ( theMix[pick] == RMG_AOD_SPIRAL && j + 1 < parts ) ); tries++ )
+					pick = ( pick + 1 ) % 8;
+				last = theMix[pick];
+				rmgAodPlan( theMix[pick], std::max( 1, mixK( theMix[pick], uCells * ( hi - lo ) ) ), s, uCells * ( hi - lo ), vCells, sectorV,
+					hashCell( variety, j, 41 ), sub );
+				if( sub.path.empty() )
+					continue;
+				plan.pit = sub.pit;
+				plan.spiral = plan.spiral || sub.spiral;
+				if( !p.empty() )
+				{
+					add( p, u0, p.back().m_cellY );
+					add( p, u0, sub.path[0].m_cellY );
+				}
+				for( UnsignedInt q = 0; q < sub.path.size(); q++ )
+					add( p, lo + sub.path[q].m_cellX * ( hi - lo ), sub.path[q].m_cellY );
+			}
+			break;
+		}
+	}
+	/* Every corner of a turn sharper than 60 degrees: kept square, cut at 45 degrees (a 90-degree turn becomes two of 45
+		with a diagonal between), or rounded, by the seed, cut 4 to 10 cells along each leg and never more than a third
+		of either. The smooth waves and the loops' half circles have no such corners, and the hairpins keep theirs
+		square: cut, their runs side by side on a four- or six-seat ring came too near at every turn. Worked in cells;
+		a draw keyed on the corner's place along the room, so a fork's two branches turn alike. */
+	if( family != 2 && family != 3 && family != 4 && family != 9 && family != RMG_AOD_SPIRAL && family != RMG_AOD_MIXED )
+	{
+		auto cornerize = [&]( std::vector<RMGPoint>& line )
+		{
+			if( line.size() < 3 )
+				return;
+			std::vector<RMGPoint> out;
+			out.push_back( line[0] );
+			for( UnsignedInt i = 1; i + 1 < line.size(); i++ )
+			{
+				const Real ax = line[i - 1].m_cellX * uCells, ay = line[i - 1].m_cellY * vCells;
+				const Real px = line[i].m_cellX * uCells, py = line[i].m_cellY * vCells;
+				const Real bx = line[i + 1].m_cellX * uCells, by = line[i + 1].m_cellY * vCells;
+				const Real la = sqrtf( ( px - ax ) * ( px - ax ) + ( py - ay ) * ( py - ay ) ), lb = sqrtf( ( bx - px ) * ( bx - px ) + ( by - py ) * ( by - py ) );
+				if( la < 0.01f || lb < 0.01f )
+					continue;
+				const Real dax = ( px - ax ) / la, day = ( py - ay ) / la, dbx = ( bx - px ) / lb, dby = ( by - py ) / lb;
+				const Int key = (Int)floorf( line[i].m_cellX * 997.0f + 0.5f );
+				const Real roll = rnd( key, 8 );
+				const Real cut = std::min( 4.0f + 6.0f * rnd( key, 9 ), 0.33f * std::min( la, lb ) );
+				if( dax * dbx + day * dby > 0.5f || roll < 0.35f || cut < 3.0f )
+				{
+					out.push_back( line[i] );
+					continue;
+				}
+				const Real qax = px - dax * cut, qay = py - day * cut, qbx = px + dbx * cut, qby = py + dby * cut;
+				const RMGPoint first = { qax / uCells, qay / vCells }, last = { qbx / uCells, qby / vCells };
+				out.push_back( first );
+				if( roll >= 0.7f )
+				{
+					// round: a quadratic curve through the corner's cut points
+					for( Int q = 1; q < 6; q++ )
+					{
+						const Real t = (Real)q / 6.0f, w0 = ( 1.0f - t ) * ( 1.0f - t ), w1 = 2.0f * t * ( 1.0f - t ), w2 = t * t;
+						const RMGPoint c = { ( w0 * qax + w1 * px + w2 * qbx ) / uCells, ( w0 * qay + w1 * py + w2 * qby ) / vCells };
+						out.push_back( c );
+					}
+				}
+				out.push_back( last );
+			}
+			out.push_back( line.back() );
+			line.swap( out );
+		};
+		cornerize( p );
+		for( UnsignedInt n = 0; n < plan.side.size(); n++ )
+			cornerize( plan.side[n] );
+	}
+	// and on half the seeds the whole drawing turned over across the room, so it winds the other way first
+	if( rnd( 0, 21 ) < 0.5f )
+	{
+		for( UnsignedInt i = 0; i < p.size(); i++ )
+			p[i].m_cellY = -p[i].m_cellY;
+		for( UnsignedInt n = 0; n < plan.side.size(); n++ )
+			for( UnsignedInt i = 0; i < plan.side[n].size(); i++ )
+				plan.side[n][i].m_cellY = -plan.side[n][i].m_cellY;
+	}
+}
+
+static RMGAodShape rmgAodShape( Int seed, Int players )
+{
+	RMGAodShape shape;
+	shape.m_lanes = std::max( 1, std::min( players, (Int)RMG_AOD_SEATS_MOST ) );
+	shape.m_runs = 3 + (Int)( hashCell( (UnsignedInt)seed + 71003U, 0, 0 ) % 2U );
+	shape.m_strip = 72.0f;
+	shape.m_inner = shape.m_span = shape.m_rim = 0.0f;
+	if( shape.m_lanes == 1 )
+	{
+		// a band 196 cells deep on 340, room for the lane families to wind as far as on a ring map
+		shape.m_runs = 4;
+		shape.m_cells = 340;
+		shape.m_band = (Real)shape.m_cells - 2.0f * shape.m_strip;
+		return shape;
+	}
+	shape.m_band = 0.0f;
+	// the inner arc far enough out that a sector's arc leaves plateau between it and its neighbours'
+	shape.m_inner = 30.0f + 6.0f * (Real)shape.m_lanes;
+	const Real outer = shape.m_inner + RMG_AOD_ROW * (Real)( RMG_AOD_ARCS - 1 );
+	shape.m_rim = outer + RMG_AOD_RIM_BASE;
+	Real arcs = 0.0f;
+	for( Int i = 0; i < RMG_AOD_ARCS; i++ )
+		arcs += shape.m_inner + RMG_AOD_ROW * (Real)i;
+	const Real radial = ( shape.m_rim - 8.0f - outer ) + RMG_AOD_ROW * (Real)( RMG_AOD_ARCS - 1 ) + shape.m_inner;
+	const Real sector = 2.0f * PI / (Real)shape.m_lanes;
+	shape.m_span = std::max( 0.35f, std::min( ( RMG_AOD_LANE_LENGTH - radial ) / arcs, 0.7f * sector ) );
+	shape.m_cells = 2 * (Int)( shape.m_rim + 14.0f + 0.5f );
+	return shape;
+}
+
+void RMGLayout::buildAod( void )
+{
+	m_style = NULL;
+	m_styleScale = 1.0f;
+	m_skeleton = FALSE;
+	m_type = &theMapTypes[RMG_MAP_PLAINS];
+	m_biome = &theBiomes[rmgBiomeFor( m_settings.m_seed )];
+	m_timeOfDay = rmgTimeOfDayFor( m_settings.m_seed );
+	m_snowy = rmgSnowsOn( m_settings.m_seed );
+	const UnsignedInt seed = (UnsignedInt)m_settings.m_seed;
+	seedPermutation( m_settings.m_seed, m_perm );
+
+	const RMGAodShape shape = rmgAodShape( m_settings.m_seed, m_settings.m_numPlayers );
+	const Int players = m_settings.m_numPlayers;
+	const Real side = (Real)m_settings.m_playableCells, half = 0.5f * side;
+	const Bool ring = shape.m_lanes > 1;
+	const Real sector = 2.0f * PI / (Real)shape.m_lanes;
+	const Real turn = ring ? 2.0f * PI * hashUnit( seed + 71005U, 0, 1 ) : 0.0f;
+	m_width = m_settings.m_playableCells + 2 * RMG_BORDER_CELLS;
+	m_height = m_width;
+	m_waterHeight = 0.0f;		// no water anywhere
+	m_playable = TRUE;
+	m_starts.clear();
+	m_objects.clear();
+	m_waypointLinks.clear();
+	m_lakes.clear();
+	m_areas.clear();
+	m_sites.clear();
+	m_routeLock.clear();
+	const Int cells = m_width * m_height;
+	m_inLake.assign( cells, 0 );
+
+	// a point of sector 0 turned into sector n, and any point turned back into sector 0: the mirror
+	auto turned = [&]( const RMGPoint& p, Real angle ) -> RMGPoint
+	{
+		const Real c = Cos( angle ), s = Sin( angle ), dx = p.m_cellX - half, dy = p.m_cellY - half;
+		const RMGPoint q = { half + dx * c - dy * s, half + dx * s + dy * c };
+		return q;
+	};
+	auto mirrored = [&]( Real cellX, Real cellY ) -> RMGPoint
+	{
+		const RMGPoint p = { cellX, cellY };
+		if( !ring )
+			return p;
+		const Real a = ATan2( cellY - half, cellX - half ) - turn;
+		const Real n = floorf( a / sector + 0.5f );
+		return turned( p, -n * sector );
+	};
+	auto polar = [&]( Real r, Real a ) -> RMGPoint
+	{
+		const RMGPoint p = { half + r * Cos( turn + a ), half + r * Sin( turn + a ) };
+		return p;
+	};
+
+	/* The seats: one, on the strip south of the band; more, one on the rim where its sector meets the next,
+		between two lanes' rooms, the dock in from it. */
+	std::vector<RMGPoint> docks;
+	for( Int i = 0; i < players; i++ )
+	{
+		if( !ring )
+		{
+			const RMGPoint start = { half, 0.5f * shape.m_strip }, dock = { half + 18.0f, 0.5f * shape.m_strip };
+			m_starts.push_back( start );
+			docks.push_back( dock );
+			continue;
+		}
+		const Real a = 0.5f * sector;
+		const Real r = shape.m_rim - 28.0f;
+		m_starts.push_back( turned( polar( r, a ), sector * (Real)i ) );
+		docks.push_back( turned( polar( r - 16.0f, a ), sector * (Real)i ) );
+	}
+	/* The map list takes a map with one start for a mission's and leaves it out of every room, so the
+		one-seat map has a spare start on the strip north of the band; nobody's lane is beside it. */
+	if( !ring )
+	{
+		const RMGPoint spare = { half, side - 0.5f * shape.m_strip }, dock = { half + 18.0f, side - 0.5f * shape.m_strip };
+		m_starts.push_back( spare );
+		docks.push_back( dock );
+	}
+	auto nearStart = [&]( Real cellX, Real cellY ) -> Real
+	{
+		Real nearest = 1.0e9f;
+		for( UnsignedInt s = 0; s < m_starts.size(); s++ )
+		{
+			const Real dx = cellX - m_starts[s].m_cellX, dy = cellY - m_starts[s].m_cellY;
+			nearest = std::min( nearest, sqrtf( dx * dx + dy * dy ) );
+		}
+		return nearest;
+	};
+
+	/* The plateau: level round each start, rolling a little everywhere else, the roll read in sector 0 so
+		every sector rolls alike; on a ring map a mountain past the rim, its foot a cliff. */
+	std::vector<Real> high( cells );
+	for( Int y = 0; y < m_height; y++ )
+	{
+		for( Int x = 0; x < m_width; x++ )
+		{
+			const Real cellX = (Real)( x - RMG_BORDER_CELLS ), cellY = (Real)( y - RMG_BORDER_CELLS );
+			const RMGPoint m = mirrored( cellX, cellY );
+			const Real roll = rmgUnit( ( nearStart( cellX, cellY ) - RMG_AOD_START_FLAT ) / 20.0f );
+			Real h = RMG_AOD_HIGH + 6.0f * roll * fractalNoise( m_perm, m.m_cellX * 0.03f + 11.3f, m.m_cellY * 0.03f + 47.9f, 3 );
+			if( ring && ( cellX - half ) * ( cellX - half ) + ( cellY - half ) * ( cellY - half ) > shape.m_rim * shape.m_rim )
+				h += RMG_AOD_MOUNTAIN + 10.0f * fractalNoise( m_perm, m.m_cellX * 0.05f + 3.7f, m.m_cellY * 0.05f + 71.3f, 2 );
+			high[cellIndex( x, y )] = h;
+		}
+	}
+
+	/* Lane 0, as points half a cell apart with the half-width there, and the spots of its waypoints; the other
+		lanes are it turned into their sectors. The family's frame is laid over the band, u running east from the
+		west edge's entry to the exit strip and v north and south across the band; or over the sector, u running
+		in from the rim to the innermost radius and v round the sector's middle, so a stretch across the room is
+		an arc. A straight stretch of 15 to 40 cells is a narrow place. One seat's lane runs on out of the east
+		edge; a ring's runs from its end straight into the pit. */
+	struct AodSample { Real x, y, half, at; };		///< at: cells along the waves' way (a side: where it hangs off it)
+	const Real rOut = shape.m_rim - 8.0f, rIn = shape.m_inner, roomAngle = 0.35f * sector;
+	const Real bandMid = shape.m_strip + 0.5f * shape.m_band, bandReach = 0.5f * shape.m_band - RMG_AOD_BAND_MARGIN;
+	const Real eastEnd = side - 0.5f * RMG_AOD_EXIT;
+	// the cells a unit of u spans, and a unit of v (at the room's middle on a ring): rmgAodPlan draws turns and circles in cells
+	const Real uCells = ring ? rOut - rIn : eastEnd - RMG_AOD_ENTRY_IN;
+	const Real vCells = ring ? roomAngle * 0.5f * ( rOut + rIn ) : bandReach;
+	const UnsignedInt variety = hashCell( seed, 71031, 7 );		///< rmgAodPlan's draws within a family, the seed's own
+	const Real sectorV = ring ? sector / roomAngle : 0.0f;
+	auto frame =[&]( Real u, Real v ) -> RMGPoint
+	{
+		if( !ring )
+		{
+			const RMGPoint q = { RMG_AOD_ENTRY_IN + u * ( eastEnd - RMG_AOD_ENTRY_IN ), bandMid + v * bandReach };
+			return q;
+		}
+		return polar( rOut - u * ( rOut - rIn ), v * roomAngle );
+	};
+	// lane 0 laid from a plan: its samples, its stops if asked for, and the length of the waves' way, cells
+	auto layLane = [&]( const RMGAodPlan& plan, std::vector<AodSample>& out, std::vector<RMGPoint> *spotsOut ) -> Real
+	{
+		out.clear();
+		if( spotsOut != NULL )
+			spotsOut->clear();
+		Real along = 0.0f, sinceSpot = 0.0f;
+		const RMGPoint pitAt = frame( plan.path.back().m_cellX, plan.path.back().m_cellY );
+		auto spot = [&]( const RMGPoint& q, Bool last )
+		{
+			// no stop in the one seat's exit strip but the last, nor in or near (its box's corners) a pit the lane ends in
+			const Real px = q.m_cellX - pitAt.m_cellX, py = q.m_cellY - pitAt.m_cellY, nearPit = 1.42f * RMG_AOD_PIT + 1.0f;
+			if( spotsOut != NULL && ( last || ( ( ring || q.m_cellX < side - RMG_AOD_EXIT - 2.0f ) && !( plan.pit && px * px + py * py < nearPit * nearPit ) ) ) )
+				spotsOut->push_back( q );
+		};
+		auto add = [&]( const RMGPoint& q, Real halfWidth, Real at )
+		{
+			const AodSample sample = { q.m_cellX, q.m_cellY, halfWidth, at };
+			out.push_back( sample );
+		};
+		// a line of the frame; a side's samples carry where along the way it hangs, from at0 to at1
+		auto walk = [&]( const std::vector<RMGPoint>& line, Bool onWay, Real at0, Real at1 )
+		{
+			std::vector<Real> lengths;
+			Real lineLength = 0.0f;
+			for( UnsignedInt i = 1; i < line.size(); i++ )
+			{
+				// over eight chords, so an arc counts its curve
+				Real l = 0.0f;
+				RMGPoint prev = frame( line[i - 1].m_cellX, line[i - 1].m_cellY );
+				for( Int c = 1; c <= 8; c++ )
+				{
+					const Real t = (Real)c / 8.0f;
+					const RMGPoint q = frame( line[i - 1].m_cellX + ( line[i].m_cellX - line[i - 1].m_cellX ) * t,
+						line[i - 1].m_cellY + ( line[i].m_cellY - line[i - 1].m_cellY ) * t );
+					l += sqrtf( ( q.m_cellX - prev.m_cellX ) * ( q.m_cellX - prev.m_cellX ) + ( q.m_cellY - prev.m_cellY ) * ( q.m_cellY - prev.m_cellY ) );
+					prev = q;
+				}
+				lengths.push_back( l );
+				lineLength += l;
+			}
+			Real done = 0.0f;
+			for( UnsignedInt i = 1; i < line.size(); i++ )
+			{
+				const Real l = lengths[i - 1];
+				const Int steps = std::max( 1, (Int)( l / 0.5f ) );
+				const Real halfWidth = l >= 15.0f && l < 40.0f ? RMG_AOD_STEP_HALF : RMG_AOD_RUN_HALF;
+				for( Int s = 1; s <= steps; s++ )
+				{
+					const Real t = (Real)s / (Real)steps;
+					const RMGPoint q = frame( line[i - 1].m_cellX + ( line[i].m_cellX - line[i - 1].m_cellX ) * t,
+						line[i - 1].m_cellY + ( line[i].m_cellY - line[i - 1].m_cellY ) * t );
+					const Real here = done + l * t;
+					add( q, halfWidth, onWay ? along + here : at0 + ( at1 - at0 ) * ( lineLength > 0.0f ? here / lineLength : 0.0f ) );
+					if( !onWay )
+						continue;
+					sinceSpot += l / (Real)steps;
+					const Bool last = s == steps && i + 1 == line.size();
+					if( sinceSpot >= RMG_AOD_WAYPOINT_EVERY || last )
+					{
+						spot( q, last && !ring );
+						sinceSpot = 0.0f;
+					}
+				}
+				done += l;
+			}
+			if( onWay )
+				along += lineLength;
+		};
+		const RMGPoint entry = frame( plan.path[0].m_cellX, plan.path[0].m_cellY );
+		spot( entry, FALSE );
+		// the trench on out of the west edge, or into the mountain's foot: a dead end the waves come out of
+		for( Real o = 0.5f; o <= 12.0f; o += 0.5f )
+			add( ring ? polar( rOut + o, plan.path[0].m_cellY * roomAngle ) : RMGPoint{ entry.m_cellX - o, entry.m_cellY }, RMG_AOD_RUN_HALF, 0.0f );
+		walk( plan.path, TRUE, 0.0f, 0.0f );
+		const UnsignedInt wayEnd = out.size();
+		// the sides, each hung off the way where it meets it
+		for( UnsignedInt n = 0; n < plan.side.size(); n++ )
+		{
+			const RMGPoint from = frame( plan.side[n].front().m_cellX, plan.side[n].front().m_cellY );
+			const RMGPoint to = frame( plan.side[n].back().m_cellX, plan.side[n].back().m_cellY );
+			Real at0 = 0.0f, at1 = 0.0f, d0 = 1.0e9f, d1 = 1.0e9f;
+			for( UnsignedInt i = 0; i < wayEnd; i++ )
+			{
+				const Real e0 = ( out[i].x - from.m_cellX ) * ( out[i].x - from.m_cellX ) + ( out[i].y - from.m_cellY ) * ( out[i].y - from.m_cellY );
+				const Real e1 = ( out[i].x - to.m_cellX ) * ( out[i].x - to.m_cellX ) + ( out[i].y - to.m_cellY ) * ( out[i].y - to.m_cellY );
+				if( e0 < d0 ) { d0 = e0; at0 = out[i].at; }
+				if( e1 < d1 ) { d1 = e1; at1 = out[i].at; }
+			}
+			// a bay (its far end on no way) hangs from its near end alone
+			if( d1 > 4.0f )
+				at1 = at0;
+			walk( plan.side[n], FALSE, at0, at1 );
+		}
+		const RMGPoint last = frame( plan.path.back().m_cellX, plan.path.back().m_cellY );
+		if( plan.pit )
+			return along;		// a dead end in the pit round its last point
+		if( !ring )
+		{
+			for( Real o = 0.5f; o <= 2.0f * RMG_AOD_EXIT; o += 0.5f )
+				add( RMGPoint{ last.m_cellX + o, last.m_cellY }, RMG_AOD_RUN_HALF, along + o );	// and out of the east edge
+			return along;
+		}
+		// into the pit, a stop half way and one in it, so the one before the last stands well out of it
+		const Real a = plan.path.back().m_cellY * roomAngle;
+		for( Real r = rIn - 0.5f; r >= 3.0f; r -= 0.5f )
+			add( polar( r, a ), RMG_AOD_RUN_HALF, along + rIn - r );
+		along += rIn - 3.0f;
+		if( spotsOut != NULL )
+		{
+			spotsOut->push_back( polar( std::max( RMG_AOD_PIT + 10.0f, 0.5f * rIn ), a ) );
+			spotsOut->push_back( polar( 3.0f, a ) );
+		}
+		return along;
+	};
+	/* Whether a laid lane 0 will do: about as long as RMG_AOD_LANE_LENGTH, every two stretches of trench that
+		are not one after the other with a strip of plateau between them, every start clear of it, and on a ring
+		every neighbour's lane (lane 0 turned) twenty cells off it but in the pit. Every fourth sample. */
+	// 0 when it fits, else why not: 1 too short, 2 too long, 3 two stretches too near, 4 a start, 5 a neighbour
+	auto fits = [&]( const std::vector<AodSample>& s, Real length ) -> Int
+	{
+		if( length < 520.0f )
+			return 1;
+		if( length > 820.0f )
+			return 2;
+		const Real clear = 2.0f * ( RMG_AOD_RUN_HALF + RMG_AOD_FACE ) + 4.0f;
+		for( UnsignedInt i = 0; i < s.size(); i += 4 )
+		{
+			for( UnsignedInt j = i + 4; j < s.size(); j += 4 )
+			{
+				const Real dx = s[i].x - s[j].x, dy = s[i].y - s[j].y;
+				if( fabsf( s[i].at - s[j].at ) > 3.0f * clear && dx * dx + dy * dy < clear * clear )
+					return 3;
+			}
+			for( UnsignedInt k = 0; k < m_starts.size(); k++ )
+			{
+				const Real dx = s[i].x - m_starts[k].m_cellX, dy = s[i].y - m_starts[k].m_cellY;
+				if( dx * dx + dy * dy < ( RMG_AOD_START_FLAT + 8.0f ) * ( RMG_AOD_START_FLAT + 8.0f ) )
+					return 4;
+			}
+			if( !ring )
+				continue;
+			const Real ri = sqrtf( ( s[i].x - half ) * ( s[i].x - half ) + ( s[i].y - half ) * ( s[i].y - half ) );
+			if( ri < rIn - 2.0f )
+				continue;
+			for( Int turnBy = -1; turnBy <= 1; turnBy += 2 )
+			{
+				for( UnsignedInt j = 0; j < s.size(); j += 4 )
+				{
+					const RMGPoint p = { s[j].x, s[j].y };
+					const RMGPoint q = turned( p, sector * (Real)turnBy );
+					const Real dx = s[i].x - q.m_cellX, dy = s[i].y - q.m_cellY;
+					const Real rq = sqrtf( ( q.m_cellX - half ) * ( q.m_cellX - half ) + ( q.m_cellY - half ) * ( q.m_cellY - half ) );
+					if( rq >= rIn - 2.0f && dx * dx + dy * dy < 20.0f * 20.0f )
+						return 5;
+				}
+			}
+		}
+		return 0;
+	};
+	// the seed's family, or the next one that fits, with the repeat and reach that come nearest the length
+	// a third of the seeds a mixed lane, the rest one of the twelve families alone
+	const Int seeded = theAodFamilyForTests >= 0 ? theAodFamilyForTests % RMG_AOD_FAMILIES
+		: hashCell( seed + 71021U, 1, 0 ) % 3U == 0U ? (Int)RMG_AOD_MIXED
+		: (Int)( hashCell( seed + 71021U, 0, 0 ) % (UnsignedInt)( RMG_AOD_FAMILIES - 1 ) );
+	Int family = -1, chosenK = 4;
+	Real chosenS = 1.0f;
+	UnsignedInt chosenVariety = variety;
+	{
+		RMGAodPlan plan;
+		std::vector<AodSample> trial;
+		std::vector<Int> repeats;
+		for( Int f = 0; f < RMG_AOD_FAMILIES && family < 0; f++ )
+		{
+			const Int candidate = ( seeded + f ) % RMG_AOD_FAMILIES;
+			rmgAodRepeats( candidate, repeats );
+			Int why[6] = { 0, 0, 0, 0, 0, 0 };
+			// a mixed lane whose stretches do not fit draws its stretches again, three times more, before it gives way
+			const Int draws = candidate == RMG_AOD_MIXED ? 4 : 1;
+			for( Int draw = 0; draw < draws && family < 0; draw++ )
+			{
+				const UnsignedInt drawn = draw == 0 ? variety : hashCell( variety, draw, 43 );
+				Real best = 1.0e9f;
+				/* Circles takes the most loops that fit, not the length nearest the mark: its counts come most first, and
+					the first that fits is kept. Taken by length, the one-seat band chose two runs and a single loop. */
+				for( UnsignedInt r = 0; r < repeats.size() && !( candidate == 10 && family == candidate ); r++ )
+				{
+					/* The reach that brings the lane to the length: it grows with the reach, so halve the gap eight
+						times between 0.15 and 1, then try that reach and two a little either side of it. */
+					Real lo = 0.15f, hi = 1.0f;
+					for( Int step = 0; step < 8; step++ )
+					{
+						const Real mid = 0.5f * ( lo + hi );
+						rmgAodPlan( candidate, repeats[r], mid, uCells, vCells, sectorV, drawn, plan );
+						if( layLane( plan, trial, NULL ) < RMG_AOD_LANE_LENGTH )
+							lo = mid;
+						else
+							hi = mid;
+					}
+					const Real reaches[3] = { 0.5f * ( lo + hi ), std::max( 0.15f, 0.5f * ( lo + hi ) - 0.08f ), std::min( 1.0f, 0.5f * ( lo + hi ) + 0.08f ) };
+					for( Int t = 0; t < 3; t++ )
+					{
+						rmgAodPlan( candidate, repeats[r], reaches[t], uCells, vCells, sectorV, drawn, plan );
+						const Real length = layLane( plan, trial, NULL );
+						if( fabsf( length - RMG_AOD_LANE_LENGTH ) >= best )
+							continue;
+						const Int reason = fits( trial, length );
+						++why[reason];
+						if( reason == 0 )
+						{
+							best = fabsf( length - RMG_AOD_LANE_LENGTH );
+							family = candidate;
+							chosenK = repeats[r];
+							chosenS = reaches[t];
+							chosenVariety = drawn;
+						}
+					}
+				}
+			}
+			if( family < 0 )
+				DEBUG_LOG(( "random map: aod %s lanes do not fit %d seats: %d too short, %d too long, %d crowd themselves, %d a start, %d a neighbour\n",
+					theAodFamilies[candidate], players, why[1], why[2], why[3], why[4], why[5] ));
+		}
+		m_aodSkipped = family < 0 ? RMG_AOD_FAMILIES : ( family - seeded + RMG_AOD_FAMILIES ) % RMG_AOD_FAMILIES;
+		if( family < 0 )
+		{
+			DEBUG_LOG(( "random map: aod seed %d found no lane that fits; the switchback as it comes\n", m_settings.m_seed ));
+			family = 0;
+		}
+	}
+	m_aodFamily = family;
+	std::vector<AodSample> lane;
+	std::vector<RMGPoint> laneSpots;
+	Real way = 0.0f;
+	RMGAodPlan chosenPlan;
+	rmgAodPlan( family, chosenK, chosenS, uCells, vCells, sectorV, chosenVariety, chosenPlan );
+	way = layLane( chosenPlan, lane, &laneSpots );
+	// the pit a lane ends in inside one seat's band (a spiral's middle), as the exit
+	const RMGPoint pitAt = frame( chosenPlan.path.back().m_cellX, chosenPlan.path.back().m_cellY );
+	// every lane: lane 0 turned into its sector
+	std::vector<AodSample> samples;
+	std::vector< std::vector<RMGPoint> > spots( shape.m_lanes );
+	std::vector<Real> lengths( shape.m_lanes, way );
+	for( Int n = 0; n < shape.m_lanes; n++ )
+	{
+		const Real angle = sector * (Real)n;
+		for( UnsignedInt s = 0; s < lane.size(); s++ )
+		{
+			const RMGPoint p = { lane[s].x, lane[s].y };
+			const RMGPoint q = n == 0 ? p : turned( p, angle );
+			const AodSample sample = { q.m_cellX, q.m_cellY, lane[s].half, lane[s].at };
+			samples.push_back( sample );
+		}
+		for( UnsignedInt s = 0; s < laneSpots.size(); s++ )
+			spots[n].push_back( n == 0 ? laneSpots[s] : turned( laneSpots[s], angle ) );
+	}
+
+	// the trenches cut into the plateau, the union of every sample's: a flat floor, cliff walls
+	std::vector<Real> heights( high );
+	std::vector<Real> nearPath( cells, 1.0e9f );		///< cells from the nearest path's wall foot, negative on a floor
+	for( UnsignedInt s = 0; s < samples.size(); s++ )
+	{
+		const AodSample& sample = samples[s];
+		const Real outer = sample.half + RMG_AOD_FACE + 8.0f;
+		const Int x0 = std::max( 0, (Int)( sample.x - outer ) + RMG_BORDER_CELLS ), x1 = std::min( m_width - 1, (Int)( sample.x + outer ) + 1 + RMG_BORDER_CELLS );
+		const Int y0 = std::max( 0, (Int)( sample.y - outer ) + RMG_BORDER_CELLS ), y1 = std::min( m_height - 1, (Int)( sample.y + outer ) + 1 + RMG_BORDER_CELLS );
+		for( Int y = y0; y <= y1; y++ )
+		{
+			for( Int x = x0; x <= x1; x++ )
+			{
+				const Int i = cellIndex( x, y );
+				const Real dx = (Real)( x - RMG_BORDER_CELLS ) - sample.x, dy = (Real)( y - RMG_BORDER_CELLS ) - sample.y;
+				const Real d = sqrtf( dx * dx + dy * dy ) - sample.half;
+				if( d < nearPath[i] )
+					nearPath[i] = d;
+				const Real wall = RMG_AOD_FLOOR + ( high[i] - RMG_AOD_FLOOR ) * rmgUnit( d / RMG_AOD_FACE );
+				if( wall < heights[i] )
+					heights[i] = wall;
+			}
+		}
+	}
+	/* A sliver of plateau between two stretches of trench (the tip of the wedge inside a sharp turn) has a crest
+		that climbs gently along it from the tip, a ramp out of the lane on every map whose turns are acute. Every
+		strip of plateau narrower than RMG_AOD_SLIVER cells goes down to the floor: the wedge ends in a blunt face
+		where it is already full height, a cliff. An opening of the plateau by a disc, read on height vertices. */
+	{
+		std::vector<UnsignedByte> plateau( cells ), core( cells, 0 );
+		for( Int i = 0; i < cells; i++ )
+			plateau[i] = nearPath[i] > 0.0f ? 1 : 0;
+		const Int reach = (Int)RMG_AOD_SLIVER;
+		const Real reach2 = RMG_AOD_SLIVER * RMG_AOD_SLIVER;
+		for( Int y = reach; y < m_height - reach; y++ )
+			for( Int x = reach; x < m_width - reach; x++ )
+			{
+				Bool all = plateau[cellIndex( x, y )] != 0;
+				for( Int oy = -reach; oy <= reach && all; oy++ )
+					for( Int ox = -reach; ox <= reach && all; ox++ )
+						if( (Real)( ox * ox + oy * oy ) <= reach2 && !plateau[cellIndex( x + ox, y + oy )] )
+							all = FALSE;
+				core[cellIndex( x, y )] = all ? 1 : 0;
+			}
+		Int slivers = 0;
+		for( Int y = reach; y < m_height - reach; y++ )
+			for( Int x = reach; x < m_width - reach; x++ )
+			{
+				const Int i = cellIndex( x, y );
+				if( !plateau[i] )
+					continue;
+				Bool kept = FALSE;
+				for( Int oy = -reach; oy <= reach && !kept; oy++ )
+					for( Int ox = -reach; ox <= reach && !kept; ox++ )
+						if( (Real)( ox * ox + oy * oy ) <= reach2 && core[cellIndex( x + ox, y + oy )] )
+							kept = TRUE;
+				if( kept )
+					continue;
+				heights[i] = RMG_AOD_FLOOR;
+				nearPath[i] = -0.5f;
+				++slivers;
+			}
+		DEBUG_LOG(( "random map: aod %d height points of plateau slivers brought down to the floor\n", slivers ));
+	}
+	m_heights.assign( cells, (UnsignedByte)RMG_AOD_HIGH );
+	for( Int i = 0; i < cells; i++ )
+		m_heights[i] = (UnsignedByte)(Int)( std::max( 0.0f, std::min( 255.0f, heights[i] ) ) + 0.5f );
+
+	Int waypointID = 1;
+	auto addWaypoint = [&]( const AsciiString& name, Real cellX, Real cellY ) -> Int
+	{
+		RMGObject waypoint;
+		waypoint.m_templateName = "*Waypoints/Waypoint";
+		waypoint.m_uniqueID = name;
+		waypoint.m_worldX = cellX * MAP_XY_FACTOR;
+		waypoint.m_worldY = cellY * MAP_XY_FACTOR;
+		waypoint.m_angle = 0.0f;
+		waypoint.m_waypointID = waypointID++;
+		waypoint.m_flags = 0;
+		m_objects.push_back( waypoint );
+		return waypoint.m_waypointID;
+	};
+
+	AsciiString name;
+	for( Int i = 0; i < (Int)m_starts.size(); i++ )
+	{
+		name.format( "Player_%d_Start", i + 1 );
+		addWaypoint( name, m_starts[i].m_cellX, m_starts[i].m_cellY );
+		reserveSite( m_starts[i].m_cellX, m_starts[i].m_cellY, 20.0f );
+		// no supply dock: a seat lives on what its kills and the waves pay (the owner, 2026-11-28; AodDirector.h)
+	}
+	{
+		RMGArea exit;
+		exit.m_name = "AOD_Exit";
+		if( ring )
+		{
+			for( Int k = 0; k < 24; k++ )
+				exit.m_polygon.push_back( polar( RMG_AOD_PIT, 2.0f * PI * (Real)k / 24.0f ) );
+		}
+		else if( chosenPlan.pit )
+		{
+			for( Int k = 0; k < 24; k++ )
+			{
+				const RMGPoint corner = { pitAt.m_cellX + RMG_AOD_PIT * Cos( 2.0f * PI * (Real)k / 24.0f ), pitAt.m_cellY + RMG_AOD_PIT * Sin( 2.0f * PI * (Real)k / 24.0f ) };
+				exit.m_polygon.push_back( corner );
+			}
+		}
+		else
+		{
+			const RMGPoint corners[4] = { { side - RMG_AOD_EXIT, 0.0f }, { side, 0.0f }, { side, side }, { side - RMG_AOD_EXIT, side } };
+			exit.m_polygon.assign( corners, corners + 4 );
+		}
+		m_areas.push_back( exit );
+	}
+	for( Int n = 0; n < shape.m_lanes; n++ )
+	{
+		name.format( "AOD_Entry_%d", n + 1 );
+		Int previous = addWaypoint( name, spots[n][0].m_cellX, spots[n][0].m_cellY );
+		for( UnsignedInt k = 1; k < spots[n].size(); k++ )
+		{
+			name.format( "AOD_Path_%d_%d", n + 1, (Int)k );
+			const Int id = addWaypoint( name, spots[n][k].m_cellX, spots[n][k].m_cellY );
+			m_waypointLinks.push_back( std::make_pair( previous, id ) );
+			previous = id;
+		}
+	}
+
+	/* Bridges over the lanes (the owner, 2026-11-28: "köprü at aralara ki diğer tarafa geçebilsin workerlar
+		birimler"), so a seat's dozers and units reach the plateau across a lane: the far side of a one-seat map,
+		a neighbour's slice, the island inside a circle. A bridge is the map's own kind, a pair of objects with
+		the bridge flags that W3DBridgeBuffer::loadBridges turns into a logic bridge on its own pathfinding layer.
+		Its ends stand on the plateau RMG_AOD_BRIDGE_HALF cells either side of the lane's middle, so the deck
+		runs 24 units over the floor: the waves walk on under it (PathfindLayer::classifyLayerMapCell blocks
+		the ground below a deck only within 10 units of it) and cannot reach its ends up the cliffs, and nobody
+		on it can get down into the lane. Lane 0's bridges are found on straight stretches clear of every stop
+		(a stop under a deck could send a wave to the deck's layer), every theAodBridgeEvery cells of the way,
+		and kept only if every lane's turned copy also lands on plateau at both ends and crosses its own lane
+		alone. */
+	Int bridges = 0;
+	std::vector<RMGPoint> bridgeEnds;		///< every end, kept clear of trees
+	{
+		const Int bridgePoint1 = 0x00000010, bridgePoint2 = 0x00000020;		// FLAG_BRIDGE_POINT1 and 2, MapObject.h
+		auto okEnd = [&]( const RMGPoint& e ) -> Bool
+		{
+			const Int x = (Int)floorf( e.m_cellX + 0.5f ) + RMG_BORDER_CELLS, y = (Int)floorf( e.m_cellY + 0.5f ) + RMG_BORDER_CELLS;
+			if( x < RMG_BORDER_CELLS + 4 || y < RMG_BORDER_CELLS + 4 || x >= RMG_BORDER_CELLS + m_settings.m_playableCells - 4
+				|| y >= RMG_BORDER_CELLS + m_settings.m_playableCells - 4 )
+				return FALSE;
+			if( !ring && ( e.m_cellX < RMG_AOD_ENTRY_IN + 4.0f || e.m_cellX > side - RMG_AOD_EXIT - 4.0f ) )
+				return FALSE;
+			if( ring && ( e.m_cellX - half ) * ( e.m_cellX - half ) + ( e.m_cellY - half ) * ( e.m_cellY - half ) > ( shape.m_rim - 6.0f ) * ( shape.m_rim - 6.0f ) )
+				return FALSE;
+			const Int i = cellIndex( x, y );
+			return nearPath[i] > 2.5f && heights[i] >= RMG_AOD_HIGH - 8.0f;
+		};
+		// the deck from end to end crosses floor only within the lane it is for
+		auto crossesOne = [&]( const RMGPoint& e1, const RMGPoint& e2, const RMGPoint& mid ) -> Bool
+		{
+			for( Int k = 0; k <= 40; k++ )
+			{
+				const Real t = (Real)k / 40.0f;
+				const Real cx = e1.m_cellX + ( e2.m_cellX - e1.m_cellX ) * t, cy = e1.m_cellY + ( e2.m_cellY - e1.m_cellY ) * t;
+				const Int x = (Int)floorf( cx + 0.5f ) + RMG_BORDER_CELLS, y = (Int)floorf( cy + 0.5f ) + RMG_BORDER_CELLS;
+				if( nearPath[cellIndex( x, y )] <= 0.0f && ( cx - mid.m_cellX ) * ( cx - mid.m_cellX ) + ( cy - mid.m_cellY ) * ( cy - mid.m_cellY ) > 8.0f * 8.0f )
+					return FALSE;
+			}
+			return TRUE;
+		};
+		// a bridge over lane 0's sample i, if one may stand there: its two ends
+		auto candidateAt = [&]( Int i, RMGPoint& e1, RMGPoint& e2 ) -> Bool
+		{
+			const AodSample& here = lane[i];
+			if( here.at < 40.0f || here.at > way - 40.0f )
+				return FALSE;
+			// a straight stretch of the way: twelve half-cell steps either side, six cells apart
+			const AodSample& back = lane[i - 6];
+			const AodSample& ahead = lane[i + 6];
+			if( fabsf( ahead.at - back.at - 6.0f ) > 0.6f )
+				return FALSE;
+			const Real dx = ahead.x - back.x, dy = ahead.y - back.y, length = sqrtf( dx * dx + dy * dy );
+			if( length < 5.5f )
+				return FALSE;
+			for( UnsignedInt s = 0; s < laneSpots.size(); s++ )
+				if( ( laneSpots[s].m_cellX - here.x ) * ( laneSpots[s].m_cellX - here.x )
+					+ ( laneSpots[s].m_cellY - here.y ) * ( laneSpots[s].m_cellY - here.y ) < 6.0f * 6.0f )
+					return FALSE;
+			const RMGPoint mid = { here.x, here.y };
+			e1.m_cellX = here.x + dy / length * RMG_AOD_BRIDGE_HALF;
+			e1.m_cellY = here.y - dx / length * RMG_AOD_BRIDGE_HALF;
+			e2.m_cellX = here.x - dy / length * RMG_AOD_BRIDGE_HALF;
+			e2.m_cellY = here.y + dx / length * RMG_AOD_BRIDGE_HALF;
+			for( Int n = 0; n < shape.m_lanes; n++ )
+			{
+				const Real angle = sector * (Real)n;
+				const RMGPoint a1 = n == 0 ? e1 : turned( e1, angle ), a2 = n == 0 ? e2 : turned( e2, angle ), am = n == 0 ? mid : turned( mid, angle );
+				if( !okEnd( a1 ) || !okEnd( a2 ) || !crossesOne( a1, a2, am ) )
+					return FALSE;
+			}
+			return TRUE;
+		};
+		const Real every = theAodBridgeEvery[family];
+		Real lastAt = -0.5f * every;
+		std::vector< std::pair<RMGPoint, RMGPoint> > picked;
+		/* Whether a bridge from e1 to e2 would stand beside one already picked over the same stretch of trench: their
+			middles less than RMG_AOD_BRIDGE_APART cells apart along the trench and within 10 across it (along either's
+			deck). Two bridges a ring apart on a spiral's ray are a gap apart along their decks and are not beside each
+			other. A pair 23 cells apart on the one-seat spiral's outer ring stood almost side by side (2026-11-28). */
+		auto beside = [&]( const RMGPoint& e1, const RMGPoint& e2 ) -> Bool
+		{
+			for( UnsignedInt k = 0; k < picked.size(); k++ )
+			{
+				const RMGPoint& f1 = picked[k].first;
+				const RMGPoint& f2 = picked[k].second;
+				const Real dx = 0.5f * ( f1.m_cellX + f2.m_cellX - e1.m_cellX - e2.m_cellX ), dy = 0.5f * ( f1.m_cellY + f2.m_cellY - e1.m_cellY - e2.m_cellY );
+				const Real ux = e2.m_cellX - e1.m_cellX, uy = e2.m_cellY - e1.m_cellY, u = sqrtf( ux * ux + uy * uy );
+				if( u < 0.01f )
+					continue;
+				const Real deck = fabsf( dx * ux + dy * uy ) / u, trench = fabsf( dx * uy - dy * ux ) / u;
+				if( deck < 10.0f && trench < RMG_AOD_BRIDGE_APART )
+					return TRUE;
+			}
+			return FALSE;
+		};
+		for( Int i = 6; i + 6 < (Int)lane.size(); i++ )
+		{
+			RMGPoint e1, e2;
+			if( lane[i].at < lastAt + every || !candidateAt( i, e1, e2 ) || beside( e1, e2 ) )
+				continue;
+			picked.push_back( std::make_pair( e1, e2 ) );
+			lastAt = lane[i].at;
+		}
+		/* A spiral's every ring gets a bridge on one ray from its middle towards the seats, so a dozer walks in ring
+			by ring and not the length of the plateau's own spiral between them: one seat's ray runs south from the
+			band's middle to the start, a ring's from the pit out to each seat between two entries. Lane 0 crosses
+			every ray a sector apart, and its turned copies make up the rest. Each crossing takes the nearest place
+			within six cells along that a bridge may stand, not beside one already there. */
+		if( chosenPlan.spiral )
+		{
+			const RMGPoint centre = ring ? RMGPoint{ half, half } : pitAt;
+			const Real ray = ring ? turn + 0.5f * sector : -0.5f * PI, period = ring ? sector : 2.0f * PI;
+			auto offRay = [&]( Int i ) -> Real
+			{
+				Real a = ATan2( lane[i].y - centre.m_cellY, lane[i].x - centre.m_cellX ) - ray;
+				return a - period * floorf( a / period + 0.5f );
+			};
+			for( Int i = 7; i + 18 < (Int)lane.size(); i++ )
+			{
+				const Real a0 = offRay( i - 1 ), a1 = offRay( i );
+				if( ( a0 < 0.0f ) == ( a1 < 0.0f ) || fabsf( a1 - a0 ) > 0.5f )
+					continue;
+				for( Int d = 0; d <= 12; d++ )
+				{
+					const Int at = i + ( ( d & 1 ) ? -( d + 1 ) / 2 : d / 2 );
+					RMGPoint e1, e2;
+					if( at < 6 || at + 6 >= (Int)lane.size() || !candidateAt( at, e1, e2 ) )
+						continue;
+					if( !beside( e1, e2 ) )
+						picked.push_back( std::make_pair( e1, e2 ) );
+					break;
+				}
+			}
+		}
+		/* Then every pocket of plateau a lane cuts off (a circle's island, the land between a comb's bays, the far
+			side of a one-seat map) gets a bridge from land a seat already reaches: the plateau's walkable regions
+			are labelled once, the bridges join them, and while a region of RMG_AOD_POCKET cells or more stays out of
+			every seat's reach, the first place along lane 0 whose bridge (in some lane's copy) joins it to a reached
+			one gets a bridge too. */
+		{
+			std::vector<Int> region( cells, -1 );
+			std::vector<Int> regionSize;
+			for( Int y = 0; y + 1 < m_height; y++ )
+				for( Int x = 0; x + 1 < m_width; x++ )
+				{
+					auto plateauCell = [&]( Int cx, Int cy ) -> Bool
+					{
+						if( cx < 0 || cy < 0 || cx + 1 >= m_width || cy + 1 >= m_height || !insidePlayable( cx, cy ) )
+							return FALSE;
+						const Real px = (Real)( cx - RMG_BORDER_CELLS ) - half, py = (Real)( cy - RMG_BORDER_CELLS ) - half;
+						if( ring && px * px + py * py > shape.m_rim * shape.m_rim )
+							return FALSE;
+						return m_heights[cellIndex( cx, cy )] >= 50 && cellSpanWorld( cx, cy ) <= RMG_CLIFF_WORLD_SPAN;
+					};
+					if( region[cellIndex( x, y )] >= 0 || !plateauCell( x, y ) )
+						continue;
+					const Int label = (Int)regionSize.size();
+					Int size = 0;
+					std::vector<Int> queue( 1, cellIndex( x, y ) );
+					region[queue[0]] = label;
+					for( UnsignedInt head = 0; head < queue.size(); head++ )
+					{
+						++size;
+						const Int qx = queue[head] % m_width, qy = queue[head] / m_width;
+						const Int nx[4] = { qx - 1, qx + 1, qx, qx }, ny[4] = { qy, qy, qy - 1, qy + 1 };
+						for( Int k = 0; k < 4; k++ )
+							if( plateauCell( nx[k], ny[k] ) && region[cellIndex( nx[k], ny[k] )] < 0 )
+							{
+								region[cellIndex( nx[k], ny[k] )] = label;
+								queue.push_back( cellIndex( nx[k], ny[k] ) );
+							}
+					}
+					regionSize.push_back( size );
+				}
+			auto regionAt = [&]( const RMGPoint& e ) -> Int
+			{
+				return region[cellIndex( (Int)floorf( e.m_cellX + 0.5f ) + RMG_BORDER_CELLS, (Int)floorf( e.m_cellY + 0.5f ) + RMG_BORDER_CELLS )];
+			};
+			// the regions the seats reach over ground and the bridges so far
+			std::vector<char> reached;
+			auto reach = [&]()
+			{
+				reached.assign( regionSize.size(), 0 );
+				for( Int s = 0; s < players; s++ )
+				{
+					const Int r = regionAt( m_starts[s] );
+					if( r >= 0 )
+						reached[r] = 1;
+				}
+				for( Bool grew = TRUE; grew; )
+				{
+					grew = FALSE;
+					for( UnsignedInt k = 0; k < picked.size(); k++ )
+						for( Int n = 0; n < shape.m_lanes; n++ )
+						{
+							const Real angle = sector * (Real)n;
+							const Int r1 = regionAt( n == 0 ? picked[k].first : turned( picked[k].first, angle ) );
+							const Int r2 = regionAt( n == 0 ? picked[k].second : turned( picked[k].second, angle ) );
+							if( r1 >= 0 && r2 >= 0 && reached[r1] != reached[r2] )
+							{
+								reached[r1] = reached[r2] = 1;
+								grew = TRUE;
+							}
+						}
+				}
+			};
+			for( Int round = 0; round < 40; round++ )
+			{
+				reach();
+				Bool missing = FALSE;
+				for( UnsignedInt r = 0; r < regionSize.size() && !missing; r++ )
+					missing = !reached[r] && regionSize[r] >= RMG_AOD_POCKET;
+				if( !missing )
+					break;
+				Bool added = FALSE;
+				for( Int i = 6; i + 6 < (Int)lane.size() && !added; i++ )
+				{
+					RMGPoint e1, e2;
+					if( !candidateAt( i, e1, e2 ) )
+						continue;
+					Bool crowded = beside( e1, e2 );		// not beside a bridge already there, nor its end by another's
+					for( UnsignedInt k = 0; k < picked.size() && !crowded; k++ )
+						crowded = ( picked[k].first.m_cellX - e1.m_cellX ) * ( picked[k].first.m_cellX - e1.m_cellX )
+							+ ( picked[k].first.m_cellY - e1.m_cellY ) * ( picked[k].first.m_cellY - e1.m_cellY ) < 12.0f * 12.0f;
+					for( Int n = 0; n < shape.m_lanes && !added && !crowded; n++ )
+					{
+						const Real angle = sector * (Real)n;
+						const Int r1 = regionAt( n == 0 ? e1 : turned( e1, angle ) ), r2 = regionAt( n == 0 ? e2 : turned( e2, angle ) );
+						if( r1 < 0 || r2 < 0 || reached[r1] == reached[r2] )
+							continue;
+						const Int out = reached[r1] ? r2 : r1;
+						if( regionSize[out] >= RMG_AOD_POCKET )
+						{
+							picked.push_back( std::make_pair( e1, e2 ) );
+							added = TRUE;
+						}
+					}
+				}
+				if( !added )
+				{
+					DEBUG_LOG(( "random map: aod seed %d has a pocket of plateau no bridge reaches\n", m_settings.m_seed ));
+					break;
+				}
+			}
+		}
+		for( UnsignedInt k = 0; k < picked.size(); k++ )
+			DEBUG_LOG(( "random map: aod bridge %d over lane 1, world (%.0f,%.0f) to (%.0f,%.0f)\n", (Int)k + 1,
+				picked[k].first.m_cellX * MAP_XY_FACTOR, picked[k].first.m_cellY * MAP_XY_FACTOR, picked[k].second.m_cellX * MAP_XY_FACTOR, picked[k].second.m_cellY * MAP_XY_FACTOR ));
+		AsciiString bridgeID;
+		for( Int n = 0; n < shape.m_lanes; n++ )
+		{
+			const Real angle = sector * (Real)n;
+			for( UnsignedInt k = 0; k < picked.size(); k++ )
+			{
+				const RMGPoint ends[2] = { n == 0 ? picked[k].first : turned( picked[k].first, angle ), n == 0 ? picked[k].second : turned( picked[k].second, angle ) };
+				for( Int e = 0; e < 2; e++ )
+				{
+					RMGObject point;
+					point.m_templateName = m_snowy ? RMG_AOD_BRIDGE_SNOW : RMG_AOD_BRIDGE;
+					bridgeID.format( "AOD Bridge %d %d %c", n + 1, (Int)k + 1, e == 0 ? 'a' : 'b' );
+					point.m_uniqueID = bridgeID;
+					point.m_worldX = ends[e].m_cellX * MAP_XY_FACTOR;
+					point.m_worldY = ends[e].m_cellY * MAP_XY_FACTOR;
+					point.m_angle = 0.0f;
+					point.m_waypointID = 0;
+					point.m_flags = e == 0 ? bridgePoint1 : bridgePoint2;
+					m_objects.push_back( point );
+					bridgeEnds.push_back( ends[e] );
+				}
+				++bridges;
+			}
+		}
+	}
+
+	/* The ground: the floors bare dirt, the walls and the rim along them rock, the ground round a start
+		worn, the plateau grass broken by patches of the second class. */
+	m_terrain.assign( cells, (UnsignedByte)RMG_TERRAIN_GRASS );
+	m_passable.assign( cells, 0 );
+	for( Int y = 0; y + 1 < m_height; y++ )
+	{
+		for( Int x = 0; x + 1 < m_width; x++ )
+		{
+			const Int i = cellIndex( x, y );
+			// the ground's patches read in sector 0, so every sector is dressed alike
+			const RMGPoint m = mirrored( (Real)( x - RMG_BORDER_CELLS ) + 0.5f, (Real)( y - RMG_BORDER_CELLS ) + 0.5f );
+			const Real mx = m.m_cellX + (Real)RMG_BORDER_CELLS, my = m.m_cellY + (Real)RMG_BORDER_CELLS;
+			const Real wander = fractalNoise( m_perm, mx * 0.09f + 5.3f, my * 0.09f + 61.7f, 2 );
+			const Bool cliff = cellSpanWorld( x, y ) > RMG_CLIFF_WORLD_SPAN;
+			UnsignedByte terrainClass = RMG_TERRAIN_GRASS;
+			if( cliff || ( nearPath[i] > 0.0f && nearPath[i] < 2.5f + wander ) )
+				terrainClass = RMG_TERRAIN_ROCK;
+			else if( nearPath[i] <= 0.0f )
+				terrainClass = RMG_TERRAIN_DIRT;
+			else if( nearStart( (Real)( x - RMG_BORDER_CELLS ) + 0.5f, (Real)( y - RMG_BORDER_CELLS ) + 0.5f ) < RMG_AOD_START_FLAT )
+				terrainClass = fractalNoise( m_perm, mx * 0.06f + 3.1f, my * 0.06f + 9.4f, 2 ) > 0.0f ? RMG_TERRAIN_DIRT : RMG_TERRAIN_GRASS;
+			else if( fractalNoise( m_perm, mx * 0.05f + 87.3f, my * 0.05f + 45.6f, 3 ) > 0.3f )
+				terrainClass = RMG_TERRAIN_SAND;
+			m_terrain[i] = terrainClass;
+			m_passable[i] = insidePlayable( x, y ) && !cliff ? 1 : 0;
+		}
+	}
+
+	// trees and stones on the plateau in clumps, off the rims and away from the starts, thinned to RMG_AOD_PROPS_MOST
+	enum { PROP_NONE, PROP_TREE, PROP_ROCK };
+	auto propAt = [&]( Int x, Int y ) -> Int
+	{
+		const Int i = cellIndex( x, y );
+		if( !m_passable[i] || nearPath[i] < 5.0f
+			|| nearStart( (Real)( x - RMG_BORDER_CELLS ) + 0.5f, (Real)( y - RMG_BORDER_CELLS ) + 0.5f ) < RMG_AOD_START_FLAT + 12.0f )
+			return PROP_NONE;
+		for( UnsignedInt e = 0; e < bridgeEnds.size(); e++ )
+		{
+			const Real ex = (Real)( x - RMG_BORDER_CELLS ) + 0.5f - bridgeEnds[e].m_cellX, ey = (Real)( y - RMG_BORDER_CELLS ) + 0.5f - bridgeEnds[e].m_cellY;
+			if( ex * ex + ey * ey < 8.0f * 8.0f )
+				return PROP_NONE;
+		}
+		// read in sector 0: every sector's woods stand alike, within a cell
+		const RMGPoint m = mirrored( (Real)( x - RMG_BORDER_CELLS ) + 0.5f, (Real)( y - RMG_BORDER_CELLS ) + 0.5f );
+		const Int mx = (Int)floorf( m.m_cellX ) + RMG_BORDER_CELLS, my = (Int)floorf( m.m_cellY ) + RMG_BORDER_CELLS;
+		const Real roll = (Real)( hashCell( seed + 71011U, mx, my ) % 1024U ) / 1024.0f;
+		const Real clump = fractalNoise( m_perm, (Real)mx * 0.05f + 7.1f, (Real)my * 0.05f + 3.9f, 3 );
+		if( roll < ( clump > 0.3f ? 0.08f : 0.004f ) * m_biome->m_treeShare )
+			return PROP_TREE;
+		return roll > 0.997f ? PROP_ROCK : PROP_NONE;
+	};
+	const Int lo = RMG_BORDER_CELLS, hi = RMG_BORDER_CELLS + m_settings.m_playableCells;
+	Int propsWanted = 0;
+	for( Int y = lo; y < hi; y++ )
+		for( Int x = lo; x < hi; x++ )
+			propsWanted += propAt( x, y ) != PROP_NONE ? 1 : 0;
+	const UnsignedInt keep = propsWanted <= RMG_AOD_PROPS_MOST ? 4096U
+		: (UnsignedInt)( 4096.0f * (Real)RMG_AOD_PROPS_MOST / (Real)propsWanted );
+	Int propID = 1;
+	AsciiString uniqueID;
+	for( Int y = lo; y < hi; y++ )
+	{
+		for( Int x = lo; x < hi; x++ )
+		{
+			const Int prop = propAt( x, y );
+			if( prop == PROP_NONE || hashCell( seed + 71013U, x, y ) % 4096U >= keep )
+				continue;
+			const UnsignedInt hash = hashCell( seed + 71011U, x, y );
+			const char *templateName = prop == PROP_TREE ? m_biome->m_trees[( hash >> 10 ) % (UnsignedInt)RMG_BIOME_TREES]
+				: m_biome->m_rocks[( hash >> 10 ) % (UnsignedInt)RMG_BIOME_ROCKS];
+			uniqueID.format( "Prop %d", propID++ );
+			addObject( templateName, uniqueID.str(), (Real)( x - RMG_BORDER_CELLS ) + 0.5f, (Real)( y - RMG_BORDER_CELLS ) + 0.5f,
+				(Real)( ( hash >> 14 ) % 8U ) * PI * 0.25f );
+		}
+	}
+
+	DEBUG_LOG(( "random map: aod %d lanes, %s, %d cells, %s lanes (%d, %.1f) %.0f cells long, %d bridges, theme %s, %d props\n",
+		shape.m_lanes, ring ? "a ring into the middle" : "west edge to east", m_settings.m_playableCells, theAodFamilies[family],
+		chosenK, chosenS, lengths[0], bridges, RandomMapGenerator::aodThemeName( m_settings.m_seed ).str(), propID - 1 ));
+
+	buildBlends();
+}
+
+//-----------------------------------------------------------------------------
 // The whole layout
 //-----------------------------------------------------------------------------
 
@@ -11078,6 +12595,8 @@ void RMGLayout::build( const RandomMapSettings& settings, Bool skeleton )
 
 	m_settings = settings;
 	RandomMapGenerator::clampSettings( m_settings );
+	m_aodFamily = -1;
+	m_aodSkipped = 0;
 	m_lockCarves = FALSE;
 	m_padsKeepOffWays = FALSE;
 	m_wayDistance.clear();
@@ -11095,6 +12614,12 @@ void RMGLayout::build( const RandomMapSettings& settings, Bool skeleton )
 	if( m_settings.m_style == RMG_STYLE_APOCALYPSE )
 	{
 		buildApocalypse();
+		restoreFPMode( callersFPMode );
+		return;
+	}
+	if( m_settings.m_style == RMG_STYLE_AOD )
+	{
+		buildAod();
 		restoreFPMode( callersFPMode );
 		return;
 	}
@@ -11687,11 +13212,22 @@ static void rmgGenerateFromTemplateChecked( const RandomMapSettings& clamped, st
 
 void RandomMapGenerator::clampSettings( RandomMapSettings& settings )
 {
+	const Int askedPlayers = settings.m_numPlayers;	// an Art of Defense map takes one seat, every other at least two
 	if( settings.m_numPlayers < MIN_PLAYERS ) settings.m_numPlayers = MIN_PLAYERS;
 	if( settings.m_numPlayers > MAX_PLAYERS ) settings.m_numPlayers = MAX_PLAYERS;
 
-	if( settings.m_style < 0 || settings.m_style > RMG_STYLE_APOCALYPSE )
+	if( settings.m_style < 0 || settings.m_style > RMG_STYLE_AOD )
 		settings.m_style = 0;
+
+	// one ground for the seed and the seats: the size asked for is not taken
+	if( settings.m_style == RMG_STYLE_AOD )
+	{
+		settings.m_numPlayers = std::max( 1, std::min( askedPlayers, (Int)RMG_AOD_SEATS_MOST ) );
+		settings.m_template.clear();
+		settings.m_templateCRC = 0;
+		settings.m_playableCells = rmgAodShape( settings.m_seed, settings.m_numPlayers ).m_cells;
+		return;
+	}
 
 	// the ground grows with the seats: never smaller than the walled clearing and a belt round it
 	if( settings.m_style == RMG_STYLE_APOCALYPSE )
@@ -11780,7 +13316,7 @@ void RandomMapGenerator::clampSettings( RandomMapSettings& settings )
 
 Int RandomMapGenerator::styleNamed( const char *name )
 {
-	for( Int style = 1; style <= RMG_STYLE_APOCALYPSE; style++ )
+	for( Int style = 1; style <= RMG_STYLE_AOD; style++ )
 	{
 		if( AsciiString( name ).compareNoCase( rmgStyleName( style ) ) == 0 )
 			return style;
@@ -12135,6 +13671,41 @@ UnsignedInt RandomMapGenerator::fingerprint( const RandomMapSettings& settings )
 	crc.computeCRC( &mapBytes[0], (Int)mapBytes.size() );
 
 	return crc.get();
+}
+
+Int RandomMapGenerator::aodFamilyCount( void ) { return RMG_AOD_FAMILIES; }
+
+const char *RandomMapGenerator::aodFamilyName( Int family )
+{
+	return family >= 0 && family < RMG_AOD_FAMILIES ? theAodFamilies[family] : "";
+}
+
+Int RandomMapGenerator::aodFamilyOf( const RandomMapSettings& settings )
+{
+	RMGLayout layout;
+	layout.build( settings );
+	return layout.m_aodFamily;
+}
+
+Int RandomMapGenerator::aodFamiliesSkipped( const RandomMapSettings& settings )
+{
+	RMGLayout layout;
+	layout.build( settings );
+	return layout.m_aodSkipped;
+}
+
+AsciiString RandomMapGenerator::aodThemeName( Int seed )
+{
+	static const char *const theGrounds[RMG_BIOME_COUNT] = { "temperate", "desert", "winter", "steppe" };
+	static const char *const theHours[4] = { "morning", "afternoon", "evening", "night" };
+	AsciiString name;
+	name.format( "%s, %s", theGrounds[rmgBiomeFor( seed )], theHours[rmgTimeOfDayFor( seed ) - TIME_OF_DAY_FIRST] );
+	return name;
+}
+
+void RandomMapGenerator::setAodFamilyForTests( Int family )
+{
+	theAodFamilyForTests = family;
 }
 
 Bool RandomMapGenerator::isPlayable( const RandomMapSettings& settings )
@@ -12613,7 +14184,8 @@ static const char *rulesFor( const AsciiString& path, Int *sizeOut )
 
 	RandomMapSettings settings;
 	if( !settingsFromGeneratedPath( folder, settings )
-			|| ( settings.m_style != 0 && settings.m_style != RMG_STYLE_LANE && settings.m_style != RMG_STYLE_APOCALYPSE ) )
+			|| ( settings.m_style != 0 && settings.m_style != RMG_STYLE_LANE && settings.m_style != RMG_STYLE_APOCALYPSE
+				&& settings.m_style != RMG_STYLE_AOD ) )
 		return NULL;
 	if( settings.m_style == RMG_STYLE_LANE && rmgLaneTwilight( settings.m_seed ) )
 		return NULL;

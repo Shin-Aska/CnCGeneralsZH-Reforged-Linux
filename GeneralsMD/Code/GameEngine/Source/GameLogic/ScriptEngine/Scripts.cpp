@@ -974,13 +974,22 @@ void Script::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version
 	* 2: The next evaluation frame of a delayed script.  Without it every delayed script ran its
-	*    conditions on the first frame after a load instead of waiting out its delay. */
+	*    conditions on the first frame after a load instead of waiting out its delay.
+	* 3: Each condition's cached answer and the frame it was cached on.  The conditions that count
+	*    objects in an area keep an answer until an object is made or destroyed or a team crosses an
+	*    area, so a unit that died but is not yet gone still counts in the uninterrupted game; a load
+	*    that dropped the cache counted afresh and could fire a script the saved game would not.
+	* 4: The frame a SKIRMISH_SPECIAL_POWER_READY condition looks again, which it keeps in its power
+	*    parameter (ScriptConditions::evaluateSkirmishSpecialPowerIsReady): with no usable building
+	*    holding the power it waits ten seconds.  A load read the map's 0 there and looked on its first
+	*    frame, so its ten-second steps fell on other frames: a Rebel Ambush whose Command Center went
+	*    back up fired a frame before the game that was saved fired it. */
 // ------------------------------------------------------------------------------------------------
 void Script::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -991,6 +1000,49 @@ void Script::xfer( Xfer *xfer )
 
 	if( version >= 2 )
 		xfer->xferUnsignedInt( &m_frameToEvaluateAt );
+
+	if( version >= 3 )
+	{
+		// the conditions come from the map, so a load has the same ones in the same order; a count that
+		// differs reads what the save holds and leaves the rest uncached
+		UnsignedShort conditionCount = 0;
+		for( OrCondition *o = m_condition; o; o = o->getNextOrCondition() )
+			for( Condition *c = o->getFirstAndCondition(); c; c = c->getNext() )
+				++conditionCount;
+		const UnsignedShort ownCount = conditionCount;
+		xfer->xferUnsignedShort( &conditionCount );
+
+		OrCondition *orCond = m_condition;
+		Condition *cond = orCond ? orCond->getFirstAndCondition() : NULL;
+		for( UnsignedShort i = 0; i < conditionCount; ++i )
+		{
+			while( cond == NULL && orCond != NULL )
+			{
+				orCond = orCond->getNextOrCondition();
+				cond = orCond ? orCond->getFirstAndCondition() : NULL;
+			}
+			Int customData = cond ? cond->getCustomData() : 0;
+			Int customFrame = cond ? cond->getCustomFrame() : 0;
+			xfer->xferInt( &customData );
+			xfer->xferInt( &customFrame );
+			if( cond && xfer->getXferMode() == XFER_LOAD && conditionCount == ownCount )
+			{
+				cond->setCustomData( customData );
+				cond->setCustomFrame( customFrame );
+			}
+			if( version >= 4 )
+			{
+				Parameter *power = cond && cond->getConditionType() == Condition::SKIRMISH_SPECIAL_POWER_READY &&
+					cond->getNumParameters() > 1 ? cond->getParameter( 1 ) : NULL;
+				Int nextLook = power ? power->getInt() : 0;
+				xfer->xferInt( &nextLook );
+				if( power && xfer->getXferMode() == XFER_LOAD && conditionCount == ownCount )
+					power->friend_setInt( nextLook );
+			}
+			if( cond )
+				cond = cond->getNext();
+		}
+	}
 
 }  // end xfer
 

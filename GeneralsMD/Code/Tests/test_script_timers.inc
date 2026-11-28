@@ -312,8 +312,11 @@ TEST(script_countdown_timer_snapshot_preserves_phase_and_loads_older_saves)
 		}
 	}
 	GameSpeed_set(125);
-	// v7 appends only the subframe byte to the v6 snapshot. A v6 save deterministically starts
-	// with phase zero; an invalid v7 phase is rejected rather than stopping every timer forever.
+	// v7 appends only the subframe byte to the v6 snapshot, v8 adds nothing here while no
+	// sequential script runs, v9 appends the four bytes of m_frameObjectCountChanged after it, and
+	// v10 the two-byte count of the UNIT_EMPTIED transport list, empty here.
+	// A v6 save deterministically starts with phase zero; an invalid v7 to v10 phase is rejected
+	// rather than stopping every timer forever.
 	FILE *file = fopen(path, "rb");
 	CHECK(file != NULL);
 	if (!file) return;
@@ -323,15 +326,21 @@ TEST(script_countdown_timer_snapshot_preserves_phase_and_loads_older_saves)
 	std::vector<UnsignedByte> bytes(size);
 	CHECK_EQ(fread(bytes.data(), 1, bytes.size(), file), bytes.size());
 	fclose(file);
-	CHECK(bytes.size() > 2 && bytes.front() == 7);
-	for (Int legacy = 0; legacy < 2; ++legacy)
+	const size_t tail = sizeof(UnsignedInt) + sizeof(UnsignedShort);
+	CHECK(bytes.size() > tail + 2 && bytes.front() == 10);
+	if (bytes.size() <= tail + 2) return;
+	CHECK(bytes[bytes.size() - 2] == 0 && bytes.back() == 0);
+	const size_t timerAt = bytes.size() - 1 - tail;
+	for (Int version = 10; version >= 6; --version)
 	{
-		bytes.front() = legacy ? 6 : 7;
-		bytes.back() = 100 * LOGICFRAMES_PER_RETAIL_FRAME;
+		const Bool legacy = version == 6;
+		bytes.front() = (UnsignedByte)version;
+		bytes[timerAt] = 100 * LOGICFRAMES_PER_RETAIL_FRAME;
 		file = fopen(path, "wb");
 		CHECK(file != NULL);
 		if (!file) return;
-		const size_t length = bytes.size() - (legacy ? 1 : 0);
+		const size_t length = version >= 10 ? bytes.size() : version >= 9 ? timerAt + 1 + sizeof(UnsignedInt)
+			: version >= 7 ? timerAt + 1 : timerAt;
 		CHECK_EQ(fwrite(bytes.data(), 1, length, file), length);
 		fclose(file);
 		CountdownTestEngine restored;
@@ -353,6 +362,7 @@ TEST(script_countdown_timer_snapshot_preserves_phase_and_loads_older_saves)
 	}
 	remove(path);
 }
+
 
 namespace {
 class SpeechCompletionTestAudio : public NullAudioManager

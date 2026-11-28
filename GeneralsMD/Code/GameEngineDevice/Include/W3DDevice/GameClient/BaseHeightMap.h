@@ -224,13 +224,11 @@ public:
 
 	void addProp(Int id, Coord3D location, Real angle, Real scale, const AsciiString &modelName);
 	void removeProp(Int id);
+	const W3DPropBuffer *getPropBuffer(void) const { return m_propBuffer; }	///< the map's own props, for their night lamps
 	/// Hand a model's shadow to the tree buffer, which lays its triangles on the ground.
 	Bool addModelShadow(DrawableID id, RenderObjClass *robj);
 	void removeModelShadow(DrawableID id);
 	void removeAllProps(void);
-#if defined(__linux__)
-	const W3DPropBuffer *getPropBuffer(void) const { return m_propBuffer; }
-#endif
 
 	void unitMoved( Object *unit );
 	void notifyShroudChanged(void);
@@ -280,7 +278,7 @@ public:
 	void setShoreLineDetail(void);	///<update shoreline tiles in case the feature was toggled by user.
 	Bool getMaximumVisibleBox(const FrustumClass &frustum,  AABoxClass *box, Bool ignoreMaxHeight);	///<3d extent of visible terrain.
 	Real getHeightMapHeight(Real x, Real y, Coord3D* normal) const;	///<return height and normal at given point
-	Real getDrawHeight(Real x, Real y) const;	///< getHeightMapHeight from the drawn map, for the render beside a tick
+	Real getDrawHeight(Real x, Real y, Coord3D* normal = NULL) const;	///< getHeightMapHeight from the drawn map, for the render beside a tick
 	void heightsLoaded(void) { s_logicHeights.copyFrom(m_map); staticLightingChanged(); }	///< a save wrote every height at once
 	UnsignedByte getLogicRawHeight(Int x, Int y) { return s_logicHeights.getHeight(x, y); }	///< a cell of logic's heights (LogicHeightMapData)
 	void setLogicRawHeight(Int x, Int y, UnsignedByte height) { s_logicHeights.setRawHeight(x, y, height); }	///< the drawn map takes it with terrainHeightChanged
@@ -430,7 +428,11 @@ public:
 	Real getDrawnHeight(Real x, Real y);
 	/// The step in half cells the things on the ground lay their vertices at: 1 subdivided, 2 not.
 	Int drawnStep(void) const { return m_subdivided ? 1 : 2; }
+	/// Moves whenever the ground Cast_Ray reads may have changed: the heights, the shape, the half
+	/// cell table or the diagonals.  W3DView's pick cache keys on it.
+	UnsignedInt drawnRevision(void) const { return m_drawnRevision; }
 protected:
+	UnsignedInt m_drawnRevision;
 	/** drawnHalfZ's answers for the whole map, (2 * width - 1) by (2 * height - 1), kept while the
 		tiles are subdivided.  The shoreline and the decals ask for them every frame, and the patch
 		is twenty-odd samples a point: worked out per frame it cost a Golden Oasis match half its frame
@@ -563,6 +565,7 @@ protected:
 		std::vector<Real> water;
 		std::vector<Real> seaShare;
 		std::vector<Real> shore;	///< the water at the playable point nearest each sample, where no sea is drawn past the edge
+		std::vector<Real> mirror;	///< every map sample's world z, up to the water over it within TerrainSkirt::CARRY_CELLS of the edge, for the relief carried past it
 		Real landMean;
 		Real seaZ;
 	};

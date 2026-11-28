@@ -107,7 +107,8 @@
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/VictoryConditions.h"
-#include "GameLogic/LaneWarDirector.h"
+#include "GameLogic/DirectStrikeDirector.h"
+#include "GameLogic/ApocalypseDirector.h"
 
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GUIUtil.h"		// the SUPERWEAPONS_ modes the lobby sends
@@ -241,6 +242,7 @@ PlayerRelationMap::~PlayerRelationMap( void )
 // ------------------------------------------------------------------------------------------------
 void PlayerRelationMap::assign( PlayerIndex index, Relationship r )
 {
+	Team::noteRelationsChanged();
 	m_map[ index ] = r;
 	if (index >= 0 && index < MAX_PLAYER_COUNT)
 	{
@@ -252,6 +254,7 @@ void PlayerRelationMap::assign( PlayerIndex index, Relationship r )
 // ------------------------------------------------------------------------------------------------
 Bool PlayerRelationMap::remove( PlayerIndex index )
 {
+	Team::noteRelationsChanged();
 	PlayerRelationMapType::iterator it = m_map.find( index );
 	if (it == m_map.end())
 		return FALSE;
@@ -264,6 +267,7 @@ Bool PlayerRelationMap::remove( PlayerIndex index )
 // ------------------------------------------------------------------------------------------------
 void PlayerRelationMap::removeAll( void )
 {
+	Team::noteRelationsChanged();
 	m_map.clear();
 	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
 		m_present[ i ] = FALSE;
@@ -285,6 +289,8 @@ void PlayerRelationMap::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void PlayerRelationMap::xfer( Xfer *xfer )
 {
+
+	Team::noteRelationsChanged();
 
 	// version
 	XferVersion currentVersion = 1;
@@ -693,6 +699,7 @@ Bool Player::removePlayerRelationship(const Player *that)
 //=============================================================================
 void Player::setTeamRelationship(const Team *that, Relationship r)
 {
+	Team::noteRelationsChanged();
 	if (that != NULL)
 	{
 		// note that this creates the entry if it doesn't exist.
@@ -703,6 +710,7 @@ void Player::setTeamRelationship(const Team *that, Relationship r)
 // ------------------------------------------------------------------------
 Bool Player::removeTeamRelationship(const Team *that)
 {
+	Team::noteRelationsChanged();
 	if (!m_teamRelations->m_map.empty())
 	{
 		if (that == NULL)
@@ -1113,6 +1121,7 @@ void Player::initFromDict(const Dict* d)
 	/// @todo Ack!  the todo in PlayerList::reset() mentioning the need for a Player::reset() really needs to get done.
 	m_playerRelations->removeAll(); // For now, it has been decided to just fix this one.  Dear god me must reset.
 	m_teamRelations->m_map.clear(); // For now, it has been decided to just fix this one.  Dear god me must reset.
+	Team::noteRelationsChanged();
 	
 	Int i;
 	for ( i = 0; i < MAX_PLAYER_COUNT; ++i ) // For now, it has been decided to just fix this one.  Dear god me must reset.
@@ -2873,8 +2882,10 @@ Bool Player::addSkillPointsForKill(const Object* killer, const Object* victim)
 		return false;
 	
 	Int victimLevel = victim->getVeterancyLevel();
-	Int skillValue = victim->getTemplate()->getSkillPointValue(victimLevel);
-	
+	// an Apocalypse zombie is worth its threat points, one constant for the whole roster
+	Int skillValue = TheApocalypseDirector->isZombie(victim) ? TheApocalypseDirector->skillPointsOf(victim)
+		: victim->getTemplate()->getSkillPointValue(victimLevel);
+
 	return addSkillPoints(skillValue);
 }
 
@@ -2982,8 +2993,8 @@ void Player::addSciencePurchasePoints(Int delta)
 //=============================================================================
 Bool Player::attemptToPurchaseScience(ScienceType science)
 {
-	// Lane War has no general's powers: every science purchase is refused, quietly, the AI's included
-	if (TheLaneWarDirector->isActive())
+	// Direct Strike has no general's powers: every science purchase is refused, quietly, the AI's included
+	if (TheDirectStrikeDirector->isActive())
 		return false;
 
 	if (!isCapableOfPurchasingScience(science))
@@ -3050,7 +3061,7 @@ void Player::logAIPersonaSummary(void)
 
 Bool Player::isCapableOfPurchasingScience(ScienceType science) const
 {
-	if (science == SCIENCE_INVALID || TheLaneWarDirector->isActive())
+	if (science == SCIENCE_INVALID || TheDirectStrikeDirector->isActive())
 	{
 		return false;
 	}

@@ -342,6 +342,7 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_staticDiffuseStale = true;
 	m_staticDiffuseFrame = 0;
 	m_terrainContentVersion = 0;
+	m_drawnRevision = 0;
 	m_subdivided = FALSE;
 	m_drawnHalfWidth = 0;
 	m_drawnHalfHeight = 0;
@@ -1083,9 +1084,9 @@ Real BaseHeightMapRenderObjClass::getHeightMapHeight(Real x, Real y, Coord3D* no
 /** getHeightMapHeight for the render: the same sampling over the drawn map, which the tick does not
 	write (LogicHeightMapData). */
 //=============================================================================
-Real BaseHeightMapRenderObjClass::getDrawHeight(Real x, Real y) const
+Real BaseHeightMapRenderObjClass::getDrawHeight(Real x, Real y, Coord3D* normal) const
 {
-	return TerrainHeightSampling::getHeightMapHeight(m_map, m_map, x, y, NULL);
+	return TerrainHeightSampling::getHeightMapHeight(m_map, m_map, x, y, normal);
 }
 
 //=============================================================================
@@ -1179,6 +1180,8 @@ Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1
 			}
 		}
 	}
+	if (moved)
+		m_drawnRevision++;	// drawnFlip answers differently, whole cells or subdivided
 	return moved;
 }
 
@@ -1212,10 +1215,12 @@ void BaseHeightMapRenderObjClass::refreshDrawnHalf(Int x0, Int y0, Int x1, Int y
 	const TerrainSubdivide::Heights heights = { m_map->getDataPtr(), m_map->getXExtent(), m_map->getYExtent() };
 	TerrainSubdivide::fill(heights, x0, y0, x1, y1, flip, MAP_HEIGHT_SCALE, &m_drawnHalf[0], width);
 	m_drawnHalfMap = m_map;
+	m_drawnRevision++;
 }
 
 void BaseHeightMapRenderObjClass::freeDrawnHalf(void)
 {
+	m_drawnRevision++;
 	std::vector<Real>().swap(m_drawnHalf);
 	std::vector<UnsignedByte>().swap(m_drawnFlip);
 	std::vector<UnsignedByte>().swap(m_drawnHeights);
@@ -1854,6 +1859,7 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 		s_logicHeights.copyFrom(pMap);
 	m_staticDiffuseStale = true;
 	m_terrainContentVersion++;
+	m_drawnRevision++;	// another map, or the same one read again
 	m_skirtStale = TRUE;
 	m_skirtSceneryStale = TRUE;
 
@@ -2800,6 +2806,7 @@ void BaseHeightMapRenderObjClass::terrainHeightChanged( Int x, Int y )
 		 rebuilding only the cell that moved leaves a seam of stale shading around it. */
 	const Int PAD = 2;
 	m_terrainContentVersion++;
+	m_drawnRevision++;	// the map's samples moved; the half cell table follows at the next updateBlock
 	if (!m_hasDirtyRegion)
 	{
 		m_dirtyRegion.lo.x = x - PAD;
@@ -3701,6 +3708,42 @@ void BaseHeightMapRenderObjClass::loadPostProcess( void )
 static const Int SKIRT_CHUNK = 32;
 static const Int SKIRT_CHUNK_QUADS = SKIRT_CHUNK*SKIRT_CHUNK*(TerrainSkirt::MOST_LAYERS - 1);
 
+/// Whether the even-grid skirt quad at (qx, qy) lies wholly over a w by h map, and so goes under its ground (TerrainSkirt::SINK).
+static Bool skirtQuadSunk(Int qx, Int qy, Int w, Int h)
+{
+	return qx >= 0 && qx+2 <= w-1 && qy >= 0 && qy+2 <= h-1;
+}
+
+/// The lowest map sample within one of (x, y), world z.
+static Real skirtLowest(const UnsignedByte *data, Int x, Int y, Int w, Int h)
+{
+	Int lowest = 255;
+	for (Int j = max(0, y-1); j <= min(h-1, y+1); j++)
+		for (Int i = max(0, x-1); i <= min(w-1, x+1); i++)
+			lowest = min(lowest, (Int)data[j*w + i]);
+	return lowest*MAP_HEIGHT_SCALE;
+}
+
+/** Where corner (x, y) of the even-grid skirt quad at (qx, qy) is drawn; height(x, y, sink) is skirtHeight.
+A quad wholly over the map goes under it by TerrainSkirt::SINK.  One reaching past it puts a corner on the
+edge at the lowest sample round it, which keeps its two-cell chord under the odd sample between, and a corner
+a cell in from the edge (the far edges of a map whose last sample is odd) on the line from its partner two
+cells out down through that, at least 1 under it, so the cell over the map stays under the map's own ground
+without the two fighting, and the chord crosses the edge half a unit under it at most. */
+template <class Height>
+static Real skirtCornerZ(const UnsignedByte *data, Int x, Int y, Int qx, Int qy, Int w, Int h, const Height &height)
+{
+	if (skirtQuadSunk(qx, qy, w, h))
+		return height(x, y, TRUE);
+	if (x < 0 || y < 0 || x > w-1 || y > h-1)
+		return height(x, y, FALSE);
+	const Int dx = (x < w-1 && qx+2 > w-1) ? 1 : 0, dy = (y < h-1 && qy+2 > h-1) ? 1 : 0;
+	const Real edgeZ = skirtLowest(data, x+dx, y+dy, w, h);
+	if (dx == 0 && dy == 0)
+		return edgeZ;
+	return min(2.0f*edgeZ - height(x+2*dx, y+2*dy, FALSE), edgeZ - 1.0f);
+}
+
 void BaseHeightMapRenderObjClass::freeSkirt(void)
 {
 	for (size_t i = 0; i < m_skirtChunks.size(); i++) {
@@ -3750,7 +3793,10 @@ Real BaseHeightMapRenderObjClass::skirtHeight(Int x, Int y, const SkirtEdge &edg
 	if (ring < 0 || ring >= (Int)edge.blurred.size())
 		return edgeZ;
 	const Int border = m_map->getBorderSizeInline();
-	const Real land = TerrainSkirt::height(edgeZ, edge.blurred[ring], edge.landMean, outside, (x - border)*MAP_XY_FACTOR, (y - border)*MAP_XY_FACTOR);
+	const Int mirrorAt = TerrainSkirt::mirrorSample(y, h-1)*w + TerrainSkirt::mirrorSample(x, w-1);
+	const Real mirrored = data[mirrorAt]*MAP_HEIGHT_SCALE;
+	const Real dry = mirrorAt < (Int)edge.mirror.size() ? edge.mirror[mirrorAt] : mirrored;
+	const Real land = TerrainSkirt::height(edgeZ, mirrored, dry, edge.blurred[ring], edge.landMean, outside, (x - border)*MAP_XY_FACTOR, (y - border)*MAP_XY_FACTOR);
 	// under a sea strip, all sea floor; beside one, land that goes down to the water and no further
 	if (edge.water[ring] > INVALID_WATER_HEIGHT)
 		return TerrainSkirt::seaHeight(edgeZ, edge.blurred[ring], edge.water[ring], outside);
@@ -3840,6 +3886,21 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	edge.landMean = landCount > 0 ? landSum/(Real)landCount : edge.seaZ - TerrainSkirt::SEA_MARGIN;
 	edge.blurred = TerrainSkirt::blurRing(ring);
 	edge.seaShare = TerrainSkirt::blurRing(sea);
+	// The heights the relief past the edge mirrors.  A lake or a river near the edge comes up to just
+	// over its surface (SHORE_RISE, which a coast keeps off the water too), or its bed mirrored out would
+	// lie dry where no water is drawn.  Only near enough the edge to be read.
+	edge.mirror.resize(w*h);
+	for (Int y = 0; y < h; y++)
+		for (Int x = 0; x < w; x++) {
+			Real z = data[y*w + x]*MAP_HEIGHT_SCALE;
+			const Int fromEdge = min(min(x, w-1 - x), min(y, h-1 - y));
+			if (TheWaterRenderObj && fromEdge <= TerrainSkirt::CARRY_CELLS) {
+				const Real waterZ = TheWaterRenderObj->getDrawnWaterLevel((x - border)*MAP_XY_FACTOR, (y - border)*MAP_XY_FACTOR);
+				if (waterZ > INVALID_WATER_HEIGHT)
+					z = max(z, waterZ + TerrainSkirt::SHORE_RISE);
+			}
+			edge.mirror[y*w + x] = z;
+		}
 	m_skirtEdge = edge;
 	m_skirtEdgeValid = TRUE;
 
@@ -3883,8 +3944,9 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 	blendVerts.reserve(SKIRT_CHUNK_QUADS*4);
 	Int totalQuads = 0, totalBlendQuads = 0;
 
+	auto height = [&](Int x, Int y, Bool sink) { return skirtHeight(x, y, edge, sink); };
 	// a layer's corners in whichever texture the skirt draws from
-	auto layerUV = [&](const WorldHeightMap::SkirtLayer &layer, float u[4], float v[4]) {
+	auto layerUV =[&](const WorldHeightMap::SkirtLayer &layer, float u[4], float v[4]) {
 		if (atlas) {
 			m_map->getSkirtLayerUV(layer, u, v);
 			return;
@@ -3934,7 +3996,7 @@ void BaseHeightMapRenderObjClass::buildSkirt(void)
 						VERTEX_FORMAT v;
 						v.x = (x - border)*MAP_XY_FACTOR;
 						v.y = (y - border)*MAP_XY_FACTOR;
-						v.z = skirtHeight(x, y, edge, TRUE);
+						v.z = skirtCornerZ(data, x, y, qx, qy, w, h, height);
 						const Vector3 l2r(2*MAP_XY_FACTOR, 0, skirtHeight(x+1, y, edge, FALSE) - skirtHeight(x-1, y, edge, FALSE));
 						const Vector3 n2f(0, 2*MAP_XY_FACTOR, skirtHeight(x, y+1, edge, FALSE) - skirtHeight(x, y-1, edge, FALSE));
 						Vector3 normal;
@@ -4027,13 +4089,18 @@ Real BaseHeightMapRenderObjClass::skirtGroundAt(Real x, Real y)
 	const Real sx = x/MAP_XY_FACTOR + border, sy = y/MAP_XY_FACTOR + border;
 	const Int qx = 2*(Int)floorf(sx*0.5f), qy = 2*(Int)floorf(sy*0.5f);
 	const Real u = (sx - qx)*0.5f, v = (sy - qy)*0.5f;
-	const Real z0 = skirtHeight(qx, qy, m_skirtEdge, TRUE);
-	const Real z2 = skirtHeight(qx+2, qy+2, m_skirtEdge, TRUE);
+	const Int w = m_map->getXExtent(), h = m_map->getYExtent();
+	const UnsignedByte *data = m_map->getDataPtr();
+	// as buildSkirt lays the quad's corners
+	auto height = [&](Int cx, Int cy, Bool sink) { return skirtHeight(cx, cy, m_skirtEdge, sink); };
+	auto corner = [&](Int cx, Int cy) { return skirtCornerZ(data, cx, cy, qx, qy, w, h, height); };
+	const Real z0 = corner(qx, qy);
+	const Real z2 = corner(qx+2, qy+2);
 	if (v > u) {
-		const Real z3 = skirtHeight(qx, qy+2, m_skirtEdge, TRUE);
+		const Real z3 = corner(qx, qy+2);
 		return z0 + u*(z2 - z3) + v*(z3 - z0);
 	}
-	const Real z1 = skirtHeight(qx+2, qy, m_skirtEdge, TRUE);
+	const Real z1 = corner(qx+2, qy);
 	return z0 + u*(z1 - z0) + v*(z2 - z1);
 }
 
