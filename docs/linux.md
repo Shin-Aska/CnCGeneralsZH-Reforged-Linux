@@ -173,6 +173,27 @@ Path tracing is a water-only experiment with approximate materials and incomplet
 scene coverage. A stationary view can accumulate up to 64 samples.
 See the [reflection guide](water-preview.md#reflections) for details and preview controls.
 
+## Aircraft wash and crash effects
+
+**Options → Effects → Particles → Aircraft Wash and Crash Effects** is one switch for aircraft
+wash over ground and water and aircraft crash visuals. It starts enabled, including for profiles
+created before the switch was added. It is available with **Classic graphics** enabled and with
+either water style. Press **Accept** to apply the choice to the current match and save
+`AircraftSurfaceEffects = yes/no` in Options.ini. Graphics quality presets leave this choice alone.
+
+With Modern water, hovering helicopters depress the surface and send waves out toward nearby
+shores. Low jet passes leave a moving wake with spreading wave fronts and foam along the flight
+path. Aircraft impacts send out expanding rings. Ground wash includes helicopter dust and snow
+and jet runway effects.
+
+**Water Splashes** is independent: aircraft impact spray and foam, Classic-water crash sprite
+rings, and Modern-water low-jet spray additionally require it. Modern-water rotor and jet surface
+displacement, their surface foam, and crash rings still work with Water Splashes off. Helicopter
+water spray keeps its existing behavior and does not require Water Splashes. Turning off the
+aircraft switch suppresses wash and crash effects on both surfaces. Wreck models, normal flight
+contrails and exhaust remain. Aircraft movement, damage and combat results stay the same. Each
+player can choose their own visual setting.
+
 ## Hardware ray tracing and lighting
 
 On Linux with SDL Vulkan, **Options → Graphics → Image → Hardware Ray Tracing**

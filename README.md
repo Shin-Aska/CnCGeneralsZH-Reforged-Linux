@@ -51,7 +51,12 @@ Turn off **Options → Graphics → Classic graphics** and restart to use these 
 - **Hardware ray tracing** is opt-in on compatible Vulkan GPUs for water reflections
   and some sun shadows. [Ray tracing settings](docs/linux.md#hardware-ray-tracing-and-lighting)
 
-![A carrier and escort ships on Modern water with foam around their hulls](.github/media/readme/fleet-water.png)
+**Options → Effects → Particles → Aircraft Wash and Crash Effects** controls aircraft wash over
+ground and water and crash visuals, including with Classic graphics enabled. It starts on. Press
+**Accept** to apply and save a change. **Water Splashes** remains a separate setting for impact
+spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)
+
+![A carrier and escort ships surrounded by helicopters and circular rotor wash on Modern water](.github/media/readme/fleet-water.png)
 
 ## Build
 
