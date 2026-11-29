@@ -123,10 +123,23 @@ jobs:
             --cmake "$ZH_CMAKE" --image "$ZH_SNIPER_SDK" --jobs "$ZH_BUILD_JOBS" --no-art --no-tar
           python3 GeneralsMD/Code/Tools/linux-release.py audit-portable \
             "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            python3 GeneralsMD/Code/Tools/linux-release.py verify-tag \
-              "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64/VERSION" "$GITHUB_REF_NAME"
-          fi
+
+      - name: Check candidate version and release notes without publishing
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: |
+          # Branch builds derive vX.Y.Z from the packaged engine. Real tags retain
+          # their suffix and must match that same version before metadata is staged.
+          python3 GeneralsMD/Code/Tools/linux-release.py preflight-metadata \
+            "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64/VERSION" "$RUNNER_TEMP/release-metadata" "$RELEASE_TAG"
+      - name: Keep candidate release notes for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-release-metadata
+          path: ${{ runner.temp }}/release-metadata/*
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build tests incrementally in the same compatibility container
         run: |
@@ -417,22 +430,6 @@ jobs:
             ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
-
-      - name: Stage tag-specific release notes and optional launch image
-        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-        env:
-          RELEASE_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          python3 GeneralsMD/Code/Tools/linux-release.py release-metadata \
-            "$GITHUB_WORKSPACE" "$RELEASE_REPOSITORY" "$RELEASE_TAG" "$RUNNER_TEMP/release-metadata"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-        with:
-          name: linux-release-metadata
-          path: ${{ runner.temp }}/release-metadata/*
-          if-no-files-found: error
           retention-days: 14
 
   release:

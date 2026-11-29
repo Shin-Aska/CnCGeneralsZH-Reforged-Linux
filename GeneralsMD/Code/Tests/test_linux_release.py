@@ -322,6 +322,39 @@ class LinuxReleaseTests(unittest.TestCase):
         image.write_bytes(b"\x89PNG\r\n\x1a\nsynthetic image fixture")
         return source, notes, image
 
+    def test_candidate_preflight_uses_built_version_and_actual_notes(self):
+        source, notes, image = self.metadata_sources()
+        image.unlink()  # Artwork is optional for a text-only candidate.
+        output = self.work / "candidate-metadata"
+        version = self.portable / "VERSION"
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            release.preflight_metadata(source, "owner/repository", version, output, "v3.2.1")
+        self.assertFalse(output.exists())
+        saved = notes.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.preflight_metadata(source, "owner/repository", version, output)
+        self.assertEqual((output / "release-notes.md").read_bytes(), saved)
+        self.assertEqual((output / "release-context.txt").read_text(), "owner/repository\nv3.2.0\n-\n")
+
+    def test_candidate_preflight_preserves_tag_suffix_and_development_fallback(self):
+        source, notes, image = self.metadata_sources()
+        notes.rename(notes.with_name("v3.2.0-rc.1.md"))
+        image.unlink()
+        output = self.work / "candidate-metadata"
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.preflight_metadata(source, "owner/repository", self.portable / "VERSION", output, "v3.2.0-rc.1")
+        self.assertEqual((output / "release-context.txt").read_text(), "owner/repository\nv3.2.0-rc.1\n-\n")
+        self.assertEqual((output / "release-notes.md").read_bytes(), notes.with_name("v3.2.0-rc.1.md").read_bytes())
+        development = self.work / "development-metadata"
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.preflight_metadata(source, "owner/repository", self.portable / "VERSION", development)
+        self.assertEqual((development / "release-notes.md").read_text(), release.GENERIC_RELEASE_NOTES)
+
+    def test_candidate_dispatch_cannot_publish_a_release(self):
+        workflow = (TOOLS.parents[2] / ".github/workflows/linux-release.yml").read_text()
+        release_job = workflow.split("\n  release:\n", 1)[1]
+        self.assertIn("if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}", release_job)
+
     def stage_metadata(self, source, output=None, repository="owner/repository", tag="v3.2.0"):
         output = output or self.work / "release-metadata"
         with contextlib.redirect_stdout(io.StringIO()):

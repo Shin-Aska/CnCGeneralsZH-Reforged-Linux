@@ -59,6 +59,22 @@ Classic water reuses and reprojects its mirror between 30 Hz refreshes when cove
 water retains Clean FFT and Legacy/SSR/Hybrid/Path Traced reflections. The overlay now includes the
 incoming loose audio and W3D models alongside textures, with INI CRLF conversion preserved.
 
+## Release preflight on GitHub
+
+A push to `main`, a pull request or a manual run of **Linux build and release** builds and tests
+the engine, assembles all six package formats, checks their manifests and runs the distribution
+installation checks. No version tag is needed for this preflight. Public CI has no original game
+data, so it reports asset-dependent skips and does not replace gameplay or replay validation.
+
+Every run also stages `linux-release-metadata` for review. Branch builds derive the candidate tag
+from the built engine's `VERSION` and use `docs/releases/vX.Y.Z.md` when present. For this candidate,
+that is [v4.5.0.md](releases/v4.5.0.md). Development versions without their own notes use the generic
+engine-package notes. Pushed version tags retain any suffix and must match the engine version.
+
+Only a push of a `v` version tag can enter the publishing job, after the package checks succeed.
+A successful branch run leaves `linux-x86_64-packages` and `linux-release-metadata` as reviewable
+artifacts and does not create a tag or GitHub release.
+
 ## Current upstream integration validation (2026-11-16)
 
 The local integration branch is `sync/post-4.0.0-upstream`, combining upstream

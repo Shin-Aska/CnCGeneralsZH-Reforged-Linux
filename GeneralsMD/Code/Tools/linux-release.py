@@ -155,6 +155,14 @@ def verify_tag(version_file, tag):
             "release tag's numeric version does not match the engine VERSION")
 
 
+def preflight_metadata(source, repository, version_file, output, tag=""):
+    """Stage the built version's notes on branches, preserving a pushed tag's suffix."""
+    if not tag:
+        tag = "v" + version_from_text(Path(version_file).read_text())
+    verify_tag(version_file, tag)
+    release_metadata(source, repository, tag, output)
+
+
 def release_metadata(source, repository, tag, output):
     """Stage release prose/art separately from the strictly six-package inventory."""
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository),
@@ -292,10 +300,13 @@ def main():
         ("verify-tag", ("version_file", "tag")), ("verify-checksums", ("folder",)),
         ("assemble", ("native", "flatpak", "output")), ("ctest-summary", ("report",)),
         ("release-metadata", ("source", "repository", "tag", "output")),
+        ("preflight-metadata", ("source", "repository", "version_file", "output")),
     ):
         command_parser = sub.add_parser(command)
         for argument in arguments:
             command_parser.add_argument(argument)
+        if command == "preflight-metadata":
+            command_parser.add_argument("tag", nargs="?", default="")
     options = vars(parser.parse_args())
     command = options.pop("command").replace("-", "_")
     try:
