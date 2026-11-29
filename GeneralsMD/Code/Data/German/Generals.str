@@ -15669,10 +15669,6 @@ GUI:HotkeyScheme1
 "Red Alert"
 END
 
-TOOLTIP:HotkeyScheme
-"Klassisch behält die Tasten des Spiels. Red Alert übernimmt die Tasten von Red Alert 2, wo sie zu diesem Spiel passen: Q W E R für die Bau-Reiter, D zum Entfalten, L zum Verkaufen, K zum Reparieren, Z gehalten für Wegpunkte. Jede Belegung behält ihre eigenen Änderungen auf der Seite Hotkeys."
-END
-
 GUI:HotkeysEditingScheme
 "Du bearbeitest die Belegung %s."
 END
@@ -21276,4 +21272,16 @@ END
 
 TOOLTIP:SunShaftsLinux
 "Tiefes Sonnenlicht fällt in Bahnen durch den Staub zwischen Gebäuden und Bäumen, und die Luft leuchtet zur Sonne hin ein wenig. Am stärksten morgens und abends. Verfügbar mit Direct3D 11 oder SDL GPU, wenn die Klassik-Grafik ausgeschaltet ist. Gilt, sobald du Annehmen drückst."
+END
+
+GUI:AircraftSurfaceEffects
+"Flugzeugeffekte"
+END
+
+TOOLTIP:AircraftSurfaceEffects
+"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie die visuellen Effekte bei Abstürzen. Gilt, sobald du Annehmen drückst."
+END
+
+OPTIONTIP:AircraftSurfaceEffects
+"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie die visuellen Effekte bei Abstürzen. Gilt, sobald du Annehmen drückst."
 END

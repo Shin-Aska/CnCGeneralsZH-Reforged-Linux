@@ -19339,14 +19339,6 @@ GUI:FactionPickRandomSide
 "Rastgele %s"
 END
 
-GUI:FactionPickSideHint
-"Bir tarafın kutusu o tarafın tamamını işaretler ya da kaldırır; adına tıklamak çekilişte yalnızca o tarafı bırakır."
-END
-
-GUI:FactionPickSideNameHint
-"Bir tarafın rastgele bir ordusuyla oynamak için o tarafın adına tıklayın."
-END
-
 GUI:SocketRedirected
 "LAN IP adresi %ls, ama sistem oyunun bağlantısını %ls üzerine koydu. Bir VPN'in bölünmüş tüneli (split tunnel) ya da bir güvenlik duvarı bağlantıyı yönlendirdi, bu yüzden ağınızdaki kimse sizi duyamıyor. Oyun için bölünmüş tüneli kapatıp yeniden deneyin."
 END
@@ -24844,7 +24836,7 @@ GUI:OptionsReasonTerrainRelief
 END
 
 GUI:AircraftSurfaceEffects
-"Uçak Rüzgârı ve Düşme Efektleri"
+"Uçak Efektleri"
 END
 
 TOOLTIP:AircraftSurfaceEffects

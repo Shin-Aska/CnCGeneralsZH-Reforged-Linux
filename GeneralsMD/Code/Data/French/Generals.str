@@ -17569,10 +17569,6 @@ GUI:HotkeyScheme1
 "Red Alert"
 END
 
-TOOLTIP:HotkeyScheme
-"Classique garde les touches du jeu. Red Alert reprend les touches de Red Alert 2 là où elles conviennent à ce jeu : Q W E R pour les onglets de construction, D pour déployer, L pour vendre, K pour réparer, Z maintenu pour les points de passage. Chaque jeu garde ses propres modifications dans la page Raccourcis."
-END
-
 GUI:HotkeysEditingScheme
 "Modification des touches %s."
 END
@@ -18971,14 +18967,6 @@ END
 
 GUI:FactionPickRandomSide
 "%s aléatoire"
-END
-
-GUI:FactionPickSideHint
-"La case d'un camp coche ou décoche tout le camp ; son nom laisse ce camp tel quel dans le tirage."
-END
-
-GUI:FactionPickSideNameHint
-"Cliquez sur le nom d'un camp pour jouer une armée aléatoire de ce camp."
 END
 
 CONTROLBAR:ToolTipEvacuateAt
@@ -22795,4 +22783,16 @@ END
 
 TOOLTIP:SunShaftsLinux
 "Le soleil bas tombe en faisceaux à travers la poussière entre les bâtiments et les arbres, et l'air s'éclaire un peu vers le soleil. Plus fort le matin et le soir. Disponible avec Direct3D 11 ou SDL GPU si le Rendu classique est désactivé. S'applique quand vous cliquez sur Accepter."
+END
+
+GUI:AircraftSurfaceEffects
+"Effets aériens"
+END
+
+TOOLTIP:AircraftSurfaceEffects
+"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets visuels en cas de crash. S’applique quand vous cliquez sur Accepter."
+END
+
+OPTIONTIP:AircraftSurfaceEffects
+"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets visuels en cas de crash. S’applique quand vous cliquez sur Accepter."
 END
