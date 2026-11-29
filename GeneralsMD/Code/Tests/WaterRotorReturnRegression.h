@@ -7,7 +7,7 @@
 // y=-50..50), with a stationary rotor at (-40,0).
 static void check_gpu_water_rotor_return(SdlGpuFrame *frame)
 {
-    const unsigned width=768,height=11;
+    const unsigned width=768,height=14;
     const std::string production=WaterAircraftRipple::ShadingSource();
     const size_t first=production.find("float rotorWaterPath(");
     CHECK(first!=std::string::npos);if(first==std::string::npos)return;
@@ -24,6 +24,25 @@ float rotorShoreClearance(float2 p) {
 float4 main(float4 pixel:SV_Position):SV_Target0 {
     uint row=(uint)pixel.y;
     float time=((uint)pixel.x)*.001;
+    if(row==11) {
+        float slope=pixel.x*.4/768.0;
+        float activity=rotorFftActivity(float2(slope,0),1.0);
+        // FFT blending/shelter and zero wind activity must reach the same calm
+        // endpoint, rather than selecting different behavior merely by mode.
+        return float4(activity,rotorOuterGain(activity),
+            rotorFftActivity(float2(slope,0),0.0),rotorFftActivity(float2(0,0),1.0));
+    }
+    if(row==12 || row==13) {
+        float gain=rotorOuterGain(rotorFftActivity(float2(.3,0),1.0));
+        float inner=row==13 ? 1.0 : 0.0,outer=row==13 ? 0.0 : 1.0;
+        float3 calm=rotorHoverWave(float2(40,0),40,float2(1,0),
+            float2(.1,0),float2(0,.1),time,.3,60,160,inner,outer,1.0);
+        float3 rough=rotorHoverWave(float2(40,0),40,float2(1,0),
+            float2(.1,0),float2(0,.1),time,.3,60,160,inner,outer,gain);
+        // The full signed outer signal scales together; the rotor core does not.
+        float expected=row==13 ? 1.0 : gain;
+        return float4(rough.x,calm.x*expected,rough.y,calm.y*expected);
+    }
     if(row>=9) {
         // Walk one full circle at two instants. The envelope is independent of
         // crest phase, so passing troughs cannot masquerade as gaps in an arc.
@@ -32,7 +51,7 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
         float4 radii=float4(50,96,120,156),envelopes;
         [unroll] for(int i=0;i<4;++i) {
             envelopes[i]=rotorHoverWave(heading*radii[i],radii[i],heading,float2(.1,0),float2(0,.1),
-                row==9 ? 2.0 : 3.0,.3,70,156,0,1).z;
+                row==9 ? 2.0 : 3.0,.3,70,156,0,1,1.0).z;
         }
         return envelopes;
     }
@@ -46,7 +65,7 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
     }
     if(row==7) {
         float3 crest=rotorHoverWave(float2(80,0),80,float2(1,0),
-            float2(.1,0),float2(0,.1),time,.3,60,160,1,.25);
+            float2(.1,0),float2(0,.1),time,.3,60,160,1,.25,1.0);
         // The envelope belongs to the strongest contributor; signed heights
         // add before the shared coverage helper resolves the combined crest.
         return float4(rotorCrestCoverage(crest.y,crest.z),
@@ -65,8 +84,8 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
     float bankDistance=receiver.x>=20?receiver.x-20:-receiver.x;
     float gain=rotorBankReturn(receiver,source,bankNormal,bankDistance,
         0,0,160,mirrorDelta,heading,returnDistance);
-    float3 incident=rotorHoverWave(delta,length(delta),radial,float2(.1,0),float2(0,.1),time,.3,60,160,1,1);
-    float3 echo=rotorHoverWave(mirrorDelta,returnDistance,heading,float2(.1,0),float2(0,.1),time,.3,60,160,1,1);
+    float3 incident=rotorHoverWave(delta,length(delta),radial,float2(.1,0),float2(0,.1),time,.3,60,160,1,1,1.0);
+    float3 echo=rotorHoverWave(mirrorDelta,returnDistance,heading,float2(.1,0),float2(0,.1),time,.3,60,160,1,1,1.0);
     return float4(direct*incident.x,gain*echo.x,gain,direct);
 })ROTOR";
     const char *vs="float4 main(uint id:SV_VertexID):SV_Position{return float4(id==1?3.0:-1.0,id==2?3.0:-1.0,0,1);}";
@@ -132,6 +151,19 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
         faintArcs+=outerRing<.035f;
         visibleArcs+=outerRing>.10f;
         changingArcs+=std::abs(outerRing-value(10,t,2))>.025f;
+        const float activity=value(11,t,0),outerGain=value(11,t,1);
+        CHECK(activity>=0 && activity<=1 && outerGain>=.17999f && outerGain<=1);
+        CHECK(value(11,t,2)==0 && value(11,t,3)==0);
+        if(t<47) CHECK(activity==0 && outerGain==1);
+        if(t>461) CHECK(activity==1 && std::abs(outerGain-.18f)<1.0e-5f);
+        if(t>0) {
+            CHECK(activity>=value(11,t-1,0));
+            CHECK(std::abs(outerGain-value(11,t-1,1))<.004f);
+        }
+        for(unsigned row=12;row<=13;++row) {
+            CHECK(std::abs(value(row,t,0)-value(row,t,1))<1.0e-5f);
+            CHECK(std::abs(value(row,t,2)-value(row,t,3))<1.0e-5f);
+        }
     }
     CHECK(tipWave[0]>.005f && tipWave[1]>.005f);
     CHECK(constructive>20 && destructive>20);
@@ -158,5 +190,5 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
     const int incidentLag=travelLag(0),returnLag=travelLag(1);
     CHECK(incidentLag>=45 && incidentLag<=95);
     CHECK(returnLag<=-45 && returnLag>=-95);
-    printf("sdl_gpu_frame_selfcheck: rotor finite-bank GPU regression: incident lag %d ms, return lag %d ms; partial return, both open tips, no virtual tip contact, dry shadow and signed crest clashes (%u constructive/%u destructive samples) checked\n",incidentLag,returnLag,constructive,destructive);
+    printf("sdl_gpu_frame_selfcheck: rotor finite-bank GPU regression: incident lag %d ms, return lag %d ms; partial return, both open tips, no virtual tip contact, dry shadow, signed crest clashes (%u constructive/%u destructive samples), bounded FFT coupling and unchanged calm/core profiles checked\n",incidentLag,returnLag,constructive,destructive);
 }

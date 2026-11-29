@@ -2473,6 +2473,8 @@ TEST(direct3d11_modern_water_source_matches_the_material_controls_baseline)
 	for (auto program : {ENGINE_SHADER_WATER_TRAPEZOID, ENGINE_SHADER_WATER_RIVER}) {
 		PixelPipelineDescription pipeline = {}; std::string source;
 		CHECK(EngineShader_Pixel_Program(program, pipeline, source, COMBINER_SHADER_TARGET_D3D11));
+		CHECK(source.find("physicalRotor")==std::string::npos);
+		CHECK(source.find("waterRotorPhysical")==std::string::npos);
 		uint64_t hash = 14695981039346656037ull;
 		for (unsigned char value : source) { hash ^= value; hash *= 1099511628211ull; }
 		if (hash != expected[index]) printf("Modern D3D11 water source %u hash: %llu\n", index, (unsigned long long)hash);
@@ -2524,8 +2526,13 @@ TEST(aircraft_ripple_debug_compiles_only_when_selected)
     CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,ordinary,COMBINER_SHADER_TARGET_SDL3_GPU));
     CHECK(setenv(debug.name,"aircraft-ripples",1)==0);
     CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
-    CHECK(ordinary.find("saturate(length(aircraftSlope)*4.0)")==std::string::npos);
-    CHECK(diagnostic.find("saturate(length(aircraftSlope)*4.0)")!=std::string::npos);
+    const char *combinedSlope="saturate(length((aircraftSlope+physicalRotorSlope))*4.0)";
+    CHECK(ordinary.find(combinedSlope)==std::string::npos);
+    CHECK(ordinary.find("waterRotorPhysicalSurface()")!=std::string::npos);
+    CHECK(ordinary.find("AircraftRippleHeader")==std::string::npos);
+    CHECK(ordinary.find("current=float4(physicalRotorHeight,")==std::string::npos);
+    CHECK(diagnostic.find(combinedSlope)!=std::string::npos);
+    CHECK(diagnostic.find("physicalRotorSurface && c.x==0.0 && c.w==1.0")!=std::string::npos);
     checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
     CHECK(setenv(debug.name,"aircraft-reflection",1)==0);
     CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
@@ -2536,6 +2543,102 @@ TEST(aircraft_ripple_debug_compiles_only_when_selected)
     CHECK(diagnostic.find("aircraftAddCrest(passingCrests")!=std::string::npos);
     CHECK(diagnostic.find("float change=combinedCrest-max(")!=std::string::npos);
     checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
+    // Physical tails need their diagnostic without any live event packet. Neither
+    // diagnostic changes the ordinary release variant or its packet-free layout.
+    for(const char *view:{"rotor-surface","rotor-surface-terms"}) {
+        CHECK(setenv(debug.name,view,1)==0);
+        CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU));
+        CHECK(diagnostic.find("AircraftRippleHeader")==std::string::npos);
+        CHECK(diagnostic.find("physicalRotorSlope")!=std::string::npos);
+        CHECK(diagnostic.find(strcmp(view,"rotor-surface")==0
+            ? "current=float4(saturate(physicalRotorHeight/3.0)"
+            : "current=float4(physicalRotorHeight,continuousHeight,physicalRotorSlope)")!=std::string::npos);
+        checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
+    }
+    CHECK(unsetenv(debug.name)==0);
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU));
+    CHECK(ordinary==diagnostic);
+}
+
+TEST(physical_rotor_packets_select_ordinary_water_without_hiding_analytic_events)
+{
+    using namespace WaterAircraftRipple;
+    float packet[Registers][4]={};
+    CHECK(!HasAnalyticEvents(packet,2,0));
+    CHECK(!HasAnalyticEvents(nullptr,2,0));
+    packet[0][0]=1;
+    float *kind=packet[HeaderRegisters+2];kind[3]=1;
+    CHECK(!HasAnalyticEvents(packet,2,0));
+    CHECK(!HasAnalyticEvents(packet,3,0));
+    for(float mode:{0.f,1.f,1.5f,2.5f,3.5f,std::numeric_limits<float>::quiet_NaN()})
+        CHECK(HasAnalyticEvents(packet,mode,0));
+    for(float river:{-1.f,1.f,std::numeric_limits<float>::quiet_NaN()})
+        CHECK(HasAnalyticEvents(packet,2,river));
+    // Jets, crashes, unadmitted rotors and old captures retain the full analytic
+    // packet. Only exact physical admission on a supported draw can omit it.
+    for(float eventKind:{-1.f,1.f,2.f,std::numeric_limits<float>::quiet_NaN()}) {
+        kind[0]=eventKind;CHECK(HasAnalyticEvents(packet,2,0));
+    }
+    kind[0]=0;
+    for(float admission:{0.f,.75f,2.f,std::numeric_limits<float>::quiet_NaN()}) {
+        kind[3]=admission;CHECK(HasAnalyticEvents(packet,2,0));
+    }
+    kind[3]=1;packet[HeaderRegisters][0]=std::numeric_limits<float>::infinity();
+    CHECK(HasAnalyticEvents(packet,2,0));packet[HeaderRegisters][0]=0;
+    for(float count:{1.5f,float(MaxEvents+1),std::numeric_limits<float>::infinity()}) {
+        packet[0][0]=count;CHECK(HasAnalyticEvents(packet,2,0));
+    }
+    packet[0][0]=float(MaxEvents);
+    for(unsigned i=0;i<MaxEvents;++i) packet[HeaderRegisters+i*EventRegisters+2][3]=1;
+    CHECK(!HasAnalyticEvents(packet,2,0));
+    float *last=packet[HeaderRegisters+(MaxEvents-1)*EventRegisters+2];
+    for(float eventKind:{1.f,2.f}) {
+        last[0]=eventKind;CHECK(HasAnalyticEvents(packet,2,0));
+    }
+    last[0]=0;last[3]=0;CHECK(HasAnalyticEvents(packet,2,0));last[3]=1;
+    for(const char *debug:{"aircraft-ripples","aircraft-reflection","aircraft-interference"})
+        CHECK(HasAnalyticEvents(packet,2,0)||IsDiagnostic(debug));
+    CHECK(!IsDiagnostic("normal")&&!IsDiagnostic("rotor-surface"));
+    packet[0][0]=0;
+    CHECK(!HasAnalyticEvents(packet,0,0));
+}
+
+TEST(physical_rotor_foam_transport_preserves_obstacles_and_visibility)
+{
+    using WaterAircraftRipple::EncodeSurfaceFoam;
+    const unsigned colour=0xa572c93bu;
+    struct Case {float coverage;unsigned expected;};
+    const Case cases[]={{-1.f,0},{0.f,0},{.125f,32},{.5f,128},{1.f,255},{2.f,255},
+        {std::numeric_limits<float>::quiet_NaN(),0}};
+    for(const auto &test:cases) {
+        const unsigned encoded=EncodeSurfaceFoam(colour,test.coverage);
+        CHECK((encoded&0xffff00ffu)==(colour&0xffff00ffu));
+        CHECK(((encoded>>8)&255)==test.expected);
+    }
+}
+
+TEST(physical_rotor_foam_uses_the_common_fresh_vessel_material)
+{
+    SavedShaderOption debug("ZH_WATER_DEBUG");CHECK(unsetenv(debug.name)==0);
+    PixelPipelineDescription pipeline={};
+    // The clean-main specialization rewrites the generated material as text.
+    // Exercise that actual source, the idle/scissored variant and river compatibility.
+    for(bool clean:{false,true}) for(bool aircraft:{false,true})
+        for(auto program:{ENGINE_SHADER_WATER_TRAPEZOID,ENGINE_SHADER_WATER_RIVER}) {
+            if(clean && (!WaterCleanSpectrum::Enabled() || program==ENGINE_SHADER_WATER_RIVER))continue;
+            std::string source;
+            CHECK(EngineShader_Pixel_Program(program,pipeline,source,COMBINER_SHADER_TARGET_SDL3_GPU,
+                false,clean,false,aircraft));
+            CHECK(source.find("OpticalParameters.w==3.0 && WaterParameters.y<0.5 ? saturate(payload) : 0.0")!=std::string::npos);
+            const size_t cluster=source.find("rotorFoam=waterFoamContactPatches(wavePosition,rotorFoam,foamFootprint,time)");
+            const size_t dose=source.find("freshFoam=max(freshFoam,rotorFoam)");
+            const size_t material=source.find("vesselFoam=waterFoamMicroCoverage(wavePosition,vesselFoam,foamFootprint,foamAge,time)");
+            CHECK(cluster<dose && dose<material && material!=std::string::npos);
+            CHECK(source.find("rotorFoam*=smoothstep(0.0,1.5,depth)*saturate(input.Diffuse.r)")!=std::string::npos);
+            CHECK(source.find("vesselFoam*=smoothstep(0.0,0.006,hullEffects.z)")!=std::string::npos);
+            CHECK((source.find("AircraftRippleHeader")!=std::string::npos)==aircraft);
+            checkCompiledWaterUniformLayout(source,false,"CombinerConstants",WaterHullVisual::Enabled());
+        }
 }
 
 TEST(aircraft_ripple_variants_keep_idle_water_free_of_aircraft_work)

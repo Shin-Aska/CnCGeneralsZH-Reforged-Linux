@@ -1,6 +1,34 @@
 #pragma once
 
 namespace WaterAircraftRipple {
+// Projected mode 1 predates this transport and used UV0.y for material V.
+// Mode 2 explicitly carries the final supported physical height in that lane.
+// Mode 3 additionally carries local foam coverage in diffuse green.
+// Both stages use these markers even when no live aircraft packet remains.
+inline const char *PhysicalSource()
+{
+    return R"HLSL(
+bool waterRotorPhysicalSurface()
+{
+    return (OpticalParameters.w==2.0 || OpticalParameters.w==3.0) && WaterParameters.y<0.5;
+}
+float waterRotorPhysicalFoam(float payload)
+{
+    return OpticalParameters.w==3.0 && WaterParameters.y<0.5 ? saturate(payload) : 0.0;
+}
+float waterRotorPhysicalHeight(float payload)
+{
+    return waterRotorPhysicalSurface() ? payload : 0.0;
+}
+// Limit only the additional signed offset. A zero field must never repair or
+// flatten unrelated baseline waves when their own local support is tighter.
+float waterRotorBoundedOffset(float height,float baseline,float low,float high)
+{
+    return clamp(height,min(0.0,low-baseline),max(0.0,high-baseline));
+}
+)HLSL";
+}
+
 inline const char *ShadingSource()
 {
     return R"HLSL(
@@ -33,11 +61,23 @@ float rotorWaterPath(float2 receiver,float2 source,float distance,float level,fl
 }
 
 static const float aircraftHoverSlopePerHeight=0.43;
+// Use the receiver's existing, wind-scaled FFT slope. Apply the visible blend
+// and local damping before resolving activity so calm and fallback water agree.
+float rotorFftActivity(float2 incidentSlope,float fftInfluence)
+{
+    return smoothstep(0.025,0.24,length(incidentSlope)*saturate(fftInfluence));
+}
+
+float rotorOuterGain(float fftActivity)
+{
+    return lerp(1.0,0.18,fftActivity);
+}
+
 // One travelling wave train for the incident and reflected paths. The incident
 // displacement controls phase on both paths so the crests agree at the bank.
 // Signed slope along the final heading, signed height, and height envelope.
 float3 rotorHoverWave(float2 incidentDelta,float distance,float2 heading,float2 dx,float2 dy,
-    float time,float seed,float coreRadius,float radius,float innerStrength,float outerStrength)
+    float time,float seed,float coreRadius,float radius,float innerStrength,float outerStrength,float outerGain)
 {
     float phasePerPixel=30.0/coreRadius*max(abs(dot(dx,heading)),abs(dot(dy,heading)));
     float resolved=1.0-smoothstep(1.5,3.14,phasePerPixel);
@@ -52,7 +92,9 @@ float3 rotorHoverWave(float2 incidentDelta,float distance,float2 heading,float2 
     // crest fade sooner as the same two slow variations that bend the wave drift past.
     float reach=distance/radius;
     float outerArc=lerp(1.0,0.12+0.88*exposure*exposure,smoothstep(0.32,0.76,reach));
-    float outer=0.67*outerStrength*smoothstep(0.34,0.70,coreQ)*(1.0-smoothstep(0.30,1.0,reach))*outerArc;
+    // The short rotor waves lose coherence on the moving sea. Couple all three
+    // signed outputs together, preserving phase and the near-source core slope.
+    float outer=outerGain*0.67*outerStrength*smoothstep(0.34,0.70,coreQ)*(1.0-smoothstep(0.30,1.0,reach))*outerArc;
     float sine,cosine;
     sincos(phase,sine,cosine);
     return arc*float3(cosine*(core+aircraftHoverSlopePerHeight*outer),outer*sine,outer);

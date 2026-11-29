@@ -18,6 +18,7 @@
 #include "Platform/WaterSharedShader.h"
 #include "Platform/WaterCleanShader.h"
 #include "Platform/WaterAircraftRipple.h"
+#include "Platform/WaterAircraftRippleShader.h"
 
 namespace WaterFftSampling {
 inline void CleanReplace(std::string &s,const std::string &from,const std::string &to) {
@@ -1205,6 +1206,7 @@ inline bool WrapVertex(std::string & hlsl, bool bowLift = WaterBowLift::Enabled(
     hlsl+=UniformSource("WaterVertexParameters",1);
     hlsl += VertexSource(bowLift, bowShoulder, textureArray, waveHeading, cleanMain);
     hlsl+=WaterWaveCageShader::Source(true);
+    hlsl+=WaterAircraftRipple::PhysicalSource();
     hlsl+=std::string(R"HLSL(
 Output main(Input input)
 {
@@ -1214,7 +1216,11 @@ Output main(Input input)
     // Carry the same vertical phases through the shallows, while retaining the
     // coastal restriction on horizontal chop and its terrain/obstacle clearance.
     float horizontalWeight=weight*offshore;
-    float originalHeight=input.Position.z-input.TexCoord1.y;
+    float rotorHeight=waterRotorPhysicalHeight(input.TexCoord0.y);
+    // The CPU fallback already contains this height. Reconstruct the baseline
+    // without it, then add it once after the FFT/cage blend at every FFT weight.
+    float originalHeight=input.Position.z-input.TexCoord1.y-rotorHeight;
+    input.Position.z-=rotorHeight;
     if(weight>0.0) {
         float damping=vesselApplyHullDamping(parameter,input.TexCoord1.y,
             float3(freeDamping,0,0),float3(offshore,0,0)).x;
@@ -1234,6 +1240,19 @@ Output main(Input input)
         input.Position.z=input.TexCoord1.y+)HLSL"+(bowLift?R"HLSL(lerp(originalHeight,displacement.z*damping+lifted,weight))HLSL":R"HLSL(lerp(originalHeight,displacement.z*damping,weight))HLSL")+R"HLSL(;
         input.Position.z=lerp(input.Position.z,input.TexCoord1.y+lerp(originalHeight,cageDisplacement.z,weight),cageAmount);
     }
+    [branch] if(rotorHeight!=0.0) {
+        // Reserve the existing total FFT/culling bound and the cage's final
+        // floor clearance at the actual horizontally displaced receiver.
+        float rotorFloor=input.TexCoord1.y-fftVerticalBound;
+        if(TerrainParameters.w>0.5)
+            rotorFloor=max(rotorFloor,waveCageHeight(input.Position.xy)+0.035);
+        rotorHeight=waterRotorBoundedOffset(rotorHeight,input.Position.z,
+            rotorFloor,input.TexCoord1.y+fftVerticalBound);
+        input.Position.z+=rotorHeight;
+        // Pixel optics and normals use this exact applied offset, including a
+        // shallow dip's clipping; a small positive crest remains independent.
+        input.TexCoord0.y=rotorHeight;
+    }
     input.Normal=float3(0,0,1);
     Output output=waterFixedVertex(input);
     // TC3 is the existing shroud; TC2 and specular are unused by this water material.
@@ -1244,7 +1263,7 @@ Output main(Input input)
 )HLSL";
     // A/B experiment only: main-level shared waves replace the analytic seam remainder too.
     if(waveHeading && (SharedEnabled() || WaterCleanSpectrum::Enabled())) {
-        const std::string old="float originalHeight=input.Position.z-input.TexCoord1.y;";
+        const std::string old="float originalHeight=input.Position.z-input.TexCoord1.y-rotorHeight;";
         const std::string replacement=old+"\n    if(fftMediumDepthField(parameter).w>0.5)originalHeight=0;";
         hlsl.replace(hlsl.find(old),old.size(),replacement);
     }

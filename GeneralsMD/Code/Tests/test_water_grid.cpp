@@ -1164,6 +1164,32 @@ TEST(water_prepared_mesh_cache_matches_actual_cull_clip_compact_and_isolates_out
 	CHECK(cache.CachedBytes()==preparedCacheBytes(input)+preparedCacheBytes(reference));
 }
 
+TEST(water_prepared_mesh_cache_separates_rotor_processing_margin_and_reuses_both_paths)
+{
+	const auto input=preparedCacheInput();
+	WaterPreparedMeshCache::Cache cache;int computed=0;bool reused=true;
+	float margin=0;
+	auto compute=[&](WaterProjectedMesh::Mesh &mesh) { ++computed;mesh.vertices[0].world.x+=margin; };
+	auto mesh=input;
+	cache.Process(mesh,5,true,true,compute,&reused);
+	CHECK(!reused && computed==1 && projectedCacheSameMesh(mesh,input));
+	// Equal mesh/level/culling flags with a different conservative displacement
+	// margin must not consume the cached idle result.
+	margin=2;mesh=input;
+	auto active=cache.ProcessView(mesh,5,true,true,compute,&reused,nullptr,1);
+	CHECK(!reused && computed==2 && active->vertices[0].world.x==input.vertices[0].world.x+2);
+	margin=0;mesh=input;
+	auto idle=cache.ProcessView(mesh,5,true,true,compute,&reused);
+	CHECK(reused && computed==2 && projectedCacheSameMesh(*idle,input));
+	margin=2;mesh=input;
+	cache.Process(mesh,5,true,true,compute,&reused,nullptr,1);
+	CHECK(reused && computed==2 && projectedCacheSameMesh(mesh,*active));
+	margin=3;mesh=input;
+	cache.Process(mesh,5,true,true,compute,&reused,nullptr,2);
+	CHECK(!reused && computed==3 && mesh.vertices[0].world.x==input.vertices[0].world.x+3);
+	CHECK(cache.EntryCount()==3);
+}
+
 TEST(water_prepared_mesh_cache_keys_every_semantic_field_without_uninitialized_collar_tails)
 {
 	using namespace WaterProjectedMesh;const Mesh input=preparedCacheInput();

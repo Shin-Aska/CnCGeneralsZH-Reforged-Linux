@@ -6,6 +6,11 @@ See [upstream status](docs/upstream-status.md) for which Linux features have bee
 
 ---
 
+## Unreleased
+
+- Hovering helicopters deform Modern water and leave spreading waves and foam that linger
+  after they move away, with waves returning from shorelines.
+
 ## Linux 4.5.1
 
 This release brings upstream's Art of Defense mode, revised match rooms and rally points into

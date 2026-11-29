@@ -16,6 +16,7 @@
 #include "GameClient/AircraftEffects.h"
 #include "GameClient/AircraftWaterRipples.h"
 #include "GameClient/AircraftWaterImpact.h"
+#include "GameClient/AircraftWaterSurface.h"
 
 #include <map>
 #include <string.h>
@@ -37,6 +38,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/TerrainLogic.h"
 
 namespace
@@ -83,6 +85,7 @@ namespace
 	AirMap s_air;
 	UnsignedInt s_lastFrame = 0;
 	AircraftWaterRippleBuffer s_water;
+	AircraftWaterSurface::Field s_waterSurface;
 	Bool s_waterEnabled = FALSE;
 
 	Bool modernWaterEnabled()
@@ -97,7 +100,7 @@ namespace
 
 	void clearWaterSource( DrawableID owner )
 	{
-		if( s_waterEnabled ) s_water.clearSource(owner);
+		if( s_waterEnabled ) {s_water.clearSource(owner);s_waterSurface.StopSource(owner);}
 	}
 
 	void waterRipple( DrawableID owner, const Coord3D &pos, Real dx, Real dy, Real strength, Real radius,
@@ -108,12 +111,16 @@ namespace
 		if( !s_waterEnabled )
 		{
 			s_water.reset();
+			s_waterSurface.Reset();
 			s_waterEnabled = TRUE;
 		}
 		const Real length = WWMath::Sqrt(dx * dx + dy * dy);
 		const AircraftWaterRipple ripple = {pos.x, pos.y, pos.z, 0.0f, length > 0.001f ? dx / length : 1.0f,
-			length > 0.001f ? dy / length : 0.0f, strength, radius, kind, hover};
+			length > 0.001f ? dy / length : 0.0f, strength, radius, kind, hover, owner};
 		s_water.add(owner, ripple, TheGameLogic->getFrame(), LOGICFRAMES_PER_GAME_SECOND);
+		if(kind==AircraftWaterRotor)
+			s_waterSurface.AddSource(owner,pos.x,pos.y,pos.z,radius,strength,TheGameLogic->getFrame(),
+				TheTerrainLogic->getWaterHandle(pos.x,pos.y));
 	}
 
 	ParticleSystem *create( const char *name )
@@ -213,9 +220,10 @@ namespace
 	/// the ground's surface under a point, and whether it is water
 	Real surfaceUnder( Real x, Real y, Bool &water )
 	{
-		const Real ground = TheTerrainLogic->getGroundHeight( x, y );
-		Real waterZ = ground;
-		water = TheTerrainLogic->isUnderwater( x, y, &waterZ ) && waterZ > ground;
+		// isUnderwater already samples the bed on both its wet and dry paths.
+		// Keep its virtual dispatch, sharing that result instead of sampling twice.
+		Real ground = 0.0f, waterZ = 0.0f;
+		water = TheTerrainLogic->isUnderwater( x, y, &waterZ, &ground ) && waterZ > ground;
 		return water ? waterZ : ground;
 	}
 
@@ -450,6 +458,7 @@ void AircraftEffects_reset( void )
 {
 	s_air.clear();
 	s_water.reset();
+	s_waterSurface.Reset();
 	s_waterEnabled = FALSE;
 	s_lastFrame = 0;
 }
@@ -556,11 +565,16 @@ unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned ca
 	return s_water.copy(out, capacity);
 }
 
+const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface()
+{
+	return s_waterSurface.Published();
+}
+
 void AircraftEffects_update( void )
 {
 	if( LogicThread::isInsideWindow() ) return;
 	const Bool enabled = modernWaterEnabled();
-	if( enabled != s_waterEnabled ) s_water.reset();
+	if( enabled != s_waterEnabled ) {s_water.reset();s_waterSurface.Reset();}
 	s_waterEnabled = enabled;
 	if( TheGlobalData == NULL || TheGlobalData->m_classicGraphics || TheGlobalData->m_headless
 			|| TheGameLogic == NULL || TheGameClient == NULL || TheParticleSystemManager == NULL || TheTerrainLogic == NULL )
@@ -737,5 +751,13 @@ void AircraftEffects_update( void )
 		else
 			++it;
 	}
-	if( enabled ) s_water.publish(now, LOGICFRAMES_PER_GAME_SECOND);
+	if( enabled )
+	{
+		s_waterSurface.Advance(now, LOGICFRAMES_PER_GAME_SECOND, [](float x,float y,float level) {
+			Real waterLevel=0,ground=0;
+			if(!TheTerrainLogic->isUnderwater(x,y,&waterLevel,&ground) || fabs(waterLevel-level)>=.25f) return 0.0f;
+			return max(0.0f,waterLevel-ground);
+		});
+		s_water.publish(now, LOGICFRAMES_PER_GAME_SECOND);
+	}
 }

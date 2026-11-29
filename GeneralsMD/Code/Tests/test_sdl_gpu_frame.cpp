@@ -5687,10 +5687,11 @@ struct CageProbe {float4 Position:SV_Position;float4 Displacement:TEXCOORD0;};
 CageProbe main(uint id:SV_VertexID) {
     Input input=(Input)0;input.Position=float3(ProbePoint.xy,ProbePoint.z+ProbePoint.w);
     input.Normal=ProbeControl.xyz;input.TexCoord1=float2(0,ProbePoint.z);
+    input.TexCoord0.y=ProbeEta.w;
     // The actual SDL vertex entry converts its packed BGRA attribute to RGBA.
     input.Diffuse=float4(0,0,ProbeControl.w,1);
     Output actual=cageWaterVertex(input);CageProbe o;
-    o.Displacement=float4(actual.Position.xyz-float3(ProbePoint.xy,ProbePoint.z),1);
+    o.Displacement=float4(actual.Position.xyz-float3(ProbePoint.xy,ProbePoint.z),actual.TexCoord0.y);
     o.Position=float4(id==1?3.0:-1.0,id==2?3.0:-1.0,0,1);return o;
 }
 )HLSL";
@@ -5771,12 +5772,18 @@ Result main(CageProbe input) {
 		floorFilterBound=(std::max)(floorFilterBound,100*(std::abs(texels[(y*side+x+1)*4]-h)+std::abs(texels[((y+1)*side+x)*4]-h))/16);}
 	floorFilterBound+=.00001;
 	double maxVertex=0,maxValue=0,maxDerivative=0,maxFloor=0,maxProjection=0,maxStage=0,armed=0;unsigned checks=0;
-	for(unsigned mode=0;mode<11;++mode){
+	for(unsigned mode=0;mode<18;++mode){
 		Fixture f={{35,45,0,.4f},{1,.04f,0,.7f},{}};f.point[2]=float(sample(0,35,45)*100+(mode==2||mode==10?0:mode==0?2:12));
 		if(mode==1){f.control[0]=.45f;f.control[1]=.6f;f.control[2]=.65f;}if(mode>=9)f.control[3]=0;
 		for(unsigned c=0;c<3;++c)f.eta[c]=mode==3?0:float(incident[c]);
 		water.TerrainParameters[3]=mode==5?0:1;water.OpticalParameters[3]=mode==6?0:1;water.WaterParameters[1]=mode==7?1:0;
-		const unsigned field=mode==4?1:mode==8?2:0;const bool active=mode!=4&&mode!=5&&mode!=6&&mode!=7;
+		const double rotorHeight=mode==11||mode==13?.35:mode==12?-.25:mode==16?-200:mode==17?200:0;
+		if(mode>=11){f.eta[3]=rotorHeight?float(rotorHeight):500;f.point[3]+=float(rotorHeight);}
+		if(mode==11||mode==12||mode==13||mode==15||mode>=16)water.OpticalParameters[3]=2;
+		if(mode==12){f.control[0]=.45f;f.control[1]=.6f;f.control[2]=.65f;}
+		if(mode==13)f.control[0]=0;
+		if(mode==15)water.WaterParameters[1]=1;
+		const unsigned field=mode==4?1:mode==8?2:0;const bool active=mode!=4&&mode!=5&&mode!=6&&mode!=7&&mode!=15;
 		const double support=active?(mode==8?double(.4f):1):0;
 		auto mapped=[&](double x,double y,bool varying,bool project=true){
 			const double dx=x-f.point[0],dy=y-f.point[1];V eta={f.eta[0],f.eta[1],f.eta[2]};
@@ -5788,9 +5795,16 @@ Result main(CageProbe input) {
 			V out;for(unsigned c=0;c<3;++c)out[c]=(rt*(eta[c]*scale-along*n[c])+rn*along*n[c])*obstacle;
 			if(project&&active&&obstacle>0)out[2]=(std::min)(bound,(std::max)(out[2],sample(0,x+out[0],y+out[1])*100-f.point[2]+.035));return out;
 		};
-		V expected=mapped(f.point[0],f.point[1],false);for(unsigned c=0;c<3;++c){const double legacy=c==2?f.point[3]*(1-f.control[0])+f.eta[c]*f.control[1]*f.control[0]:f.eta[c]*f.control[0]*f.control[2]*f.control[1];
-			expected[c]=legacy*(1-support)+(c==2?f.point[3]*(1-f.control[0])+expected[c]*f.control[0]:expected[c]*f.control[0])*support;
+		V expected=mapped(f.point[0],f.point[1],false);for(unsigned c=0;c<3;++c){const double original=f.point[3]-rotorHeight;
+			const double legacy=c==2?original*(1-f.control[0])+f.eta[c]*f.control[1]*f.control[0]:f.eta[c]*f.control[0]*f.control[2]*f.control[1];
+			expected[c]=legacy*(1-support)+(c==2?original*(1-f.control[0])+expected[c]*f.control[0]:expected[c]*f.control[0])*support;
 			if(mode==0)armed=(std::max)(armed,std::abs(expected[c]-legacy));}
+		double appliedRotor=rotorHeight;
+		if(rotorHeight!=0) {
+			const double low=(std::max)(-bound,sample(0,f.point[0]+expected[0],f.point[1]+expected[1])*100+.035-f.point[2]);
+			appliedRotor=(std::max)((std::min)(0.0,low-expected[2]),(std::min)(rotorHeight,(std::max)(0.0,bound-expected[2])));
+		}
+		expected[2]+=appliedRotor;
 		SDL_GPUCommandBuffer *commands=SDL_AcquireGPUCommandBuffer(r.device);CHECK(commands);if(!commands)return;
 		SDL_GPUColorTargetInfo attachments[4]={};for(unsigned i=0;i<4;++i){attachments[i].texture=r.targets[i];attachments[i].load_op=SDL_GPU_LOADOP_CLEAR;attachments[i].store_op=SDL_GPU_STOREOP_STORE;}
 		SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(commands,attachments,4,NULL);CHECK(pass);SDL_BindGPUGraphicsPipeline(pass,r.pipeline);
@@ -5815,7 +5829,8 @@ Result main(CageProbe input) {
 			if(active&&mode!=2)for(unsigned axis=0;axis<2;++axis){const double e=.001;const V a=mapped(px+(axis==0?e:0),py+(axis==1?e:0),true),b=mapped(px-(axis==0?e:0),py-(axis==1?e:0),true);
 				for(unsigned c=0;c<3;++c)caseDerivative=(std::max)(caseDerivative,std::abs(value(2+axis,x,y,c)-(a[c]-b[c])/(2*e)));++checks;}
 		}
-		if(f.control[0]==1)for(unsigned c=0;c<3;++c)maxStage=(std::max)(maxStage,std::abs(value(0,4,4,c)-value(1,4,4,c)*support-f.eta[c]*f.control[1]*(1-support)*(c==2?1:f.control[2])));
+		if(f.control[0]==1)for(unsigned c=0;c<3;++c)maxStage=(std::max)(maxStage,std::abs(value(0,4,4,c)-value(1,4,4,c)*support-f.eta[c]*f.control[1]*(1-support)*(c==2?1:f.control[2])-(c==2?appliedRotor:0)));
+		if(rotorHeight!=0) CHECK(std::abs(value(0,4,4,3)-appliedRotor)<.0001);
 		if(mode==2)CHECK(value(1,4,4,2)-value(2,4,4,3)>.02); // Armed: removing floor projection fails despite its sampling bound.
 		if(caseVertex>=.0001||caseValue>=.0001||caseDerivative>=.003)printf("wave cage case%u: vertex %.9f, value %.9f, derivative %.9f, center vertex/pixel z %.9f/%.9f, before-floor %.9f\n",mode,caseVertex,caseValue,caseDerivative,value(0,4,4,2),value(1,4,4,2),value(2,4,4,3));
 		maxVertex=(std::max)(maxVertex,caseVertex);maxValue=(std::max)(maxValue,caseValue);maxDerivative=(std::max)(maxDerivative,caseDerivative);
@@ -5979,8 +5994,8 @@ static void check_gpu_water_lighting_restoration(SdlGpuFrame *frame)
 {
     const unsigned width=16,height=16;
     struct Resources {
-        SDL_GPUDevice *device;SDL_GPUShader *vertex=NULL,*pixels[2]={};
-        SDL_GPUGraphicsPipeline *pipelines[2]={};SDL_GPUTexture *target=NULL,*white=NULL,*zero=NULL,*terrain=NULL,*context=NULL,*ocean=NULL;
+        SDL_GPUDevice *device;SDL_GPUShader *vertex=NULL,*pixels[4]={};
+        SDL_GPUGraphicsPipeline *pipelines[4]={};SDL_GPUTexture *target=NULL,*white=NULL,*zero=NULL,*terrain=NULL,*context=NULL,*ocean=NULL;
         SDL_GPUSampler *sampler=NULL;
         ~Resources(){for(auto *p:pipelines)if(p)SDL_ReleaseGPUGraphicsPipeline(device,p);
             if(vertex)SDL_ReleaseGPUShader(device,vertex);for(auto *p:pixels)if(p)SDL_ReleaseGPUShader(device,p);
@@ -6003,9 +6018,13 @@ Output main(uint id:SV_VertexID) {
     // Supply the same constant metadata that the water vertex wrapper publishes.
     // A zero displacement sample keeps the local geometry at the mean water plane.
     o.Specular=float4(1,FixtureControl.y,0,1);
-    o.Diffuse=float4(FixtureControl.z,0,0,1);
+    // Poison old mode-2 green: it is an authored full-bright colour, never foam.
+    o.Diffuse=float4(FixtureControl.z,1,0,1);
     o.TexCoord0=0;o.TexCoord1=float2(0,FixtureControl.x);
     o.TexCoord2=input.Position.xy*FixtureControl.w*8.0;
+    // This poison is ignored by old projected payloads; version 2 transports
+    // a known affine signed height so its full post-fit gradient is measurable.
+    o.TexCoord0.y=.35+.035*o.TexCoord2.x-.022*o.TexCoord2.y;
     return o;
 }
 )HLSL";
@@ -6013,10 +6032,10 @@ Output main(uint id:SV_VertexID) {
     bool compiled=SDL3_Compile_HLSL_To_SPIRV(vs,true,spirv,error);CHECK(compiled);
     if(!compiled){printf("water lighting VS: %s\n",error.c_str());return;}
     r.vertex=SDL3_Create_Shader(r.device,spirv,true,error);CHECK(r.vertex);if(!r.vertex)return;
-    unsigned samplers[2]={};
-    for(unsigned mode=0;mode<2;++mode) {
+    unsigned samplers[4]={};
+    for(unsigned mode=0;mode<4;++mode) {
         const char *previous=getenv("ZH_WATER_DEBUG");const bool had=previous!=NULL;const std::string old=previous?previous:"";
-        CHECK(setenv("ZH_WATER_DEBUG",mode==0?"normal":"lighting-normal",1)==0);
+        CHECK(setenv("ZH_WATER_DEBUG",mode==0?"normal":mode==1?"lighting-normal":mode==2?"rotor-surface-terms":"rotor-foam",1)==0);
         PixelPipelineDescription pd={};std::string ps;
         const bool generated=EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pd,ps,COMBINER_SHADER_TARGET_SDL3_GPU);
         if(had)CHECK(setenv("ZH_WATER_DEBUG",old.c_str(),1)==0);else CHECK(unsetenv("ZH_WATER_DEBUG")==0);
@@ -6024,7 +6043,8 @@ Output main(uint id:SV_VertexID) {
         compiled=SDL3_Compile_HLSL_To_SPIRV(ps,false,spirv,error);CHECK(compiled);
         if(!compiled){printf("water lighting PS %u: %s\n",mode,error.c_str());return;}
         unsigned uniforms=0;SDL3_Shader_Slots(spirv,false,samplers[mode],uniforms);
-        CHECK(samplers[mode]<=16 && uniforms==(WaterHullVisual::Enabled()?4u:1u));
+        CHECK(samplers[mode]<=16 && (mode>=2 ? uniforms>=1 && uniforms<=(WaterHullVisual::Enabled()?4u:1u)
+            : uniforms==(WaterHullVisual::Enabled()?4u:1u)));
         if(samplers[mode]>16)return;
         r.pixels[mode]=SDL3_Create_Shader(r.device,spirv,false,error);CHECK(r.pixels[mode]);if(!r.pixels[mode])return;
         SDL_GPUColorTargetDescription colour={};colour.format=SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT;
@@ -6053,18 +6073,24 @@ Output main(uint id:SV_VertexID) {
     water.OpticalParameters[0]=3;water.OpticalParameters[1]=water.OpticalParameters[2]=water.OpticalParameters[3]=1;
     water.FftParameters[0]=1;water.FftParameters[1]=0; // omit optional vessel-generated waves
     const float shallowDepth=2.25f,shallowDamping=WaterFftGeometry::SafeDamping(1,shallowDepth);
-    struct Case {const char *name;float depth,damping,obstacle;bool terrain,cage;float lightingAmplitude;};
+    struct Case {const char *name;float depth,damping,obstacle;bool terrain,cage;float lightingAmplitude;bool physicalRotor=false;float projectedMode=0;};
     const Case cases[]={
         {"shallow offshore",shallowDepth,shallowDamping,1,true,false,1},
         {"deep offshore",20,1,1,true,false,1},
         {"no terrain",shallowDepth,shallowDamping,1,false,false,shallowDamping},
         {"obstacle blocked",shallowDepth,0,0,true,false,0},
         {"dry scene hit",0,shallowDamping,1,true,false,shallowDamping},
-        {"full cage",shallowDepth,shallowDamping,1,true,true,shallowDamping}
+        {"full cage",shallowDepth,shallowDamping,1,true,true,shallowDamping},
+        {"physical rotor deep",20,1,1,true,false,1,true},
+        {"physical rotor cage",shallowDepth,shallowDamping,1,true,true,shallowDamping,true},
+        {"physical rotor foam",20,1,1,true,false,1,true,3},
+        {"rotor foam blocked",20,0,0,true,false,0,true,3},
+        {"rotor foam dry",0,shallowDamping,1,true,false,shallowDamping,true,3}
     };
     CHECK(frame->Flush());unsigned renders=0;double maxNormalError=0,maxVarianceError=0,armedNormalDifference=0,armedVarianceDifference=0;
     auto render=[&](const Case &test,float footprint,unsigned mode) {
         water.TerrainParameters[3]=test.terrain?1.f:0.f;
+        water.OpticalParameters[3]=test.projectedMode>0?test.projectedMode:(test.physicalRotor?2.f:1.f);
         water.WorldFromClip[0]=width*footprint*.5f;water.WorldFromClip[5]=height*footprint*.5f;
         water.WorldFromClip[14]=test.depth-.5f;
         SDL_GPUCommandBuffer *commands=SDL_AcquireGPUCommandBuffer(r.device);CHECK(commands);
@@ -6092,10 +6118,10 @@ Output main(uint id:SV_VertexID) {
         push_empty_visual_water(commands,water);SDL_DrawGPUPrimitives(pass,3,1,0,0);SDL_EndGPURenderPass(pass);
         CHECK(SDL_SubmitGPUCommandBuffer(commands));++renders;return read_float_targets(frame,&r.target,1,width,height);
     };
-    auto expectedNormal=[](double horizontal,double vertical) {
+    auto expectedNormal=[](double horizontal,double vertical,bool physicalRotor) {
         // Independent cross product of the prescribed local affine surface's two tangents.
-        const double xx=1-.30*horizontal,xy=-.108*horizontal,xz=.36*vertical;
-        const double yx=-.108*horizontal,yy=1+.216*horizontal,yz=-.24*vertical;
+        const double xx=1-.30*horizontal,xy=-.108*horizontal,xz=.36*vertical+(physicalRotor?.035:0);
+        const double yx=-.108*horizontal,yy=1+.216*horizontal,yz=-.24*vertical-(physicalRotor?.022:0);
         std::array<double,3> normal={xy*yz-xz*yy,xz*yx-xx*yz,xx*yy-xy*yx};
         const double length=std::sqrt(normal[0]*normal[0]+normal[1]*normal[1]+normal[2]*normal[2]);
         for(double &v:normal)v=.5+.5*v/length;return normal;
@@ -6109,13 +6135,31 @@ Output main(uint id:SV_VertexID) {
         const double horizontal=test.cage?.4:test.damping;
         const double physicalAmplitude=test.cage?(std::min)(.2,double(test.depth/WaterFftGeometry::MaxVerticalDisplacement)):test.damping;
         const double lightingAmplitude=test.cage?physicalAmplitude:test.lightingAmplitude;
-        const auto physicalExpected=expectedNormal(horizontal,physicalAmplitude),lightingExpected=expectedNormal(horizontal,lightingAmplitude);
-        const auto physical=render(test,footprint,0),lighting=render(test,footprint,1);
-        CHECK(physical.size()==width*height*4 && lighting.size()==physical.size());if(physical.size()!=width*height*4||lighting.size()!=physical.size())return;
+        const auto physicalExpected=expectedNormal(horizontal,physicalAmplitude,test.physicalRotor),lightingExpected=expectedNormal(horizontal,lightingAmplitude,test.physicalRotor);
+        const auto physical=render(test,footprint,0),lighting=render(test,footprint,1),terms=render(test,footprint,2);
+        const auto foam=render(test,footprint,3);
+        CHECK(foam.size()==physical.size());
+        CHECK(physical.size()==width*height*4 && lighting.size()==physical.size() && terms.size()==physical.size());
+        if(physical.size()!=width*height*4||lighting.size()!=physical.size()||terms.size()!=physical.size()||foam.size()!=physical.size())return;
         double normalError=0,varianceError=0;
         const double expectedVariance=variance*test.lightingAmplitude*test.lightingAmplitude;
         for(unsigned y=2;y<height-2;++y)for(unsigned x=2;x<width-2;++x) {
             const unsigned i=(y*width+x)*4;
+            const double px=(2.0*(x+.5)/width-1.0)*footprint*8.0;
+            const double py=(1.0-2.0*(y+.5)/height)*footprint*8.0;
+            const double rotorHeight=test.physicalRotor?.35+.035*px-.022*py:0;
+            const double rawFoam=test.projectedMode==3?1:0;
+            CHECK(std::abs(foam[i]-rawFoam)<.0001);
+            // Full raw coverage makes the production patch filter's output exactly one.
+            // The actual material still rejects dry depth and solid obstacle receivers.
+            const double expectedFoam=rawFoam*(test.depth>0?1:0)*test.obstacle;
+            CHECK(std::abs(foam[i+1]-expectedFoam)<.0001);
+            if(expectedFoam==0)CHECK(std::abs(foam[i+2])<.0001);
+            else CHECK(foam[i+2]>.8f);
+            CHECK(std::abs(terms[i]-rotorHeight)<.0001);
+            CHECK(std::abs(terms[i+1]-test.depth-rotorHeight)<.0001);
+            CHECK(std::abs(terms[i+2]-(test.physicalRotor?.035:0))<.0001);
+            CHECK(std::abs(terms[i+3]+(test.physicalRotor?.022:0))<.0001);
             for(unsigned c=0;c<4;++c)CHECK(std::isfinite(physical[i+c])&&std::isfinite(lighting[i+c]));
             for(unsigned c=0;c<3;++c) {
                 normalError=(std::max)(normalError,std::abs(physical[i+c]-physicalExpected[c]));
@@ -7537,6 +7581,9 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
     float2 offset=tile.x*float2(.35,.11)+tile.y*float2(-.09,.29);
     float2 wavePosition=q.f[0].xy+offset;
     float2 parameterDx=ddx(wavePosition),parameterDy=ddy(wavePosition);
+    // This isolated coastal block has no physical rotor field. The full water
+    // fixture separately verifies its transported height, normals and optics.
+    float2 physicalRotorSlope=0;
     float time=q.f[0].z;
     float4 OpticalParameters=float4(0,0,q.f[3].x,q.f[0].w);
     float4 TerrainParameters=float4(0,0,0,q.f[3].y);
@@ -7658,9 +7705,14 @@ static void check_gpu_water_coastal_crest(SdlGpuFrame *frame)
     generated=EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,description,production,COMBINER_SHADER_TARGET_SDL3_GPU);CHECK(generated);if(!generated)return;
     const std::string helper=WaterCoastalCrest::Source();const size_t at=production.find(helper);CHECK(at!=std::string::npos);if(at==std::string::npos)return;
     const std::string marker="    // All screen derivatives are evaluated before the eligibility branch.";
-    const size_t begin=production.find(marker),end=production.find("    float3 normal = normalize(float3(-slope, 1.0));",begin);
+    // The next normal declaration bounds the full coastal injection. Its slope
+    // expression also carries the physical rotor field on the SDL path.
+    const std::string normalMarker="    float3 normal = normalize(float3(";
+    const size_t begin=production.find(marker),end=production.find(normalMarker,begin);
     CHECK(begin!=std::string::npos&&end!=std::string::npos);if(begin==std::string::npos||end==std::string::npos)return;
+    CHECK(production.find(marker,begin+marker.size())==std::string::npos);
     const std::string injection=production.substr(begin,end-begin);
+    CHECK(injection.size()>=6&&injection.compare(injection.size()-6,6,"    }\n")==0);
     CHECK(injection.find("slope+=coastalCorrection.yz;meshCorrection+=coastalCorrection.x;")!=std::string::npos);
     CHECK(injection.find("offshore==0.0 && opticalContext.a>0.0 && opticalContext.b>0.0")!=std::string::npos);
     CHECK(injection.find("WaterParameters.y<0.5")!=std::string::npos);
@@ -10060,6 +10112,11 @@ int main(int argc,char **argv)
 		return failures ? 1 : 0;
 	}
 #if defined(__linux__)
+    if(argc==2 && strcmp(argv[1],"--water-rotor-surface-only")==0) {
+        check_gpu_water_wave_cage(frame);
+        check_gpu_water_lighting_restoration(frame);
+        delete frame;SDL_Quit();return failures ? 1 : 0;
+    }
 	if (argc == 2 && strcmp(argv[1], "--water-compute-fft") == 0) {
 		const int result = check_water_compute_fft(frame);
 		delete frame;

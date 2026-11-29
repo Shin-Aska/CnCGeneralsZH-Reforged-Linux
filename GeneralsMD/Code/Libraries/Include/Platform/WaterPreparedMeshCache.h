@@ -48,10 +48,11 @@ public:
     explicit Cache(size_t maxBytes=32u*1024u*1024u,size_t maxEntries=8):maxBytes_(maxBytes),maxEntries_(maxEntries) {}
 
     // The owner clears this cache when terrain, optical support or processing rules change.
-    // Dynamic bow refinement is part of the complete input mesh, never an implicit key.
+    // Dynamic refinement is part of the complete input mesh. A processingKey separates
+    // callbacks with different conservative displacement margins or processing rules.
     template <class Compute>
     void Process(WaterProjectedMesh::Mesh &mesh, float level, bool cullTerrain, bool waveCage,
-        const Compute &compute, bool *reused = nullptr, Profile *profile = nullptr) {
+        const Compute &compute, bool *reused = nullptr, Profile *profile = nullptr, uint32_t processingKey = 0) {
         if (profile)
             profile->Begin();
         if (reused) *reused=false;
@@ -70,7 +71,7 @@ public:
             if (profile)
                 ++profile->probes;
             if (!(Same(level, entry.level) && cullTerrain == entry.cullTerrain &&
-                waveCage == entry.waveCage && Same(mesh, entry.input)))
+                waveCage == entry.waveCage && processingKey == entry.processingKey && Same(mesh, entry.input)))
                 continue;
             if (profile) {
                 profile->Mark(profile->lookupMs);
@@ -136,6 +137,7 @@ public:
         entry.level = level;
         entry.cullTerrain = cullTerrain;
         entry.waveCage = waveCage;
+        entry.processingKey = processingKey;
         entry.bytes = bytes;
         cachedBytes_ += bytes;
         if (profile)
@@ -149,7 +151,7 @@ public:
     // Never cast away a view's const and pass its mesh back as mutable input.
     template <class Compute>
     View ProcessView(WaterProjectedMesh::Mesh &mesh, float level, bool cullTerrain, bool waveCage,
-        const Compute &compute, bool *reused = nullptr, Profile *profile = nullptr) {
+        const Compute &compute, bool *reused = nullptr, Profile *profile = nullptr, uint32_t processingKey = 0) {
         if (profile)
             profile->Begin();
         if (reused)
@@ -169,7 +171,7 @@ public:
             if (profile)
                 ++profile->probes;
             if (!(Same(level, entry.level) && cullTerrain == entry.cullTerrain && waveCage == entry.waveCage
-                && Same(mesh, entry.input)))
+                && processingKey == entry.processingKey && Same(mesh, entry.input)))
                 continue;
             if (profile) {
                 profile->Mark(profile->lookupMs);
@@ -236,7 +238,7 @@ public:
         Entry &entry = entries_.back();
         std::swap(entry.input, before);
         entry.output = std::make_shared<const WaterProjectedMesh::Mesh>(std::move(mesh));
-        entry.level=level;entry.cullTerrain=cullTerrain;entry.waveCage=waveCage;entry.bytes=bytes;
+        entry.level=level;entry.cullTerrain=cullTerrain;entry.waveCage=waveCage;entry.processingKey=processingKey;entry.bytes=bytes;
         cachedBytes_+=bytes;
         if (profile)
             profile->Mark(profile->storeMs);
@@ -306,6 +308,7 @@ private:
         std::shared_ptr<const WaterProjectedMesh::Mesh> output;
         float level=0;
         bool cullTerrain=false,waveCage=false;
+        uint32_t processingKey=0;
         size_t bytes=0;
     };
     size_t maxBytes_,maxEntries_,cachedBytes_=0;

@@ -40,9 +40,10 @@
 #include "Platform/ModernWaterBuild.h"
 #if defined(__linux__)
 #include "Platform/RenderTiming.h"
-#include "Platform/WaterAircraftRipple.h"
 #include "GameClient/AircraftEffects.h"
+#include "GameClient/AircraftWaterSurface.h"
 #endif
+#include "Platform/WaterAircraftRipple.h"
 #include "stdio.h"
 #include <cstdlib>
 #include <chrono>
@@ -180,6 +181,55 @@ typedef VertexFormatXYZDUV2 MaterMeshVertexFormat;
 #endif
 
 #if ZH_MODERN_WATER
+#if defined(__linux__)
+// Projected patches are convex, including the repeated corner of an authored triangle.
+// Test actual sparse bilinear tile support, so distant tile islands cannot opt an
+// unrelated polygon into the physical payload or spend its refinement budget.
+static bool modernWaterRotorTouchesQuad(const AircraftWaterSurface::Snapshot &surface,
+	const Vector3 points[4], uint64_t *tileMask=NULL)
+{
+	if (tileMask) *tileMask=0;
+	if (!surface.count) return false;
+	const float levels[4]={points[0].Z,points[1].Z,points[2].Z,points[3].Z};
+	if (!WaterProjectedMesh::HasSingleLevel(levels)) return false;
+	Real minX=points[0].X,maxX=minX,minY=points[0].Y,maxY=minY;
+	for (Int i=1;i<4;++i) {
+		minX=min(minX,points[i].X);maxX=max(maxX,points[i].X);
+		minY=min(minY,points[i].Y);maxY=max(maxY,points[i].Y);
+	}
+	Real fieldMinX=0,fieldMinY=0,fieldMaxX=0,fieldMaxY=0;
+	if (!surface.HasBounds(points[0].Z,fieldMinX,fieldMinY,fieldMaxX,fieldMaxY)
+		|| fieldMaxX<minX || fieldMinX>maxX || fieldMaxY<minY || fieldMinY>maxY) return false;
+	bool touched=false;
+	for (unsigned i=0;i<surface.count;++i) {
+		const auto &tile=surface.tiles[i];
+		if (fabsf(tile.level-points[0].Z)>=.25f) continue;
+		const Real halo=AircraftWaterSurface::CellSpacing*.5f;
+		const Real x0=max(fieldMinX,tile.tileX*AircraftWaterSurface::TileWidth-halo);
+		const Real y0=max(fieldMinY,tile.tileY*AircraftWaterSurface::TileWidth-halo);
+		const Real x1=min(fieldMaxX,(tile.tileX+1)*AircraftWaterSurface::TileWidth+halo);
+		const Real y1=min(fieldMaxY,(tile.tileY+1)*AircraftWaterSurface::TileWidth+halo);
+		if (x1<minX || x0>maxX || y1<minY || y0>maxY) continue;
+		bool separated=false;
+		for (Int edge=0;edge<4;++edge) {
+			const Real nx=points[edge].Y-points[(edge+1)%4].Y,ny=points[(edge+1)%4].X-points[edge].X;
+			double lo=double(nx)*points[0].X+double(ny)*points[0].Y,hi=lo;
+			for (Int j=1;j<4;++j) {
+				const double d=double(nx)*points[j].X+double(ny)*points[j].Y;
+				lo=min(lo,d);hi=max(hi,d);
+			}
+			const double centre=double(nx)*(x0+x1)*.5+double(ny)*(y0+y1)*.5;
+			const double radius=fabs(double(nx))*(x1-x0)*.5+fabs(double(ny))*(y1-y0)*.5;
+			if (centre+radius<lo || centre-radius>hi) { separated=true;break; }
+		}
+		if (separated) continue;
+		touched=true;
+		if (!tileMask) return true;
+		*tileMask|=uint64_t(1)<<i;
+	}
+	return touched;
+}
+#endif
 static double modernWaterProfileMilliseconds()
 {
 	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -2050,7 +2100,7 @@ void WaterRenderObjClass::ensureMapReflectionTarget(void)
 	m_reflectionViewKept=FALSE;
 }
 
-void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrection, Bool waveCage)
+void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrection, Bool waveCage, Bool rotorHeight)
 {
 #if ZH_MODERN_WATER
 	if (!m_useModernWater) return;
@@ -2103,6 +2153,8 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 		b[0]=r.directionX; b[1]=r.directionY; b[2]=r.strength; b[3]=r.age;
 		c[0]=float(r.kind);
 		if (r.hover.strength>0.0f) { c[1]=r.radius; c[2]=r.hover.strength; }
+		c[3]=rotorHeight && r.kind==AircraftWaterRotor
+			&& AircraftEffects_waterSurface().IsDriving(r.sourceOwner) ? 1.0f : 0.0f;
 		float *bounds=ripplePacket[1];
 		if (!i) {
 			bounds[0]=r.x-reach; bounds[1]=r.y-reach;
@@ -2121,7 +2173,7 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 	setModernWaterConstants(5, terrain, 1);
 	TextureClass *optical = river ? NULL : modernWaterOpticalTexture(m_modernOpticalLevel);
 	const D3DXVECTOR4 optics(TheWaterTransparency->m_transparentWaterDepth,
-		TheWaterTransparency->m_minWaterOpacity, optical ? 1.0f : 0.0f, heightCorrection && !river ? 1.0f : 0.0f);
+		TheWaterTransparency->m_minWaterOpacity, optical ? 1.0f : 0.0f, heightCorrection && !river ? (rotorHeight ? 3.0f : 1.0f) : 0.0f);
 	setModernWaterConstants(6, optics, 1);
 	D3DXVECTOR4 materialColor, materialParameters, materialOptics, materialSurface;
 	getModernWaterMaterial(&materialColor.x, &materialParameters.x, &materialOptics.x, &materialSurface.x);
@@ -4608,10 +4660,26 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 		if (!pTrig->isWaterArea() || pTrig->getNumPoints() < 3)
 			continue;
 
+		Real rotorVertical=0;
+#if defined(__linux__)
+		if (m_useModernWater && !pTrig->isRiver()) {
+			const auto &surface=AircraftEffects_waterSurface();
+			if (surface.count) for (Int k=1;k<pTrig->getNumPoints()-1;k+=2) {
+				const Int corner[4]={k+2<pTrig->getNumPoints()?k+2:k+1,k+1,k,0};
+				Vector3 patch[4];
+				for (Int n=0;n<4;++n) {
+					const ICoord3D &p=*pTrig->getPoint(corner[n]);patch[n]=Vector3(float(p.x),float(p.y),float(p.z));
+				}
+				if (modernWaterRotorTouchesQuad(surface,patch)) {
+					rotorVertical=WaterSurfaceModel::MaxDisplacement+AircraftWaterSurface::MaxDisplacement;break;
+				}
+			}
+		}
+#endif
 		Coord3D center;
 		pTrig->getCenterXY(&center);
 		center.z = TheTerrainRenderObject->getDrawHeight(center.x, center.y);
-		if (cam->Cull_Sphere(SphereClass(Vector3(center.x, center.y, center.z), pTrig->getRadius())))
+		if (cam->Cull_Sphere(SphereClass(Vector3(center.x, center.y, center.z), pTrig->getRadius()+rotorVertical)))
 			continue;
 
 		if (!waterInView)
@@ -4633,6 +4701,13 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 			areaMin.Y = min(areaMin.Y, projected.Y);
 			areaMax.X = max(areaMax.X, projected.X);
 			areaMax.Y = max(areaMax.Y, projected.Y);
+			if (rotorVertical>0) for (Int sign=-1;sign<=1;sign+=2) {
+				if (cam->Project(projected,Vector3(point->x,point->y,point->z+sign*rotorVertical))==CameraClass::OUTSIDE_NEAR_CLIP) {
+					waterBehindCamera=TRUE;continue;
+				}
+				areaMin.X=min(areaMin.X,projected.X);areaMin.Y=min(areaMin.Y,projected.Y);
+				areaMax.X=max(areaMax.X,projected.X);areaMax.Y=max(areaMax.Y,projected.Y);
+			}
 		}
 	}
 
@@ -4765,9 +4840,13 @@ Bool WaterRenderObjClass::admitWaterPathCapture(CameraClass *cam, uint64_t nowMs
 				flat = flat && point.z == level;
 			}
 			if (!flat) { reason = Result::UnknownSurface; break; }
+			const auto &rotorSurface=AircraftEffects_waterSurface();
+			const Bool rotorBounds=rotorSurface.count && rotorSurface.Intersects(Real(level),
+				Real(bounds.minX),Real(bounds.minY),Real(bounds.maxX),Real(bounds.maxY));
+			const double patchVertical=vertical+(rotorBounds?AircraftWaterSurface::MaxDisplacement:0.0f);
 			const Result area = Classify(bounds,level,planes,sameTerrain ? m_modernHeights.data() : heights,
-				width,height,border,MAP_XY_FACTOR,MAP_HEIGHT_SCALE,vertical,horizontal,cache,
-				eyeClear && nearClear && eye.Z > level + vertical);
+				width,height,border,MAP_XY_FACTOR,MAP_HEIGHT_SCALE,patchVertical,horizontal,cache,
+				eyeClear && nearClear && eye.Z > level + patchVertical);
 			if (!Hidden(area)) { reason = area; break; }
 			if (area == Result::Dry) reason = area;
 		}
@@ -5120,17 +5199,24 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 				// include every visible planar flat patch that could use the projected path.
 				for (Int k=1;k<trigger->getNumPoints()-1;k+=2) {
 					const Int corner[4]={k+2<trigger->getNumPoints()?k+2:k+1,k+1,k,0};
-					Vector3 minimum,maximum;float levels[4];
+					Vector3 minimum,maximum,patchPoints[4];float levels[4];
 					for (Int n=0;n<4;++n) {
 						const ICoord3D &p=*trigger->getPoint(corner[n]);levels[n]=float(p.z);
+						patchPoints[n]=Vector3(float(p.x),float(p.y),float(p.z));
 						if (n==0) minimum=maximum=Vector3(float(p.x),float(p.y),float(p.z));
 						else { minimum.X=min(minimum.X,float(p.x));minimum.Y=min(minimum.Y,float(p.y));minimum.Z=min(minimum.Z,float(p.z));
 							maximum.X=max(maximum.X,float(p.x));maximum.Y=max(maximum.Y,float(p.y));maximum.Z=max(maximum.Z,float(p.z)); }
 					}
-					minimum.Z-=WaterSurfaceModel::MaxDisplacement;maximum.Z+=WaterSurfaceModel::MaxDisplacement;
+					Real patchDisplacement=WaterSurfaceModel::MaxDisplacement;
+#if defined(__linux__)
+					const auto &rotorSurface=AircraftEffects_waterSurface();
+					if (rotorSurface.count && modernWaterRotorTouchesQuad(rotorSurface,patchPoints))
+						patchDisplacement+=AircraftWaterSurface::MaxDisplacement;
+#endif
+					minimum.Z-=patchDisplacement;maximum.Z+=patchDisplacement;
 					minimum.X-=WaterFftGeometry::MaxHorizontalDisplacement;minimum.Y-=WaterFftGeometry::MaxHorizontalDisplacement;
 					maximum.X+=WaterFftGeometry::MaxHorizontalDisplacement;maximum.Y+=WaterFftGeometry::MaxHorizontalDisplacement;
-					if (WaterProjectedMesh::HasSingleLevel(levels) && fabsf(m_modernCamera.Z-levels[0])>WaterSurfaceModel::MaxDisplacement*2 &&
+					if (WaterProjectedMesh::HasSingleLevel(levels) && fabsf(m_modernCamera.Z-levels[0])>patchDisplacement*2 &&
 						!rinfo.Camera.Cull_Box(AABoxClass((minimum+maximum)*0.5f,(maximum-minimum)*0.5f))) ++visibleFlatPatches;
 				}
 			}
@@ -5191,6 +5277,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_modernProjectedVertices=m_modernProjectedTriangles=m_modernProjectedFallbacks=m_modernRetainedVertices=m_modernProjectedEvaluations=0;
 		m_modernProjectedCacheEnabled=visibleFlatPatches>1;
 		m_modernBowVertices=m_modernBowTriangles=m_modernBowRegions=m_modernBowDenied=m_modernBowRejected=0;
+		m_modernRotorVertices=m_modernRotorTriangles=m_modernRotorRegions=m_modernRotorProbes=0;
 		m_modernBowAdmissions.Begin(m_modernWaveTime);
 		double profilePhaseStart=0;
 		if (m_modernProfileEnabled) {
@@ -6597,8 +6684,20 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		boundsMax.Y = max(boundsMax.Y, points[i].Y);
 		boundsMax.Z = max(boundsMax.Z, points[i].Z);
 	}
-	boundsMin.Z -= WaterSurfaceModel::MaxDisplacement;
-	boundsMax.Z += WaterSurfaceModel::MaxDisplacement;
+	// The empty snapshot preserves the original bounds, projection and vertex bytes.
+	Bool rotorPatch = FALSE;
+#if defined(__linux__)
+	const AircraftWaterSurface::Snapshot &rotorSurface = AircraftEffects_waterSurface();
+	uint64_t rotorTileMask=0;
+	if (!river && rotorSurface.count)
+		rotorPatch=modernWaterRotorTouchesQuad(rotorSurface,points,&rotorTileMask);
+	const Real rotorBound = rotorPatch ? AircraftWaterSurface::MaxDisplacement : 0.0f;
+#else
+	const Real rotorBound = 0.0f;
+#endif
+	const Real displacementBound = WaterSurfaceModel::MaxDisplacement + rotorBound;
+	boundsMin.Z -= displacementBound;
+	boundsMax.Z += displacementBound;
 	if (!river) {
 		boundsMin.X -= WaterFftGeometry::MaxHorizontalDisplacement;
 		boundsMin.Y -= WaterFftGeometry::MaxHorizontalDisplacement;
@@ -6782,9 +6881,9 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		Real nearDistance, farDistance;
 		m_modernRenderCamera->Get_Clip_Planes(nearDistance, farDistance);
 		projection.nearDistance = max(0.01f, nearDistance);
-		projection.farDistance = farDistance + WaterSurfaceModel::MaxDisplacement;
+		projection.farDistance = farDistance + displacementBound;
 		const Real separation = fabsf(m_modernCamera.Z - points[0].Z);
-		projection.margin = clamp(4.0f * WaterSurfaceModel::MaxDisplacement / max(separation, 1.0f), 0.12f, 0.8f);
+		projection.margin = clamp(4.0f * displacementBound / max(separation, 1.0f), 0.12f, 0.8f);
 		WaterProjectedMesh::Point polygon[4];
 		for (Int i = 0; i < 4; ++i) polygon[i] = {points[i].X, points[i].Y};
 		std::vector<WaterProjectedMesh::BoundaryKnot> boundaryKnots;
@@ -6812,7 +6911,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 			}
 		}
 		Bool built=FALSE;
-		if (separation > WaterSurfaceModel::MaxDisplacement*2 && projection.Prepare()) {
+		if (separation > displacementBound*2 && projection.Prepare()) {
 #if defined(__linux__)
 			bool reused=false;
 			built=m_modernTopologyCache.Build(polygon,projection,{m_modernProjectedColumns,m_modernProjectedRows},
@@ -6899,6 +6998,90 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				m_modernBowRegions += bowStats.regions;
 				m_modernBowRejected += bowStats.rejected ? 1 : 0;
 			}
+#if defined(__linux__)
+				// The persisted wet tiles, rather than the moving aircraft, own this detail.
+				// Reuse the bounded red/green interior replacement: bow detail already in
+				// this mesh is retained, and all authored collars keep their exact topology.
+				if (rotorPatch && m_modernRotorRegions<WaterBowRefinement::MaxRegions
+					&& m_modernRotorVertices<WaterBowRefinement::MaxAddedVertices
+					&& m_modernRotorTriangles<WaterBowRefinement::MaxAddedTriangles
+					&& m_modernRotorProbes<WaterBowRefinement::MaxRegions*2) {
+					WaterBowRefinement::View rotorView;
+					rotorView.projection=projection;
+					rotorView.resolution={m_modernProjectedColumns,m_modernProjectedRows};
+					rotorView.width=m_modernProjectedWidth;rotorView.height=m_modernProjectedHeight;
+					for (Int row=0;row<3;++row) {
+						const Int clipRow=row==2?3:row;
+						for (Int k=0;k<3;++k) rotorView.verticalClip[row]+=double(clip[clipRow][k])*view[k][2];
+					}
+					struct RotorDetail { WaterBowRefinement::Prepared prepared; float peak; unsigned tile; };
+					std::vector<RotorDetail> detail;
+					detail.reserve(rotorSurface.count);
+					for (unsigned i=0;i<rotorSurface.count;++i) {
+						if (!(rotorTileMask&(uint64_t(1)<<i))) continue;
+						const auto &tile=rotorSurface.tiles[i];
+						const Real x=tile.tileX*AircraftWaterSurface::TileWidth,y=tile.tileY*AircraftWaterSurface::TileWidth;
+						const float peak=tile.peakMagnitude;
+						const unsigned sample=tile.peakCell;
+						if (peak<=.001f) continue;
+						WaterBowRefinement::Bow region;
+						region.id=i;region.level=tile.level;region.forward={1,0};
+						region.origin={x+(sample%AircraftWaterSurface::TileCells+.5f)*AircraftWaterSurface::CellSpacing,
+							y+(sample/AircraftWaterSurface::TileCells+.5f)*AircraftWaterSurface::CellSpacing};
+						region.centre=region.hullCentre=region.origin;
+						// Density follows the physical pressure/wave feature, rather than the
+						// solver's storage cells. PrepareBow's local projection Jacobian asks
+						// for detail only above .555*sigma cell spacing (three samples across
+						// the Gaussian's half-height width). Stock rotor sigma is >=31.9;
+						// the ordinary 10-15-unit player mesh therefore keeps its topology.
+						region.sigmaAlong=region.sigmaAcross=tile.featureWidth;
+						region.amplitude=peak;region.moving=1;region.reach=AircraftWaterSurface::TileWidth*2;
+						WaterBowRefinement::Prepared prepared;
+						if (!WaterBowRefinement::PrepareBow(region,rotorView,prepared)) continue;
+						if (prepared.desiredDepth<=0) continue; // No mesh scan, refinement or cache churn.
+						// Visibility follows the signed field's actual extremum, rather than a
+						// vessel's displaced crest probe nine units in front of its anchor.
+						const double *m=projection.matrix;
+						const double w=m[6]*region.origin.x+m[7]*region.origin.y+m[8];
+						const double dx=(rotorView.verticalClip[0]-prepared.screen.x*rotorView.verticalClip[2])/w*rotorView.width*.5;
+						const double dy=(rotorView.verticalClip[1]-prepared.screen.y*rotorView.verticalClip[2])/w*rotorView.height*.5;
+						prepared.heightGate=WaterBowRefinement::Smooth(.25,1,std::hypot(dx,dy)*peak);
+						// Subpixel tails have no refinable demand. Do not let their
+						// cheap rejection consume the frame's shared mesh-probe budget.
+						if (prepared.heightGate<=0) continue;
+						if (prepared.cell.x < -WaterBowRefinement::WindowRadius || prepared.cell.y < -WaterBowRefinement::WindowRadius
+							|| prepared.cell.x > m_modernProjectedColumns+WaterBowRefinement::WindowRadius
+							|| prepared.cell.y > m_modernProjectedRows+WaterBowRefinement::WindowRadius) continue;
+						detail.push_back({prepared,peak,i});
+					}
+					std::sort(detail.begin(),detail.end(),[](const RotorDetail &a,const RotorDetail &b) {
+						const double x=a.peak*a.prepared.heightGate,y=b.peak*b.prepared.heightGate;
+						return x!=y ? x>y : a.tile<b.tile;
+					});
+					std::vector<WaterBowRefinement::Active> active;
+					for (const auto &candidate:detail) {
+						bool covered=false;
+						for (const auto &a:active) if (std::hypot(a.prepared.cell.x-candidate.prepared.cell.x,
+							a.prepared.cell.y-candidate.prepared.cell.y)<WaterBowRefinement::CoreRadius) covered=true;
+						if (covered) continue;
+						// Bound full-mesh eligibility probes independently of the tile count.
+						if (m_modernRotorProbes>=WaterBowRefinement::MaxRegions*2) break;
+						++m_modernRotorProbes;
+						if (WaterBowRefinement::HasRefinableDemand(projectedMesh,rotorView,polygon,candidate.prepared))
+							active.push_back({candidate.prepared,1});
+						if (active.size()+m_modernRotorRegions==WaterBowRefinement::MaxRegions) break;
+					}
+					WaterBowRefinement::Stats stats;
+					const size_t budget=min(size_t(65535),projectedMesh.vertices.size()
+						+active.size()*WaterBowRefinement::RegionVertices);
+					WaterBowRefinement::Refine(projectedMesh,rotorView,polygon,active,budget,stats,
+						WaterBowRefinement::MaxAddedVertices-m_modernRotorVertices,
+						WaterBowRefinement::MaxAddedTriangles-m_modernRotorTriangles);
+					m_modernRotorVertices+=stats.addedVertices;
+					m_modernRotorTriangles+=stats.addedTriangles;
+					m_modernRotorRegions+=stats.regions;
+				}
+#endif
 					if (m_modernMotionProfileEnabled) {
 						m_modernMotionGeometry.refine += modernWaterProfileMilliseconds() - motionRefineStart;
 						m_modernMotionGeometry.refinedVertices += projectedMesh.vertices.size();
@@ -6906,7 +7089,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 					}
 					// Terrain rejection and rest-waterline clipping depend on the complete refined
 			// mesh and static optical fields. Bow admission/refinement above stays live.
-			const Bool cullTerrain=(m_modernCamera.Z > points[0].Z + WaterSurfaceModel::MaxDisplacement + 0.01f &&
+			const Bool cullTerrain=(m_modernCamera.Z > points[0].Z + displacementBound + 0.01f &&
 				WaterTerrainCulling::CameraAboveTerrain(
 					m_modernHeights.data(), m_modernHeightWidth, m_modernHeightHeight,
 					m_modernHeightBorder, MAP_XY_FACTOR, MAP_HEIGHT_SCALE,
@@ -6922,7 +7105,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 							WaterTerrainCulling::CullDryTriangles(
 								mesh, m_modernHeights.data(), m_modernHeightWidth, m_modernHeightHeight,
 								m_modernHeightBorder, MAP_XY_FACTOR, MAP_HEIGHT_SCALE, points[0].Z,
-								WaterSurfaceModel::MaxDisplacement + 0.01f,
+								displacementBound + 0.01f,
 								WaterFftGeometry::MaxHorizontalDisplacement + 0.01f, terrainProofCache);
 						}
 
@@ -6962,7 +7145,8 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 #if defined(__linux__)
 			bool reused=false;
 					preparedView = m_modernPreparedMeshCache.ProcessView(projectedMesh, points[0].Z, cullTerrain,
-						waveCageAvailable, prepareSurface, &reused, m_modernMotionProfileEnabled ? &m_modernMotionPrepared : nullptr);
+						waveCageAvailable, prepareSurface, &reused, m_modernMotionProfileEnabled ? &m_modernMotionPrepared : nullptr,
+						rotorPatch ? 1u : 0u);
 					preparedMesh = &preparedView.Get();
 					if (m_modernProfileEnabled) {
 				if (reused) ++m_modernProfile.preparedHits; else ++m_modernProfile.preparedMisses;
@@ -7010,7 +7194,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		DX8Wrapper::Set_Transform(D3DTS_WORLD,transform);
 		DX8Wrapper::Set_Vertex_Buffer(vertices);
 		DX8Wrapper::Set_Texture(0,m_riverTexture);
-		setupFlatWaterShader(TRUE,waveCage);
+		setupFlatWaterShader(TRUE,waveCage,projected && rotorPatch);
 		DX8Wrapper::Apply_Render_State_Changes();
 		statePreparedBeforeFill=TRUE;
 		preparedFft.token=PosixWaterFftBegin(preparedFft.device);
@@ -7039,6 +7223,11 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		W3DShroud *shroud = TheTerrainRenderObject ? TheTerrainRenderObject->getShroud() : NULL;
 		if (projected) {
 #if defined(__linux__)
+			// Projected admission requires exactly equal authored Z values. Interior,
+			// collar and transition requests use that level directly; EdgePoint's
+			// interpolation of equal endpoints preserves it too. Resolve the tolerant
+			// snapshot level once, retaining its shared bounds/seam/validation path.
+			const int rotorLevel=rotorPatch ? rotorSurface.Level(points[0].Z) : -1;
 			auto staticFields = [&](const WaterSurfaceModel::Point &p) {
 				WaterStaticSampleCache::Sample value;
 				value.offshore=WaterSurfaceModel::SampleOffshore(oceanContext->ocean.data(),m_modernHeightWidth,m_modernHeightHeight,
@@ -7186,6 +7375,13 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				result.v2 = p.z;
 				result.diffuse = WaterSurfaceModel::EncodeObstacleAttenuation(diffuse, boundarySample
 					|| !waveCage ? sample.obstacle : sample.hullFreeObstacle);
+#if defined(__linux__)
+				if (rotorPatch) {
+					const auto surface=rotorSurface.SampleSurfaceAtLevel(p.x,p.y,rotorLevel);
+					result.v1=surface.height;
+					result.diffuse=WaterAircraftRipple::EncodeSurfaceFoam(result.diffuse,surface.foam);
+				}
+#endif
 				return result;
 			};
 			auto interpolate = [](const VertexFormatXYZNDUV2 &a, const VertexFormatXYZNDUV2 &b, Real t) {
@@ -7257,13 +7453,22 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 			};
 			auto correctedVertex = [&](WaterProjectedMesh::Point p, const WaterProjectedMesh::BoundaryCollar &collar, Bool share = FALSE) {
 				VertexFormatXYZNDUV2 result = makeBaseVertex({Real(p.x), Real(p.y), points[0].Z}, share);
-				double correction = 0;
+				double correction = 0, rotorCorrection = 0, foamCorrection = 0;
 				for (Int i = 0; i < collar.count; ++i) {
 					const VertexFormatXYZNDUV2 edge = edgeSample(collar.edge[i], collar.parameter[i]);
 					correction += collar.weight[i] * (edge.z - result.z);
+					if (rotorPatch) {
+						rotorCorrection += collar.weight[i] * (edge.v1 - result.v1);
+						foamCorrection += collar.weight[i] * (Real((edge.diffuse>>8)&255)-Real((result.diffuse>>8)&255));
+					}
 				}
 				result.u1 = Real(correction);
 				result.z += result.u1;
+				if (rotorPatch) {
+					result.v1 += Real(rotorCorrection);
+					result.diffuse=WaterAircraftRipple::EncodeSurfaceFoam(result.diffuse,
+						(Real((result.diffuse>>8)&255)+Real(foamCorrection))/255.0f);
+				}
 				return result;
 			};
 #if defined(__linux__)
@@ -7295,6 +7500,11 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				vertex.u2 = 1.0f;
 				vertex.v2 = z;
 				vertex.diffuse = openDiffuse;
+				if (rotorPatch) {
+					const auto surface=rotorSurface.SampleSurfaceAtLevel(x,y,rotorLevel);
+					vertex.v1=surface.height;
+					vertex.diffuse=WaterAircraftRipple::EncodeSurfaceFoam(vertex.diffuse,surface.foam);
+				}
 				return true;
 			};
 #endif
@@ -7328,6 +7538,14 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 						const Real height = Real(WaterProjectedMesh::InterpolateCentre(transition, grid[n].z, values));
 						grid[n].u1 += height - grid[n].z;
 						grid[n].z = height;
+						if (rotorPatch) {
+							for (Int i = 0; i < 3; ++i) values[i] = source[i].v1;
+							grid[n].v1 = Real(WaterProjectedMesh::InterpolateCentre(transition,grid[n].v1,values));
+							for (Int i = 0; i < 3; ++i) values[i] = (source[i].diffuse>>8)&255;
+							const Real foam=Real(WaterProjectedMesh::InterpolateCentre(transition,
+								(grid[n].diffuse>>8)&255,values))/255.0f;
+							grid[n].diffuse=WaterAircraftRipple::EncodeSurfaceFoam(grid[n].diffuse,foam);
+						}
 					}
 					continue;
 				}
@@ -7344,9 +7562,25 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				const VertexFormatXYZNDUV2 analytic = makeBaseVertex({grid[n].x, grid[n].y, points[0].Z}, TRUE);
 				grid[n].u1 = grid[n].z - analytic.z;
 				grid[n].u2 = analytic.u2;
-				grid[n].diffuse = analytic.diffuse;
+				// Keep the same edge interpolation for coverage and physical height;
+				// only the obstacle byte comes from the exact analytic receiver.
+				grid[n].diffuse = rotorPatch ? (analytic.diffuse&~0x0000ff00u)|(grid[n].diffuse&0x0000ff00u) : analytic.diffuse;
 				grid[n].nx = grid[n].ny = 0;
 				grid[n].nz = 1;
+			}
+			if (rotorPatch) for (size_t n = 0; n < drawMesh.vertices.size(); ++n) {
+				// Baseline height/collar correction above is untouched. Apply the physical
+				// payload once, including direct-clean vertices and authored seam knots.
+				// The prepared FFT vertex stage removes this payload before its mapping.
+				VertexFormatXYZNDUV2 &v=grid[n];
+				// Only a negative offset can violate floor clearance. Most vertices
+				// in a touched ocean patch lie outside the small local field entirely.
+				if (v.v1<0.0f && !cpuFftPrepared && !m_modernHeights.empty()) {
+					const Real floorHeight=WaterWaveCage::Height(m_modernHeights.data(),m_modernHeightWidth,
+						m_modernHeightHeight,m_modernHeightBorder,MAP_XY_FACTOR,MAP_HEIGHT_SCALE,v.x,v.y);
+					v.v1=max(v.v1,min(0.0f,floorHeight+WaterFftGeometry::FloorClearance-v.z));
+				}
+				v.z += v.v1;
 			}
 		} else {
 			for (Int j = 0; j <= cells; ++j) for (Int i = 0; i <= cells; ++i) {
@@ -7448,7 +7682,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		DX8Wrapper::Set_Vertex_Buffer(vertices);
 		DX8Wrapper::Set_Texture(0, m_riverTexture);
 		if (river) setupJbaWaterShader();
-		else setupFlatWaterShader(TRUE, waveCage);
+		else setupFlatWaterShader(TRUE, waveCage,projected && rotorPatch);
 	}
 	RenderUInt32 cull;
 	DX8Wrapper::_Get_D3D_Device()->GetRenderState(D3DRS_CULLMODE, &cull);
@@ -7882,7 +8116,7 @@ void WaterRenderObjClass::drawReflection(Int triangleCount, Int vertexCount)
 	ShaderClass::Invalidate();	//everything above was set behind the shader's back
 }
 
-void WaterRenderObjClass::setupFlatWaterShader(Bool heightCorrection,Bool waveCage)
+void WaterRenderObjClass::setupFlatWaterShader(Bool heightCorrection,Bool waveCage,Bool rotorHeight)
 {
 
 	DX8Wrapper::Set_Texture(0,m_riverTexture);
@@ -7978,7 +8212,7 @@ void WaterRenderObjClass::setupFlatWaterShader(Bool heightCorrection,Bool waveCa
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, waterFoamFactor(m_riverVOrigin, 0.0f, 0.0f));
 			DX8Wrapper::Set_Pixel_Shader(m_trapezoidWaterFoamPixelShader);
 		}
-		setupModernWaterShader(FALSE,heightCorrection,waveCage);
+		setupModernWaterShader(FALSE,heightCorrection,waveCage,rotorHeight);
 	}
 }
 

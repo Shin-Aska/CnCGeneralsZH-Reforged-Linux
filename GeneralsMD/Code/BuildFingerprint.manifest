@@ -2111,6 +2111,7 @@ GameEngine/Include/Common/version.h
 GameEngine/Include/GameClient/AircraftEffects.h
 GameEngine/Include/GameClient/AircraftWaterImpact.h
 GameEngine/Include/GameClient/AircraftWaterRipples.h
+GameEngine/Include/GameClient/AircraftWaterSurface.h
 GameEngine/Include/GameClient/AirliftPanel.h
 GameEngine/Include/GameClient/Anim2D.h
 GameEngine/Include/GameClient/AnimateWindowManager.h

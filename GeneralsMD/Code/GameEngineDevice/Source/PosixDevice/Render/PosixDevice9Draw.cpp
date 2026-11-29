@@ -1234,7 +1234,8 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
     const bool aircraftDiagnostic = WaterAircraftRipple::IsDiagnostic(waterDebug);
     bool effectiveOpenSea = open_sea;
 	bool aircraftRipples = modernWaterProgram
-        && (PixelShaderConstants[WaterAircraftRipple::Register][0] > 0.0f || aircraftDiagnostic);
+        && (WaterAircraftRipple::HasAnalyticEvents(&PixelShaderConstants[WaterAircraftRipple::Register],
+                PixelShaderConstants[6][3],PixelShaderConstants[1][1]) || aircraftDiagnostic);
 	const SdlProgram *pixel_program = SunActive ? &Programs->Sun_Pixel_Program(combiner, pixel_engine) : pixel_engine != ENGINE_SHADER_NONE
 		? &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, waterReflectionQuery, aircraftRipples) : &Programs->Pixel_Program(combiner);
 	if (open_sea && !pixel_program->Shader) {

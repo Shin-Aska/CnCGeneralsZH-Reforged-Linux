@@ -301,6 +301,7 @@ protected:
 	uintptr_t m_modernBowPatchOwner=0;
 	unsigned m_modernBowPatchPart=0;
 	size_t m_modernBowVertices=0,m_modernBowTriangles=0,m_modernBowRegions=0,m_modernBowDenied=0,m_modernBowRejected=0;
+	size_t m_modernRotorVertices=0,m_modernRotorTriangles=0,m_modernRotorRegions=0,m_modernRotorProbes=0;
 	size_t m_modernProjectedVertices=0,m_modernProjectedTriangles=0,m_modernProjectedFallbacks=0,m_modernRetainedVertices=0;
 	size_t m_modernProjectedBudget=60000,m_modernProjectedEvaluations=0;
 	Bool m_modernProjectedCacheEnabled=TRUE;
@@ -548,7 +549,7 @@ protected:
 	///bounding box of frustum clipped polygon plane
 	Bool getClippedWaterPlane(CameraClass *cam, AABoxClass *box);
 
-	void setupFlatWaterShader(Bool heightCorrection=FALSE,Bool waveCage=FALSE);
+	void setupFlatWaterShader(Bool heightCorrection=FALSE,Bool waveCage=FALSE,Bool rotorHeight=FALSE);
 	void setupJbaWaterShader(void);
 	void synchronizeWaterStyle(void);
 	Int mapReflectionTargetSize() const;
@@ -559,7 +560,7 @@ protected:
 	Bool updatePathTracedReflection(CameraClass *cam, uint64_t nowMs, Bool paceCapture);
 #endif
 	void registerWaterStyleShaders(void);
-	void setupModernWaterShader(Bool river,Bool heightCorrection=FALSE,Bool waveCage=FALSE);
+	void setupModernWaterShader(Bool river,Bool heightCorrection=FALSE,Bool waveCage=FALSE,Bool rotorHeight=FALSE);
 	void updateModernWaterTextures(void);
 	void updateModernWaterHulls(void);
 	void clearModernWaterHulls(Bool admissions=TRUE);

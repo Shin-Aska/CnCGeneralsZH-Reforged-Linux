@@ -31,10 +31,15 @@ struct AircraftWaterRipple
 	float directionX, directionY, strength, radius;
 	unsigned kind;
 	AircraftWaterHover hover;
+	unsigned sourceOwner; // Client presentation identity, never sent to gameplay.
 };
 
 /// Copies at most 16 entries without advancing or otherwise changing the simulation.
 extern unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned capacity );
+
+namespace AircraftWaterSurface { struct Snapshot; }
+/// Latest client-published physical rotor displacement, read-only during rendering.
+extern const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface();
 
 class Drawable;
 /// Reforged aircraft crash effects for either water style; Classic Graphics keeps the original FX.

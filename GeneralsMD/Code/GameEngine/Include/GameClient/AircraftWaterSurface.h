@@ -1,0 +1,660 @@
+#ifndef __AIRCRAFTWATERSURFACE_H_
+#define __AIRCRAFTWATERSURFACE_H_
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+// Client-only shallow surface response. World-space blocks are shared by all
+// rotors: overlapping pressure and returning waves evolve in the same field.
+namespace AircraftWaterSurface {
+constexpr unsigned TileCells = 16, TileSamples = TileCells * TileCells;
+constexpr unsigned MaxTiles = 64, MaxSources = 16, HashSize = 256;
+constexpr unsigned MaxDryTiles = 256;
+constexpr double TerrainRecheckSeconds = 2.0;
+constexpr unsigned TerrainTilesPerFrame = 8;
+constexpr float CellSpacing = 8.0f, TileWidth = TileCells * CellSpacing;
+constexpr float MaxDisplacement = 2.0f, Lifetime = 6.0f;
+constexpr double Tick = 1.0 / 60.0;
+
+inline unsigned Hash(int x, int y, unsigned level)
+{
+    return (uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ level * 83492791u) & (HashSize - 1);
+}
+inline float Smooth(float x)
+{
+    x = std::clamp(x, 0.0f, 1.0f);
+    return x*x*(3.0f-2.0f*x);
+}
+inline float TailFade(double now, double driven)
+{
+    return 1-Smooth(float((now-driven-4.0)/2.0));
+}
+
+struct Sample {
+    float height=0,foam=0;
+};
+
+struct Tile {
+    int tileX = 0, tileY = 0;
+    float level = 0;
+    unsigned levelIndex = 0;
+    // Peak of the faded published samples, with a deterministic row-major tie.
+    float peakMagnitude = 0;
+    unsigned peakCell = 0;
+    float featureWidth = .55f*32.0f; // Narrowest retained driving Gaussian sigma.
+    // Cell centres: (tileX*TileWidth + (x+.5)*CellSpacing, likewise y).
+    float heights[TileSamples] = {};
+    float foam[TileSamples] = {};
+};
+
+struct Snapshot {
+    struct Bounds { float level = 0, minX = 0, minY = 0, maxX = 0, maxY = 0; };
+    unsigned count = 0, levelCount = 0, drivingCount = 0;
+    unsigned drivingOwners[MaxSources] = {};
+    Tile tiles[MaxTiles];
+    Bounds bounds[MaxTiles];
+    // Entries are tile index+1; zero terminates a probe. Published once per
+    // client sync, then read without object, terrain or simulation access.
+    unsigned lookup[HashSize] = {};
+
+    bool IsDriving(unsigned owner) const {
+        for(unsigned i=0;i<drivingCount;++i) if(drivingOwners[i]==owner) return true;
+        return false;
+    }
+    int Level(float level) const {
+        for (unsigned i=0; i<levelCount; ++i) if (std::fabs(bounds[i].level-level)<0.25f) return int(i);
+        return -1;
+    }
+    bool HasBounds(float level, float &minX, float &minY, float &maxX, float &maxY) const {
+        if (!count) return false;
+        const int i=Level(level);
+        if (i<0) return false;
+        minX=bounds[i].minX;
+        minY=bounds[i].minY;
+        maxX=bounds[i].maxX;
+        maxY=bounds[i].maxY;
+        return true;
+    }
+    bool Intersects(float level,float minX,float minY,float maxX,float maxY) const {
+        float fieldMinX=0,fieldMinY=0,fieldMaxX=0,fieldMaxY=0;
+        if(!HasBounds(level,fieldMinX,fieldMinY,fieldMaxX,fieldMaxY)
+            || minX>fieldMaxX || maxX<fieldMinX || minY>fieldMaxY || maxY<fieldMinY)
+            return false;
+        // Bilinear interpolation reaches half a cell beyond each tile edge.
+        // SampleHeight's level-wide bounds still clip the outermost halo.
+        constexpr float halo=.5f*CellSpacing;
+        for(unsigned i=0;i<count;++i) {
+            const Tile &tile=tiles[i];
+            if(std::fabs(tile.level-level)>=.25f) continue;
+            if(minX<=(tile.tileX+1)*TileWidth+halo && maxX>=tile.tileX*TileWidth-halo
+                && minY<=(tile.tileY+1)*TileWidth+halo && maxY>=tile.tileY*TileWidth-halo)
+                return true;
+        }
+        return false;
+    }
+    int Find(int x, int y, unsigned levelIndex) const {
+        unsigned h=Hash(x,y,levelIndex);
+        for (unsigned probe=0; probe<HashSize; ++probe, h=(h+1)&(HashSize-1)) {
+            if (!lookup[h]) return -1;
+            const unsigned i=lookup[h]-1;
+            if (tiles[i].tileX==x && tiles[i].tileY==y && tiles[i].levelIndex==levelIndex) return int(i);
+        }
+        return -1;
+    }
+    Sample NodeSurface(int x, int y, unsigned levelIndex) const {
+        const int tx=int(std::floor(float(x)/TileCells)), ty=int(std::floor(float(y)/TileCells));
+        const int i=Find(tx,ty,levelIndex);
+        if(i<0) return {};
+        const unsigned cell=unsigned(y-ty*int(TileCells))*TileCells+unsigned(x-tx*int(TileCells));
+        return {tiles[i].heights[cell],tiles[i].foam[cell]};
+    }
+    Sample SampleSurface(float x, float y, float level) const {
+        return SampleSurfaceAtLevel(x,y,Level(level));
+    }
+    // Resolve a planar mesh's level once, then use the same interpolation path.
+    Sample SampleSurfaceAtLevel(float x, float y, int li) const {
+        if(!count || !std::isfinite(x) || !std::isfinite(y) || li<0 || unsigned(li)>=levelCount) return {};
+        const Bounds &bound=bounds[li];
+        if(x<bound.minX || y<bound.minY || x>bound.maxX || y>bound.maxY) return {};
+        const float gx=x/CellSpacing-.5f, gy=y/CellSpacing-.5f;
+        const int ix=int(std::floor(gx)), iy=int(std::floor(gy));
+        const float fx=gx-ix, fy=gy-iy;
+        // Most bilinear cells stay inside one tile. Resolve that tile once;
+        // only seams need the general four-node lookup across sparse blocks.
+        const int tx=int(std::floor(float(ix)/TileCells));
+        const int ty=int(std::floor(float(iy)/TileCells));
+        const unsigned localX=unsigned(ix-tx*int(TileCells));
+        const unsigned localY=unsigned(iy-ty*int(TileCells));
+        Sample a,b,c,d;
+        if(localX+1<TileCells && localY+1<TileCells) {
+            const int tileIndex=Find(tx,ty,unsigned(li));
+            if(tileIndex<0) return {};
+            const Tile &tile=tiles[tileIndex];
+            const unsigned cell=localY*TileCells+localX;
+            a={tile.heights[cell],tile.foam[cell]};
+            b={tile.heights[cell+1],tile.foam[cell+1]};
+            c={tile.heights[cell+TileCells],tile.foam[cell+TileCells]};
+            d={tile.heights[cell+TileCells+1],tile.foam[cell+TileCells+1]};
+        } else {
+            a=NodeSurface(ix,iy,unsigned(li));
+            b=NodeSurface(ix+1,iy,unsigned(li));
+            c=NodeSurface(ix,iy+1,unsigned(li));
+            d=NodeSurface(ix+1,iy+1,unsigned(li));
+        }
+        // Both paths share identical interpolation arithmetic and signed results.
+        // Foam never contributes to height, slope, pressure, or propagation.
+        return {(a.height+(b.height-a.height)*fx)*(1-fy)+(c.height+(d.height-c.height)*fx)*fy,
+            std::clamp((a.foam+(b.foam-a.foam)*fx)*(1-fy)+(c.foam+(d.foam-c.foam)*fx)*fy,0.0f,1.0f)};
+    }
+    float SampleHeight(float x, float y, float level) const {
+        return SampleSurface(x,y,level).height;
+    }
+    void Clear() {
+        count=levelCount=drivingCount=0;
+        std::fill(lookup,lookup+HashSize,0u);
+    }
+};
+
+class Field {
+public:
+    Field() { Reset(); }
+    void Reset() {
+        for(auto &t:m_tiles) t.active=false;
+        for(auto &s:m_sources) s.active=false;
+        for(auto &empty:m_dryTiles) empty.valid=false;
+        m_nextDryTile=m_nextDepthTile=0;
+        m_snapshot.Clear();
+        m_hasTime=m_hasFrame=false;
+        m_time=m_observed=0;
+        m_nextSource=0;
+    }
+    void StopSource(unsigned owner) {
+        for(auto &s:m_sources) if(s.active && s.owner==owner) s.active=false;
+    }
+    void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame) {
+        BeginFrame(frame);
+        if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(level)||!std::isfinite(radius)||!std::isfinite(strength)
+            || std::fabs(x)>1000000 || std::fabs(y)>1000000 || radius<=0 || strength<=0) return;
+        Source *slot=nullptr;
+        for(auto &source:m_sources) {
+            if(source.active && source.owner==owner) {
+                slot=&source;
+                break;
+            }
+        }
+        if(!slot) {
+            for(auto &source:m_sources) {
+                if(!source.active) {
+                    slot=&source;
+                    break;
+                }
+            }
+        }
+        if(!slot) return; // Existing sources retain fair ownership under overload.
+        if(!slot->active) {
+            *slot=Source{};
+            slot->birth=m_hasTime?m_observed:0;
+            slot->wavePhase=std::fmod(float(owner%997)*.371f,6.283185307f);
+        }
+        slot->active=true;
+        slot->owner=owner;
+        slot->frame=frame;
+        slot->x=x;
+        slot->y=y;
+        slot->level=level;
+        slot->radius=std::clamp(radius,32.0f,112.0f);
+        slot->strength=std::clamp(strength,0.0f,1.0f);
+    }
+    // Only polygon water drawn by the planar displacement path can consume
+    // this field. River and grid meshes retain their analytic rotor effects.
+    template<class Water> void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,
+        unsigned frame,const Water *water) {
+        if(!water || !water->m_polygon || water->m_polygon->isRiver()) {
+            BeginFrame(frame);
+            StopSource(owner);
+            return;
+        }
+        AddSource(owner,x,y,level,radius,strength,frame);
+    }
+    // Depth(x,y,level) returns positive depth only for this actual wet water
+    // level. Terrain is sampled on admission and bounded refresh, never inside
+    // the wave solver.
+    template<class Depth> void Advance(unsigned frame,float fps,Depth depth) {
+        BeginFrame(frame);
+        if(!(fps>0) || !std::isfinite(fps)) return;
+        const double now=double(frame)/fps;
+        if(!m_hasTime) {
+            m_time=now-1.0/fps;
+            m_observed=m_time;
+            m_hasTime=true;
+            for(auto &s:m_sources) if(s.active) s.birth=m_time;
+        }
+        if(now<=m_observed) return;
+        bool anySource=false;
+        for(auto &s:m_sources) {
+            if(s.active && s.frame!=frame) s.active=false;
+            anySource|=s.active;
+        }
+        if(!anySource && !m_snapshot.count) {
+            m_time=m_observed=now;
+            return;
+        }
+        unsigned terrainTiles=0;
+        // Refresh at most one wet tile per frame, before new admissions. A
+        // rotating cursor prevents starvation when a full field's refresh cycle
+        // takes longer than the minimum age; no periodic 64-tile terrain spike.
+        for(unsigned n=0;n<MaxTiles;++n) {
+            const unsigned i=(m_nextDepthTile+n)%MaxTiles;
+            Block &t=m_tiles[i];
+            if(!t.active || now-t.checked<TerrainRecheckSeconds) continue;
+            ++terrainTiles;
+            RefreshDepth(t,now,depth);
+            m_nextDepthTile=(i+1)%MaxTiles;
+            break;
+        }
+        for(auto &s:m_sources) s.admitted=false;
+        // Protect every rotor's centre before spending the sparse tile budget on
+        // surrounding wave support. Otherwise the first few stationary rotors
+        // renew all 64 tiles forever and later sources can never enter the field.
+        for(unsigned pass=0;pass<2;++pass) {
+            const int ring=int(pass);
+            for(int dy=-ring;dy<=ring;++dy) {
+                for(int dx=-ring;dx<=ring;++dx) {
+                    if(ring && !dx && !dy) continue;
+                    // Give each source one neighbour before the next offset.
+                    // Sixteen separated rotors share support rather than a few
+                    // sources retaining every surrounding tile indefinitely.
+                    for(unsigned n=0;n<MaxSources;++n) {
+                        Source &s=m_sources[(m_nextSource+n)%MaxSources];
+                        if(!s.active) continue;
+                        const int tx=int(std::floor(s.x/TileWidth)), ty=int(std::floor(s.y/TileWidth));
+                        int i=Find(tx+dx,ty+dy,s.level);
+                        if(i<0 && terrainTiles<TerrainTilesPerFrame && !KnownDry(tx+dx,ty+dy,s.level,now)) {
+                            ++terrainTiles;
+                            i=Admit(tx+dx,ty+dy,s.level,now,depth,!pass);
+                        }
+                        if(i>=0) {
+                            Renew(m_tiles[i],now);
+                            m_tiles[i].featureWidth=std::min(m_tiles[i].featureWidth,.55f*s.radius);
+                            if(!pass) {
+                                const unsigned ix=unsigned(std::clamp(int((s.x-tx*TileWidth)/CellSpacing),0,int(TileCells)-1));
+                                const unsigned iy=unsigned(std::clamp(int((s.y-ty*TileWidth)/CellSpacing),0,int(TileCells)-1));
+                                const float sourceDepth=m_tiles[i].depth[iy*TileCells+ix];
+                                s.admitted=sourceDepth>.15f;
+                                if(s.admitted) s.waveSpeed=std::sqrt(std::min(28.0f*28.0f,40.0f*sourceDepth));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        m_nextSource=(m_nextSource+1)%MaxSources;
+        // Long unseen gaps decay existing water rather than inventing a path or
+        // replaying unbounded forcing from the newest aircraft position.
+        if(now-m_observed>0.20) {
+            const float decay=std::exp(float(-2.0*(now-m_observed)));
+            const float foamDecay=std::exp(float(-(now-m_observed)/.65));
+            for(auto &tile:m_tiles) {
+                if(!tile.active) continue;
+                for(unsigned j=0;j<TileSamples;++j) {
+                    tile.height[j]*=decay;
+                    tile.velocity[j]*=decay;
+                    tile.foam[j]*=foamDecay;
+                }
+            }
+            m_time=now-Tick;
+        }
+        RebuildNeighbours();
+        unsigned steps=0;
+        while(m_time+Tick<=now+1e-9 && steps<12) {
+            Step(float(m_time+Tick));
+            m_time+=Tick;
+            ++steps;
+        }
+        m_observed=now;
+        for(auto &t:m_tiles) if(t.active && now-t.driven>=Lifetime) t.active=false;
+        Publish(now);
+    }
+    const Snapshot &Published() const {return m_snapshot;}
+
+private:
+    struct Source {
+        bool active=false,admitted=false;
+        unsigned owner=0,frame=0;
+        float x=0,y=0,level=0,radius=0,strength=0;
+        float waveSpeed=28.0f,wavePhase=0;
+        double birth=0;
+    };
+    struct Block {
+        bool active=false;
+        int x=0,y=0;
+        float level=0,featureWidth=.55f*112.0f;
+        double driven=0,checked=0;
+        int neighbour[4]={-1,-1,-1,-1};
+        float height[TileSamples]={},velocity[TileSamples]={},depth[TileSamples]={};
+        float pressure[TileSamples]={},nextHeight[TileSamples]={},nextVelocity[TileSamples]={};
+        float foam[TileSamples]={},foamDrive[TileSamples]={};
+    };
+    struct DryTile {
+        bool valid=false;
+        int x=0,y=0;
+        float level=0;
+        double checked=0;
+    };
+    Block m_tiles[MaxTiles];
+    Source m_sources[MaxSources];
+    DryTile m_dryTiles[MaxDryTiles];
+    unsigned m_nextDryTile=0,m_nextDepthTile=0;
+    Snapshot m_snapshot;
+    bool m_hasTime=false,m_hasFrame=false;
+    unsigned m_frame=0,m_nextSource=0;
+    double m_time=0,m_observed=0;
+    void BeginFrame(unsigned frame) {
+        if(m_hasFrame && frame<m_frame) Reset();
+        m_frame=frame;
+        m_hasFrame=true;
+    }
+    int Find(int x,int y,float level) const {
+        for(unsigned i=0;i<MaxTiles;++i) if(m_tiles[i].active && m_tiles[i].x==x && m_tiles[i].y==y
+            && std::fabs(m_tiles[i].level-level)<.25f) return int(i);
+        return -1;
+    }
+    // Negative admissions have separate bounded storage: dry shore neighbours
+    // neither occupy simulation tiles nor trigger a full terrain scan every tick.
+    // Recheck after two seconds to admit changed water/terrain without requiring
+    // a terrain revision API. Reset/rewind invalidate both wet and dry caches.
+    bool KnownDry(int x,int y,float level,double now) const {
+        for(const auto &empty:m_dryTiles) {
+            if(empty.valid && empty.x==x && empty.y==y && std::fabs(empty.level-level)<.25f
+                && now-empty.checked<TerrainRecheckSeconds)
+                return true;
+        }
+        return false;
+    }
+    void RememberDry(int x,int y,float level,double now) {
+        DryTile *slot=nullptr;
+        for(auto &empty:m_dryTiles) {
+            if(empty.valid && empty.x==x && empty.y==y && std::fabs(empty.level-level)<.25f) {
+                slot=&empty;
+                break;
+            }
+            if(!slot && (!empty.valid || now-empty.checked>=TerrainRecheckSeconds))
+                slot=&empty;
+        }
+        if(!slot) {
+            slot=&m_dryTiles[m_nextDryTile];
+            m_nextDryTile=(m_nextDryTile+1)%MaxDryTiles;
+        }
+        *slot={true,x,y,level,now};
+    }
+    template<class Depth> void RefreshDepth(Block &t,double now,Depth depth) {
+        bool wet=false;
+        for(unsigned j=0;j<TileSamples;++j) {
+            const float d=depth(t.x*TileWidth+(j%TileCells+.5f)*CellSpacing,t.y*TileWidth+(j/TileCells+.5f)*CellSpacing,t.level);
+            t.depth[j]=std::isfinite(d)&&d>.15f?std::min(d,10000.0f):0;
+            wet|=t.depth[j]>0;
+            const float floor=-std::min(MaxDisplacement,.45f*t.depth[j]);
+            if(t.depth[j]<=0) t.height[j]=t.velocity[j]=t.foam[j]=0;
+            else if(t.height[j]<floor) {t.height[j]=floor;t.velocity[j]=0;}
+        }
+        t.checked=now;
+        t.active=wet;
+        if(!wet) RememberDry(t.x,t.y,t.level,now);
+    }
+    bool SourceCentre(const Block &t) const {
+        for(const auto &s:m_sources) {
+            if(s.active && int(std::floor(s.x/TileWidth))==t.x && int(std::floor(s.y/TileWidth))==t.y
+                && std::fabs(s.level-t.level)<.25f) return true;
+        }
+        return false;
+    }
+    template<class Depth> int Admit(int x,int y,float level,double now,Depth depth,bool centre) {
+        int slot=-1;
+        for(unsigned i=0;i<MaxTiles;++i) if(!m_tiles[i].active) {slot=int(i);break;}
+        // A moving or newly visible rotor must not wait six seconds for old
+        // support to expire. Reclaim old peripheral water only for a centre;
+        // current rotor centres remain protected, including unvisited sources.
+        if(slot<0 && centre) {
+            for(unsigned i=0;i<MaxTiles;++i)
+                if(!SourceCentre(m_tiles[i]) && (slot<0 || m_tiles[i].driven<m_tiles[slot].driven)) slot=int(i);
+        }
+        if(slot<0) return -1;
+        Block candidate;
+        candidate.x=x;
+        candidate.y=y;
+        candidate.level=level;
+        candidate.driven=now;
+        RefreshDepth(candidate,now,depth);
+        // Failed wet admissions must not erase the retained outgoing wake.
+        if(!candidate.active) return -1;
+        m_tiles[slot]=candidate;
+        return slot;
+    }
+    void Renew(Block &tile,double now) {
+        // Old published tails already include their finite-lifetime envelope.
+        // Bake that envelope into both state variables before renewing support,
+        // so a returning rotor cannot resurrect the hidden unfaded field.
+        const float fade=TailFade(now,tile.driven);
+        if(fade<1) {
+            for(unsigned j=0;j<TileSamples;++j) {
+                tile.height[j]*=fade;
+                tile.velocity[j]*=fade;
+                tile.foam[j]*=fade;
+            }
+        }
+        tile.driven=now;
+    }
+    void RebuildNeighbours() {
+        for(auto &t:m_tiles) if(t.active) {
+            t.neighbour[0]=Find(t.x-1,t.y,t.level);
+            t.neighbour[1]=Find(t.x+1,t.y,t.level);
+            t.neighbour[2]=Find(t.x,t.y-1,t.level);
+            t.neighbour[3]=Find(t.x,t.y+1,t.level);
+        }
+    }
+    const Block *Neighbour(const Block &tile,unsigned cell,unsigned direction,int &index) const {
+        const unsigned x=cell%TileCells;
+        const unsigned y=cell/TileCells;
+        index=int(cell);
+        bool crossesTile=false;
+        switch(direction) {
+            case 0:
+                crossesTile=x==0;
+                index+=crossesTile?int(TileCells)-1:-1;
+                break;
+            case 1:
+                crossesTile=x+1==TileCells;
+                index+=crossesTile?1-int(TileCells):1;
+                break;
+            case 2:
+                crossesTile=y==0;
+                index+=crossesTile?int(TileSamples-TileCells):-int(TileCells);
+                break;
+            default:
+                crossesTile=y+1==TileCells;
+                index+=crossesTile?int(TileCells)-int(TileSamples):int(TileCells);
+                break;
+        }
+        if(!crossesTile) return &tile;
+        const int neighbour=tile.neighbour[direction];
+        return neighbour<0?nullptr:&m_tiles[neighbour];
+    }
+    void Step(float time) {
+        // c*dt/dx = .0584, well inside the 2-D explicit stability limit.
+        constexpr float speed2=28.0f*28.0f, invCell2=1.0f/(CellSpacing*CellSpacing);
+        // Carry the narrowest driving scale with wave energy into neighbouring
+        // retained tiles. This affects renderer density only, never the solver.
+        for(auto &tile:m_tiles) if(tile.active)
+            for(int neighbour:tile.neighbour) if(neighbour>=0)
+                tile.featureWidth=std::min(tile.featureWidth,m_tiles[neighbour].featureWidth);
+        // The pressure train has wavelength approximately one rotor radius.
+        // Integrate its phase rather than multiplying absolute time by speed:
+        // crossing a depth boundary must change period without a phase jump.
+        for(auto &source:m_sources) {
+            if(!source.active || !source.admitted) continue;
+            source.wavePhase+=float(Tick)*6.2142857f*source.waveSpeed/source.radius;
+            if(source.wavePhase>=6.283185307f) source.wavePhase-=6.283185307f;
+        }
+        // Evaluate compact pressure once for every wet cell before applying
+        // any flux, so all neighbours read the same forcing time.
+        for(auto &t:m_tiles) {
+            if(!t.active) continue;
+            std::fill(t.pressure,t.pressure+TileSamples,0.0f);
+            std::fill(t.foamDrive,t.foamDrive+TileSamples,0.0f);
+            for(const auto &s:m_sources) {
+                if(!s.active || !s.admitted || std::fabs(s.level-t.level)>=.25f) continue;
+                const float sigma=.55f*s.radius, reach=2.6f*sigma;
+                if(s.x+reach<t.x*TileWidth || s.x-reach>(t.x+1)*TileWidth || s.y+reach<t.y*TileWidth || s.y-reach>(t.y+1)*TileWidth) continue;
+                const float phase=float(s.owner%997)*.371f;
+                const float ramp=Smooth(float((time-s.birth)/.65));
+                const float amplitude=speed2*s.strength*ramp;
+                const float foamRamp=Smooth(float((time-s.birth)/.35));
+                for(unsigned j=0;j<TileSamples;++j) {
+                    if(t.depth[j]<=0) continue;
+                    const float dx=t.x*TileWidth+(j%TileCells+.5f)*CellSpacing-s.x;
+                    const float dy=t.y*TileWidth+(j/TileCells+.5f)*CellSpacing-s.y;
+                    const float q=(dx*dx+dy*dy)/(sigma*sigma);
+                    if(q>=6.76f)continue;
+                    const float edge=1-Smooth((q-4)/2.76f);
+                    // Modest asymmetric pressure creates broad uneven wavelets,
+                    // while its discrete Laplacian remains a conservative force.
+                    const float uneven=1+.30f*std::sin(.055f*dx+.039f*dy+.37f*time+phase);
+                    // Scale pressure with the shallow-water restoring coefficient
+                    // and available depth, so an authored shallow canal does not
+                    // receive a deep-sea force that constantly hits its floor.
+                    const float shallow=std::min(1.0f,40.0f*t.depth[j]/speed2)*std::min(1.0f,.35f*t.depth[j]);
+                    // Steady central pressure retains the broad depression.
+                    // Oscillating outflow is phased outward across its annulus,
+                    // cancelling the inward focus of a simultaneous ring pulse.
+                    // Only the solver carries this train beyond the compact
+                    // pressure footprint; there is no analytic surface stamp.
+                    const float gaussian=std::exp(-q);
+                    const float annulusQ=(q-1.5f)/1.1f;
+                    const float outflow=.6f*q*std::exp(-annulusQ*annulusQ)
+                        *std::sin(s.wavePhase-2.0f*q);
+                    const float pressureShape=gaussian*(1.15f-.8f*q)+outflow;
+                    t.pressure[j]+=amplitude*shallow*pressureShape*edge*uneven;
+                    // Aeration belongs only to direct downwash, never to wave
+                    // crests or crossings. Broad uneven patches avoid a uniform
+                    // bright ring; the reduced centre lies under dense spray.
+                    const float normalizedRadius2=q*.55f*.55f;
+                    if(normalizedRadius2<.81f) {
+                        const float inner=.25f+.75f*Smooth((normalizedRadius2-.01f)/.15f);
+                        const float outer=1-Smooth((normalizedRadius2-.25f)/.56f);
+                        const float patch=.10f+.90f*Smooth((uneven-.85f)/.35f);
+                        const float foamDepth=Smooth((t.depth[j]-.5f)/2.5f);
+                        const float coverage=std::min(1.0f,1.35f*s.strength)*foamRamp*inner*outer*patch*foamDepth;
+                        t.foamDrive[j]+=(1-t.foamDrive[j])*coverage;
+                    }
+                }
+            }
+        }
+        for(auto &t:m_tiles) {
+            if(!t.active) continue;
+            // Boundary damping depends only on this tile's neighbours and row
+            // or column, not on the cell state. Reuse its 16 edge distances.
+            float spongeX[TileCells]={},spongeY[TileCells]={};
+            for(unsigned i=0;i<TileCells;++i) {
+                if(t.neighbour[0]<0) spongeX[i]+=Smooth((4.0f-i)/4.0f);
+                if(t.neighbour[1]<0) spongeX[i]+=Smooth((float(i)-11.0f)/4.0f);
+                if(t.neighbour[2]<0) spongeY[i]+=Smooth((4.0f-i)/4.0f);
+                if(t.neighbour[3]<0) spongeY[i]+=Smooth((float(i)-11.0f)/4.0f);
+            }
+            for(unsigned j=0;j<TileSamples;++j) {
+                if(t.depth[j]<=0) {
+                    t.nextHeight[j]=t.nextVelocity[j]=0;
+                    t.foam[j]=0;
+                    continue;
+                }
+                constexpr float foamBuildDenominator=.25f+float(Tick);
+                constexpr float foamDecayDenominator=.65f+float(Tick);
+                const float foamDenominator=t.foamDrive[j]>t.foam[j]?foamBuildDenominator:foamDecayDenominator;
+                t.foam[j]+=(t.foamDrive[j]-t.foam[j])*float(Tick)/foamDenominator;
+                const unsigned x=j%TileCells,y=j/TileCells;
+                float acceleration=0;
+                unsigned banks=0;
+                for(unsigned dir=0;dir<4;++dir) {
+                    int ni=0;
+                    const Block *n=Neighbour(t,j,dir,ni);
+                    if(!n) continue;
+                    if(n->depth[ni]<=0) {
+                        // Zero normal flux reflects the wave; bank drag below
+                        // absorbs part of its returning energy.
+                        ++banks;
+                        continue;
+                    }
+                    const float c2=std::min(speed2,40.0f*std::min(t.depth[j],n->depth[ni]));
+                    acceleration+=(c2*(n->height[ni]-t.height[j])+n->pressure[ni]-t.pressure[j])*invCell2;
+                }
+                // An unallocated outer boundary absorbs outgoing energy. Spread the
+                // sponge over four cells so sparse-budget edges do not act as banks.
+                const float sponge=spongeX[x]+spongeY[y];
+                // Open water carries several outgoing crests. Drag rises
+                // only in truly shallow water; banks and sparse-domain edges
+                // retain their separate energy losses.
+                const float shallowDrag=.54f*(1-Smooth((t.depth[j]-.75f)/2.25f));
+                const float damping=.18f+shallowDrag+1.4f*banks+8.0f*sponge;
+                float velocity=(t.velocity[j]+float(Tick)*acceleration)/(1+float(Tick)*damping);
+                const float limit=std::min(MaxDisplacement,.45f*t.depth[j]);
+                const float proposed=t.height[j]+float(Tick)*velocity;
+                const float height=std::clamp(proposed,-limit,MaxDisplacement);
+                if(height!=proposed) velocity=0;
+                t.nextHeight[j]=height;
+                t.nextVelocity[j]=velocity;
+            }
+        }
+        // Commit together: iteration order must not alter interference.
+        for(auto &t:m_tiles) {
+            if(!t.active) continue;
+            std::copy(t.nextHeight,t.nextHeight+TileSamples,t.height);
+            std::copy(t.nextVelocity,t.nextVelocity+TileSamples,t.velocity);
+        }
+    }
+    void Publish(double now) {
+        m_snapshot.Clear();
+        for(const auto &source:m_sources) {
+            if(source.active && source.admitted)
+                m_snapshot.drivingOwners[m_snapshot.drivingCount++]=source.owner;
+        }
+        for(const auto &t:m_tiles) {
+            if(!t.active) continue;
+            const float fade=TailFade(now,t.driven);
+            if(fade<=0)continue;
+            int li=m_snapshot.Level(t.level);
+            if(li<0) {
+                if(m_snapshot.levelCount==MaxTiles)continue;
+                li=int(m_snapshot.levelCount++);
+                m_snapshot.bounds[li]={t.level,t.x*TileWidth,t.y*TileWidth,(t.x+1)*TileWidth,(t.y+1)*TileWidth};
+            } else {
+                auto &bounds=m_snapshot.bounds[li];
+                bounds.minX=std::min(bounds.minX,t.x*TileWidth);
+                bounds.minY=std::min(bounds.minY,t.y*TileWidth);
+                bounds.maxX=std::max(bounds.maxX,(t.x+1)*TileWidth);
+                bounds.maxY=std::max(bounds.maxY,(t.y+1)*TileWidth);
+            }
+            Tile &out=m_snapshot.tiles[m_snapshot.count];
+            out.tileX=t.x;
+            out.tileY=t.y;
+            out.level=t.level;
+            out.levelIndex=unsigned(li);
+            out.peakMagnitude=0;
+            out.peakCell=0;
+            out.featureWidth=t.featureWidth;
+            for(unsigned j=0;j<TileSamples;++j) {
+                out.heights[j]=t.height[j]*fade;
+                out.foam[j]=std::clamp(t.foam[j]*fade,0.0f,1.0f);
+                const float magnitude=std::fabs(out.heights[j]);
+                if(magnitude>out.peakMagnitude) {
+                    out.peakMagnitude=magnitude;
+                    out.peakCell=j;
+                }
+            }
+            unsigned h=Hash(t.x,t.y,unsigned(li));
+            while(m_snapshot.lookup[h]) h=(h+1)&(HashSize-1);
+            m_snapshot.lookup[h]=++m_snapshot.count;
+        }
+    }
+};
+}
+#endif

@@ -699,7 +699,8 @@ static bool write_engine_pixel_program(EngineShaderProgram program,
 static void write_modern_water(std::string & hlsl, bool river,
 	const WaterPerformanceSettings::Configuration &quality = WaterPerformanceSettings::Configuration(),
 	bool waveHeading = false, bool waterOpenSea = false, bool liveTuning = false, bool cleanMain = false,
-	bool waterRayFilter = false, bool heldProjection = false, bool optimizeMaterial = false, bool aircraftRipples = false)
+	bool waterRayFilter = false, bool heldProjection = false, bool optimizeMaterial = false, bool aircraftRipples = false,
+    bool physicalRotor = false)
 {
 	const char *coastalSurfOption=getenv("ZH_WATER_SURF_GPU");
 #if defined(__linux__)
@@ -1183,6 +1184,7 @@ float4 oceanMeshHullDiagnostic(float3 world,float level,float time,float offshor
 	const char *shoreOption=getenv("ZH_WATER_SHORE_FOAM");
 	hlsl += (!shoreOption || strcmp(shoreOption,"0")!=0)
 		? "static const bool shoreFoamEnabled=true;\n" : "static const bool shoreFoamEnabled=false;\n";
+    if(physicalRotor) hlsl+=WaterAircraftRipple::PhysicalSource();
     if(aircraftRipples) hlsl+=WaterAircraftRipple::ShadingSource();
 	hlsl += R"HLSL(
 float4 main(Input input) : SV_Target
@@ -1197,7 +1199,20 @@ float4 main(Input input) : SV_Target
     // parameters, as the vertex stage used them, rather than swimming along the displaced mesh.
     float2 wavePosition=FftParameters.x>0.5?input.TexCoord2:world.xy;
     float2 parameterDx=ddx(wavePosition),parameterDy=ddy(wavePosition);
-    // Projected flat patches reuse UV0 for a render-only boundary/LOD height correction.
+)HLSL";
+    if(physicalRotor) hlsl+=R"HLSL(    // Versioned projected vertices carry the final physical solver height.
+    // Differentiate its interpolation before any event-dependent branches.
+    bool physicalRotorSurface=waterRotorPhysicalSurface();
+    float physicalRotorHeight=0.0;
+    float2 physicalRotorSlope=0;
+    // This draw-uniform branch leaves ordinary/old projected water free of
+    // physical-field derivatives, including the idle scissor permutation.
+    [branch] if(physicalRotorSurface) {
+        physicalRotorHeight=input.TexCoord0.y;
+        physicalRotorSlope=fftParameterGradient(physicalRotorHeight,parameterDx,parameterDy);
+    }
+)HLSL";
+    hlsl+=R"HLSL(    // Projected flat patches reuse UV0 for a render-only boundary/LOD height correction.
     // Their original material mapping is world.xy/150. Legacy grids and rivers keep their UVs.
     float meshCorrection=OpticalParameters.w>0.5?input.TexCoord0.x:0.0;
     float2 materialUV=OpticalParameters.w>0.5?world.xy/150.0:input.TexCoord0;
@@ -1321,6 +1336,9 @@ float4 main(Input input) : SV_Target
     float2 aircraftSlope=0;
     float2 reflectedRotorSlope=0;
     AircraftCrests hoverCrests=(AircraftCrests)0;
+    float hoverFftActivity=0.0;
+    float hoverOuterGain=1.0;
+    bool hoverFftPrepared=false;
     float bankGradientLength=0.0;
     float2 bankNormal=0;
     bool rotorBankPrepared=false;
@@ -1336,6 +1354,9 @@ float4 main(Input input) : SV_Target
             int eventIndex=ai*aircraftRippleEventRegisters;
             float4 a=AircraftRippleEvents[eventIndex], b=AircraftRippleEvents[eventIndex+1];
             float4 c=AircraftRippleEvents[eventIndex+2];
+            // The admitted rotor already deforms this projected surface, including
+            // its bank returns. Keep jets, impacts and unadmitted sources separate.
+            if(physicalRotorSurface && c.x==0.0 && c.w==1.0) continue;
             float2 delta=world.xy-a.xy;
             float radius=max(a.w,0.01);
             if(abs(delta.x)>radius || abs(delta.y)>radius || abs(baseLevel-a.z)>2.0) continue;
@@ -1374,10 +1395,18 @@ float4 main(Input input) : SV_Target
                         travelling*=1.0-hoverMix;
                         travelling.x*=wet;
                         if(wet>0.0) {
+                            // fftSurface already applies wind resistance. Reuse
+                            // its cached incident slope once per live receiver,
+                            // with the visible FFT blend and local damping.
+                            [branch] if(!hoverFftPrepared) {
+                                hoverFftActivity=rotorFftActivity(spectral.contactIncident.yz,fftWeight*fftDampingField.x);
+                                hoverOuterGain=rotorOuterGain(hoverFftActivity);
+                                hoverFftPrepared=true;
+                            }
                             float2 radial=travelHeading;
                             float seed=6.283185*frac(dot(a.xy,float2(0.0161,0.0273)));
                             float inner=b.z*0.24*hoverMix;
-                            float3 incident=wet*rotorHoverWave(delta,d,radial,dx,dy,time,seed,coreRadius,radius,inner,c.z);
+                            float3 incident=wet*rotorHoverWave(delta,d,radial,dx,dy,time,seed,coreRadius,radius,inner,c.z,hoverOuterGain);
                             aircraftSlope+=radial*incident.x;
                             aircraftAddCrest(hoverCrests,incident.y,incident.z);
                             // Passing aircraft do not need shoreline samples. Prepare the
@@ -1405,7 +1434,7 @@ float4 main(Input input) : SV_Target
                                     baseLevel,a.z,radius,mirrorDelta,returnHeading,returnDistance);
                                 if(gain>0.0) {
                                     float3 echo=wet*gain*rotorHoverWave(mirrorDelta,returnDistance,returnHeading,
-                                        dx,dy,time,seed,coreRadius,radius,inner,c.z);
+                                        dx,dy,time,seed,coreRadius,radius,inner,c.z,hoverOuterGain);
                                     reflectedRotorSlope+=returnHeading*echo.x;
                                     aircraftAddCrest(hoverCrests,echo.y,echo.z);
                                 }
@@ -1469,8 +1498,9 @@ float4 main(Input input) : SV_Target
         slope+=coastalCorrection.yz;meshCorrection+=coastalCorrection.x;
     }
 )COAST";
-	hlsl += R"HLSL(    float3 normal = normalize(float3(-slope, 1.0));
-    float continuousHeight=baseLevel+wave.x*attenuation+meshCorrection;
+	hlsl += physicalRotor ? "    float3 normal = normalize(float3(-(slope+physicalRotorSlope), 1.0));\n"
+        : "    float3 normal = normalize(float3(-slope, 1.0));\n";
+    hlsl += R"HLSL(    float continuousHeight=baseLevel+wave.x*attenuation+meshCorrection;
     WaveCage cage=waveCage(wavePosition,baseLevel);
     float cageAmount=cage.support*FftParameters.x;
     float2 cageAmountSlope=fftParameterGradient(cageAmount,parameterDx,parameterDy);
@@ -1546,6 +1576,7 @@ float4 main(Input input) : SV_Target
 )HLSL";
 	if (!optimizeMaterial) {
 		hlsl += physicalTangents;
+		if(physicalRotor) hlsl += "        tangentX.z+=physicalRotorSlope.x;tangentY.z+=physicalRotorSlope.y;\n";
 		hlsl += "        normal=normalize(cross(tangentX,tangentY));\n";
 	}
 	hlsl += R"HLSL(        // Filter the same displacement derivatives for reflected/direct light only. Keep
@@ -1589,7 +1620,9 @@ float4 main(Input input) : SV_Target
 		appendIndented(physicalTangents, 4);
 		hlsl += "            fittedHeight=lerp(newHeight,cagePhysical.displacement.z,cageAmount);\n\n";
 		appendIndented(shadingTangents, 4);
-		hlsl += "        }\n        normal=normalize(cross(tangentX,tangentY));\n";
+		hlsl += "        }\n";
+        if(physicalRotor) hlsl += "        tangentX.z+=physicalRotorSlope.x;tangentY.z+=physicalRotorSlope.y;\n";
+        hlsl += "        normal=normalize(cross(tangentX,tangentY));\n";
 	} else {
 		hlsl += shadingTangents;
 	}
@@ -1599,7 +1632,9 @@ float4 main(Input input) : SV_Target
         // horizontal FFT chop still maps the lighting slopes into world coordinates.
         shadedX.z+=spectral.shadingDerivativeX.z*restoredFftSlope*fftWeight;
         shadedY.z+=spectral.shadingDerivativeY.z*restoredFftSlope*fftWeight;
-        resolvedNormal=normalize(cross(shadedX,shadedY));
+)HLSL";
+    if(physicalRotor) hlsl+="        shadedX.z+=physicalRotorSlope.x;shadedY.z+=physicalRotorSlope.y;\n";
+    hlsl+=R"HLSL(        resolvedNormal=normalize(cross(shadedX,shadedY));
         unresolvedSlopeVariance=spectral.unresolvedSlopeVariance*fftWeight*fftWeight
             *(fftDamping+restoredFftSlope)*(fftDamping+restoredFftSlope);
 )HLSL";
@@ -1607,7 +1642,9 @@ float4 main(Input input) : SV_Target
 		: "        continuousHeight=baseLevel+lerp(oldHeight,lerp(newHeight,cagePhysical.displacement.z,cageAmount),fftWeight);\n";
 	hlsl += R"HLSL(        fftCompression=lerp(1.0,spectral.incidentCompression,saturate(input.Specular.w));
     }
-    // Reconstruct the same continuous wave between mesh vertices for optical integration. The
+)HLSL";
+    if(physicalRotor) hlsl+="    continuousHeight+=physicalRotorHeight;\n";
+    hlsl+=R"HLSL(    // Reconstruct the same continuous wave between mesh vertices for optical integration. The
     // rendered scene bottom stays exact; using coarse triangle heights here exposes their edges
     // through absorption on the campaign shell's deliberately shallow offshore terrain. Move on
     // the camera ray, with a bounded correction at grazing angles, retaining raster occlusion.
@@ -1675,8 +1712,9 @@ float4 main(Input input) : SV_Target
     // broad sky follows the resolved swell surface instead of tracing every fine ripple edge.
     float rippleResolution=0.88/(1.0+footprint*0.18);
     float3 environmentWave=lerp(oceanSwell.xyz,oceanWave,rippleResolution);
-    float2 swellSlope=baseSlope+environmentWave.yz*attenuation+environmentWave.x*attenuationSlope+correctionSlope;
 )HLSL";
+    hlsl+=physicalRotor ? "    float2 swellSlope=baseSlope+environmentWave.yz*attenuation+environmentWave.x*attenuationSlope+correctionSlope+physicalRotorSlope;\n"
+        : "    float2 swellSlope=baseSlope+environmentWave.yz*attenuation+environmentWave.x*attenuationSlope+correctionSlope;\n";
     if(aircraftRipples) hlsl+=R"HLSL(
     // The non-FFT offshore lobe reconstructs its own broad normal. Carry the local
     // disturbance into that branch too, before blending with the perturbed FFT normal.
@@ -1991,7 +2029,17 @@ float4 main(Input input) : SV_Target
     // and history; putting it through generic crest shading dimmed this response twice.
     float generatedFoam=vesselGeneratedFoam(spectral.vesselCrest,fftWeight,fftDamping);
     float freshFoam=max(hullEffects.x,generatedFoam);
-    float vesselFoam=max(freshFoam,historyFoam.x);
+)HLSL";
+    if(physicalRotor) hlsl+=R"HLSL(    // Ground-locked physical coverage joins fresh hull wash before the common
+    // pores and lit vessel material. Old mode-2 diffuse green is authored colour.
+    float rotorFoam=waterRotorPhysicalFoam(input.Diffuse.g);
+    [branch] if(rotorFoam>0.0) {
+        rotorFoam=waterFoamContactPatches(wavePosition,rotorFoam,foamFootprint,time);
+        rotorFoam*=smoothstep(0.0,1.5,depth)*saturate(input.Diffuse.r);
+        freshFoam=max(freshFoam,rotorFoam);
+    }
+)HLSL";
+    hlsl+=R"HLSL(    float vesselFoam=max(freshFoam,historyFoam.x);
     // Fresh hull wash can cover an old trail. Blend its age continuously as that source
     // becomes dominant instead of imprinting old holes into newly generated foam.
     float foamAge=historyFoam.y*24.0*(1.0-smoothstep(0.25,1.0,
@@ -2038,10 +2086,10 @@ float4 main(Input input) : SV_Target
 )HLSL";
     if(aircraftRipples) hlsl+=R"HLSL(
     if(hoverCrest>0.0) {
-        // Shallow rotor crests expose little facets of the reflected scene. Their
-        // signed heights have already combined, so a trough can erase the glint.
+        // Keep the calm-water facet lift; active FFT facets use the common water
+        // lighting of the same perturbed normal instead of a second crest band.
         float patch=oceanNoise(world.xy*0.07+float2(time*0.06,-time*0.025));
-        float crestReflection=hoverCrest*(0.065+0.18*patch)*smoothstep(0.0,1.0,depth)*hullEffects.z;
+        float crestReflection=hoverCrest*(1.0-hoverFftActivity)*(0.065+0.18*patch)*smoothstep(0.0,1.0,depth)*hullEffects.z;
         visibleFresnel=lerp(visibleFresnel,1.0,crestReflection);
     }
 )HLSL";
@@ -2241,11 +2289,17 @@ float4 main(Input input) : SV_Target
     current=float4(saturate(change*5.0),0.0,saturate(-change*5.0),1.0);
 )HLSL";
     else if(aircraftRipples && WaterAircraftRipple::IsDiagnostic(debug)) {
-        const std::string field=strcmp(debug,"aircraft-reflection")==0 ? "reflectedRotorSlope" : "aircraftSlope";
+        const std::string field=strcmp(debug,"aircraft-reflection")==0 ? "reflectedRotorSlope" : "(aircraftSlope+physicalRotorSlope)";
         hlsl += "{float m=saturate(length("+field+")*4.0);float2 d="+field+"/max(length("+field+"),1e-6);"
             "current=float4((d*0.5+0.5)*m,m,1.0);}\n";
     }
 	if (debug && strcmp(debug, "normal") == 0) hlsl += "current.rgb = normal*0.5+0.5;\n";
+    if (physicalRotor && debug && strcmp(debug,"rotor-foam") == 0)
+        hlsl += "current=float4(waterRotorPhysicalFoam(input.Diffuse.g),rotorFoam,vesselFoam,1.0);\n";
+	if (physicalRotor && debug && strcmp(debug, "rotor-surface") == 0)
+		hlsl += "current=float4(saturate(physicalRotorHeight/3.0),saturate(length(physicalRotorSlope)*4.0),saturate(-physicalRotorHeight/3.0),1.0);\n";
+	if (physicalRotor && debug && strcmp(debug, "rotor-surface-terms") == 0)
+		hlsl += "current=float4(physicalRotorHeight,continuousHeight,physicalRotorSlope);\n";
 	if (debug && strcmp(debug, "highlight") == 0) hlsl += "current.rgb = waterDisplay(highlight);\n";
 	if (debug && strcmp(debug, "offshore") == 0) hlsl += "current.rgb = offshore.xxx;\n";
 	if (debug && strcmp(debug, "wave-cage") == 0) hlsl += "current = float4(cageAmount,cage.radii.x/fftVerticalBound,cage.radii.y/fftVerticalBound,1.0);\n";
@@ -2846,7 +2900,7 @@ bool EngineShader_Pixel_Program(EngineShaderProgram program,
 			write_modern_water(hlsl, program == ENGINE_SHADER_WATER_RIVER, WaterPerformanceSettings::Applied(),
 				WaterFftSampling::Enabled(), waterOpenSea && program == ENGINE_SHADER_WATER_TRAPEZOID,true,
                 waterCleanMain && WaterCleanSpectrum::Enabled() && WaterFftSampling::Enabled() && program==ENGINE_SHADER_WATER_TRAPEZOID,
-				waterRayFilter,true,program == ENGINE_SHADER_WATER_TRAPEZOID,aircraftRipples);
+				waterRayFilter,true,program == ENGINE_SHADER_WATER_TRAPEZOID,aircraftRipples,true);
 			if (!water_material_profile(hlsl)) return false;
 			const int hullDepthDiagnostic=water_hull_depth_diagnostic();
 			if(hullDepthDiagnostic) write_water_hull_depth_diagnostic(hlsl);
