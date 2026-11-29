@@ -2629,7 +2629,8 @@ TEST(physical_rotor_foam_uses_the_common_fresh_vessel_material)
             std::string source;
             CHECK(EngineShader_Pixel_Program(program,pipeline,source,COMBINER_SHADER_TARGET_SDL3_GPU,
                 false,clean,false,aircraft));
-            CHECK(source.find("OpticalParameters.w==3.0 && WaterParameters.y<0.5 ? saturate(payload) : 0.0")!=std::string::npos);
+            CHECK(source.find("coverage=(OpticalParameters.w==3.0 && WaterParameters.y<0.5) || waterAircraftMeshSurface()")!=std::string::npos);
+            CHECK(source.find("waterAircraftMeshSurface() ? (input.Diffuse.b*255.0-128.0)/63.0 : input.TexCoord0.y")!=std::string::npos);
             const size_t cluster=source.find("rotorFoam=waterFoamContactPatches(wavePosition,rotorFoam,foamFootprint,time)");
             const size_t dose=source.find("freshFoam=max(freshFoam,rotorFoam)");
             const size_t material=source.find("vesselFoam=waterFoamMicroCoverage(wavePosition,vesselFoam,foamFootprint,foamAge,time)");

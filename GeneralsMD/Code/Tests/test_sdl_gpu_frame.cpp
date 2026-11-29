@@ -6025,6 +6025,8 @@ Output main(uint id:SV_VertexID) {
     // This poison is ignored by old projected payloads; version 2 transports
     // a known affine signed height so its full post-fit gradient is measurable.
     o.TexCoord0.y=.35+.035*o.TexCoord2.x-.022*o.TexCoord2.y;
+    // Fixed meshes retain their material V; give blue a distinct height.
+    o.Diffuse.b=(128.0+63.0*(o.TexCoord0.y+.5))/255.0;
     return o;
 }
 )HLSL";
@@ -6084,13 +6086,14 @@ Output main(uint id:SV_VertexID) {
         {"physical rotor deep",20,1,1,true,false,1,true},
         {"physical rotor cage",shallowDepth,shallowDamping,1,true,true,shallowDamping,true},
         {"physical rotor foam",20,1,1,true,false,1,true,3},
+        {"fixed mesh aircraft wake",20,1,1,true,false,1,true,-1},
         {"rotor foam blocked",20,0,0,true,false,0,true,3},
         {"rotor foam dry",0,shallowDamping,1,true,false,shallowDamping,true,3}
     };
     CHECK(frame->Flush());unsigned renders=0;double maxNormalError=0,maxVarianceError=0,armedNormalDifference=0,armedVarianceDifference=0;
     auto render=[&](const Case &test,float footprint,unsigned mode) {
         water.TerrainParameters[3]=test.terrain?1.f:0.f;
-        water.OpticalParameters[3]=test.projectedMode>0?test.projectedMode:(test.physicalRotor?2.f:1.f);
+        water.OpticalParameters[3]=test.projectedMode!=0?test.projectedMode:(test.physicalRotor?2.f:1.f);
         water.WorldFromClip[0]=width*footprint*.5f;water.WorldFromClip[5]=height*footprint*.5f;
         water.WorldFromClip[14]=test.depth-.5f;
         SDL_GPUCommandBuffer *commands=SDL_AcquireGPUCommandBuffer(r.device);CHECK(commands);
@@ -6147,8 +6150,8 @@ Output main(uint id:SV_VertexID) {
             const unsigned i=(y*width+x)*4;
             const double px=(2.0*(x+.5)/width-1.0)*footprint*8.0;
             const double py=(1.0-2.0*(y+.5)/height)*footprint*8.0;
-            const double rotorHeight=test.physicalRotor?.35+.035*px-.022*py:0;
-            const double rawFoam=test.projectedMode==3?1:0;
+            const double rotorHeight=test.physicalRotor?.35+.035*px-.022*py+(test.projectedMode==-1?.5:0):0;
+            const double rawFoam=test.projectedMode==3 || test.projectedMode==-1 ? 1:0;
             CHECK(std::abs(foam[i]-rawFoam)<.0001);
             // Full raw coverage makes the production patch filter's output exactly one.
             // The actual material still rejects dry depth and solid obstacle receivers.

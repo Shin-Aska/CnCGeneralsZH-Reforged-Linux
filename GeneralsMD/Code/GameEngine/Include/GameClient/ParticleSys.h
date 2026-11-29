@@ -817,6 +817,9 @@ public:
 	void start( void );													///< (re)start a stopped particle system
 	void stop( void );													///< stop a particle system from emitting
 	void destroy( void );												///< stop emitting, and wait for particles to die, then destroy self
+	/// Client-only aircraft wash/crash ownership; descendants inherit it and live toggles clear them.
+	void setAircraftSurfaceEffect();
+	Bool isAircraftSurfaceEffect() const { return m_aircraftSurfaceEffect; }
 
 	/// Only aircraft crash spray opts in: inherit world velocity and end each drop at water return.
 	/// Birth-time clipping works identically on CPU/GPU particles, without a per-frame collision path.
@@ -1057,6 +1060,7 @@ protected:
 
 	Real							m_accumulatedSizeBonus;					///< For a system that wants to make particles start bigger and bigger.  StartSizeRate
 
+	Bool m_aircraftSurfaceEffect;	///< cosmetic ownership, never inferred from shared particle names
 	Bool m_aircraftWaterImpact;	///< transient, non-saveable crash spray only
 	Real m_aircraftWaterLevel;
 	Real m_aircraftWaterFoamRadius;

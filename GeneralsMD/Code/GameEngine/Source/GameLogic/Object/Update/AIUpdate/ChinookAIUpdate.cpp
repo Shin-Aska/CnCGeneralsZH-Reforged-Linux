@@ -41,6 +41,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/AIPathfind.h"
@@ -1227,7 +1228,8 @@ UpdateSleepTime ChinookAIUpdate::update()
 
 
   // Just a handy spot to handle that groovy client effect of the rotor wash
-  if ( getObject()->getShroudedStatus( ThePlayerList->getLocalPlayer()->getPlayerIndex()) == OBJECTSHROUD_CLEAR )
+  if ( AircraftEffects_surfaceEffectsEnabled() &&
+       getObject()->getShroudedStatus( ThePlayerList->getLocalPlayer()->getPlayerIndex()) == OBJECTSHROUD_CLEAR )
   {
     if ( m_flightStatus == CHINOOK_LANDING || m_flightStatus == CHINOOK_TAKING_OFF || m_flightStatus == CHINOOK_LANDED )
     {
@@ -1250,6 +1252,7 @@ UpdateSleepTime ChinookAIUpdate::update()
 		      system = TheParticleSystemManager->createParticleSystem( tmp );
 		      if( system )
 		      {
+			      system->setAircraftSurfaceEffect();
 			      system->setPosition( &pos );
 		      }
 	      }

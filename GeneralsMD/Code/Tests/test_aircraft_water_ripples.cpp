@@ -13,7 +13,7 @@ static void expect( bool condition, const char *message )
 
 static AircraftWaterRipple event( unsigned owner, unsigned kind )
 {
-	return AircraftWaterRipple{float(owner), 20, 10, 0, 1, 0, 1, 80, kind, {}, owner};
+	return AircraftWaterRipple{float(owner), 20, 10, 0, 1, 0, 1, 80, kind};
 }
 
 static bool contains( const AircraftWaterRipple *ripples, unsigned count, unsigned owner )
@@ -283,6 +283,51 @@ static void checkRotorFoam()
 		"map reset clears published aeration and its retained cells");
 }
 
+static void checkJetPass(float speed,bool fast)
+{
+	using namespace AircraftWaterSurface;
+	static Field field;
+	field.Reset();
+	auto sea=[](float,float y,float) {return y>=-44 && y<=-28 ? 0.0f : 40.0f;};
+	constexpr float fps=30;
+	const float step=speed/fps;
+	float firstCrest=0;
+	for(unsigned frame=1;frame<=135;++frame) {
+		// Cross (0,4) at frame 30, then turn north and leave the receiver behind.
+		if(frame<=45) field.AddSource(7,(float(frame)-30)*step,4,10,13,.9f,frame,
+			JetPass{1,0,speed,fast?1.0f:0.0f,step});
+		else if(frame<=55) field.AddSource(7,15*step,4+(frame-45)*step,10,13,.9f,frame,
+			JetPass{0,1,speed,fast?1.0f:0.0f,step});
+		field.Advance(frame,fps,sea);
+		const Snapshot &water=field.Published();
+		if(frame==45 || frame==60) {
+			float crest=0,trough=0,foam=0;
+			float positiveHeight=0,firstMoment=0;
+			for(int y=4;y<125;++y) {
+				const Sample s=water.SampleSurface(0,float(y),10);
+				if(s.height>crest) {crest=s.height;foam=s.foam;}
+				const float positive=std::max(0.0f,s.height);
+				positiveHeight+=positive;
+				firstMoment+=(y-4)*positive;
+				trough=std::min(trough,s.height);
+			}
+			const float outer=firstMoment/std::max(.0001f,positiveHeight);
+			expect(crest>.32f && trough<-.15f && foam>.18f,"the flight path retains a signed water wave with a foaming crest");
+			if(frame==45) {
+				firstCrest=outer;
+				expect(fast?outer>=44:outer<=24,"the fast pass opens a wider pair of shoulders than cruise");
+				expect(water.SampleHeight(22*step,4,10)==0,"unvisited water ahead of the aircraft stays quiet");
+			} else {
+				expect(outer>firstCrest+3,"a crest keeps travelling sideways after the aircraft turns away");
+				expect(water.SampleHeight(0,-65,10)==0 && water.SampleSurface(0,-65,10).foam==0,
+					"a dry sandbar blocks the wave from appearing in water behind it");
+			}
+			expect(water.SampleHeight(0,4,20)==0,"flight wakes belong to the crossed water level");
+		}
+	}
+	expect(field.Published().count==0,"the last flight segment and its allocated water tiles expire after departure");
+}
+
 static void checkPhysicalWaterAdmission()
 {
 	using namespace AircraftWaterSurface;
@@ -327,7 +372,7 @@ static void checkPhysicalWaterAdmission()
 	field.AddSource(200,3000,64,10,58,.6f,320,&river);
 	field.Advance(320,30,depth);
 	expect(field.Published().count==0 && !field.Published().IsDriving(200),
-		"released lake wakes expire while the rotor remains on analytic river water");
+		"released lake wakes expire while the rotor remains over the river");
 }
 
 int main()
@@ -422,100 +467,47 @@ int main()
 	expect(std::fabs(terminalX-referenceX) < 0.00001f && std::fabs(terminalY-referenceY) < 0.00001f
 		&& std::fabs(terminalZ-referenceZ) < 0.0001f, "birth-only terminal tangent matches bounded ballistic integration");
 
-	const float rotorRadius = 70.0f, washHeight = 140.0f;
-	float settled = 0.0f;
-	for( unsigned frame = 0; frame < 30; ++frame )
-		settled = aircraftWaterHoverAmount(settled, 0.0f, rotorRadius, 1.0f / 30.0f);
-	expect(std::fabs(settled - 0.65f) < 0.00001f, "stationary rotors build a surface wave in game seconds");
-	expect(std::fabs(settled - aircraftWaterHoverAmount(0, 0, rotorRadius, 1.0f)) < 0.00001f,
-		"catch-up ticks build waves at the same rate");
-	settled = aircraftWaterHoverAmount(settled, 0, rotorRadius, 2.0f);
-	expect(settled == 1.0f && aircraftWaterHoverAmount(settled, 3.0f, rotorRadius, 0.1f) == 1.0f,
-		"a sustained hover or slight drift keeps driving the same patch");
-	const float slow = aircraftWaterHoverAmount(settled, 0.25f * rotorRadius, rotorRadius, 0.1f);
-	expect(slow > 0 && slow < settled, "the outer waves blend out as a helicopter accelerates");
-	const float moving = aircraftWaterHoverAmount(settled, 100.0f, rotorRadius, 0.1f);
-	const AircraftWaterHover flight = aircraftWaterHover(moving, rotorRadius, 100.0f, washHeight);
-	expect(flight.extraRadius == 0 && flight.strength == 0, "forward flight keeps its original footprint and strength");
-	const AircraftWaterHover low = aircraftWaterHover(settled, rotorRadius, 20, washHeight);
-	const AircraftWaterHover cruise = aircraftWaterHover(settled, rotorRadius, 100, washHeight);
-	const AircraftWaterHover high = aircraftWaterHover(settled, rotorRadius, 139, washHeight);
-	const AircraftWaterHover cutoff = aircraftWaterHover(settled, rotorRadius, washHeight, washHeight);
-	expect(low.strength > cruise.strength && cruise.strength > high.strength && high.strength > 0,
-		"stationary downwash weakens with height");
-	expect(low.extraRadius > 0 && cruise.extraRadius > low.extraRadius && high.extraRadius < cruise.extraRadius
-		&& cutoff.extraRadius == 0 && cutoff.strength == 0, "the footprint spreads with height and tapers at the wash limit");
-
 	AircraftWaterRippleBuffer buffer;
 	AircraftWaterRipple out[AircraftWaterRippleBuffer::Capacity + 1] = {};
-	expect(buffer.copy(out, AircraftWaterRippleBuffer::Capacity) == 0, "new buffer is empty");
-	expect(buffer.add(1, event(1, AircraftWaterRotor), 30, 30), "rotor source is accepted");
-	expect(buffer.copy(out, 16) == 0, "producer writes stay unpublished until client sync");
-	buffer.publish(30, 30);
-	expect(buffer.copy(out, 16) == 1 && out[0].age == 0, "sync publishes the new source");
-	buffer.add(1, event(2, AircraftWaterRotor), 31, 30);
-	expect(buffer.copy(out, 16) == 1 && out[0].x == 1, "refresh cannot modify the render snapshot");
-	buffer.publish(31, 30);
-	expect(buffer.copy(out, 16) == 1 && out[0].x == 2, "a source refresh replaces its previous position");
-	buffer.clearSource(1);
-	expect(buffer.copy(out, 16) == 1, "removal also waits for publication");
-	buffer.publish(31, 30);
-	expect(buffer.copy(out, 16) == 0, "hidden or departed sources disappear at sync");
-
-	buffer.reset();
-	AircraftWaterRipple hover = event(1, AircraftWaterRotor);
-	hover.hover = cruise;
-	buffer.add(1, hover, 30, 30);
-	buffer.add(2, event(2, AircraftWaterImpact), 30, 30);
-	buffer.publish(35, 30);
-	expect(buffer.copy(out, 16) == 2 && std::fabs(out[0].age - 1.0f/6.0f) < 0.00001f,
-		"age uses logic seconds");
-	expect(out[0].strength > 0 && out[0].strength < 1 && out[1].strength == 1,
-		"repeating sources fade while impacts keep shader-controlled strength");
-	expect(std::fabs(out[0].hover.strength - cruise.strength * out[0].strength) < 0.00001f
-		&& out[0].hover.extraRadius == cruise.extraRadius && out[1].hover.strength == 0,
-		"an unrefreshed rotor's outer waves fade on the existing source without affecting an impact");
-	buffer.clearSource(2);
-	buffer.publish(41, 30);
-	expect(buffer.copy(out, 16) == 1 && out[0].kind == AircraftWaterImpact, "source expiry and removal preserve independent impact rings");
-	buffer.publish(149, 30);
+	expect(buffer.copy(out, 16) == 0, "new ring buffer is empty");
+	for( unsigned frame = 30; frame <= 120; ++frame )
+	{
+		expect(!buffer.add(event(1, AircraftWaterRotor), frame), "hovering rotors do not emit ring overlays");
+		expect(!buffer.add(event(2, AircraftWaterJet), frame), "flyovers do not emit ring overlays");
+		buffer.publish(frame, 30);
+		expect(buffer.copy(out, 16) == 0, "sustained flight leaves the ring packet empty");
+	}
+	expect(buffer.add(event(3, AircraftWaterImpact), 120), "a crash emits an impact ring");
+	expect(buffer.copy(out, 16) == 0, "a new impact waits for client sync");
+	buffer.publish(120, 30);
+	expect(buffer.copy(out, 16) == 1 && out[0].kind == AircraftWaterImpact && out[0].age == 0,
+		"the crash ring starts at impact");
+	buffer.add(event(1, AircraftWaterRotor), 125);
+	buffer.publish(125, 30);
+	expect(buffer.copy(out, 16) == 1 && out[0].x == 3 && out[0].strength == 1
+		&& std::fabs(out[0].age - 1.0f/6.0f) < .00001f,
+		"nearby downwash preserves the independent crash ring and its age in logic seconds");
+	buffer.publish(239, 30);
 	expect(buffer.copy(out, 16) == 1, "impact lasts until four logic seconds");
-	buffer.publish(150, 30);
+	buffer.publish(240, 30);
 	expect(buffer.copy(out, 16) == 0, "impact expires at four logic seconds");
 
 	buffer.reset();
-	// An older jet must go before a newer rotor under pressure.
-	buffer.add(1, event(1, AircraftWaterJet), 30, 30);
-	for( unsigned i = 2; i <= 16; ++i ) buffer.add(i, event(i, AircraftWaterRotor), 31, 30);
-	buffer.add(17, event(17, AircraftWaterRotor), 32, 30);
-	buffer.publish(32, 30);
-	unsigned count = buffer.copy(out, 16);
-	expect(count == 16 && !contains(out, count, 1) && contains(out, count, 2) && contains(out, count, 17),
-		"overload evicts the oldest repeating source regardless of aircraft kind");
-	// A new crash chooses a repeating source even when an existing crash is older.
-	buffer.reset();
-	buffer.add(1, event(1, AircraftWaterImpact), 30, 30);
-	for( unsigned i = 2; i <= 16; ++i ) buffer.add(i, event(i, AircraftWaterJet), 31, 30);
-	buffer.add(17, event(17, AircraftWaterImpact), 32, 30);
-	buffer.publish(32, 30);
-	count = buffer.copy(out, 16);
-	expect(count == 16 && contains(out, count, 1) && contains(out, count, 17) && !contains(out, count, 2),
-		"crashes displace the oldest repeating source before another crash");
-	buffer.reset();
-	for( unsigned i = 1; i <= 16; ++i ) buffer.add(i, event(i, AircraftWaterImpact), 30 + i, 30);
-	expect(!buffer.add(17, event(17, AircraftWaterRotor), 47, 30), "live impacts cannot be displaced by repeating sources");
-	buffer.add(18, event(18, AircraftWaterImpact), 47, 30);
+	for( unsigned i = 1; i <= 16; ++i ) buffer.add(event(i, AircraftWaterImpact), 30 + i);
+	buffer.add(event(17, AircraftWaterRotor), 47);
+	buffer.add(event(18, AircraftWaterImpact), 47);
 	buffer.publish(47, 30);
-	count = buffer.copy(out, 16);
-	expect(count == 16 && !contains(out, count, 1) && contains(out, count, 18), "impact overload replaces its oldest impact");
+	const unsigned count = buffer.copy(out, 16);
+	expect(count == 16 && !contains(out, count, 1) && !contains(out, count, 17) && contains(out, count, 18),
+		"only the oldest impact is replaced when the ring buffer fills");
 	out[3].x = -123;
 	expect(buffer.copy(out, 3) == 3 && out[3].x == -123 && buffer.copy(nullptr, 16) == 0 && buffer.copy(out, 0) == 0,
 		"copy honors null, zero and smaller destination capacities");
 	buffer.publish(0, 30);
 	expect(buffer.copy(out, 16) == 0, "frame rewind clears the previous match snapshot and sources");
-	buffer.add(20, event(20, AircraftWaterImpact), 1, 30);
+	buffer.add(event(20, AircraftWaterImpact), 1);
 	buffer.publish(1, 30);
-	buffer.add(21, event(21, AircraftWaterImpact), 0, 30);
+	buffer.add(event(21, AircraftWaterImpact), 0);
 	expect(buffer.copy(out, 16) == 0, "a deferred producer arriving after rewind clears stale publication");
 	buffer.publish(0, 30);
 	expect(buffer.copy(out, 16) == 1 && out[0].x == 21, "the first new-match impact survives publication");
@@ -646,6 +638,8 @@ int main()
 	checkSustainedRotorTrain(5,11);
 	checkSustainedRotorTrain(.75f,11);
 	checkRotorFoam();
+	checkJetPass(180,false);
+	checkJetPass(460,true);
 	checkSurfaceSampling();
 	checkPhysicalWaterAdmission();
 

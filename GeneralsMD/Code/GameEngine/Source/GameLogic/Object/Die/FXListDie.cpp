@@ -85,7 +85,14 @@ void FXListDie::onDie( const DamageInfo *damageInfo )
 
 	if (d->m_defaultDeathFX)
 	{
-		if (d->m_orientToObject)
+		if (obj->isKindOf(KINDOF_AIRCRAFT))
+		{
+			if (d->m_orientToObject)
+				FXList::doFXAircraftCrash(d->m_defaultDeathFX, obj, TheGameLogic->findObjectByID(damageInfo->in.m_sourceID));
+			else
+				FXList::doFXAircraftCrashPos(d->m_defaultDeathFX, obj->getPosition());
+		}
+		else if (d->m_orientToObject)
 		{
 			Object *damageDealer = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
 			FXList::doFXObj(getFXListDieModuleData()->m_defaultDeathFX, getObject(), damageDealer);

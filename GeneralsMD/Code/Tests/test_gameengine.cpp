@@ -8254,6 +8254,8 @@ ParticleSystemManager *newTestParticleSystemManager()
 	return new TestParticleSystemManager;
 }
 
+#include "test_aircraft_surface_particles.inc"
+
 TEST(particlesys_find_answers_by_id_and_forgets_a_dead_system)
 {
 	GameClient *savedClient = TheGameClient;
@@ -25046,6 +25048,49 @@ TEST(asset_preloading_defaults_on_and_persists_both_choices_for_the_next_map)
 	TheWritableGlobalData = saved;
 }
 
+// Stock ground wash and crash visuals already exist in Classic, so a profile from before this
+// switch must keep them.  The player's opt-out is independent of graphics and water quality.
+TEST(aircraft_surface_effects_default_on_and_persist_in_both_graphics_modes)
+{
+	const OptionDef *effects = findOptionDef( "AircraftSurfaceEffects" );
+	CHECK( effects != NULL );
+	if( effects == NULL ) return;
+	CHECK_EQ( effects->kind, OPTION_BOOL );
+	CHECK_EQ( effects->apply, APPLY_LIVE );
+	CHECK_STR( effects->widgetName, "OptionsMenu.wnd:CheckAircraftSurfaceEffects" );
+	CHECK( !isModernWaterOption( *effects ) );
+	CHECK( findGraphicsQualityRow( "CheckAircraftSurfaceEffects" ) == NULL );
+
+	GlobalData *saved = TheWritableGlobalData;
+	GlobalData *scratch = NEW GlobalData;
+	TheWritableGlobalData = scratch;
+	UserPreferences pref;
+	CHECK( scratch->m_aircraftSurfaceEffects );
+	loadOptionsFromPreferences( pref ); // existing profiles have no key
+	CHECK_EQ( effects->get(), 1 );
+	for( Int classic = 0; classic <= 1; ++classic )
+	{
+		scratch->m_classicGraphics = classic != 0;
+		for( Int water = 0; water < WATER_STYLE_COUNT; ++water )
+		{
+			scratch->m_waterStyle = water;
+			for( Int value = 0; value <= 1; ++value )
+			{
+				effects->set( value );
+				saveOptionsToPreferences( pref );
+				CHECK_STR( pref[ "AircraftSurfaceEffects" ].str(), value ? "yes" : "no" );
+				effects->set( 1 - value );
+				loadOptionsFromPreferences( pref );
+				CHECK_EQ( effects->get(), value );
+				CHECK_EQ( (Int)scratch->m_classicGraphics, classic );
+				CHECK_EQ( scratch->m_waterStyle, water );
+			}
+		}
+	}
+	delete scratch;
+	TheWritableGlobalData = saved;
+}
+
 TEST(option_catalog_round_trips_every_key_through_options_ini)
 {
 	/* Every row has to survive the trip out to Options.ini and back, at both ends of its range.
@@ -33506,6 +33551,92 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	CHECK_EQ( Aod_bossHealthPercent( most * 10 ), Aod_bossHealthPercent( most ) );
 }
 
+
+// A nested list is a mixed callback: filtering the callback itself would lose its sounds too.
+class AircraftCrashProbeFX : public FXNugget
+{
+	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(AircraftCrashProbeFX, "AircraftCrashProbeFX", 8, 8)
+public:
+	Int *count = NULL;
+	Bool visual = TRUE;
+	const FXList *nested = NULL;
+	virtual Bool isVisual() const { return visual; }
+	virtual void doFXPos(const Coord3D *, const Matrix3D *, Real, const Coord3D *, Real) const
+	{
+		if (count) ++*count;
+		if (nested) FXList::doFXObj(nested, NULL);
+	}
+};
+EMPTY_DTOR(AircraftCrashProbeFX)
+
+TEST(aircraft_crash_fx_filters_visuals_inside_mixed_nested_callbacks_only)
+{
+	CHECK(bootOnce());
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	GlobalData globals;
+	TheWritableGlobalData = &globals;
+	globals.m_headless = FALSE;
+	globals.m_aircraftSurfaceEffects = FALSE;
+	Int visuals = 0, sounds = 0, callbacks = 0;
+	FXList child, parent;
+	AircraftCrashProbeFX *visual = newInstance(AircraftCrashProbeFX);
+	visual->count = &visuals;
+	child.addFXNugget(visual);
+	AircraftCrashProbeFX *sound = newInstance(AircraftCrashProbeFX);
+	sound->count = &sounds;
+	sound->visual = FALSE;
+	child.addFXNugget(sound);
+	AircraftCrashProbeFX *callback = newInstance(AircraftCrashProbeFX);
+	callback->count = &callbacks;
+	callback->visual = FALSE;
+	callback->nested = &child;
+	parent.addFXNugget(callback);
+	const UnsignedInt seed = GetGameLogicRandomSeedCRC();
+	FXList::doFXAircraftCrash(&parent, NULL);
+	CHECK_EQ(callbacks, 1);
+	CHECK_EQ(sounds, 1);
+	CHECK_EQ(visuals, 0);
+	// Another unit using exactly the same lists still gets every visual, and the scope unwinds.
+	FXList::doFXObj(&parent, NULL);
+	CHECK_EQ(sounds, 2);
+	CHECK_EQ(visuals, 1);
+	globals.m_aircraftSurfaceEffects = TRUE;
+	FXList::doFXAircraftCrash(&parent, NULL);
+	CHECK_EQ(sounds, 3);
+	CHECK_EQ(visuals, 2);
+	CHECK_EQ(GetGameLogicRandomSeedCRC(), seed);
+	TheWritableGlobalData = savedGlobals;
+}
+
+TEST(aircraft_crash_legacy_identity_keeps_combat_children_and_shared_debris_unscoped)
+{
+	CHECK(bootOnce());
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	GlobalData globals;
+	TheWritableGlobalData = &globals;
+	ThingFactory *savedFactory = TheThingFactory;
+	ThingFactory factory;
+	TheThingFactory = &factory;
+	writeFile(TEST_INI,
+		"Object AmericaJetRaptorHulk\nEnd\n"
+		"ObjectReskin CustomAircraftHulk AmericaJetRaptorHulk\nEnd\n"
+		"Object Reforged_JetCrashFire\nEnd\n"
+		"Object CombatPoisonField\nEnd\n"
+		"Object CombatDrone\nEnd\n");
+	CHECK(loadIni(TEST_INI));
+	CHECK(Drawable::isAircraftCrashTemplate(factory.findTemplate("AmericaJetRaptorHulk")));
+	CHECK(Drawable::isAircraftCrashTemplate(factory.findTemplate("CustomAircraftHulk")));
+	CHECK(Drawable::isAircraftCrashTemplate(factory.findTemplate("Reforged_JetCrashFire")));
+	CHECK(!Drawable::isAircraftCrashTemplate(factory.findTemplate("CombatPoisonField")));
+	CHECK(!Drawable::isAircraftCrashTemplate(factory.findTemplate("CombatDrone")));
+	CHECK(Drawable::isAircraftCrashDebrisModel("AVRaptor_D4"));
+	CHECK(Drawable::isAircraftCrashDebrisModel("NVMIG_D2"));
+	CHECK(!Drawable::isAircraftCrashDebrisModel("AVScrap2"));
+	CHECK(!Drawable::isAircraftCrashDebrisModel("GXMammoth_D09"));
+	TheThingFactory = savedFactory;
+	TheWritableGlobalData = savedGlobals;
+	remove(TEST_INI);
+}
 
 // A crash's client-only water decision must use the surface rather than the bed. Both water
 // styles accept it, including the shallow shore; the compatibility preset and an actual bridge

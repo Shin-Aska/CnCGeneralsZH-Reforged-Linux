@@ -36,6 +36,8 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -49,7 +51,6 @@ namespace
 	const UnsignedInt VORTEX_HOLD = 6;			///< logic frames the ribbons stay after the turn eases
 	const Real SPRAY_HEIGHT = 140.0f;				///< a pass over water lower than this throws spray; jets cruise at 100
 	const Real SPRAY_MIN_SPEED = 120.0f;
-	const Real FAST_JET_RIPPLE_SPEED = 215.0f;
 	const Real FAST_JET_RIPPLE_HEIGHT = 220.0f;
 	const Real GROUND_HEIGHT = 4.0f;				///< on the ground, rolling
 	const Real AIRBORNE_HEIGHT = 8.0f;
@@ -65,9 +66,8 @@ namespace
 	{
 		Coord3D pos;
 		Real heading, pitch, speed;
-		Real hoverAmount;
 		UnsignedInt at;			///< the logic frame pos was read on
-		Bool known;
+		Bool known, overWater;
 		UnsignedInt seen;
 		UnsignedInt turnedAt;
 		UnsignedInt airborneAt;
@@ -87,24 +87,19 @@ namespace
 	AircraftWaterRippleBuffer s_water;
 	AircraftWaterSurface::Field s_waterSurface;
 	Bool s_waterEnabled = FALSE;
+	Bool s_surfaceEffectsEnabled = TRUE;
 
 	Bool modernWaterEnabled()
 	{
 #ifdef __linux__
-		return TheGlobalData && !TheGlobalData->m_classicGraphics && !TheGlobalData->m_headless
+		return AircraftEffects_surfaceEffectsEnabled() && !TheGlobalData->m_classicGraphics
 			&& TheGlobalData->m_waterStyle == 1;
 #else
 		return FALSE;
 #endif
 	}
 
-	void clearWaterSource( DrawableID owner )
-	{
-		if( s_waterEnabled ) {s_water.clearSource(owner);s_waterSurface.StopSource(owner);}
-	}
-
-	void waterRipple( DrawableID owner, const Coord3D &pos, Real dx, Real dy, Real strength, Real radius,
-		unsigned kind, AircraftWaterHover hover = {} )
+	void waterImpactRipple( const Coord3D &pos, Real dx, Real dy, Real strength, Real radius )
 	{
 		if( !modernWaterEnabled() || !TheGameLogic ) return;
 		// Deferred impacts may arrive before the first client update after enabling Modern water.
@@ -116,11 +111,8 @@ namespace
 		}
 		const Real length = WWMath::Sqrt(dx * dx + dy * dy);
 		const AircraftWaterRipple ripple = {pos.x, pos.y, pos.z, 0.0f, length > 0.001f ? dx / length : 1.0f,
-			length > 0.001f ? dy / length : 0.0f, strength, radius, kind, hover, owner};
-		s_water.add(owner, ripple, TheGameLogic->getFrame(), LOGICFRAMES_PER_GAME_SECOND);
-		if(kind==AircraftWaterRotor)
-			s_waterSurface.AddSource(owner,pos.x,pos.y,pos.z,radius,strength,TheGameLogic->getFrame(),
-				TheTerrainLogic->getWaterHandle(pos.x,pos.y));
+			length > 0.001f ? dy / length : 0.0f, strength, radius, AircraftWaterImpact};
+		s_water.add(ripple, TheGameLogic->getFrame());
 	}
 
 	ParticleSystem *create( const char *name )
@@ -130,11 +122,12 @@ namespace
 	}
 
 	/// a one-off system placed in the world
-	void spawn( const char *name, const Coord3D &pos )
+	void spawn( const char *name, const Coord3D &pos, Bool surfaceEffect = FALSE )
 	{
 		ParticleSystem *sys = create( name );
 		if( sys )
 		{
+			if( surfaceEffect ) sys->setAircraftSurfaceEffect();
 			sys->setPosition( &pos );
 			sys->setSaveable( FALSE );
 		}
@@ -156,6 +149,7 @@ namespace
 		ParticleSystem *sys = create(name);
 		if (sys)
 		{
+			sys->setAircraftSurfaceEffect();
 			sys->rotateLocalTransformZ(heading);
 			sys->setPosition(&at);
 			sys->setSizeMultiplier(scale);
@@ -171,6 +165,7 @@ namespace
 	{
 		if (ParticleSystem *sys = create(name))
 		{
+			sys->setAircraftSurfaceEffect();
 			sys->setPosition(&at);
 			sys->setSizeMultiplier(scale);
 			sys->setInitialDelay(delay);
@@ -302,8 +297,17 @@ namespace
 		return strstr( obj->getTemplate()->getName().str(), part ) != NULL;
 	}
 
+	Bool fliesOnWings( const Object *obj )
+	{
+		const AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : NULL;
+		// The Kargu quadcopter borrows the MiG's winged flight for its scripted launch.
+		return loco && loco->getAppearance() == LOCO_WINGS && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR)
+			&& obj->getTemplate()->getName() != "TurkiyeKarguDrone";
+	}
+
 	void updateJet( Drawable *draw, Object *obj, AirState &s, UnsignedInt now, Real turnRate,
-		Real speed, Real accel, Real height, Bool water, Real surface )
+		Real speed, Real accel, Real height, Bool water, Real surface, Bool fixedWingPass )
 	{
 		const Coord3D *pos = obj->getPosition();
 		const Real r = obj->getGeometryInfo().getMajorRadius();
@@ -332,30 +336,34 @@ namespace
 		}
 
 		// a low pass over water throws spray behind it
-		if( water && !dead && height < SPRAY_HEIGHT && speed > SPRAY_MIN_SPEED )
+		const Bool modern = modernWaterEnabled();
+		if( AircraftEffects_surfaceEffectsEnabled() && water && !dead && height >= 0 && height < (modern ? 55.0f : SPRAY_HEIGHT) && speed > SPRAY_MIN_SPEED
+			&& (!modern || (fixedWingPass && TheGlobalData->m_waterSplashes)) )
 		{
 			Coord3D behind = toWorld( obj, local( -r, 0.0f, 0.0f ) );
 			Bool behindWet = TRUE;
-			behind.z = (modernWaterEnabled() ? surfaceUnder(behind.x, behind.y, behindWet) : surface) + 0.5f;
-			if( behindWet ) spawn( "ReforgedJetSprayWater", behind );
+			behind.z = (modern ? surfaceUnder(behind.x, behind.y, behindWet) : surface) + 0.5f;
+			if( behindWet ) spawn( "ReforgedJetSprayWater", behind, TRUE );
 		}
 
 		// the runway: tyre smoke on touchdown, the tarmac's dust blown back on the takeoff roll
-		if( !dead && height < GROUND_HEIGHT )
+		if( AircraftEffects_surfaceEffectsEnabled() && !dead && height < GROUND_HEIGHT )
 		{
 			if( !s.touchedDown && s.airborneAt != 0 && now - s.airborneAt < LOGICFRAMES_PER_SECOND && speed > 30.0f )
 			{
 				s.touchedDown = TRUE;
-				spawn( "ReforgedTyreSmoke", toWorld( obj, local( -0.2f * r, 0.15f * r, -1.0f ) ) );
-				spawn( "ReforgedTyreSmoke", toWorld( obj, local( -0.2f * r, -0.15f * r, -1.0f ) ) );
+				spawn( "ReforgedTyreSmoke", toWorld( obj, local( -0.2f * r, 0.15f * r, -1.0f ) ), TRUE );
+				spawn( "ReforgedTyreSmoke", toWorld( obj, local( -0.2f * r, -0.15f * r, -1.0f ) ), TRUE );
 			}
 			if( speed > ROLL_MIN_SPEED && accel > 0.0f && ( now & 1 ) == 0 )
 			{
 				Coord3D behind = toWorld( obj, local( -1.2f * r, 0.0f, 0.0f ) );
 				behind.z = surface + 0.5f;
-				spawn( byGround( name, sizeof( name ), "ReforgedRunwayBlast", behind.x, behind.y, FALSE ), behind );
+				spawn( byGround( name, sizeof( name ), "ReforgedRunwayBlast", behind.x, behind.y, FALSE ), behind, TRUE );
 			}
 		}
+		else if( height < GROUND_HEIGHT )
+			s.touchedDown = TRUE; // Enabling the option later must not replay a missed landing.
 
 		// the grey smoke of a hurt jet, the step below EA's REALLYDAMAGED black
 		const ModelConditionFlags &flags = draw->getModelConditionFlags();
@@ -366,13 +374,15 @@ namespace
 
 		// the fall: a smoke line off one wingtip, which the jet's own roll winds into a spiral, parts
 		// breaking off, and a furrow of scorches where it hits
-		if( dead )
+		if( dead && AircraftEffects_surfaceEffectsEnabled() )
 		{
 			if( height > GROUND_HEIGHT )
 			{
 				hold( s.fall, "ReforgedJetFallSmoke", draw, s.tip[ 0 ] );
+				if( ParticleSystem *sys = TheParticleSystemManager->findParticleSystem(s.fall) )
+					sys->setAircraftSurfaceEffect();
 				if( now % 10 == 0 )
-					spawn( "ReforgedJetFallDebris", *pos );
+					spawn( "ReforgedJetFallDebris", *pos, TRUE );
 			}
 			else
 			{
@@ -395,6 +405,11 @@ namespace
 					}
 				}
 			}
+		}
+		else if( dead )
+		{
+			release(s.fall);
+			if( height <= GROUND_HEIGHT ) s.scorched = TRUE;
 		}
 
 		// the Aurora's own contrail, high and straight; the built jets keep none in level flight
@@ -422,9 +437,9 @@ namespace
 		under.z = surface + 1.0f;
 		char name[ 64 ];
 		byGround( name, sizeof( name ), "ReforgedRotorWash", pos->x, pos->y, water );
-		spawn( name, under );
+		spawn( name, under, TRUE );
 		if( height > WASH_DOUBLE_HEIGHT )
-			spawn( name, under );
+			spawn( name, under, TRUE );
 	}
 
 	/// a Comanche's or a Spectre's gun after a long burst: an invisible heat source at the muzzle
@@ -460,13 +475,19 @@ void AircraftEffects_reset( void )
 	s_water.reset();
 	s_waterSurface.Reset();
 	s_waterEnabled = FALSE;
+	s_surfaceEffectsEnabled = TRUE;
 	s_lastFrame = 0;
+}
+
+bool AircraftEffects_surfaceEffectsEnabled()
+{
+	return TheGlobalData && TheGlobalData->m_aircraftSurfaceEffects && !TheGlobalData->m_headless;
 }
 
 bool AircraftEffects_waterCrashEnabled()
 {
 #ifdef __linux__
-	return TheGlobalData && !TheGlobalData->m_classicGraphics && !TheGlobalData->m_headless
+	return AircraftEffects_surfaceEffectsEnabled() && !TheGlobalData->m_classicGraphics
 		&& (TheGlobalData->m_waterStyle == 0 || TheGlobalData->m_waterStyle == 1);
 #else
 	return false;
@@ -503,7 +524,7 @@ void AircraftEffects_waterImpact( const Drawable *draw, float x, float y, float 
 	if( !ThePartitionManager ||
 		ThePartitionManager->getShroudStatusForPlayer(TheObserverCamera.getShroudPlayerIndex(), &at) != CELLSHROUD_CLEAR ) return;
 	const Real force = WWMath::Clamp(impactSpeed / 100.0f, 0.25f, 1.0f);
-	waterRipple(draw->getID(), at, directionX, directionY, 0.55f + 0.45f * force, max(65.0f, radius * 4.0f), AircraftWaterImpact);
+	waterImpactRipple(at, directionX, directionY, 0.55f + 0.45f * force, max(65.0f, radius * 4.0f));
 	if( !TheGlobalData->m_waterSplashes || !TheGameClient ) return;
 	Real brightness = 1.0f;
 	if( !TheGameClient->getAircraftWaterSplashLighting(&at, brightness) ) return;
@@ -551,6 +572,7 @@ void AircraftEffects_waterImpact( const Drawable *draw, float x, float y, float 
 		for( unsigned i = 0; i < 2; ++i )
 			if( ParticleSystem *ring = create(rings[i]) )
 			{
+				ring->setAircraftSurfaceEffect();
 				ring->setPosition(&at);
 				ring->setSizeMultiplier(ringScale);
 				ring->setVelocityMultiplier(&ringVelocity);
@@ -562,17 +584,33 @@ void AircraftEffects_waterImpact( const Drawable *draw, float x, float y, float 
 
 unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned capacity )
 {
+	if( !AircraftEffects_surfaceEffectsEnabled() ) return 0;
 	return s_water.copy(out, capacity);
 }
 
 const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface()
 {
+	static const AircraftWaterSurface::Snapshot empty;
+	if( !AircraftEffects_surfaceEffectsEnabled() ) return empty;
 	return s_waterSurface.Published();
 }
 
 void AircraftEffects_update( void )
 {
 	if( LogicThread::isInsideWindow() ) return;
+	const Bool surfaceEffectsEnabled = AircraftEffects_surfaceEffectsEnabled();
+	if( !surfaceEffectsEnabled && s_surfaceEffectsEnabled && TheParticleSystemManager )
+	{
+		// A live preference can change while the logic frame is paused/unchanged.
+		// Retire only owned wash/crash systems now, before the same-frame return below.
+		auto &systems = TheParticleSystemManager->getAllParticleSystems();
+		for( auto it = systems.begin(); it != systems.end(); )
+		{
+			ParticleSystem *sys = *it++;
+			if( sys && sys->isAircraftSurfaceEffect() ) sys->deleteInstance();
+		}
+	}
+	s_surfaceEffectsEnabled = surfaceEffectsEnabled;
 	const Bool enabled = modernWaterEnabled();
 	if( enabled != s_waterEnabled ) {s_water.reset();s_waterSurface.Reset();}
 	s_waterEnabled = enabled;
@@ -613,11 +651,23 @@ void AircraftEffects_update( void )
 		if( draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden() )
 		{
 			releaseAll( s );
-			clearWaterSource(draw->getID());
+			if( enabled ) s_waterSurface.StopSource(draw->getID());
 			s.known = FALSE;
 			continue;
 		}
 
+		const Bool rotor = aircraft && obj->isKindOf(KINDOF_PRODUCED_AT_HELIPAD);
+		if( rotor && !AircraftEffects_surfaceEffectsEnabled() )
+		{
+			// Rotor surface work is the only consumer of terrain/flight samples here.
+			// Gun heat remains an independent ordinary aircraft effect.
+			updateBarrels(draw, obj, s, now);
+			s.pos = *obj->getPosition();
+			s.at = now;
+			s.overWater = FALSE;
+			s.known = TRUE;
+			continue;
+		}
 		const Coord3D *pos = obj->getPosition();
 		Bool water = FALSE;
 		const Real surface = surfaceUnder( pos->x, pos->y, water );
@@ -654,7 +704,7 @@ void AircraftEffects_update( void )
 				(pos->y-s.pos.y) * perSecond / (Real)(now > s.at ? now-s.at : 1),
 				(s.pos.z-pos->z) * perSecond / (Real)(now > s.at ? now-s.at : 1));
 
-		if( !water || obj->isEffectivelyDead() ) clearWaterSource(draw->getID());
+		if( enabled && (!water || obj->isEffectivelyDead()) ) s_waterSurface.StopSource(draw->getID());
 		const Matrix3D *m = obj->getTransformMatrix();
 		const Vector3 nose = m->Get_X_Vector();
 		const Real heading = WWMath::Atan2( nose.Y, nose.X );
@@ -687,34 +737,39 @@ void AircraftEffects_update( void )
 			accel = speed - s.speed;
 		}
 
-		const Bool rotor = obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
-		if( rotor )
+		const Bool fixedWingPass = enabled && water && !rotor && fliesOnWings(obj);
+		if( rotor && AircraftEffects_surfaceEffectsEnabled() )
 			updateHelicopter( obj, height, water, surface );
-		else if( s.known )
-			updateJet( draw, obj, s, now, turnRate, speed, accel, height, water, surface );
-		Real hoverAmount = 0.0f;
+		else if( !rotor && s.known )
+			updateJet( draw, obj, s, now, turnRate, speed, accel, height, water, surface, fixedWingPass );
 		if( enabled && water && height >= 0.0f && !obj->isEffectivelyDead()
 			&& !draw->getModelConditionFlags().test(MODELCONDITION_DYING) )
 		{
-			// Aurora attack runs sit above normal cruise and still depress the water.
-			const Real limit = rotor ? WASH_HEIGHT : (speed >= FAST_JET_RIPPLE_SPEED ? FAST_JET_RIPPLE_HEIGHT : SPRAY_HEIGHT);
-			if( height < limit && (rotor || speed > SPRAY_MIN_SPEED) )
+			if( rotor && height < WASH_HEIGHT )
 			{
-				Coord3D under = *pos; under.z = surface;
-				const Real proximity = 1.0f - height / limit;
-				const Real strength = rotor ? 0.2f + 0.65f * proximity : min(1.0f, speed / 300.0f) * (0.25f + 0.6f * proximity);
-				const Real radius = rotor ? max(58.0f, obj->getGeometryInfo().getMajorRadius() * 3.5f)
-					: WWMath::Clamp(obj->getGeometryInfo().getMajorRadius() * 2.6f + 0.17f * speed, 70.0f, 145.0f);
-				AircraftWaterHover hover = {};
-				if( rotor )
+				const Real strength = 0.2f + 0.65f * (1.0f-height/WASH_HEIGHT);
+				const Real radius = max(58.0f, obj->getGeometryInfo().getMajorRadius()*3.5f);
+				// Downwash drives the physical surface and its foam. Expanding ring overlays belong to impacts.
+				s_waterSurface.AddSource(draw->getID(), pos->x, pos->y, surface, radius, strength, now,
+					TheTerrainLogic->getWaterHandle(pos->x, pos->y));
+			}
+			else if( fixedWingPass && s.overWater && elapsed > 0 && elapsed <= .20f && height > GROUND_HEIGHT && horizontalSpeed > 45.0f )
+			{
+				const Real boom = AircraftWaterSurface::Smooth((horizontalSpeed-220.0f)/145.0f);
+				const Real ceiling = SPRAY_HEIGHT + (FAST_JET_RIPPLE_HEIGHT-SPRAY_HEIGHT)*boom;
+				const Real strength = AircraftWaterSurface::Smooth((horizontalSpeed-45.0f)/105.0f)
+					* AircraftWaterSurface::Smooth((ceiling-height)/(.55f*ceiling));
+				if( strength > 0 )
 				{
-					hoverAmount = aircraftWaterHoverAmount(s.hoverAmount, horizontalSpeed, radius, elapsed);
-					hover = aircraftWaterHover(hoverAmount, radius, height, limit);
+					const Real distance = horizontalSpeed*elapsed;
+					const AircraftWaterSurface::JetPass pass = {(pos->x-s.pos.x)/distance, (pos->y-s.pos.y)/distance,
+						horizontalSpeed, boom, distance};
+					s_waterSurface.AddSource(draw->getID(),pos->x,pos->y,surface,
+						obj->getGeometryInfo().getMajorRadius(),strength,now,pass);
 				}
-				waterRipple(draw->getID(), under, nose.X, nose.Y, strength, radius, rotor ? AircraftWaterRotor : AircraftWaterJet, hover);
 			}
 		}
-		s.hoverAmount = hoverAmount;
+		s.overWater = water;
 		updateBarrels( draw, obj, s, now );
 
 		// the peaks every five seconds, so the thresholds above are tuned to what play reaches
@@ -745,7 +800,7 @@ void AircraftEffects_update( void )
 		if( it->second.seen != now )
 		{
 			releaseAll( it->second );
-			clearWaterSource(it->first);
+			if( enabled ) s_waterSurface.StopSource(it->first);
 			s_air.erase( it++ );
 		}
 		else

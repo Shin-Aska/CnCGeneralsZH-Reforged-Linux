@@ -197,6 +197,7 @@ OPTION_BOOL_ACCESSORS( m_firelight )
 OPTION_BOOL_ACCESSORS( m_hemiAmbient )
 OPTION_BOOL_ACCESSORS( m_ambientOcclusion )
 OPTION_INT_ACCESSORS( m_sunShafts )
+OPTION_BOOL_ACCESSORS( m_aircraftSurfaceEffects )
 OPTION_BOOL_ACCESSORS( m_weatherEffects )
 OPTION_BOOL_ACCESSORS( m_waterSplashes )
 OPTION_BOOL_ACCESSORS( m_atmosphere )
@@ -982,6 +983,12 @@ const OptionDef TheOptionCatalog[] =
 	{ "SunShafts",								OPT_WND( "ComboBoxSunShafts" ), "GUI:SunShafts",
 		OPTION_ENUM, APPLY_LIVE, 0, SUN_SHAFTS_LEVEL_COUNT - 1,
 		get_m_sunShafts, set_m_sunShafts },
+
+	// All aircraft wash over land and water, and crash visuals.  A live client preference available in
+	// both graphics modes; quality presets leave the player's choice alone.  On Options > Effects.
+	{ "AircraftSurfaceEffects", OPT_WND( "CheckAircraftSurfaceEffects" ), "GUI:AircraftSurfaceEffects",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_aircraftSurfaceEffects, set_m_aircraftSurfaceEffects },
 
 	// Rain, blowing sand or snow by the map's ground, and a wind on trees and smoke.  Read every frame, and
 	// no sim reads it, so two players may differ.  Off under Classic graphics and -d3d9.  On Options > Effects.

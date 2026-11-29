@@ -143,6 +143,7 @@ void W3DDebrisDraw::setModelName(AsciiString name, Color color, ShadowType t)
 
 		// save the model name and color
 		m_modelName = name;
+		if (Drawable::isAircraftCrashDebrisModel(name)) getDrawable()->setAircraftCrashEffect();
 		m_modelColor = color;
 
 	}
@@ -250,7 +251,10 @@ void W3DDebrisDraw::doDrawModule(const Matrix3D* transformMtx)
 			RenderObjClass::AnimMode m = TheAnimModes[m_state];
 			if (m_state == FINAL)
 			{
-				FXList::doFXPos(m_fxFinal, getDrawable()->getPosition(), getDrawable()->getTransformMatrix(), 0, NULL, 0.0f);
+				if (getDrawable()->isAircraftCrashEffectForDraw())
+					FXList::doFXAircraftCrashPos(m_fxFinal, getDrawable()->getPosition(), getDrawable()->getTransformMatrix());
+				else
+					FXList::doFXPos(m_fxFinal, getDrawable()->getPosition(), getDrawable()->getTransformMatrix(), 0, NULL, 0.0f);
 				if (m_finalStop)
 					m = RenderObjClass::ANIM_MODE_MANUAL;
 			}

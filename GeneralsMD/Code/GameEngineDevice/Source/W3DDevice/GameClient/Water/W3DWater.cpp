@@ -186,7 +186,7 @@ typedef VertexFormatXYZDUV2 MaterMeshVertexFormat;
 // Test actual sparse bilinear tile support, so distant tile islands cannot opt an
 // unrelated polygon into the physical payload or spend its refinement budget.
 static bool modernWaterRotorTouchesQuad(const AircraftWaterSurface::Snapshot &surface,
-	const Vector3 points[4], uint64_t *tileMask=NULL)
+	const Vector3 points[4], uint64_t *tileMask=NULL, bool jetsOnly=false)
 {
 	if (tileMask) *tileMask=0;
 	if (!surface.count) return false;
@@ -203,6 +203,7 @@ static bool modernWaterRotorTouchesQuad(const AircraftWaterSurface::Snapshot &su
 	bool touched=false;
 	for (unsigned i=0;i<surface.count;++i) {
 		const auto &tile=surface.tiles[i];
+		if (jetsOnly && !tile.jetWake) continue;
 		if (fabsf(tile.level-points[0].Z)>=.25f) continue;
 		const Real halo=AircraftWaterSurface::CellSpacing*.5f;
 		const Real x0=max(fieldMinX,tile.tileX*AircraftWaterSurface::TileWidth-halo);
@@ -445,7 +446,7 @@ static Int applyShroudToRiverDiffuse(W3DShroud *shroud, Real x, Real y, Int diff
 				 (  ((diffuse        & 0xff) * level / 255)       );
 }
 
-void WaterRenderObjClass::setupJbaWaterShader(void) 
+void WaterRenderObjClass::setupJbaWaterShader(Bool aircraftHeight)
 {
 	if (!TheWaterTransparency->m_additiveBlend)
 		DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
@@ -521,7 +522,7 @@ void WaterRenderObjClass::setupJbaWaterShader(void)
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, waterFoamFactor(m_riverVOrigin, 0.0f, 0.0f));
 			DX8Wrapper::Set_Pixel_Shader(m_riverWaterFoamPixelShader);
 		}
-		setupModernWaterShader(TRUE);
+		setupModernWaterShader(TRUE,FALSE,FALSE,aircraftHeight);
 	}
 }
 
@@ -2148,13 +2149,10 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 		const AircraftWaterRipple &r=ripples[i];
 		const unsigned first=WaterAircraftRipple::HeaderRegisters+i*WaterAircraftRipple::EventRegisters;
 		float *a=ripplePacket[first], *b=ripplePacket[first+1], *c=ripplePacket[first+2];
-		const float reach=r.radius+r.hover.extraRadius;
+		const float reach=r.radius;
 		a[0]=r.x; a[1]=r.y; a[2]=r.level; a[3]=reach;
 		b[0]=r.directionX; b[1]=r.directionY; b[2]=r.strength; b[3]=r.age;
 		c[0]=float(r.kind);
-		if (r.hover.strength>0.0f) { c[1]=r.radius; c[2]=r.hover.strength; }
-		c[3]=rotorHeight && r.kind==AircraftWaterRotor
-			&& AircraftEffects_waterSurface().IsDriving(r.sourceOwner) ? 1.0f : 0.0f;
 		float *bounds=ripplePacket[1];
 		if (!i) {
 			bounds[0]=r.x-reach; bounds[1]=r.y-reach;
@@ -2173,7 +2171,8 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 	setModernWaterConstants(5, terrain, 1);
 	TextureClass *optical = river ? NULL : modernWaterOpticalTexture(m_modernOpticalLevel);
 	const D3DXVECTOR4 optics(TheWaterTransparency->m_transparentWaterDepth,
-		TheWaterTransparency->m_minWaterOpacity, optical ? 1.0f : 0.0f, heightCorrection && !river ? (rotorHeight ? 3.0f : 1.0f) : 0.0f);
+		TheWaterTransparency->m_minWaterOpacity, optical ? 1.0f : 0.0f,
+		heightCorrection && !river ? (rotorHeight ? 3.0f : 1.0f) : (rotorHeight ? -1.0f : 0.0f));
 	setModernWaterConstants(6, optics, 1);
 	D3DXVECTOR4 materialColor, materialParameters, materialOptics, materialSurface;
 	getModernWaterMaterial(&materialColor.x, &materialParameters.x, &materialOptics.x, &materialSurface.x);
@@ -6193,6 +6192,23 @@ void WaterRenderObjClass::renderWaterMesh(void)
 
 	Real cellSizeX=m_drawnCellSize;
 	Real cellSizeY=m_drawnCellSize;
+	Bool aircraftGrid=FALSE;
+#if ZH_MODERN_WATER && defined(__linux__)
+	const auto &surface=AircraftEffects_waterSurface();
+	if (m_useModernWater && m_trapezoidWaterPixelShader && surface.count && Transform.Get_Z_Vector().Z>.99f) {
+		// The grid transform rotates around Z. Its simulation owns the base
+		// heights; a flyover changes only the copy submitted for this draw.
+		Vector3 bounds[4];
+		for (Int corner=0;corner<4;++corner)
+			Matrix3D::Transform_Vector(Transform,Vector3(corner&1 ? (mx-1)*cellSizeX : 0.0f,
+				corner&2 ? (my-1)*cellSizeY : 0.0f,0),&bounds[corner]);
+		std::swap(bounds[2],bounds[3]);
+		for (unsigned level=0;level<surface.levelCount && !aircraftGrid;++level) {
+			for (auto &point:bounds) point.Z=surface.bounds[level].level;
+			aircraftGrid=modernWaterRotorTouchesQuad(surface,bounds,NULL,true);
+		}
+	}
+#endif
 //	Real	uScale2=5.0f*setting->waterRepeatCount/(128.0f)*cellSizeX/10.0f;
 //	Real	vScale2=5.0f*setting->waterRepeatCount/(128.0f)*cellSizeY/10.0f;
 
@@ -6314,6 +6330,14 @@ void WaterRenderObjClass::renderWaterMesh(void)
 				Matrix3D::Transform_Vector(Transform,Vector3(x,y,pData->height),&world);
 				vb->u2=0.0f;
 				vb->v2=world.Z;
+#if defined(__linux__)
+				if (aircraftGrid) {
+					auto wake=surface.SampleSurface(world.X,world.Y,world.Z);
+					vb->diffuse=WaterAircraftRipple::EncodeMeshHeight(
+						WaterAircraftRipple::EncodeSurfaceFoam(vb->diffuse,wake.foam),wake.height);
+					vb->z+=wake.height;
+				}
+#endif
 			}
 #endif
 			//old slow code
@@ -6342,7 +6366,7 @@ void WaterRenderObjClass::renderWaterMesh(void)
 	DX8Wrapper::Set_Shader(m_shaderClass);
 	const unsigned oldTextureFactor = DX8Wrapper::Get_DX8_Render_State(D3DRS_TEXTUREFACTOR);	//the foam borrows it
 #if 1
-	setupFlatWaterShader();
+	setupFlatWaterShader(FALSE,FALSE,aircraftGrid);
 #else 
 	//DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
 	DX8Wrapper::Set_Texture(0,setting->waterTexture);
@@ -6689,8 +6713,8 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 #if defined(__linux__)
 	const AircraftWaterSurface::Snapshot &rotorSurface = AircraftEffects_waterSurface();
 	uint64_t rotorTileMask=0;
-	if (!river && rotorSurface.count)
-		rotorPatch=modernWaterRotorTouchesQuad(rotorSurface,points,&rotorTileMask);
+	if (rotorSurface.count)
+		rotorPatch=modernWaterRotorTouchesQuad(rotorSurface,points,&rotorTileMask,river);
 	const Real rotorBound = rotorPatch ? AircraftWaterSurface::MaxDisplacement : 0.0f;
 #else
 	const Real rotorBound = 0.0f;
@@ -7177,6 +7201,10 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 			if (projected && drawMesh.indices.empty())
 				return;
 			if (!projected) m_modernRetainedVertices += vertexCount;
+#if defined(__linux__)
+	if (!projected && !river && rotorPatch)
+		rotorPatch=modernWaterRotorTouchesQuad(rotorSurface,points,NULL,true);
+#endif
 	const Bool waveCage = projected && waveCageAvailable;
 	DynamicVBAccessClass vertices(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type, vertexCount);
 	Bool statePreparedBeforeFill=FALSE;
@@ -7194,7 +7222,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		DX8Wrapper::Set_Transform(D3DTS_WORLD,transform);
 		DX8Wrapper::Set_Vertex_Buffer(vertices);
 		DX8Wrapper::Set_Texture(0,m_riverTexture);
-		setupFlatWaterShader(TRUE,waveCage,projected && rotorPatch);
+		setupFlatWaterShader(TRUE,waveCage,rotorPatch);
 		DX8Wrapper::Apply_Render_State_Changes();
 		statePreparedBeforeFill=TRUE;
 		preparedFft.token=PosixWaterFftBegin(preparedFft.device);
@@ -7221,13 +7249,15 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		VertexFormatXYZNDUV2 *grid = lock.Get_Formatted_Vertex_Array();
 		VertexFormatXYZNDUV2 *vertex = grid;
 		W3DShroud *shroud = TheTerrainRenderObject ? TheTerrainRenderObject->getShroud() : NULL;
-		if (projected) {
 #if defined(__linux__)
 			// Projected admission requires exactly equal authored Z values. Interior,
 			// collar and transition requests use that level directly; EdgePoint's
 			// interpolation of equal endpoints preserves it too. Resolve the tolerant
 			// snapshot level once, retaining its shared bounds/seam/validation path.
 			const int rotorLevel=rotorPatch ? rotorSurface.Level(points[0].Z) : -1;
+#endif
+		if (projected) {
+#if defined(__linux__)
 			auto staticFields = [&](const WaterSurfaceModel::Point &p) {
 				WaterStaticSampleCache::Sample value;
 				value.offshore=WaterSurfaceModel::SampleOffshore(oceanContext->ocean.data(),m_modernHeightWidth,m_modernHeightHeight,
@@ -7621,6 +7651,20 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				vertex->v1 = river ? riverStart + (riverEnd - riverStart) * v - m_riverVOrigin : p.y / 150.0f;
 				vertex->u2 = damping;
 				vertex->v2 = p.z;
+#if defined(__linux__)
+				if (rotorPatch) {
+					const auto field=rotorSurface.SampleSurfaceAtLevel(p.x,p.y,rotorLevel);
+					const Real floor=min(0.0f,p.z-terrainDepth+WaterFftGeometry::FloorClearance-vertex->z);
+					Real height=max(floor,field.height);
+					vertex->diffuse=WaterAircraftRipple::EncodeSurfaceFoam(vertex->diffuse,field.foam);
+					if (river) {
+						vertex->diffuse=WaterAircraftRipple::EncodeMeshHeight(vertex->diffuse,height);
+					} else {
+						vertex->v1=height;
+					}
+					vertex->z+=height;
+				}
+#endif
 				if (!river) {
 					vertex->nx = vertex->ny = 0.0f;
 					vertex->nz = 1.0f;
@@ -7681,8 +7725,8 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		DX8Wrapper::Set_Transform(D3DTS_WORLD, transform);
 		DX8Wrapper::Set_Vertex_Buffer(vertices);
 		DX8Wrapper::Set_Texture(0, m_riverTexture);
-		if (river) setupJbaWaterShader();
-		else setupFlatWaterShader(TRUE, waveCage,projected && rotorPatch);
+		if (river) setupJbaWaterShader(rotorPatch);
+		else setupFlatWaterShader(TRUE, waveCage,rotorPatch);
 	}
 	RenderUInt32 cull;
 	DX8Wrapper::_Get_D3D_Device()->GetRenderState(D3DRS_CULLMODE, &cull);

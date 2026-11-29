@@ -712,6 +712,42 @@ void Drawable::advanceStealthFades( void )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Drawable::isAircraftCrashTemplate(const ThingTemplate *t)
+{
+	// Exact aircraft wreck/helper identities also recover old saves that predate the client tag.
+	// Follow reskins so a general's aircraft hulk inherits the same visual ownership.
+	static const char *const names[] = { "Reforged_JetCrashFire", "Reforged_JetCrashImpact", "Reforged_BigJetCrashImpact",
+		"AmericaJetRaptorHulk", "AmericaJetA10Hulk", "SpectreHulk", "AmericaJetStealthHulk",
+		"AmericaJetAuroraHulk", "AmericaJetCargoHulk", "ChinaJetMIGHulk", "ComancheRubbleHull",
+		"ChinookRubbleHull", "HelixRubbleHull", "AmericaScoutDroneHulk", "AmericaBattleDroneHulk",
+		"TurkiyeKizilelmaHulk", "TurkiyeAkinciHulk" };
+	for (; t; t = t->friend_getReskinnedFrom())
+		for (size_t i = 0; i < ARRAY_SIZE(names); ++i)
+			if (t->getName() == names[i]) return TRUE;
+	return FALSE;
+}
+
+Bool Drawable::isAircraftCrashDebrisModel(const AsciiString &name)
+{
+	// EA's aircraft-only debris models. Shared scrap/Mammoth models deliberately have no guess.
+	static const char *const prefixes[] = { "AVRaptor_D", "NVMIG_D", "AVWarthog_D", "TRKIZILELMA_D" };
+	for (size_t i = 0; i < ARRAY_SIZE(prefixes); ++i)
+		if (strncasecmp(name.str(), prefixes[i], strlen(prefixes[i])) == 0) return TRUE;
+	return name == "NVHelix_prop";
+}
+
+void Drawable::setAircraftCrashEffect()
+{
+	doClientWork([this]() { m_aircraftCrashEffect = TRUE; }, WORK_BEFORE_STATES);
+}
+
+Bool Drawable::isAircraftCrashEffectForDraw() const
+{
+	if (m_aircraftCrashEffect) return TRUE;
+	if (!isKindOf(KINDOF_AIRCRAFT)) return FALSE;
+	return LogicThread::isInsideWindow() ? isObjectDeadForDraw() : getObject() && getObject()->isEffectivelyDead();
+}
+
 Bool Drawable::isWetAircraftCrashFireForDraw( void ) const
 {
 	if( !m_aircraftCrashFire ) return FALSE;
@@ -899,6 +935,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatus statusBit
 	m_shroudForDraw = OBJECTSHROUD_CLEAR;
 	m_objectDeadForDraw = FALSE;
 	m_aircraftCrashFire = thingTemplate->getName() == "Reforged_JetCrashFire";
+	m_aircraftCrashEffect = isAircraftCrashTemplate(thingTemplate);
 	m_objectForDraw.hasObject = FALSE;
 	m_objectForDraw.awaitingBuilder = FALSE;
 	m_objectForDraw.empDisabled = FALSE;
@@ -6948,9 +6985,9 @@ void Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse,
 	const Object *source = getObject();
 	if (source && (source->getTemplate()->getName() == "Reforged_JetCrashImpact"
 		|| source->getTemplate()->getName() == "Reforged_BigJetCrashImpact") &&
-		FXList::doFXAircraftWaterBlast(fxl, source))
+		FXList::doFXAircraftCrashBlast(fxl, source))
 	{
-		// Snapshot this invisible helper's wet FX now: it may disappear before drawable work runs.
+		// Snapshot this invisible helper's crash FX now: it may disappear before drawable work runs.
 		// Its synced weapon still deals damage, and the aircraft owns the one waterline splash.
 		fxl = NULL;
 	}
@@ -7723,13 +7760,14 @@ void Drawable::xferDrawableModules( Xfer *xfer )
 	* 5: save full mtx, not pos+orient.
   * 6: Added m_ambientSoundEnabledFromScript flag
   * 7: Save the customize ambient sound info
+  * 8: Preserve client-only aircraft crash visual ownership
 	*/
 // ------------------------------------------------------------------------------------------------
 void Drawable::xfer( Xfer *xfer )
 {
 
 	// version
-	const XferVersion currentVersion = 7;
+	const XferVersion currentVersion = 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -8233,6 +8271,10 @@ void Drawable::xfer( Xfer *xfer )
       }
     }
   }
+	if (version >= 8)
+		xfer->xferBool(&m_aircraftCrashEffect);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_aircraftCrashEffect = isAircraftCrashTemplate(getTemplate());
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------

@@ -558,6 +558,8 @@ private:
 	WeaponRecoilInfoVec						m_weaponRecoilInfoVec[WEAPONSLOT_COUNT];
 	Real													m_drawnTurretPitch[MAX_TURRETS];		///< the pitch handleClientTurretPositioning gave each turret's pitch bone this frame
 	Bool													m_needRecalcBoneParticleSystems;
+	Bool m_aircraftCrashParticles;
+	Bool m_aircraftCrashParticlesDisabled;
 	Coord3D												m_groundMotionPos;								///< where stepGroundMotion last saw the unit
 	Real													m_groundMotionAngle;
 	UnsignedInt										m_groundMotionFrame;							///< and on which logic frame, 0 before the first call

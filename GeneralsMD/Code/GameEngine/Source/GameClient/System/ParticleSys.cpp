@@ -1495,6 +1495,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_lastPos.zero();
 	m_pos.zero();
 	m_velCoeff.zero();
+	m_aircraftSurfaceEffect = FALSE;
 	m_aircraftWaterImpact = FALSE;
 	m_aircraftWaterLevel = 0;
 	m_aircraftWaterFoamRadius = 0;
@@ -1783,8 +1784,16 @@ void ParticleSystem::setSlave( ParticleSystem *slave )
 
 	m_slaveSystem = slave;
 	m_slaveSystemID = slave ? slave->getSystemID() : INVALID_PARTICLE_SYSTEM_ID;
+	if (slave && m_aircraftSurfaceEffect)
+		slave->setAircraftSurfaceEffect();
 
 }  // end setSlave
+
+void ParticleSystem::setAircraftSurfaceEffect()
+{
+	m_aircraftSurfaceEffect = TRUE;
+	if (m_slaveSystem) m_slaveSystem->setAircraftSurfaceEffect();
+}
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
@@ -2291,7 +2300,7 @@ Particle *ParticleSystem::createParticle( const ParticleInfo *info,
 	if( forceCreate == FALSE )
 	{
 
-		if (TheGlobalData->m_useFX == FALSE)
+		if (TheGlobalData->m_useFX == FALSE || (m_aircraftSurfaceEffect && !TheGlobalData->m_aircraftSurfaceEffects))
 			return NULL;
 
 		if (m_aircraftWaterImpact && (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics))
@@ -2633,7 +2642,7 @@ void ParticleSystem::takeAircraftWaterFoamForUpdate()
 	if (m_aircraftWaterFoamRadius <= 0 || m_delayLeft || m_burstDelayLeft || m_isDestroyed || m_isStopped) return;
 	m_aircraftWaterFoamFrame = TheGameLogic->getFrame();
 	m_aircraftWaterFoamAdmitted = FALSE;
-	if (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics || TheGlobalData->m_headless
+	if (!TheGlobalData->m_aircraftSurfaceEffects || !TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics || TheGlobalData->m_headless
 		|| (TheGlobalData->m_waterStyle != 0 && TheGlobalData->m_waterStyle != 1)
 		|| !TheTerrainLogic || !TheGameClient) return;
 	// Crash foam has a fixed world transform and no object attachment. Read visibility and the
@@ -2653,6 +2662,7 @@ void ParticleSystem::takeAircraftWaterFoamForUpdate()
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::takeAttachForUpdate( Int localPlayerIndex )
 {
+	if (m_aircraftSurfaceEffect && !TheGlobalData->m_aircraftSurfaceEffects) return;
 	m_attachTakenFrame = TheGameLogic->getFrame();
 	m_attachFound = FALSE;
 	m_attachShrouded = FALSE;
@@ -2710,7 +2720,9 @@ void ParticleSystem::takeAttachForUpdate( Int localPlayerIndex )
 // ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 {
-	if (TheGlobalData->m_useFX == FALSE)
+	// Retire the whole tagged system, including existing CPU/GPU particles and delayed bursts.
+	// Ordinary aircraft smoke, exhaust and unrelated uses of shared templates remain untouched.
+	if (TheGlobalData->m_useFX == FALSE || (m_aircraftSurfaceEffect && !TheGlobalData->m_aircraftSurfaceEffects))
 	{
 		*keepSystem = false;
 		return false;
@@ -2876,6 +2888,7 @@ Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 								if (tmp)
 								{
 									ParticleSystem *sys = TheParticleSystemManager->createParticleSystem( tmp, TRUE );
+									if (m_aircraftSurfaceEffect) sys->setAircraftSurfaceEffect();
 									sys->setControlParticle( p );
 									p->controlParticleSystem( sys );
 								}
@@ -3698,13 +3711,14 @@ void ParticleSystem::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: Aircraft surface/crash cosmetic ownership */
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3836,6 +3850,13 @@ void ParticleSystem::xfer( Xfer *xfer )
 
 	}  // end else, load
 
+	// Cosmetic ownership survives saves without changing whether the system was saveable.
+	// Older saves have no provenance tag; shared particle templates are never guessed at.
+	if (version >= 2)
+		xfer->xferBool(&m_aircraftSurfaceEffect);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_aircraftSurfaceEffect = FALSE;
+
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------
@@ -3846,6 +3867,17 @@ void ParticleSystem::loadPostProcess( void )
 
 	// call base class post process
 	ParticleSystemInfo::loadPostProcess();
+
+	// Saves predating the ownership field can recover it from a specific surviving
+	// crash owner. Anonymous uses of shared smoke/fire templates stay independent.
+	const Drawable *ownerDraw = m_attachedToDrawableID != INVALID_DRAWABLE_ID && TheGameClient
+		? TheGameClient->findDrawableByID(m_attachedToDrawableID) : NULL;
+	const Object *owner = ownerDraw ? ownerDraw->getObject() :
+		(m_attachedToObjectID != INVALID_ID && TheGameLogic ? TheGameLogic->findObjectByID(m_attachedToObjectID) : NULL);
+	if (!ownerDraw && owner) ownerDraw = owner->getDrawable();
+	if ((ownerDraw && ownerDraw->isAircraftCrashEffectForDraw())
+		|| (owner && owner->isKindOf(KINDOF_AIRCRAFT) && owner->isEffectivelyDead()))
+		setAircraftSurfaceEffect();
 
 	// reconnect slave pointers if needed
 	if( m_slaveSystemID != INVALID_PARTICLE_SYSTEM_ID )
@@ -3903,6 +3935,7 @@ void ParticleSystem::loadPostProcess( void )
 		}  // end if
 
 	}  // end if
+	if (m_aircraftSurfaceEffect) setAircraftSurfaceEffect(); // Propagate after loaded slave links exist.
 
 }  // end loadPostProcess
 

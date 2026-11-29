@@ -1,12 +1,13 @@
 #ifndef __AIRCRAFTWATERSURFACE_H_
 #define __AIRCRAFTWATERSURFACE_H_
 
+#include "GameClient/AircraftJetWake.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 // Client-only shallow surface response. World-space blocks are shared by all
-// rotors: overlapping pressure and returning waves evolve in the same field.
+// aircraft: overlapping pressure and returning waves evolve in the same field.
 namespace AircraftWaterSurface {
 constexpr unsigned TileCells = 16, TileSamples = TileCells * TileCells;
 constexpr unsigned MaxTiles = 64, MaxSources = 16, HashSize = 256;
@@ -20,11 +21,6 @@ constexpr double Tick = 1.0 / 60.0;
 inline unsigned Hash(int x, int y, unsigned level)
 {
     return (uint32_t(x) * 73856093u ^ uint32_t(y) * 19349663u ^ level * 83492791u) & (HashSize - 1);
-}
-inline float Smooth(float x)
-{
-    x = std::clamp(x, 0.0f, 1.0f);
-    return x*x*(3.0f-2.0f*x);
 }
 inline float TailFade(double now, double driven)
 {
@@ -42,6 +38,7 @@ struct Tile {
     // Peak of the faded published samples, with a deterministic row-major tie.
     float peakMagnitude = 0;
     unsigned peakCell = 0;
+    bool jetWake = false;
     float featureWidth = .55f*32.0f; // Narrowest retained driving Gaussian sigma.
     // Cell centres: (tileX*TileWidth + (x+.5)*CellSpacing, likewise y).
     float heights[TileSamples] = {};
@@ -165,17 +162,22 @@ public:
         for(auto &empty:m_dryTiles) empty.valid=false;
         m_nextDryTile=m_nextDepthTile=0;
         m_snapshot.Clear();
-        m_hasTime=m_hasFrame=false;
+        m_hasTime=m_hasFrame=m_hadSources=false;
+        m_neighboursDirty=true;
         m_time=m_observed=0;
-        m_nextSource=0;
+        m_nextSource=m_firstWake=m_wakeCount=0;
     }
     void StopSource(unsigned owner) {
         for(auto &s:m_sources) if(s.active && s.owner==owner) s.active=false;
     }
-    void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame) {
+    void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,
+        JetPass jet={}) {
         BeginFrame(frame);
         if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(level)||!std::isfinite(radius)||!std::isfinite(strength)
             || std::fabs(x)>1000000 || std::fabs(y)>1000000 || radius<=0 || strength<=0) return;
+        if(jet.speed!=0 && (!(jet.speed>0) || !std::isfinite(jet.speed) || !std::isfinite(jet.boom)
+            || !std::isfinite(jet.forwardX) || !std::isfinite(jet.forwardY)
+            || !(jet.length>0 && jet.length<=TileWidth))) return;
         Source *slot=nullptr;
         for(auto &source:m_sources) {
             if(source.active && source.owner==owner) {
@@ -203,11 +205,11 @@ public:
         slot->x=x;
         slot->y=y;
         slot->level=level;
-        slot->radius=std::clamp(radius,32.0f,112.0f);
+        slot->radius=jet.speed>0 ? std::clamp(radius,9.0f,25.0f) : std::clamp(radius,32.0f,112.0f);
         slot->strength=std::clamp(strength,0.0f,1.0f);
+        slot->jet=jet;
     }
-    // Only polygon water drawn by the planar displacement path can consume
-    // this field. River and grid meshes retain their analytic rotor effects.
+    // Only planar polygon water consumes physical rotor downwash.
     template<class Water> void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,
         unsigned frame,const Water *water) {
         if(!water || !water->m_polygon || water->m_polygon->isRiver()) {
@@ -236,10 +238,21 @@ public:
             if(s.active && s.frame!=frame) s.active=false;
             anySource|=s.active;
         }
-        if(!anySource && !m_snapshot.count) {
+        while(m_wakeCount && now-m_wakes[m_firstWake].end>=JetWave::Lifetime) {
+            m_firstWake=(m_firstWake+1)%MaxWakes;
+            --m_wakeCount;
+        }
+        if(!anySource && !m_snapshot.count && !m_wakeCount) {
+            // The final jet front may round to zero before its storage expires.
+            if(m_hadSources) {
+                for(auto &t:m_tiles) t.active=false;
+                m_neighboursDirty=true;
+            }
+            m_hadSources=false;
             m_time=m_observed=now;
             return;
         }
+        m_hadSources=true;
         unsigned terrainTiles=0;
         // Refresh at most one wet tile per frame, before new admissions. A
         // rotating cursor prevents starvation when a full field's refresh cycle
@@ -276,7 +289,9 @@ public:
                         }
                         if(i>=0) {
                             Renew(m_tiles[i],now);
-                            m_tiles[i].featureWidth=std::min(m_tiles[i].featureWidth,.55f*s.radius);
+                            if(s.jet.speed==0) m_tiles[i].rotorWaves=true;
+                            const float width=s.jet.speed>0 ? 1.2f*CellSpacing : .55f*s.radius;
+                            m_tiles[i].featureWidth=std::min(m_tiles[i].featureWidth,width);
                             if(!pass) {
                                 const unsigned ix=unsigned(std::clamp(int((s.x-tx*TileWidth)/CellSpacing),0,int(TileCells)-1));
                                 const unsigned iy=unsigned(std::clamp(int((s.y-ty*TileWidth)/CellSpacing),0,int(TileCells)-1));
@@ -305,7 +320,16 @@ public:
             }
             m_time=now-Tick;
         }
-        RebuildNeighbours();
+        for(Source &s:m_sources) if(s.admitted && s.jet.speed>0) RecordJetPass(s,now);
+        // A jet's travelling pulse has a closed form. Only the rotor pressure
+        // solver needs substeps; a plane-only pass goes straight to publication.
+        bool solve=false;
+        for(const Block &t:m_tiles) solve|=t.active && t.rotorWaves;
+        if(solve) {
+            // Depth values may refresh without changing tile adjacency. Rebuild
+            // only after admissions, reclamation, or removal changes the pool.
+            if(m_neighboursDirty) RebuildNeighbours();
+        } else m_time=now;
         unsigned steps=0;
         while(m_time+Tick<=now+1e-9 && steps<12) {
             Step(float(m_time+Tick));
@@ -313,21 +337,28 @@ public:
             ++steps;
         }
         m_observed=now;
-        for(auto &t:m_tiles) if(t.active && now-t.driven>=Lifetime) t.active=false;
+        for(auto &t:m_tiles) if(t.active && now-t.driven>=(t.rotorWaves?Lifetime:JetWave::Lifetime+.25f)) {
+            t.active=false;
+            m_neighboursDirty=true;
+        }
         Publish(now);
     }
     const Snapshot &Published() const {return m_snapshot;}
 
 private:
+    // The pool also fits unmerged turns at the maximum supported 30 logic Hz.
+    static constexpr unsigned MaxWakes=MaxSources*66;
     struct Source {
         bool active=false,admitted=false;
         unsigned owner=0,frame=0;
         float x=0,y=0,level=0,radius=0,strength=0;
         float waveSpeed=28.0f,wavePhase=0;
+        JetPass jet;
+        unsigned lastWake=MaxWakes;
         double birth=0;
     };
     struct Block {
-        bool active=false;
+        bool active=false,rotorWaves=false,allWet=false;
         int x=0,y=0;
         float level=0,featureWidth=.55f*112.0f;
         double driven=0,checked=0;
@@ -335,6 +366,9 @@ private:
         float height[TileSamples]={},velocity[TileSamples]={},depth[TileSamples]={};
         float pressure[TileSamples]={},nextHeight[TileSamples]={},nextVelocity[TileSamples]={};
         float foam[TileSamples]={},foamDrive[TileSamples]={};
+        // Depth changes only on admission or bounded terrain refresh. Reuse
+        // its drag factor without changing the solver arithmetic.
+        float shallowDrag[TileSamples]={};
     };
     struct DryTile {
         bool valid=false;
@@ -342,12 +376,15 @@ private:
         float level=0;
         double checked=0;
     };
+    JetWave m_wakes[MaxWakes];
+    JetWave::Bounds m_wakeBounds[MaxWakes];
+    unsigned m_firstWake=0,m_wakeCount=0;
     Block m_tiles[MaxTiles];
     Source m_sources[MaxSources];
     DryTile m_dryTiles[MaxDryTiles];
     unsigned m_nextDryTile=0,m_nextDepthTile=0;
     Snapshot m_snapshot;
-    bool m_hasTime=false,m_hasFrame=false;
+    bool m_hasTime=false,m_hasFrame=false,m_hadSources=false,m_neighboursDirty=true;
     unsigned m_frame=0,m_nextSource=0;
     double m_time=0,m_observed=0;
     void BeginFrame(unsigned frame) {
@@ -390,15 +427,19 @@ private:
     }
     template<class Depth> void RefreshDepth(Block &t,double now,Depth depth) {
         bool wet=false;
+        t.allWet=true;
         for(unsigned j=0;j<TileSamples;++j) {
             const float d=depth(t.x*TileWidth+(j%TileCells+.5f)*CellSpacing,t.y*TileWidth+(j/TileCells+.5f)*CellSpacing,t.level);
             t.depth[j]=std::isfinite(d)&&d>.15f?std::min(d,10000.0f):0;
             wet|=t.depth[j]>0;
+            t.allWet&=t.depth[j]>0;
+            t.shallowDrag[j]=.54f*(1-Smooth((t.depth[j]-.75f)/2.25f));
             const float floor=-std::min(MaxDisplacement,.45f*t.depth[j]);
             if(t.depth[j]<=0) t.height[j]=t.velocity[j]=t.foam[j]=0;
             else if(t.height[j]<floor) {t.height[j]=floor;t.velocity[j]=0;}
         }
         t.checked=now;
+        if(t.active!=wet) m_neighboursDirty=true;
         t.active=wet;
         if(!wet) RememberDry(t.x,t.y,t.level,now);
     }
@@ -429,6 +470,7 @@ private:
         // Failed wet admissions must not erase the retained outgoing wake.
         if(!candidate.active) return -1;
         m_tiles[slot]=candidate;
+        m_neighboursDirty=true;
         return slot;
     }
     void Renew(Block &tile,double now) {
@@ -452,6 +494,7 @@ private:
             t.neighbour[2]=Find(t.x,t.y-1,t.level);
             t.neighbour[3]=Find(t.x,t.y+1,t.level);
         }
+        m_neighboursDirty=false;
     }
     const Block *Neighbour(const Block &tile,unsigned cell,unsigned direction,int &index) const {
         const unsigned x=cell%TileCells;
@@ -492,7 +535,7 @@ private:
         // Integrate its phase rather than multiplying absolute time by speed:
         // crossing a depth boundary must change period without a phase jump.
         for(auto &source:m_sources) {
-            if(!source.active || !source.admitted) continue;
+            if(!source.active || !source.admitted || source.jet.speed>0) continue;
             source.wavePhase+=float(Tick)*6.2142857f*source.waveSpeed/source.radius;
             if(source.wavePhase>=6.283185307f) source.wavePhase-=6.283185307f;
         }
@@ -503,7 +546,7 @@ private:
             std::fill(t.pressure,t.pressure+TileSamples,0.0f);
             std::fill(t.foamDrive,t.foamDrive+TileSamples,0.0f);
             for(const auto &s:m_sources) {
-                if(!s.active || !s.admitted || std::fabs(s.level-t.level)>=.25f) continue;
+                if(!s.active || !s.admitted || s.jet.speed>0 || std::fabs(s.level-t.level)>=.25f) continue;
                 const float sigma=.55f*s.radius, reach=2.6f*sigma;
                 if(s.x+reach<t.x*TileWidth || s.x-reach>(t.x+1)*TileWidth || s.y+reach<t.y*TileWidth || s.y-reach>(t.y+1)*TileWidth) continue;
                 const float phase=float(s.owner%997)*.371f;
@@ -593,13 +636,14 @@ private:
                 // Open water carries several outgoing crests. Drag rises
                 // only in truly shallow water; banks and sparse-domain edges
                 // retain their separate energy losses.
-                const float shallowDrag=.54f*(1-Smooth((t.depth[j]-.75f)/2.25f));
+                const float shallowDrag=t.shallowDrag[j];
                 const float damping=.18f+shallowDrag+1.4f*banks+8.0f*sponge;
                 float velocity=(t.velocity[j]+float(Tick)*acceleration)/(1+float(Tick)*damping);
                 const float limit=std::min(MaxDisplacement,.45f*t.depth[j]);
                 const float proposed=t.height[j]+float(Tick)*velocity;
                 const float height=std::clamp(proposed,-limit,MaxDisplacement);
                 if(height!=proposed) velocity=0;
+                if(height!=0) t.rotorWaves=true;
                 t.nextHeight[j]=height;
                 t.nextVelocity[j]=velocity;
             }
@@ -611,16 +655,118 @@ private:
             std::copy(t.nextVelocity,t.nextVelocity+TileSamples,t.velocity);
         }
     }
+    void RecordJetPass(Source &s,double now) {
+        const JetPass &p=s.jet;
+        const float startX=s.x-p.forwardX*p.length,startY=s.y-p.forwardY*p.length;
+        if(s.lastWake<MaxWakes) {
+            JetWave &last=m_wakes[s.lastWake];
+            // On a straight constant-speed run the longitudinal kernels telescope.
+            // Extend only contiguous collinear segments with the same passage time
+            // and pressure. A turn or speed change starts its own world-space segment.
+            const float side=p.forwardY*last.pass.forwardX-p.forwardX*last.pass.forwardY;
+            if(last.owner==s.owner && std::fabs(now-last.end-p.length/p.speed)<.001 && last.level==s.level
+                && std::fabs(startX-last.x)<.05f && std::fabs(startY-last.y)<.05f
+                && p.forwardX*last.pass.forwardX+p.forwardY*last.pass.forwardY>.99999f
+                && std::fabs(side)*last.pass.length<.05f && last.pass.length+p.length<=TileWidth
+                && std::fabs(p.speed-last.pass.speed)<.25f && std::fabs(last.strength-s.strength)<.002f
+                && std::fabs(last.pass.boom-p.boom)<.002f && last.radius==s.radius) {
+                last.x=s.x;last.y=s.y;last.end=now;
+                last.pass.length+=p.length;
+                return;
+            }
+        }
+        if(m_wakeCount==MaxWakes) {
+            m_firstWake=(m_firstWake+1)%MaxWakes;
+            --m_wakeCount;
+        }
+        s.lastWake=(m_firstWake+m_wakeCount++)%MaxWakes;
+        m_wakes[s.lastWake]={s.x,s.y,s.level,s.radius,s.strength,p,now,s.owner};
+    }
+    bool OpenJetPath(const Block &tile,const JetWave &w) const {
+        if(!tile.allWet) return false;
+        const int headX=int(std::floor(w.x/TileWidth)),headY=int(std::floor(w.y/TileWidth));
+        const int tailX=int(std::floor((w.x-w.pass.forwardX*w.pass.length)/TileWidth));
+        const int tailY=int(std::floor((w.y-w.pass.forwardY*w.pass.length)/TileWidth));
+        // All possible receiver-to-track rays are inside this small rectangle.
+        for(int y=std::min({headY,tailY,tile.y});y<=std::max({headY,tailY,tile.y});++y)
+            for(int x=std::min({headX,tailX,tile.x});x<=std::max({headX,tailX,tile.x});++x) {
+                if(x==tile.x && y==tile.y) continue;
+                const int i=Find(x,y,tile.level);
+                if(i<0 || !m_tiles[i].allWet) return false;
+            }
+        return true;
+    }
+    bool WetJetPath(const Block &tile,float x,float y,float sourceX,float sourceY) const {
+        if(tile.allWet && int(std::floor(sourceX/TileWidth))==tile.x && int(std::floor(sourceY/TileWidth))==tile.y)
+            return true;
+        const float dx=sourceX-x,dy=sourceY-y;
+        const int steps=int(std::ceil(std::max(std::abs(dx),std::abs(dy))/(.75f*CellSpacing)));
+        const Block *at=&tile;
+        for(int i=1;i<=steps;++i) {
+            const float ratio=float(i)/steps;
+            const int gx=int(std::floor((x+dx*ratio)/CellSpacing)),gy=int(std::floor((y+dy*ratio)/CellSpacing));
+            const int tx=int(std::floor(float(gx)/TileCells)),ty=int(std::floor(float(gy)/TileCells));
+            if(at->x!=tx || at->y!=ty) {
+                const int found=Find(tx,ty,tile.level);
+                if(found<0) return false;
+                at=&m_tiles[found];
+            }
+            if(at->depth[(gy-ty*int(TileCells))*int(TileCells)+gx-tx*int(TileCells)]<=0) return false;
+        }
+        return true;
+    }
+    void AddJetWaves(const Block &t,Tile &out,double now) const {
+        const float x0=t.x*TileWidth+.5f*CellSpacing,y0=t.y*TileWidth+.5f*CellSpacing;
+        for(unsigned n=0;n<m_wakeCount;++n) {
+            const unsigned index=(m_firstWake+n)%MaxWakes;
+            const JetWave &w=m_wakes[index];
+            if(std::fabs(w.level-t.level)>=.25f) continue;
+            const float age=float(now-w.end);
+            if(age>=JetWave::Lifetime) continue;
+            const auto &area=m_wakeBounds[index];
+            if(area.maxX<x0 || area.maxY<y0 || area.minX>x0+TileWidth || area.minY>y0+TileWidth) continue;
+            const int xBegin=std::max(0,int(std::ceil((area.minX-x0)/CellSpacing)));
+            const int yBegin=std::max(0,int(std::ceil((area.minY-y0)/CellSpacing)));
+            const int xEnd=std::min(int(TileCells)-1,int(std::floor((area.maxX-x0)/CellSpacing)));
+            const int yEnd=std::min(int(TileCells)-1,int(std::floor((area.maxY-y0)/CellSpacing)));
+            const bool open=OpenJetPath(t,w);
+            for(int j=yBegin;j<=yEnd;++j) for(int i=xBegin;i<=xEnd;++i) {
+                const unsigned cell=j*TileCells+i;
+                if(t.depth[cell]<=0) continue;
+                const float x=x0+i*CellSpacing,y=y0+j*CellSpacing,dx=x-w.x,dy=y-w.y;
+                const auto wave=w.At(dx,dy,age);
+                if(wave.height==0 && wave.foam==0) continue;
+                const float along=std::clamp(dx*w.pass.forwardX+dy*w.pass.forwardY,-w.pass.length,0.0f);
+                if(!open && !WetJetPath(t,x,y,w.x+along*w.pass.forwardX,w.y+along*w.pass.forwardY)) continue;
+                out.jetWake=true;
+                const float wet=Smooth(t.depth[cell]/4);
+                out.heights[cell]+=wave.height*wet;
+                out.foam[cell]+=wave.foam*wet;
+            }
+        }
+    }
     void Publish(double now) {
         m_snapshot.Clear();
+        for(unsigned n=0;n<m_wakeCount;++n) {
+            const unsigned i=(m_firstWake+n)%MaxWakes;
+            m_wakeBounds[i]=m_wakes[i].Extent(float(now-m_wakes[i].end));
+        }
         for(const auto &source:m_sources) {
-            if(source.active && source.admitted)
+            if(source.active && source.admitted && source.jet.speed==0)
                 m_snapshot.drivingOwners[m_snapshot.drivingCount++]=source.owner;
         }
         for(const auto &t:m_tiles) {
             if(!t.active) continue;
             const float fade=TailFade(now,t.driven);
             if(fade<=0)continue;
+            Tile &out=m_snapshot.tiles[m_snapshot.count];
+            out.jetWake=false;
+            if(m_wakeCount) {
+                std::fill(out.heights,out.heights+TileSamples,0.0f);
+                std::fill(out.foam,out.foam+TileSamples,0.0f);
+                AddJetWaves(t,out,now);
+            }
+            if(!out.jetWake && !t.rotorWaves) continue;
             int li=m_snapshot.Level(t.level);
             if(li<0) {
                 if(m_snapshot.levelCount==MaxTiles)continue;
@@ -633,7 +779,6 @@ private:
                 bounds.maxX=std::max(bounds.maxX,(t.x+1)*TileWidth);
                 bounds.maxY=std::max(bounds.maxY,(t.y+1)*TileWidth);
             }
-            Tile &out=m_snapshot.tiles[m_snapshot.count];
             out.tileX=t.x;
             out.tileY=t.y;
             out.level=t.level;
@@ -642,8 +787,9 @@ private:
             out.peakCell=0;
             out.featureWidth=t.featureWidth;
             for(unsigned j=0;j<TileSamples;++j) {
-                out.heights[j]=t.height[j]*fade;
-                out.foam[j]=std::clamp(t.foam[j]*fade,0.0f,1.0f);
+                const float height=t.height[j]*fade,foam=t.foam[j]*fade;
+                out.heights[j]=out.jetWake ? std::clamp(height+out.heights[j],-std::min(MaxDisplacement,.45f*t.depth[j]),MaxDisplacement) : height;
+                out.foam[j]=std::clamp(foam+(out.jetWake?out.foam[j]:0.0f),0.0f,1.0f);
                 const float magnitude=std::fabs(out.heights[j]);
                 if(magnitude>out.peakMagnitude) {
                     out.peakMagnitude=magnitude;

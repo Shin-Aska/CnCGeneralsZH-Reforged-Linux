@@ -43,6 +43,15 @@ inline unsigned EncodeSurfaceFoam(unsigned diffuse,float coverage)
     return (diffuse&~0x0000ff00u) | (unsigned(coverage*255.0f+0.5f)<<8);
 }
 
+// River strips and animated grids use both original UVs. Blue carries a
+// signed height in [-2,2]; quantize toward zero to preserve floor clearance.
+inline unsigned EncodeMeshHeight(unsigned diffuse,float &height)
+{
+    const int code=int(height*63.0f);
+    height=float(code)/63.0f;
+    return (diffuse&~0xffu)|unsigned(128+code);
+}
+
 inline bool IsDiagnostic(const char *name)
 {
     return name && (std::strcmp(name,"aircraft-ripples")==0 || std::strcmp(name,"aircraft-reflection")==0

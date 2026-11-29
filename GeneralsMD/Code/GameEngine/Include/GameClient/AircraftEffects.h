@@ -19,19 +19,12 @@ enum AircraftWaterRippleKind
 	AircraftWaterImpact = 2
 };
 
-struct AircraftWaterHover
-{
-	float extraRadius, strength;
-};
-
-/// Bounded client-only surface disturbances. Age is in game seconds; kind uses the wire values above.
+/// Client-only ripple packet. Only water impacts emit rings during play. Age is in game seconds.
 struct AircraftWaterRipple
 {
 	float x, y, level, age;
 	float directionX, directionY, strength, radius;
 	unsigned kind;
-	AircraftWaterHover hover;
-	unsigned sourceOwner; // Client presentation identity, never sent to gameplay.
 };
 
 /// Copies at most 16 entries without advancing or otherwise changing the simulation.
@@ -42,6 +35,8 @@ namespace AircraftWaterSurface { struct Snapshot; }
 extern const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface();
 
 class Drawable;
+/// Flight-induced surface wash and aircraft crash visuals, including legacy aircraft FX.
+extern bool AircraftEffects_surfaceEffectsEnabled();
 /// Reforged aircraft crash effects for either water style; Classic Graphics keeps the original FX.
 extern bool AircraftEffects_waterCrashEnabled();
 /// Client-only admission for a crash at/below a real water surface; bridges above it stay dry.

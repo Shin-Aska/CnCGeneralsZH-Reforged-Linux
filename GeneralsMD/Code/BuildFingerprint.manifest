@@ -2109,6 +2109,7 @@ GameEngine/Include/Common/string.h
 GameEngine/Include/Common/urllaunch.h
 GameEngine/Include/Common/version.h
 GameEngine/Include/GameClient/AircraftEffects.h
+GameEngine/Include/GameClient/AircraftJetWake.h
 GameEngine/Include/GameClient/AircraftWaterImpact.h
 GameEngine/Include/GameClient/AircraftWaterRipples.h
 GameEngine/Include/GameClient/AircraftWaterSurface.h
@@ -4951,6 +4952,7 @@ Tests/shader_cases.h
 Tests/terrain_golden.txt
 Tests/terrain_grid.h
 Tests/terrain_oracle.cpp
+Tests/test_aircraft_surface_particles.inc
 Tests/test_aircraft_water_ripples.cpp
 Tests/test_apocalypse_room.inc
 Tests/test_audio_mix_policy.cpp

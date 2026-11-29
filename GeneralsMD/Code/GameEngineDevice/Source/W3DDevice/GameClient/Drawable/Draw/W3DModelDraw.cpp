@@ -53,6 +53,7 @@
 #include "Common/QuickTrig.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/PlayerColorScheme.h"
 #include "GameClient/Shadow.h"
@@ -1896,6 +1897,8 @@ W3DModelDraw::W3DModelDraw(Thing *thing, const ModuleData* moduleData) : DrawMod
 	for (i = 0; i < MAX_TURRETS; ++i)
 		m_drawnTurretPitch[i] = 0.0f;
 	m_needRecalcBoneParticleSystems = false;
+	m_aircraftCrashParticles = FALSE;
+	m_aircraftCrashParticlesDisabled = FALSE;
 	m_fullyObscuredByShroud = false;
 	m_groundMotionPos.zero();
 	m_groundMotionAngle = 0.0f;
@@ -3580,6 +3583,22 @@ void W3DModelDraw::handleClientRecoil()
 */
 void W3DModelDraw::recalcBonesForClientParticleSystems()
 {
+	const Drawable *crashDrawable = getDrawable();
+	const Bool aircraftCrash = crashDrawable && crashDrawable->isAircraftCrashEffectForDraw();
+	const Bool disabled = aircraftCrash && !AircraftEffects_surfaceEffectsEnabled();
+	// Model state need not change when the user changes this live preference, or when an OCL
+	// identifies a newly created wreck. Recreate only this drawable's state systems at that edge.
+	if (aircraftCrash != m_aircraftCrashParticles || disabled != m_aircraftCrashParticlesDisabled)
+	{
+		if (aircraftCrash)
+			for (const auto &tracker : m_particleSystemIDs)
+				if (ParticleSystem *sys = TheParticleSystemManager->findParticleSystem(tracker.id))
+					sys->setAircraftSurfaceEffect();
+		stopClientParticleSystems();
+		m_needRecalcBoneParticleSystems = true;
+		m_aircraftCrashParticles = aircraftCrash;
+		m_aircraftCrashParticlesDisabled = disabled;
+	}
 	if (m_needRecalcBoneParticleSystems)
 	{
 		const Drawable* drawable = getDrawable();
@@ -3594,6 +3613,7 @@ void W3DModelDraw::recalcBonesForClientParticleSystems()
 				const Bool wetCrashFire = drawable->isWetAircraftCrashFireForDraw();
 				for (std::vector<ParticleSysBoneInfo>::const_iterator it = m_curState->m_particleSysBones.begin(); it != m_curState->m_particleSysBones.end(); ++it)
 				{
+					if (disabled) continue;
 					if (wetCrashFire && it->particleSystemTemplate &&
 						(it->particleSystemTemplate->getName() == "InfernoCannonFlare" ||
 						 it->particleSystemTemplate->getName() == "InfernoCannonRing"))
@@ -3601,6 +3621,7 @@ void W3DModelDraw::recalcBonesForClientParticleSystems()
 					ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(it->particleSystemTemplate);
 					if (sys != NULL) 
 					{
+						if (aircraftCrash) sys->setAircraftSurfaceEffect();
 						Coord3D pos;
 						pos.zero();
 						Real rotation = 0.0f;

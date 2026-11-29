@@ -206,7 +206,7 @@ void JetSlowDeathBehavior::beginSlowDeath( const DamageInfo *damageInfo )
 	m_fallDeadlineFrame = m_timerDeathFrame + MAX_FALL_SECONDS * LOGICFRAMES_PER_GAME_SECOND;
 
 	// do some effects
-	FXList::doFXObj( modData->m_fxInitialDeath, us );
+	FXList::doFXAircraftCrash( modData->m_fxInitialDeath, us );
 	ObjectCreationList::create( modData->m_oclInitialDeath, us, NULL );
 
 	// start audio loop playing
@@ -423,7 +423,7 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 		{
 
 			// do some effects
-			FXList::doFXObj( modData->m_fxSecondary, us );
+			FXList::doFXAircraftCrash( modData->m_fxSecondary, us );
 			ObjectCreationList::create( modData->m_oclSecondary, us, NULL );
 
 			// clear the death frame timer since we've already executed the event now

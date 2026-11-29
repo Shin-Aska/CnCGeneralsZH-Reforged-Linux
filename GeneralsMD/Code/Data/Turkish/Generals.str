@@ -24842,3 +24842,15 @@ END
 GUI:OptionsReasonTerrainRelief
 "Bu işleyicide kullanılamaz"
 END
+
+GUI:AircraftSurfaceEffects
+"Uçak Rüzgârı ve Düşme Efektleri"
+END
+
+TOOLTIP:AircraftSurfaceEffects
+"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan görsel efektleri gösterir. Kabul Et düğmesine bastığınızda uygulanır."
+END
+
+OPTIONTIP:AircraftSurfaceEffects
+"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan görsel efektleri gösterir. Kabul Et düğmesine bastığınızda uygulanır."
+END

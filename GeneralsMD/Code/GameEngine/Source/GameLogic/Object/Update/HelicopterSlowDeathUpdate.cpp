@@ -39,6 +39,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/GameLogic.h"
@@ -283,11 +284,12 @@ void HelicopterSlowDeathBehavior::beginSlowDeath( const DamageInfo *damageInfo )
 	}
 
 	// attach particle system to bone if present
-	if( modData->m_attachParticleSystem )
+	if( modData->m_attachParticleSystem && AircraftEffects_surfaceEffectsEnabled() )
 	{
 		ParticleSystem *pSys = TheParticleSystemManager->createParticleSystem( modData->m_attachParticleSystem );
 		if( pSys )
 		{
+			pSys->setAircraftSurfaceEffect();
 			
 			// where do the offset attachment to
 			if( modData->m_attachParticleBone.isEmpty() == FALSE )
@@ -486,7 +488,7 @@ UpdateSleepTime HelicopterSlowDeathBehavior::update( void )
 	//			ObjectCreationList::create( ocl, &bladePos );
 		
 				// run the fx at the blade position
-				FXList::doFXPos( modData->m_fxBlade, &bladePos );
+				FXList::doFXAircraftCrashPos( modData->m_fxBlade, &bladePos );
 				ObjectCreationList::create( modData->m_oclBlade, copter, &bladePos, NULL, INVALID_ANGLE );
 
 				//				
@@ -644,6 +646,7 @@ UpdateSleepTime HelicopterSlowDeathBehavior::update( void )
 		{
 
 			rubble->setTransformMatrix( copter->getTransformMatrix() );
+			if (rubble->getDrawable()) rubble->getDrawable()->setAircraftCrashEffect();
 
 			/* The hull is new, and new in the fog it would be hidden at once while the wreck it replaces
 				 was still in sight under the client's grace for the dead: carried on by its momentum, a

@@ -1208,7 +1208,7 @@ float4 main(Input input) : SV_Target
     // This draw-uniform branch leaves ordinary/old projected water free of
     // physical-field derivatives, including the idle scissor permutation.
     [branch] if(physicalRotorSurface) {
-        physicalRotorHeight=input.TexCoord0.y;
+        physicalRotorHeight=waterAircraftMeshSurface() ? (input.Diffuse.b*255.0-128.0)/63.0 : input.TexCoord0.y;
         physicalRotorSlope=fftParameterGradient(physicalRotorHeight,parameterDx,parameterDy);
     }
 )HLSL";

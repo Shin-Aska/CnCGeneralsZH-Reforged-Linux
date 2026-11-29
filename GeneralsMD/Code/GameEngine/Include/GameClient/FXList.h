@@ -116,6 +116,7 @@ public:
 		Note that primary and/or secondary can be null, so you must check for this.
 	*/
 	virtual void doFXObj(const FXObjectView* primary, const FXObjectView* secondary = NULL) const;
+	virtual Bool isVisual() const { return TRUE; }
 	virtual AsciiString getAudioEventName() const { return AsciiString::TheEmptyString; }
 
 	/// How wide a burn this nugget's blast asks for under Battle Marks: 0 has no say, below 0 scorches the ground itself, as wide as the value's size.
@@ -213,12 +214,21 @@ public:
 	/// The normal jet/helicopter ground and final phases, with a client-only wet-surface replacement.
 	inline static void doFXAircraftImpact(const FXList *fx, const Object *aircraft)
 	{
-		if (fx) fx->doFXObj(aircraft, NULL, TRUE);
+		if (fx) fx->doFXObj(aircraft, NULL, TRUE, TRUE, TRUE);
 	}
 
-	/// Capture a generated crash helper's wet blast before its object can disappear in the tick.
-	/// Returns FALSE on a dry surface, leaving its original drawable/bone FX path untouched.
-	static Bool doFXAircraftWaterBlast(const FXList *fx, const Object *helper);
+	/// All aircraft death phases, without treating a midair burst as a surface impact.
+	inline static void doFXAircraftCrash(const FXList *fx, const Object *aircraft, const Object *secondary = NULL)
+	{
+		if (fx) fx->doFXObj(aircraft, secondary, FALSE, TRUE, TRUE);
+	}
+	inline static void doFXAircraftCrashPos(const FXList *fx, const Coord3D *at, const Matrix3D *mtx = NULL)
+	{
+		if (fx) fx->doFXPos(at, mtx, 0.0f, NULL, 0.0f, TRUE);
+	}
+
+	/// Capture a generated crash helper before it disappears. Its gameplay weapon is untouched.
+	static Bool doFXAircraftCrashBlast(const FXList *fx, const Object *helper);
 
 protected:
 
@@ -227,20 +237,20 @@ protected:
 		The main guts of the system: actually perform the sound and/or video effects
 		needed. Note that primary and/or secondary can be null, so you must check for this.
 	*/
-	void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx = NULL, const Real primarySpeed = 0.0f, const Coord3D *secondary = NULL, const Real overrideRadius = 0.0f) const;
+	void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx = NULL, const Real primarySpeed = 0.0f, const Coord3D *secondary = NULL, const Real overrideRadius = 0.0f, Bool aircraftCrash = FALSE) const;
 
 	/**
 		the object-based version... by default, just call the location-based implementation.
 		Note that primary and/or secondary can be null, so you must check for this.
 	*/
-	// emitSplash=FALSE is reserved for doFXAircraftWaterBlast: its surface was already checked.
-	void doFXObj(const Object* primary, const Object* secondary = NULL, Bool aircraftImpact = FALSE, Bool emitSplash = TRUE) const;
+	// emitSplash=FALSE is reserved for doFXAircraftCrashBlast: its surface was already checked.
+	void doFXObj(const Object* primary, const Object* secondary = NULL, Bool aircraftImpact = FALSE, Bool emitSplash = TRUE, Bool aircraftCrash = FALSE) const;
 
 private:
 
 	/// what the two above do, at once outside a tick and after it for one a tick asked for
-	void doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius) const;
-	void doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash) const;
+	void doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius, Bool aircraftCrash) const;
+	void doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash, Bool aircraftCrash) const;
 	void leaveBlastMark(const Coord3D *at) const;
 
 	typedef std::list< FXNugget* > FXNuggetList;

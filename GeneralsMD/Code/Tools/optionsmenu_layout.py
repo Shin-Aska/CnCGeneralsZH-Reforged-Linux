@@ -195,6 +195,7 @@ GROUP_LAYOUT = [
             slider("ParticleCap", "LabelParticleCap", "ParticleCapSlider", "ValueParticleCap"),
             combo("Smoke", "LabelSmoke", "ComboBoxSmoke"),
             check("DebrisTrails", "CheckDebrisTrails"),
+            check("AircraftSurfaceEffects", "CheckAircraftSurfaceEffects"),
             check("ParticleBounce", "CheckParticleBounce", MORE)]),
         ("GUI:OptionsHeadFire", [
             check("Firelight", "CheckFirelight"),
@@ -335,6 +336,7 @@ NEW_VIEWS = [
     ("COMBO", "ComboBoxIncomeReadout", None),
     ("CHECK", "CheckWaterShoreWaveTurning", "GUI:WaterShoreWaveTurning"),
     ("CHECK", "CheckWaterWaveFiltering", "GUI:WaterWaveFiltering"),
+    ("CHECK", "CheckAircraftSurfaceEffects", "GUI:AircraftSurfaceEffects"),
     ("CHECK", "CheckAssetPreloading", "GUI:AssetPreloading"),
     ("CHECK", "CheckUseHardwareRayTracing", "GUI:UseHardwareRayTracing"),
     ("LABEL", "LabelHotkeyScheme", "GUI:HotkeyScheme"),
@@ -888,8 +890,8 @@ def selfcheck():
     # every row, fader and rail choice has its pane sentences in both languages, and its name
     stems = [row[0] for _page, groups in GROUP_LAYOUT for _h, rs in groups for row in rs] + RAIL_STEMS
     # the plan's 118, Key Grid's Grid Keys and Ground Relief (2026-11-27), Income Sound, Income
-    # Readout and Alternate Mouse (2026-11-28)
-    if len(stems) != 127:
+    # Readout and Alternate Mouse (2026-11-28), and Aircraft Wash and Crash Effects (2026-11-30)
+    if len(stems) != 128:
         problems.append("%d settings on the screen, the upstream settings and four local settings must remain represented" % len(stems))
     for stem in stems:
         for table, language in ((keys, "Patch.str"), (turkish, "Turkish/Generals.str")):

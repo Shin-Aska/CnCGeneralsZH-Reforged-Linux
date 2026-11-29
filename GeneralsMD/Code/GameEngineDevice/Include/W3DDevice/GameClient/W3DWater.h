@@ -550,7 +550,7 @@ protected:
 	Bool getClippedWaterPlane(CameraClass *cam, AABoxClass *box);
 
 	void setupFlatWaterShader(Bool heightCorrection=FALSE,Bool waveCage=FALSE,Bool rotorHeight=FALSE);
-	void setupJbaWaterShader(void);
+	void setupJbaWaterShader(Bool aircraftHeight = FALSE);
 	void synchronizeWaterStyle(void);
 	Int mapReflectionTargetSize() const;
 	void ensureMapReflectionTarget(void);

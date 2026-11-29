@@ -10870,3 +10870,15 @@ END
 GUI:OptionsReasonTerrainRelief
 "Unavailable with this renderer"
 END
+
+GUI:AircraftSurfaceEffects
+"Aircraft Wash and Crash Effects"
+END
+
+TOOLTIP:AircraftSurfaceEffects
+"Show helicopter and jet wash over ground and water, and visual effects when aircraft crash. Applies when you press Accept."
+END
+
+OPTIONTIP:AircraftSurfaceEffects
+"Show helicopter and jet wash over ground and water, and visual effects when aircraft crash. Applies when you press Accept."
+END

@@ -70,6 +70,17 @@
 FXListStore *TheFXListStore = NULL;					///< the FXList store definition
 
 //-------------------------------------------------------------------------------------------------
+// Nested bone FX execute in their parent's client-only crash context. Deferred calls capture it,
+// so changing the preference before the queue drains is handled at execution, nugget by nugget.
+static thread_local Bool theAircraftCrashFX = FALSE;
+class AircraftCrashFXScope
+{
+	Bool m_previous;
+public:
+	explicit AircraftCrashFXScope(Bool crash) : m_previous(theAircraftCrashFX) { theAircraftCrashFX = crash; }
+	~AircraftCrashFXScope() { theAircraftCrashFX = m_previous; }
+};
+
 static void adjustVector(Coord3D *vec, const Matrix3D* mtx)
 {
 	if (mtx)
@@ -122,6 +133,7 @@ class SoundFXNugget : public FXNugget
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SoundFXNugget, "SoundFXNugget")		
 	
 public:
+	virtual Bool isVisual() const { return FALSE; }
 	virtual AsciiString getAudioEventName() const { return m_soundName; }
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const
@@ -409,6 +421,8 @@ class ViewShakeFXNugget : public FXNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(ViewShakeFXNugget, "ViewShakeFXNugget")		
 public:
+
+	virtual Bool isVisual() const { return FALSE; }
 
 	ViewShakeFXNugget() : m_shake(View::SHAKE_NORMAL)
 	{
@@ -740,6 +754,7 @@ protected:
 				ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
 				if (sys)
 				{
+					if (theAircraftCrashFX) sys->setAircraftSurfaceEffect();
 					Coord3D newPos;
 					Real radius = m_radius.getValue();
 					Real angle = GameClientRandomValueReal( 0.0f, 2.0f * PI );
@@ -845,6 +860,8 @@ class FXListAtBonePosFXNugget : public FXNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(FXListAtBonePosFXNugget, "FXListAtBonePosFXNugget")		
 public:
+
+	virtual Bool isVisual() const { return FALSE; }
 
 	FXListAtBonePosFXNugget()
 	{
@@ -1017,11 +1034,12 @@ void FXList::leaveBlastMark(const Coord3D *at) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius ) const
+void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius, Bool aircraftCrash ) const
 {
+	aircraftCrash = aircraftCrash || theAircraftCrashFX;
 	if (!LogicThread::defersEffects())
 	{
-		doFXPosNow(primary, primaryMtx, primarySpeed, secondary, overrideRadius);
+		doFXPosNow(primary, primaryMtx, primarySpeed, secondary, overrideRadius, aircraftCrash);
 		return;
 	}
 
@@ -1032,45 +1050,49 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 	const Matrix3D mtx = hasMtx ? *primaryMtx : Matrix3D(1);
 	const Bool hasSecondary = secondary != NULL;
 	const Coord3D s = hasSecondary ? *secondary : p;
-	LogicThread::callAfterTick( [this, p, hasMtx, mtx, primarySpeed, hasSecondary, s, overrideRadius]() {
-		doFXPosNow(&p, hasMtx ? &mtx : NULL, primarySpeed, hasSecondary ? &s : NULL, overrideRadius);
+	LogicThread::callAfterTick( [this, p, hasMtx, mtx, primarySpeed, hasSecondary, s, overrideRadius, aircraftCrash]() {
+		doFXPosNow(&p, hasMtx ? &mtx : NULL, primarySpeed, hasSecondary ? &s : NULL, overrideRadius, aircraftCrash);
 	} );
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius ) const
+void FXList::doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius, Bool aircraftCrash ) const
 {
+	AircraftCrashFXScope crashScope(aircraftCrash);
 	LOGIC_CENSUS( CENSUS_FXLIST );
 	if (ThePartitionManager->getShroudStatusForPlayer(TheObserverCamera.getShroudPlayerIndex(), primary) != CELLSHROUD_CLEAR)
 		return;
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
+		if (aircraftCrash && !AircraftEffects_surfaceEffectsEnabled() && (*it)->isVisual()) continue;
 		(*it)->doFXPos(primary, primaryMtx, primarySpeed, secondary, overrideRadius);
 	}
+	if (aircraftCrash && !AircraftEffects_surfaceEffectsEnabled()) return;
 	leaveBlastMark(primary);
 	if (m_splashRadius > 0.0f)
 		TheGameClient->splashInWater(primary, m_splashRadius);
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool FXList::doFXAircraftWaterBlast(const FXList *fx, const Object *helper)
+Bool FXList::doFXAircraftCrashBlast(const FXList *fx, const Object *helper)
 {
 	if (!fx || !helper) return FALSE;
 	const Coord3D &at = *helper->getPosition();
 	Real waterLevel = 0.0f;
-	if (!AircraftEffects_isWaterImpact(at.x, at.y, at.z, waterLevel)) return FALSE;
+	const Bool wet = AircraftEffects_isWaterImpact(at.x, at.y, at.z, waterLevel);
 
 	// The wet decision and FXObjectView belong to this call. The helper can be deleted later in
 	// this tick; doFXObj retains its position/ID/drawable and resolves shroud after the tick as usual.
 	// FALSE also prevents another splash: the falling aircraft owns the first waterline impact.
-	fx->doFXObj(helper, NULL, TRUE, FALSE);
+	fx->doFXObj(helper, NULL, wet, FALSE, TRUE);
 	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXObj(const Object* primary, const Object* secondary, Bool aircraftImpact, Bool emitSplash) const
+void FXList::doFXObj(const Object* primary, const Object* secondary, Bool aircraftImpact, Bool emitSplash, Bool aircraftCrash) const
 {
+	aircraftCrash = aircraftCrash || theAircraftCrashFX;
 	FXObjectView p = {}, s = {};
 	if (primary)
 		p.take(primary);
@@ -1085,19 +1107,20 @@ void FXList::doFXObj(const Object* primary, const Object* secondary, Bool aircra
 	// LOGIC-THREAD.md phase 2, M5: inside a tick the FX plays after it, as the objects stood here
 	if (!LogicThread::defersEffects())
 	{
-		doFXObjNow(primary ? &p : NULL, secondary ? &s : NULL, primary, aircraftImpact, emitSplash);
+		doFXObjNow(primary ? &p : NULL, secondary ? &s : NULL, primary, aircraftImpact, emitSplash, aircraftCrash);
 		return;
 	}
 	const Bool hasPrimary = primary != NULL;
 	const Bool hasSecondary = secondary != NULL;
-	LogicThread::callAfterTick( [this, p, s, hasPrimary, hasSecondary, aircraftImpact, emitSplash]() {
-		doFXObjNow(hasPrimary ? &p : NULL, hasSecondary ? &s : NULL, hasPrimary ? TheGameLogic->findObjectByID(p.id) : NULL, aircraftImpact, emitSplash);
+	LogicThread::callAfterTick( [this, p, s, hasPrimary, hasSecondary, aircraftImpact, emitSplash, aircraftCrash]() {
+		doFXObjNow(hasPrimary ? &p : NULL, hasSecondary ? &s : NULL, hasPrimary ? TheGameLogic->findObjectByID(p.id) : NULL, aircraftImpact, emitSplash, aircraftCrash);
 	} );
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash) const
+void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash, Bool aircraftCrash) const
 {
+	AircraftCrashFXScope crashScope(aircraftCrash);
 	LOGIC_CENSUS( CENSUS_FXLIST );
 	if (primary)
 	{
@@ -1146,7 +1169,7 @@ void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* seconda
 	// Its object may be gone now, and neither another terrain lookup nor that object is needed.
 	const Bool wetImpact = aircraftImpact && primary && (!emitSplash || AircraftEffects_isWaterImpact(
 		primary->position.x, primary->position.y, primary->position.z, waterLevel));
-	if (wetImpact && emitSplash && primary->drawable)
+	if (wetImpact && emitSplash && primary->drawable && AircraftEffects_surfaceEffectsEnabled())
 		AircraftEffects_waterImpact(primary->drawable, primary->position.x, primary->position.y, waterLevel,
 			primary->boundingCircleRadius, primary->velocity.x * LOGICFRAMES_PER_GAME_SECOND,
 			primary->velocity.y * LOGICFRAMES_PER_GAME_SECOND,
@@ -1154,12 +1177,13 @@ void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* seconda
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
+		if (aircraftCrash && !AircraftEffects_surfaceEffectsEnabled() && (*it)->isVisual()) continue;
 		if (wetImpact && (*it)->isDryGroundVisual(!emitSplash)) continue;
 
 		// HERE THE PRIMARY IS THE GUY RECEIVING THE FX, AND SECONDARY MIGHT BE THE GUY DEALING IT
 		(*it)->doFXObj(primary, secondary);
 	}
-	if (primary && !wetImpact)
+	if (primary && !wetImpact && (!aircraftCrash || AircraftEffects_surfaceEffectsEnabled()))
 	{
 		leaveBlastMark(&primary->position);
 		if (m_splashRadius > 0.0f)

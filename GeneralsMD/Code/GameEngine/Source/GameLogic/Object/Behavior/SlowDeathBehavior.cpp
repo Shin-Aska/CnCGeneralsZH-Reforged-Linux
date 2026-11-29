@@ -295,7 +295,10 @@ static void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPit
 	damageInfo.in.m_sourcePlayerMask = obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerMask() : 0;
 	damageInfo.in.m_amount = crashWeapon->getPrimaryDamage(nullBonus);
 	structure->attemptDamage(&damageInfo);
-	FXList::doFXObj(crashWeapon->getFireFX(obj->getVeterancyLevel()), obj);
+	if (obj->isKindOf(KINDOF_AIRCRAFT))
+		FXList::doFXAircraftCrash(crashWeapon->getFireFX(obj->getVeterancyLevel()), obj);
+	else
+		FXList::doFXObj(crashWeapon->getFireFX(obj->getVeterancyLevel()), obj);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -984,7 +987,10 @@ void SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase, Int what)
 		const FXListVec& v = d->m_fx[sdphase];
 		DEBUG_ASSERTCRASH(idx>=0&&idx<v.size(),("bad idx"));
 		const FXList* fxl = v[idx];
-		FXList::doFXObj(fxl, getObject(), NULL);
+		if (getObject()->isKindOf(KINDOF_AIRCRAFT))
+			FXList::doFXAircraftCrash(fxl, getObject());
+		else
+			FXList::doFXObj(fxl, getObject(), NULL);
 	}
 
 	listSize = (what & SlowDeathBehaviorModuleData::HAS_OCL) ? d->m_ocls[sdphase].size() : 0;

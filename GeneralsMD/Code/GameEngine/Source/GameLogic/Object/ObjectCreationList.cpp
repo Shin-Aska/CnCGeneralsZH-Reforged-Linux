@@ -992,6 +992,11 @@ protected:
 	) const
 	{
 		obj->setProducer(sourceObj);
+		// A dying aircraft may also spawn pilots, combat drones or persistent weapon fields.
+		// Only its physical debris/hulk and dedicated crash helpers own crash visuals.
+		const Bool wreckTarget = !m_nameAreObjects || obj->isKindOf(KINDOF_HULK) || Drawable::isAircraftCrashTemplate(obj->getTemplate());
+		const Bool aircraftCrash = wreckTarget && sourceObj && sourceObj->isKindOf(KINDOF_AIRCRAFT) && sourceObj->isEffectivelyDead();
+		if (aircraftCrash && obj->getDrawable()) obj->getDrawable()->setAircraftCrashEffect();
 
 		static NameKeyType key_LifetimeUpdate = NAMEKEY("LifetimeUpdate");
 		LifetimeUpdate* lup = (LifetimeUpdate*)obj->findUpdateModule(key_LifetimeUpdate);
@@ -1048,7 +1053,11 @@ protected:
 			if (tmp)
 			{
 				ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
-				sys->attachToObject(obj);
+				if (sys)
+				{
+					if (aircraftCrash) sys->setAircraftSurfaceEffect();
+					sys->attachToObject(obj);
+				}
 			}
 		}
 		

@@ -3,22 +3,29 @@
 namespace WaterAircraftRipple {
 // Projected mode 1 predates this transport and used UV0.y for material V.
 // Mode 2 explicitly carries the final supported physical height in that lane.
-// Mode 3 additionally carries local foam coverage in diffuse green.
+// Mode 3 additionally carries local foam coverage in diffuse green. Fixed
+// meshes use mode -1 to keep both material UVs and carry height in diffuse blue.
 // Both stages use these markers even when no live aircraft packet remains.
 inline const char *PhysicalSource()
 {
     return R"HLSL(
+bool waterAircraftMeshSurface()
+{
+    return OpticalParameters.w==-1.0;
+}
 bool waterRotorPhysicalSurface()
 {
-    return (OpticalParameters.w==2.0 || OpticalParameters.w==3.0) && WaterParameters.y<0.5;
+    return ((OpticalParameters.w==2.0 || OpticalParameters.w==3.0) && WaterParameters.y<0.5)
+        || waterAircraftMeshSurface();
 }
 float waterRotorPhysicalFoam(float payload)
 {
-    return OpticalParameters.w==3.0 && WaterParameters.y<0.5 ? saturate(payload) : 0.0;
+    bool coverage=(OpticalParameters.w==3.0 && WaterParameters.y<0.5) || waterAircraftMeshSurface();
+    return coverage ? saturate(payload) : 0.0;
 }
 float waterRotorPhysicalHeight(float payload)
 {
-    return waterRotorPhysicalSurface() ? payload : 0.0;
+    return (OpticalParameters.w==2.0 || OpticalParameters.w==3.0) && WaterParameters.y<0.5 ? payload : 0.0;
 }
 // Limit only the additional signed offset. A zero field must never repair or
 // flatten unrelated baseline waves when their own local support is tighter.
