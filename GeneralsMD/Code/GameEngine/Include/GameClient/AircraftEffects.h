@@ -10,6 +10,32 @@
 #ifndef __AIRCRAFTEFFECTS_H_
 #define __AIRCRAFTEFFECTS_H_
 
+enum { AircraftWaterRippleCapacity = 16 };
+
+// These values are part of the Modern water shader packet ABI.
+enum AircraftWaterRippleKind
+{
+	AircraftWaterRotor = 0,
+	AircraftWaterJet = 1,
+	AircraftWaterImpact = 2
+};
+
+/// Bounded client-only surface disturbances. Age is in game seconds; kind uses the wire values above.
+struct AircraftWaterRipple
+{
+	float x, y, level, age;
+	float directionX, directionY, strength, radius;
+	unsigned kind;
+};
+
+/// Copies at most 16 entries without advancing or otherwise changing the simulation.
+extern unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned capacity );
+
+class Drawable;
+/// A waterline crossing, captured before physics can delete the wreck; deferred to the client.
+extern void AircraftEffects_waterImpact( Drawable *draw, float x, float y, float level,
+	float radius, float directionX, float directionY, float impactSpeed );
+
 /// once a client pass, after the drawables' own update; does its work once a logic frame
 extern void AircraftEffects_update( void );
 

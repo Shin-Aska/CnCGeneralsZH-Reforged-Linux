@@ -44,6 +44,9 @@ public:
                 throw std::runtime_error("bank contains an unsupported water program");
             if (d.pixelConstants.size()>PosixDevice9::PIXEL_SHADER_CONSTANT_COUNT*4)
                 throw std::runtime_error("bank needs a newer pixel constant register file");
+            if (d.pixelConstants.size()>WaterAircraftRipple::Register*4
+                && d.pixelConstants.size()<WaterAircraftRipple::EndRegister*4)
+                throw std::runtime_error("bank contains an incomplete aircraft ripple packet");
         }
         std::printf("Banked scene: %s; %ux%u, %zu water draws; fixed camera %.2f %.2f %.2f\n",
             path.c_str(),bank.width,bank.height,bank.draws.size(),bank.camera[0],bank.camera[1],bank.camera[2]);
@@ -268,6 +271,13 @@ private:
             const D3DVIEWPORT9 viewport={d.viewport.x,d.viewport.y,d.viewport.width,d.viewport.height,d.viewport.minZ,d.viewport.maxZ};
             device->SetViewport(&viewport);
             device->SetPixelShader(r.shader); device->SetVertexShader(nullptr);
+            // Legacy banks end before the aircraft packet. Disable a preceding
+            // draw's packet before restoring their shorter register snapshot.
+            if (d.pixelConstants.size()<=WaterAircraftRipple::Register*4) {
+                const float noAircraft[4] = {};
+                require(device->SetPixelShaderConstantF(WaterAircraftRipple::Register,noAircraft,1),
+                    "clear unrecorded aircraft ripples");
+            }
             require(device->SetPixelShaderConstantF(0,d.pixelConstants.data(),unsigned(d.pixelConstants.size()/4)),"restore bank pixel constants");
             // Older banks can end before the optional optics register. Clear it explicitly
             // so a previous draw or comparison cannot leak its material into this replay.

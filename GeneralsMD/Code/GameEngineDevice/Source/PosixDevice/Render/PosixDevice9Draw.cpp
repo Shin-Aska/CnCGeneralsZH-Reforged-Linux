@@ -26,6 +26,7 @@
 
 #include "PosixDevice9.h"
 #include "Platform/WaterUnderwaterClarity.h"
+#include "Platform/WaterAircraftScissor.h"
 #include "PosixResources9.h"
 #include "SdlConstants.h"
 #include "SdlWaterRayFilter.h"
@@ -1227,10 +1228,32 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
         && PixelShaderConstants[ModernWaterMaterial::RegisterParameters][3] > 0.5f
         && PixelShaderConstants[ModernWaterMaterial::RegisterParameters][3] < 1.5f
         && HardwareRayTracing::Requested() && HardwareRayTracing::Available(this);
+    const bool modernWaterProgram = !SunActive
+        && (pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID || pixel_engine == ENGINE_SHADER_WATER_RIVER);
+    const char *waterDebug = modernWaterProgram ? getenv("ZH_WATER_DEBUG") : nullptr;
+    bool effectiveOpenSea = open_sea;
+	bool aircraftRipples = modernWaterProgram
+        && (PixelShaderConstants[WaterAircraftRipple::Register][0] > 0.0f
+            || (waterDebug && strcmp(waterDebug, "aircraft-ripples") == 0));
 	const SdlProgram *pixel_program = SunActive ? &Programs->Sun_Pixel_Program(combiner, pixel_engine) : pixel_engine != ENGINE_SHADER_NONE
-		? &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, waterReflectionQuery) : &Programs->Pixel_Program(combiner);
-	if (open_sea && !pixel_program->Shader)
-		pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,false,clean_main);
+		? &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, waterReflectionQuery, aircraftRipples) : &Programs->Pixel_Program(combiner);
+	if (open_sea && !pixel_program->Shader) {
+        effectiveOpenSea = false;
+		pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,false,clean_main,false,aircraftRipples);
+    }
+    // Aircraft disturbances are optional. A refused permutation must leave the
+    // water surface visible, with constants matching the selected idle layout.
+    if (aircraftRipples && !pixel_program->Shader) {
+        aircraftRipples = false;
+        effectiveOpenSea = open_sea;
+        pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,
+            open_sea, clean_main, waterReflectionQuery, false);
+        if (open_sea && !pixel_program->Shader) {
+            effectiveOpenSea = false;
+            pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,
+                false, clean_main, false, false);
+        }
+    }
 	// Relief is optional. Keep the underlying terrain relight and shadow receiver
 	// if this device cannot run the extra sampled-image permutation.
 	if (combiner.PixelPipeline.TerrainRelief && (!pixel_program->Shader ||
@@ -1399,9 +1422,26 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
         Pipelines->Pipeline(key,combiner.ShadowReceiving && pixel_engine == ENGINE_SHADER_NONE);
 	if (!draw.Pipeline && combiner.PixelPipeline.TerrainRelief) return Gpu_Draw(call, false);
     if (!draw.Pipeline && pixel_program->WaterRayFilter) {
-        pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main);
-        if (open_sea && !pixel_program->Shader)
-            pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, false, clean_main);
+        pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, false, aircraftRipples);
+        if (open_sea && !pixel_program->Shader) {
+            effectiveOpenSea = false;
+            pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, false, clean_main, false, aircraftRipples);
+        } else effectiveOpenSea = open_sea;
+        legacy_pixel_program = pixel_program;
+        if (pixel_program->Shader && Sdl_Pipeline_Key(states, call.Type, vertex_program->Shader,
+            pixel_program->Shader, FVF, SdlGpuFrame::Target_Colour_Format(target),
+            Gpu->Target_Depth_Format(target), key, refusal))
+            draw.Pipeline = Pipelines->Pipeline(key);
+    }
+    if (!draw.Pipeline && aircraftRipples) {
+        aircraftRipples = false;
+        pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,
+            effectiveOpenSea, clean_main, false, false);
+        if (effectiveOpenSea && !pixel_program->Shader) {
+            effectiveOpenSea = false;
+            pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,
+                false, clean_main, false, false);
+        }
         legacy_pixel_program = pixel_program;
         if (pixel_program->Shader && Sdl_Pipeline_Key(states, call.Type, vertex_program->Shader,
             pixel_program->Shader, FVF, SdlGpuFrame::Target_Colour_Format(target),
@@ -1971,28 +2011,55 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		draw.VertexConstants = Gpu->Constants(0, &vertex_constants, sizeof(vertex_constants));
 		draw.VertexConstantsSize = sizeof(vertex_constants);
 	}
+    uint32_t idleWaterConstants = 0, idleWaterConstantsSize = 0;
+    float aircraftClipFromWorld[16] = {};
 	if (pixel_program->UniformBuffers != 0 &&
 		(pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID || pixel_engine == ENGINE_SHADER_WATER_RIVER)) {
 		SdlWaterPixelConstants water;
 		Build_Water_Constants(pixel_constants, water);
+        std::memcpy(aircraftClipFromWorld, water.ClipFromWorld, sizeof(aircraftClipFromWorld));
         if (waterRayLayout)
             SdlValidateWaterRayFilter(*Gpu, target, water_depth, waterRayView, water, waterRayAddresses);
         const auto uploadWaterConstants = [&](const auto &waterConstants) {
             using Layout = std::decay_t<decltype(waterConstants)>;
-            struct FragmentConstants {
+            // The idle layout is exactly the original water block and ray-address tail.
+            struct IdleConstants {
                 Layout Water;
                 WaterPathTracing::ProjectionRows HeldPathProjection;
                 uint32_t Addresses[4];
             };
-            static_assert(offsetof(FragmentConstants, HeldPathProjection) == sizeof(Layout));
-            FragmentConstants constants = {waterConstants, {}, {}};
-            if (water.MaterialParameters[3] > 2.5f)
-                std::memcpy(constants.HeldPathProjection, PixelShaderConstants[WaterPathTracing::HeldProjectionRegister],
-                    sizeof(constants.HeldPathProjection));
-            if (waterRayLayout) std::memcpy(constants.Addresses, waterRayAddresses, sizeof(constants.Addresses));
-            const size_t bytes = waterRayLayout ? sizeof(constants) : offsetof(FragmentConstants, Addresses);
-            draw.PixelConstants = Gpu->Constants(1, &constants, bytes);
-            draw.PixelConstantsSize = bytes;
+            struct ActiveConstants {
+                Layout Water;
+                WaterPathTracing::ProjectionRows HeldPathProjection;
+                float AircraftRipples[WaterAircraftRipple::Registers][4];
+                uint32_t Addresses[4];
+            };
+            static_assert(offsetof(IdleConstants, HeldPathProjection) == sizeof(Layout), "idle water projection packing");
+            static_assert(offsetof(ActiveConstants, HeldPathProjection) == sizeof(Layout), "active water projection packing");
+            static_assert(offsetof(ActiveConstants, AircraftRipples) == sizeof(Layout)
+                + sizeof(WaterPathTracing::ProjectionRows), "water ripple packing");
+            const auto upload = [&](auto &constants) {
+                constants.Water = waterConstants;
+                if (water.MaterialParameters[3] > 2.5f)
+                    std::memcpy(constants.HeldPathProjection, PixelShaderConstants[WaterPathTracing::HeldProjectionRegister],
+                        sizeof(constants.HeldPathProjection));
+                if (waterRayLayout) std::memcpy(constants.Addresses, waterRayAddresses, sizeof(constants.Addresses));
+                const size_t bytes = waterRayLayout ? sizeof(constants) : offsetof(std::decay_t<decltype(constants)>, Addresses);
+                draw.PixelConstants = Gpu->Constants(1, &constants, bytes);
+                draw.PixelConstantsSize = bytes;
+            };
+            if (aircraftRipples) {
+                IdleConstants idle = {};
+                upload(idle);
+                idleWaterConstants = draw.PixelConstants;
+                idleWaterConstantsSize = draw.PixelConstantsSize;
+                ActiveConstants constants = {};
+                std::memcpy(constants.AircraftRipples, PixelShaderConstants[WaterAircraftRipple::Register], sizeof(constants.AircraftRipples));
+                upload(constants);
+            } else {
+                IdleConstants constants = {};
+                upload(constants);
+            }
         };
 		if (combiner.ShadowReceiving) {
 			SdlEnginePixelConstants sun={};Build_Sun_Constants(sun);
@@ -2158,7 +2225,60 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		draw.BlendConstants[0] = draw.BlendConstants[1] = draw.BlendConstants[2] = additive_gain;
 		draw.BlendConstants[3] = 1.0f;
 	}
-	Gpu->Record_Draw(draw);
+    bool splitAircraft = false;
+    const bool aircraftDiagnostic = waterDebug && strcmp(waterDebug, "aircraft-ripples") == 0;
+    if (aircraftRipples && !aircraftDiagnostic && idleWaterConstantsSize) {
+        using WaterAircraftScissor::Rect;
+        const Rect full = {draw.Scissor[0], draw.Scissor[1], draw.Scissor[2], draw.Scissor[3]};
+        Rect affected{};
+        if (WaterAircraftScissor::Project(&PixelShaderConstants[WaterAircraftRipple::Register],
+                aircraftClipFromWorld, draw.Viewport, full, affected)
+            && (affected.w < full.w || affected.h < full.h)) {
+            const SdlProgram &idleProgram = Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline,
+                effectiveOpenSea, clean_main, waterRayLayout, false);
+            // Ray-query fallback must match the texture/address layout already captured above.
+            if (idleProgram.Shader && idleProgram.WaterRayFilter == waterRayLayout
+                && idleProgram.SamplerSlots == pixel_program->SamplerSlots
+                && idleProgram.UniformBuffers == pixel_program->UniformBuffers) {
+                SdlPipelineKey idleKey = key;
+                idleKey.PixelShader = idleProgram.Shader;
+                SDL_GPUGraphicsPipeline *idlePipeline = Pipelines->Pipeline(idleKey);
+                if (idlePipeline) {
+                    SdlRecordedDraw idle = draw;
+                    idle.Pipeline = idlePipeline;
+                    idle.PixelConstants = idleWaterConstants;
+                    idle.PixelConstantsSize = idleWaterConstantsSize;
+                    const auto recordRect = [&](int x, int y, int w, int h) {
+                        if (w <= 0 || h <= 0) return;
+                        idle.Scissor[0] = x;
+                        idle.Scissor[1] = y;
+                        idle.Scissor[2] = w;
+                        idle.Scissor[3] = h;
+                        Gpu->Record_Draw(idle);
+                    };
+                    if (affected.w <= 0 || affected.h <= 0) recordRect(full.x, full.y, full.w, full.h);
+                    else {
+                        // These four rectangles partition the remainder of the viewport:
+                        // blended water must be drawn exactly once at every covered pixel.
+                        const int fullRight = full.x + full.w, fullBottom = full.y + full.h;
+                        const int affectedRight = affected.x + affected.w, affectedBottom = affected.y + affected.h;
+                        recordRect(full.x, full.y, full.w, affected.y - full.y);
+                        recordRect(full.x, affectedBottom, full.w, fullBottom - affectedBottom);
+                        recordRect(full.x, affected.y, affected.x - full.x, affected.h);
+                        recordRect(affectedRight, affected.y, fullRight - affectedRight, affected.h);
+                        SdlRecordedDraw active = draw;
+                        active.Scissor[0] = affected.x;
+                        active.Scissor[1] = affected.y;
+                        active.Scissor[2] = affected.w;
+                        active.Scissor[3] = affected.h;
+                        Gpu->Record_Draw(active);
+                    }
+                    splitAircraft = true;
+                }
+            }
+        }
+    }
+    if (!splitAircraft) Gpu->Record_Draw(draw);
 	if (water_draw) Post_Water_Surface(target, draw, key);
 #if defined(__linux__)
 	if (water_draw && Water_Bank_Is_Asked())

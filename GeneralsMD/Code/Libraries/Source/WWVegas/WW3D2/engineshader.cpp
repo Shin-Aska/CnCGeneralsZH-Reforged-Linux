@@ -698,7 +698,7 @@ static bool write_engine_pixel_program(EngineShaderProgram program,
 static void write_modern_water(std::string & hlsl, bool river,
 	const WaterPerformanceSettings::Configuration &quality = WaterPerformanceSettings::Configuration(),
 	bool waveHeading = false, bool waterOpenSea = false, bool liveTuning = false, bool cleanMain = false,
-	bool waterRayFilter = false, bool heldProjection = false, bool optimizeMaterial = false)
+	bool waterRayFilter = false, bool heldProjection = false, bool optimizeMaterial = false, bool aircraftRipples = false)
 {
 	const char *coastalSurfOption=getenv("ZH_WATER_SURF_GPU");
 #if defined(__linux__)
@@ -730,7 +730,7 @@ static void write_modern_water(std::string & hlsl, bool river,
 		hlsl += line;
 	}
 	hlsl += "Texture2DArray OceanMaps : register(t8);\nSamplerState OceanSampler : register(s8);\n";
-	hlsl += WaterFftSampling::UniformSource("CombinerConstants",0,visualContact,liveTuning,waterRayFilter,heldProjection);
+	hlsl += WaterFftSampling::UniformSource("CombinerConstants",0,visualContact,liveTuning,waterRayFilter,heldProjection,aircraftRipples);
 	std::string sunSampling=SHADOW_SAMPLING SUN_SMOKE_SAMPLING;
 	for(const auto &binding : {std::pair<const char*,const char*>("register(t5)","register(t9)"),
 		{"register(s5)","register(s9)"},{"register(t6)","register(t10)"},{"register(s6)","register(s10)"}}) {
@@ -1200,7 +1200,58 @@ float4 main(Input input) : SV_Target
     float2 materialUV=OpticalParameters.w>0.5?world.xy/150.0:input.TexCoord0;
     float4 base = Texture0.Sample(Sampler0, materialUV);
     float baseLevel = input.TexCoord1.y;
-    float3 bottom = bottomPosition(input.Position.xy, world, baseLevel);
+)HLSL";
+    if(aircraftRipples) {
+        static_assert(WaterAircraftRipple::HeaderRegisters == 2 && WaterAircraftRipple::EventRegisters == 3,
+            "aircraft shader reads two header rows and three rows per event");
+        hlsl += "    static const int aircraftRippleMaxEvents=" + std::to_string(WaterAircraftRipple::MaxEvents) + ";\n";
+        hlsl += "    static const int aircraftRippleEventRegisters=" + std::to_string(WaterAircraftRipple::EventRegisters) + ";\n";
+        hlsl+=R"HLSL(
+    // Reject the common empty packet and pixels outside its union before visiting events.
+    float2 aircraftSlope=0;
+    if(AircraftRippleHeader[0].x>0.0 && all(world.xy>=AircraftRippleHeader[1].xy)
+        && all(world.xy<=AircraftRippleHeader[1].zw)) {
+        [loop] for(int ai=0;ai<(int)AircraftRippleHeader[0].x && ai<aircraftRippleMaxEvents;++ai) {
+            int eventIndex=ai*aircraftRippleEventRegisters;
+            float4 a=AircraftRippleEvents[eventIndex], b=AircraftRippleEvents[eventIndex+1];
+            float4 c=AircraftRippleEvents[eventIndex+2];
+            float2 delta=world.xy-a.xy;
+            float radius=max(a.w,0.01);
+            if(abs(delta.x)>radius || abs(delta.y)>radius || abs(baseLevel-a.z)>2.0) continue;
+            if(c.x>0.5 && c.x<1.5) {
+                // A jet's footprint trails along its heading and narrows across it.
+                float along=dot(delta,b.xy)/radius;
+                float across=dot(delta,float2(-b.y,b.x))/radius;
+                if(along < -1.0 || along > 0.18 || abs(across)>0.32) continue;
+                float tail=smoothstep(-1.0,-0.65,along)*(1.0-smoothstep(-0.1,0.18,along));
+                float sides=1.0-smoothstep(0.18,0.32,abs(across));
+                float phase=along*18.0-time*8.0;
+                aircraftSlope+=b.xy*(cos(phase)*tail*sides*b.z*0.24);
+            } else {
+                float d=length(delta), q=d/radius;
+                if(q>=1.0 || d<0.001) continue;
+                float amplitude;
+                if(c.x>1.5) {
+                    // Expanding impact crest: radius is the maximum extent over its lifetime.
+                    float front=0.08+0.76*(1.0-exp(-b.w*0.8));
+                    float distanceToFront=abs(q-front);
+                    float crest=1.0-smoothstep(0.035,0.13,distanceToFront);
+                    float trailing=1.0-smoothstep(0.06,0.24,abs(q-(front-0.19)));
+                    float fade=1.0-smoothstep(2.8,4.0,b.w);
+                    amplitude=(sin((q-front)*35.0)*crest
+                        +0.22*sin((q-front+0.19)*30.0)*trailing)*fade;
+                } else {
+                    // Continuous simulation time keeps a hovering rotor's rings moving.
+                    float envelope=1.0-smoothstep(0.55,1.0,q);
+                    amplitude=cos(q*18.0-time*7.0)*envelope;
+                }
+                aircraftSlope+=delta/d*amplitude*b.z*0.24;
+            }
+        }
+    }
+)HLSL";
+    }
+    hlsl+=R"HLSL(    float3 bottom = bottomPosition(input.Position.xy, world, baseLevel);
     float3 shoreSceneBottom=bottom; // un-refracted scene hit used by the guarded terrain-match heuristic
     float depth = max(world.z - bottom.z, 0.0);
     float3 view = normalize(CameraPosition.xyz - world + float3(0, 0, 0.00001));
@@ -1477,7 +1528,16 @@ float4 main(Input input) : SV_Target
     resolvedNormal=modernWaterDampedNormal(resolvedNormal,MaterialSurface.z);
     shoreRipple*=lerp(1.0,0.12,saturate(MaterialSurface.z));
     float3 waveLightingNormal = resolvedNormal;
-    if(any(shoreRipple!=0.0))
+)HLSL";
+    if(aircraftRipples) hlsl+=R"HLSL(
+    if(any(aircraftSlope!=0.0)) {
+        float3 perturb=float3(-aircraftSlope,0);
+        normal=normalize(normal+perturb*normal.z);
+        resolvedNormal=normalize(resolvedNormal+perturb*resolvedNormal.z);
+        waveLightingNormal=resolvedNormal;
+    }
+)HLSL";
+    hlsl+=R"HLSL(    if(any(shoreRipple!=0.0))
         resolvedNormal = normalize(resolvedNormal + float3(-shoreRipple*resolvedNormal.z,0.0));
     float materialBubbleWeight=modernWaterBubbleWeight(MaterialParameters.y,MaterialParameters.z,depth);
     ModernWaterBubbles materialBubbles=(ModernWaterBubbles)0;
@@ -1521,8 +1581,17 @@ float4 main(Input input) : SV_Target
     float rippleResolution=0.88/(1.0+footprint*0.18);
     float3 environmentWave=lerp(oceanSwell.xyz,oceanWave,rippleResolution);
     float2 swellSlope=baseSlope+environmentWave.yz*attenuation+environmentWave.x*attenuationSlope+correctionSlope;
-    float3 environmentNormal=normalize(lerp(normal,modernWaterDampedNormal(normalize(float3(-swellSlope,1)),MaterialSurface.z),offshore));
-    environmentNormal=normalize(lerp(environmentNormal,waveLightingNormal,fftWeight));
+)HLSL";
+    if(aircraftRipples) hlsl+=R"HLSL(
+    // The non-FFT offshore lobe reconstructs its own broad normal. Carry the local
+    // disturbance into that branch too, before blending with the perturbed FFT normal.
+    float3 environmentSwellNormal=modernWaterDampedNormal(normalize(float3(-swellSlope,1)),MaterialSurface.z);
+    if(any(aircraftSlope!=0.0))
+        environmentSwellNormal=normalize(environmentSwellNormal+float3(-aircraftSlope*environmentSwellNormal.z,0));
+    float3 environmentNormal=normalize(lerp(normal,environmentSwellNormal,offshore));
+)HLSL";
+    else hlsl+="    float3 environmentNormal=normalize(lerp(normal,modernWaterDampedNormal(normalize(float3(-swellSlope,1)),MaterialSurface.z),offshore));\n";
+    hlsl+=R"HLSL(    environmentNormal=normalize(lerp(environmentNormal,waveLightingNormal,fftWeight));
     if(any(shoreRipple!=0.0))
         environmentNormal=normalize(environmentNormal+float3(-shoreRipple*environmentNormal.z,0.0));
     // The remaining fine-slope energy is ~0.045 for this spectrum (including its packet
@@ -2061,6 +2130,9 @@ float4 main(Input input) : SV_Target
 		hlsl += "current = float4(ssr.confidence, ssr.travel, ssr.refused, 1.0);\n";
 	if (debug && strcmp(debug, "ssr-mix") == 0)
 		hlsl += "current = float4(ssrWeight, mirrorTrust, ssr.confidence, 1.0);\n";
+    if (aircraftRipples && debug && strcmp(debug,"aircraft-ripples")==0)
+        hlsl += "{float m=saturate(length(aircraftSlope)*4.0);float2 d=aircraftSlope/max(length(aircraftSlope),1e-6);"
+            "current=float4((d*0.5+0.5)*m,m,1.0);}\n";
 	if (debug && strcmp(debug, "normal") == 0) hlsl += "current.rgb = normal*0.5+0.5;\n";
 	if (debug && strcmp(debug, "highlight") == 0) hlsl += "current.rgb = waterDisplay(highlight);\n";
 	if (debug && strcmp(debug, "offshore") == 0) hlsl += "current.rgb = offshore.xxx;\n";
@@ -2648,7 +2720,7 @@ current=float4(hullDepthRegion*saturate(0.5+0.5*(world.z-baseLevel)/fftVerticalB
 
 bool EngineShader_Pixel_Program(EngineShaderProgram program,
 	const PixelPipelineDescription & pipeline, std::string & hlsl, CombinerShaderTarget target,
-	bool waterOpenSea, bool waterCleanMain, bool waterRayFilter)
+	bool waterOpenSea, bool waterCleanMain, bool waterRayFilter, bool aircraftRipples)
 {
 	// SDL ground programs share the Windows sun and smoke filters. Water keeps its own path.
 	if (target == COMBINER_SHADER_TARGET_D3D9) {
@@ -2662,7 +2734,7 @@ bool EngineShader_Pixel_Program(EngineShaderProgram program,
 			write_modern_water(hlsl, program == ENGINE_SHADER_WATER_RIVER, WaterPerformanceSettings::Applied(),
 				WaterFftSampling::Enabled(), waterOpenSea && program == ENGINE_SHADER_WATER_TRAPEZOID,true,
                 waterCleanMain && WaterCleanSpectrum::Enabled() && WaterFftSampling::Enabled() && program==ENGINE_SHADER_WATER_TRAPEZOID,
-				waterRayFilter,true,program == ENGINE_SHADER_WATER_TRAPEZOID);
+				waterRayFilter,true,program == ENGINE_SHADER_WATER_TRAPEZOID,aircraftRipples);
 			if (!water_material_profile(hlsl)) return false;
 			const int hullDepthDiagnostic=water_hull_depth_diagnostic();
 			if(hullDepthDiagnostic) write_water_hull_depth_diagnostic(hlsl);

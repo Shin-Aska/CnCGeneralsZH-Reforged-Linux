@@ -281,19 +281,20 @@ const SdlProgram &SdlProgramCache::Engine_Vertex_Program(int program)
 }
 
 const SdlProgram &SdlProgramCache::Engine_Pixel_Program(int program,
-    const PixelPipelineDescription &pipeline, bool waterOpenSea, bool waterCleanMain, bool waterRayFilter)
+    const PixelPipelineDescription &pipeline, bool waterOpenSea, bool waterCleanMain, bool waterRayFilter, bool aircraftRipples)
 {
 	// The program and the pipeline description, side by side, as the lookup's bytes.
 	struct {
 		int Program;
 		PixelPipelineDescription Pipeline;
 		unsigned Resolution, Refraction, Reflections, MaterialProfile, CleanProfile;
-		bool WaterOpenSea, WaterCleanMain, WaterRayFilter;
+		bool WaterOpenSea, WaterCleanMain, WaterRayFilter, AircraftRipples;
 	} lookup;
 	memset(&lookup, 0, sizeof(lookup));
 	lookup.Program = program;
 	lookup.WaterOpenSea = waterOpenSea;
 	lookup.WaterCleanMain = waterCleanMain;
+	lookup.AircraftRipples = aircraftRipples;
 	const bool water = program == ENGINE_SHADER_WATER_TRAPEZOID || program == ENGINE_SHADER_WATER_RIVER;
 	if (water) {
 		const auto &settings = WaterPerformanceSettings::Applied();
@@ -317,14 +318,15 @@ const SdlProgram &SdlProgramCache::Engine_Pixel_Program(int program,
 			+ ":" + std::to_string(lookup.Reflections) + ":profile:" + std::to_string(lookup.MaterialProfile)
 			+ ":clean-profile:" + std::to_string(lookup.CleanProfile)
 			: std::string())
-		+ (waterOpenSea ? ":open-sea" : "") + (waterCleanMain ? ":clean-main" : "");
+		+ (waterOpenSea ? ":open-sea" : "") + (waterCleanMain ? ":clean-main" : "")
+        + (aircraftRipples ? ":aircraft-ripples" : "");
     if (lookup.WaterRayFilter) {
         const std::string rayKey = key + ":water-ray-filter";
         auto found = PixelPrograms.find(rayKey);
         if (found == PixelPrograms.end()) {
             std::string text;
             const bool generated = EngineShader_Pixel_Program(engine, pipeline, text,
-                COMBINER_SHADER_TARGET_SDL3_GPU, waterOpenSea, waterCleanMain, true);
+                COMBINER_SHADER_TARGET_SDL3_GPU, waterOpenSea, waterCleanMain, true, aircraftRipples);
             Make(PixelPrograms, rayKey, generated, text, false, true);
             found = PixelPrograms.find(rayKey);
         }
@@ -342,7 +344,7 @@ const SdlProgram &SdlProgramCache::Engine_Pixel_Program(int program,
 	}
 	std::string hlsl;
 	const bool written = EngineShader_Pixel_Program(engine, pipeline, hlsl,
-		COMBINER_SHADER_TARGET_SDL3_GPU, waterOpenSea,waterCleanMain);
+		COMBINER_SHADER_TARGET_SDL3_GPU, waterOpenSea,waterCleanMain,false,aircraftRipples);
 	const SdlProgram &made = Make(PixelPrograms, key, written, hlsl, false);
 	EnginePixelByBytes.Add(&lookup, sizeof(lookup), &PixelPrograms[key]);
 	return made;

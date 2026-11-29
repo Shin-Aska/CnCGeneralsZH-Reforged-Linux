@@ -2107,6 +2107,7 @@ GameEngine/Include/Common/string.h
 GameEngine/Include/Common/urllaunch.h
 GameEngine/Include/Common/version.h
 GameEngine/Include/GameClient/AircraftEffects.h
+GameEngine/Include/GameClient/AircraftWaterRipples.h
 GameEngine/Include/GameClient/AirliftPanel.h
 GameEngine/Include/GameClient/Anim2D.h
 GameEngine/Include/GameClient/AnimateWindowManager.h
@@ -3736,6 +3737,8 @@ Libraries/Include/Platform/SunShadow.h
 Libraries/Include/Platform/SunShadowMode.h
 Libraries/Include/Platform/SunShaftSettings.h
 Libraries/Include/Platform/SunSmoke.h
+Libraries/Include/Platform/WaterAircraftRipple.h
+Libraries/Include/Platform/WaterAircraftScissor.h
 Libraries/Include/Platform/WaterBedMaterial.h
 Libraries/Include/Platform/WaterBodyAnalysis.h
 Libraries/Include/Platform/WaterBowLift.h
@@ -4944,6 +4947,7 @@ Tests/shader_cases.h
 Tests/terrain_golden.txt
 Tests/terrain_grid.h
 Tests/terrain_oracle.cpp
+Tests/test_aircraft_water_ripples.cpp
 Tests/test_apocalypse_room.inc
 Tests/test_audio_mix_policy.cpp
 Tests/test_baseline_weather.cpp

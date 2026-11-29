@@ -24,7 +24,13 @@ TEST(clean_shader_stages_compile_with_split_cache_bindings) {
         CHECK(WaterFftSampling::WrapVertex(vertex,false,false,array,true,activeMain));
         CHECK(SDL3_Shader_Retarget(vertex,true));
         CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,pixel,
-            COMBINER_SHADER_TARGET_SDL3_GPU,false,activeMain));
+            COMBINER_SHADER_TARGET_SDL3_GPU,false,activeMain,false,true));
+        // Aircraft disturbances must affect both optical and environment normals and retain
+        // their empty-packet and spatial fast paths in every generated ocean variant.
+        CHECK(pixel.find("AircraftRippleHeader[0].x>0.0")!=std::string::npos);
+        CHECK(pixel.find("all(world.xy>=AircraftRippleHeader[1].xy)")!=std::string::npos);
+        CHECK(pixel.find("waveLightingNormal=resolvedNormal;")!=std::string::npos);
+        CHECK(pixel.find("environmentSwellNormal+float3(-aircraftSlope*environmentSwellNormal.z,0)")!=std::string::npos);
         const bool cacheBindings=clean && !WaterCleanProfile::Get().nodepth;
         CHECK((vertex.find("FftCleanDepth :")!=std::string::npos)==cacheBindings);
         CHECK((vertex.find("FftCleanRotation :")!=std::string::npos)==cacheBindings);
@@ -50,6 +56,16 @@ TEST(clean_shader_stages_compile_with_split_cache_bindings) {
       }
     }
     WaterPerformanceSettings::Applied()=saved;
+}
+
+TEST(aircraft_ripples_compile_in_river_shader) {
+    PixelPipelineDescription pipeline={}; std::string pixel,log;
+    std::vector<unsigned char> spirv;
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_RIVER,pipeline,pixel,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
+    CHECK(pixel.find("AircraftRippleHeader[0].x>0.0")!=std::string::npos);
+    const bool compiled=SDL3_Compile_HLSL_To_SPIRV(pixel,false,spirv,log);
+    if(!compiled) std::printf("river aircraft ripple shader: %s\n",log.c_str());
+    CHECK(compiled);
 }
 
 TEST(clean_provider_keeps_river_shader_identical) {

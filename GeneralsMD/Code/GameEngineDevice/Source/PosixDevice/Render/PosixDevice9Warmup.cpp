@@ -106,7 +106,7 @@ RenderWarmupStats PosixDevice9::Warm_Up_Render_Pipelines(bool modernWater, unsig
             SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     auto warm = [&](const VertexPipelineDescription &v, const CombinerDescription &p, unsigned blend,
                     unsigned cull, int enginePixel = ENGINE_SHADER_NONE, bool fft = false,
-                    bool caster = false, int engineVertex = ENGINE_SHADER_NONE, bool waterOpenSea = false) {
+                    bool caster = false, int engineVertex = ENGINE_SHADER_NONE, bool waterOpenSea = false, bool aircraftRipples = false) {
         if (limited()) return;
         if (!shadersOnly) ++result.Attempts;
         const bool mapWater = enginePixel == ENGINE_SHADER_WATER_TRAPEZOID;
@@ -115,7 +115,7 @@ RenderWarmupStats PosixDevice9::Warm_Up_Render_Pipelines(bool modernWater, unsig
             : fft ? Programs->Water_Vertex_Program(v, cleanMain, cleanMain) : Programs->Vertex_Program(v);
         const SdlProgram &ps = caster ? Programs->Sun_Pixel_Program(p, enginePixel)
             : enginePixel != ENGINE_SHADER_NONE
-                ? Programs->Engine_Pixel_Program(enginePixel, p.PixelPipeline, waterOpenSea, cleanMain, mapWater && rayWater)
+                ? Programs->Engine_Pixel_Program(enginePixel, p.PixelPipeline, waterOpenSea, cleanMain, mapWater && rayWater, aircraftRipples)
             : Programs->Pixel_Program(p);
         if (!vs.Shader || !ps.Shader) { ++result.Failed; return; }
         if (shadersOnly) return;
@@ -153,9 +153,15 @@ RenderWarmupStats PosixDevice9::Warm_Up_Render_Pipelines(bool modernWater, unsig
         auto warmWater = [&](unsigned cull) {
             const unsigned blend = modernWater && waterOptions.Additive ? 2 : 1;
             warm(water, pixelDescription(0, false, false), blend, cull, waterPixel, fftWater);
-            if (modernWater)
+            if (modernWater) {
+                // The common flat-water effect is prioritized within the bounded warmup.
+                warm(water, pixelDescription(0, false, false), blend, cull, waterPixel, fftWater,
+                    false, ENGINE_SHADER_NONE, false, true);
                 warm(water, pixelDescription(0, false, false), blend, cull, waterPixel, fftWater,
                     false, ENGINE_SHADER_NONE, true);
+                warm(water, pixelDescription(0, false, false), blend, cull, waterPixel, fftWater,
+                    false, ENGINE_SHADER_NONE, true, true);
+            }
         };
         if (shadersOnly || cleanWater) warmWater(D3DCULL_NONE);
 

@@ -74,6 +74,7 @@
 #include "Platform/WaterOpticalModel.h"
 #include "Platform/WaterHullModel.h"
 #include "Platform/WaterHullVisual.h"
+#include "Platform/WaterAircraftScissor.h"
 #include "Platform/WaterSurfaceModel.h"
 #include "Platform/WaterFftSampling.h"
 #include "WaterHeadingLegacyReference.h"
@@ -464,7 +465,14 @@ void checkCompiledWaterUniformLayout(const std::string &source, bool vertex,
     const size_t waterBytes = tuning ? (visual?sizeof(SdlWaterTunedVisualPixelConstants):sizeof(SdlWaterTunedPixelConstants))
         : (visual?sizeof(SdlWaterVisualPixelConstants):sizeof(SdlWaterPixelConstants));
     const WaterUniformMember projection = {"HeldPathProjection",waterBytes,sizeof(WaterPathTracing::ProjectionRows)};
-    CHECK_EQ(blockSize, waterBytes + (vertex ? 0 : projection.size));
+    const WaterUniformMember rippleHeader = {"AircraftRippleHeader",waterBytes+projection.size,
+        WaterAircraftRipple::HeaderRegisters*16};
+    const WaterUniformMember rippleEvents = {"AircraftRippleEvents",rippleHeader.offset+rippleHeader.size,
+        WaterAircraftRipple::MaxEvents*WaterAircraftRipple::EventRegisters*16};
+    const bool activeRipples=!vertex && source.find("float4 AircraftRippleHeader[2];")!=std::string::npos;
+    const WaterUniformMember addresses = {"SsrRayAddresses",activeRipples?rippleEvents.offset+rippleEvents.size:waterBytes+projection.size,16};
+    const bool rayFilter=!vertex && source.find("uint4 SsrRayAddresses;")!=std::string::npos;
+    CHECK_EQ(blockSize, vertex ? waterBytes : addresses.offset+(rayFilter?addresses.size:0));
     const unsigned commonMembers = sizeof(WaterUniformMembers) / sizeof(WaterUniformMembers[0]);
     const unsigned memberCount = spvc_type_get_num_member_types(type);
     const WaterUniformMember tuningMembers[]={
@@ -477,14 +485,17 @@ void checkCompiledWaterUniformLayout(const std::string &source, bool vertex,
         {"WaterTuningHeading",sizeof(SdlWaterPixelConstants)+offsetof(SdlWaterTuningConstants,WaterTuningHeading),16}};
     const unsigned tuningCount=tuning?7:0;
     const unsigned projectionIndex = commonMembers + tuningCount + (visual ? 1u : 0u);
-    CHECK_EQ(memberCount, projectionIndex + (vertex ? 0u : 1u));
+    CHECK_EQ(memberCount, projectionIndex + (vertex ? 0u : 1u+(activeRipples?2u:0u)+(rayFilter?1u:0u)));
     for (unsigned i = 0; i < memberCount; ++i) {
         const WaterUniformMember metadata = { "VisualHullMeta",
             tuning?offsetof(SdlWaterTunedVisualPixelConstants,VisualHullMeta):offsetof(SdlWaterVisualPixelConstants, VisualHullMeta),
             sizeof(((SdlWaterVisualPixelConstants *)NULL)->VisualHullMeta) };
         const WaterUniformMember &expected=i<commonMembers?WaterUniformMembers[i]
             : i<commonMembers+tuningCount?tuningMembers[i-commonMembers]
-            : i<projectionIndex?metadata:projection;
+            : i<projectionIndex?metadata
+            : i==projectionIndex?projection
+            : activeRipples && i==projectionIndex+1?rippleHeader
+            : activeRipples && i==projectionIndex+2?rippleEvents:addresses;
         const char *name = spvc_compiler_get_member_name(compiler, block->base_type_id, i);
         unsigned offset = 0;
         size_t size = 0;
@@ -525,6 +536,18 @@ TEST(modern_water_compiled_uniform_layout_matches_every_cpu_upload_field)
                 COMBINER_SHADER_TARGET_SDL3_GPU);
             CHECK(generated);
             if (generated) checkCompiledWaterUniformLayout(source, false, "CombinerConstants", visual != 0);
+            std::string raySource;
+            const bool rayGenerated=EngineShader_Pixel_Program(program,pipeline,raySource,
+                COMBINER_SHADER_TARGET_SDL3_GPU,false,false,true);
+            CHECK(rayGenerated);
+            if(rayGenerated) checkCompiledWaterUniformLayout(raySource,false,"CombinerConstants",visual != 0);
+            for(bool ray : {false,true}) {
+                std::string activeSource;
+                const bool activeGenerated=EngineShader_Pixel_Program(program,pipeline,activeSource,
+                    COMBINER_SHADER_TARGET_SDL3_GPU,false,false,ray,true);
+                CHECK(activeGenerated);
+                if(activeGenerated) checkCompiledWaterUniformLayout(activeSource,false,"CombinerConstants",visual != 0);
+            }
         }
     }
 
@@ -2454,6 +2477,54 @@ TEST(direct3d11_modern_water_source_matches_the_material_controls_baseline)
 }
 
 #if defined(__linux__)
+TEST(aircraft_ripple_screen_bounds_are_conservative)
+{
+    float packet[WaterAircraftRipple::Registers][4]={}; packet[0][0]=1;
+    packet[2][0]=0; packet[2][1]=0; packet[2][2]=0; packet[2][3]=0.1f;
+    float m[16]={};m[0]=m[5]=m[10]=m[15]=1;
+    const float viewport[4]={0.5f,0.5f,100,100};
+    WaterAircraftScissor::Rect out{}, clip={0,0,100,100};
+    CHECK(WaterAircraftScissor::Project(packet,m,viewport,clip,out));
+    CHECK(out.x<=45 && out.y<=45 && out.x+out.w>=56 && out.y+out.h>=56);
+    packet[2][0]=4;
+    CHECK(WaterAircraftScissor::Project(packet,m,viewport,clip,out));
+    CHECK(out.w==0);
+    m[15]=-1;
+    CHECK(!WaterAircraftScissor::Project(packet,m,viewport,clip,out));
+}
+
+TEST(aircraft_ripple_screen_bounds_reject_unprojectable_inputs)
+{
+    float packet[WaterAircraftRipple::Registers][4] = {};
+    packet[0][0] = 1;
+    packet[WaterAircraftRipple::HeaderRegisters][3] = 0.1f;
+    float m[16] = {};
+    m[0] = m[5] = m[10] = m[15] = 1;
+    const float viewport[4] = {0, 0, 100, 100};
+    const WaterAircraftScissor::Rect clip = {0, 0, 100, 100};
+    WaterAircraftScissor::Rect out{};
+    const WaterAircraftScissor::Rect overflowing = {(std::numeric_limits<int32_t>::max)() - 10, 0, 100, 100};
+    CHECK(!WaterAircraftScissor::Project(packet, m, viewport, overflowing, out));
+    const float invalidViewport[4] = {0, 0, std::numeric_limits<float>::quiet_NaN(), 100};
+    CHECK(!WaterAircraftScissor::Project(packet, m, invalidViewport, clip, out));
+    // Positive centre W is insufficient when the event box straddles the eye plane.
+    m[11] = 1;
+    CHECK(!WaterAircraftScissor::Project(packet, m, viewport, clip, out));
+}
+
+TEST(aircraft_ripple_debug_compiles_only_when_selected)
+{
+    SavedShaderOption debug("ZH_WATER_DEBUG");
+    PixelPipelineDescription pipeline={}; std::string ordinary,diagnostic;
+    CHECK(unsetenv(debug.name)==0);
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,ordinary,COMBINER_SHADER_TARGET_SDL3_GPU));
+    CHECK(setenv(debug.name,"aircraft-ripples",1)==0);
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
+    CHECK(ordinary.find("saturate(length(aircraftSlope)*4.0)")==std::string::npos);
+    CHECK(diagnostic.find("saturate(length(aircraftSlope)*4.0)")!=std::string::npos);
+    checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
+}
+
 TEST(screen_reflection_modes_are_bounded_and_selected_per_draw)
 {
 	using namespace WaterScreenReflection;

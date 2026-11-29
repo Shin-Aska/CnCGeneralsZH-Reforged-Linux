@@ -402,7 +402,7 @@ static void check_constants(PosixDevice9 *device)
 	fill_registers[0][3]=0;CHECK(device->SetPixelShaderConstantF(90,&fill_registers[0][0],4)==D3D_OK);
 	device->Build_Water_Constants(pixel,water);CHECK(memcmp(water.FoamFillLights,fill_registers,sizeof(fill_registers))==0);
 	CHECK(device->SetPixelShaderConstantF(175,contact_registers[79],1)==D3D_OK);
-	CHECK(device->SetPixelShaderConstantF(WaterHullVisualLayout::PixelRegisterCount,contact_registers[79],1)==D3DERR_INVALIDCALL);
+	CHECK(device->SetPixelShaderConstantF(PosixDevice9::PIXEL_SHADER_CONSTANT_COUNT,contact_registers[79],1)==D3DERR_INVALIDCALL);
 	const float optics[4]={.9f,1,0,0},zeroOptics[4]={};
 	CHECK(device->SetPixelShaderConstantF(ModernWaterMaterial::RegisterOptics,optics,1)==D3D_OK);
 	device->Build_Water_Constants(pixel,water);
@@ -424,7 +424,8 @@ static void check_constants(PosixDevice9 *device)
 	// Exact mesh transport extends the emulated bank deliberately, without moving the old
 	// shared native vertex prefix or copying the reserved engine-register gap into metadata.
 	using namespace WaterHullVisualLayout;
-	CHECK(PosixDevice9::PIXEL_SHADER_CONSTANT_COUNT==896);
+	CHECK(PixelRegisterCount==896);
+	CHECK(PosixDevice9::PIXEL_SHADER_CONSTANT_COUNT==WaterAircraftRipple::EndRegister);
 	CHECK(sizeof(SdlWaterVisualPixelConstants)==210*16 && offsetof(SdlWaterVisualPixelConstants,VisualHullMeta)==202*16);
 	CHECK(VertexCommonRegisters==202 && FragmentCommonRegisters==210);
 	CHECK(BlockOffset(0)==0 && BlockOffset(1)==256 && BlockOffset(2)==512);
@@ -435,9 +436,7 @@ static void check_constants(PosixDevice9 *device)
 	CHECK(device->SetPixelShaderConstantF(176,visualMeta[0],8)==D3D_OK);
 	CHECK(device->SetPixelShaderConstantF(184,reserved[0],8)==D3D_OK);
 	CHECK(device->SetPixelShaderConstantF(192,visualPacket[0],704)==D3D_OK);
-	CHECK(device->SetPixelShaderConstantF(895,visualPacket[703],1)==D3D_OK);
-	CHECK(device->SetPixelShaderConstantF(895,visualPacket[703],2)==D3DERR_INVALIDCALL);
-	CHECK(device->SetPixelShaderConstantF(896,visualPacket[703],1)==D3DERR_INVALIDCALL);
+	CHECK(device->SetPixelShaderConstantF(PacketRegister+PacketRegisters-1,visualPacket[PacketRegisters-1],1)==D3D_OK);
 	SdlWaterVisualPixelConstants visual;
 	// The scene-owned native coastal tail is independent of emulated c184..191 above.
 	// Reusing a populated CPU block must clear it until a successful draw explicitly binds a view.
@@ -572,6 +571,44 @@ static void check_constants(PosixDevice9 *device)
 	device->SetViewport(&depth_viewport);
 }
 
+// Keep register inspection in a test subclass; production state remains protected.
+class WaterRegisterProbe final : public PosixDevice9 {
+public:
+    using PosixDevice9::PosixDevice9;
+    const float (*Registers() const)[4] { return PixelShaderConstants; }
+};
+
+static void check_aircraft_register_boundaries(IDirect3D9 *adapter)
+{
+    const D3DPRESENT_PARAMETERS parameters = {};
+    WaterRegisterProbe device(static_cast<PosixDirect3D9 *>(adapter), NULL, parameters);
+    using namespace WaterHullVisualLayout;
+    float visualPacket[PacketRegisters][4] = {};
+    for (unsigned r = 0; r < PacketRegisters; ++r)
+        for (unsigned c = 0; c < 4; ++c) visualPacket[r][c] = float(r*4+c)+0.25f;
+    CHECK(device.SetPixelShaderConstantF(PacketRegister, visualPacket[0], PacketRegisters) == D3D_OK);
+	// The aircraft bank extends only the POSIX transport. Exercise both sides of
+	// its boundary with complete input storage and preserve the adjacent hull packet.
+	float aircraftPacket[WaterAircraftRipple::Registers][4] = {};
+	for(unsigned r=0;r<WaterAircraftRipple::Registers;++r)
+		for(unsigned c=0;c<4;++c) aircraftPacket[r][c]=float(r*4+c)+4000.5f;
+	aircraftPacket[0][0]=float(WaterAircraftRipple::MaxEvents);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::Register,aircraftPacket[0],WaterAircraftRipple::Registers)==D3D_OK);
+	CHECK(memcmp(device.Registers()+PacketRegister,visualPacket,sizeof(visualPacket))==0);
+	CHECK(memcmp(device.Registers()+WaterAircraftRipple::Register,aircraftPacket,sizeof(aircraftPacket))==0);
+	const float boundaryRows[2][4] = {{21,22,23,24},{31,32,33,34}};
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::Register-1,boundaryRows[0],2)==D3D_OK);
+	CHECK(memcmp(device.Registers()+WaterAircraftRipple::Register-1,boundaryRows,sizeof(boundaryRows))==0);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::Register-1,visualPacket[PacketRegisters-1],1)==D3D_OK);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::Register,aircraftPacket[0],1)==D3D_OK);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::EndRegister-1,boundaryRows[0],1)==D3D_OK);
+	CHECK(memcmp(device.Registers()[WaterAircraftRipple::EndRegister-1],boundaryRows[0],sizeof(boundaryRows[0]))==0);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::EndRegister-1,boundaryRows[0],2)==D3DERR_INVALIDCALL);
+	CHECK(device.SetPixelShaderConstantF(WaterAircraftRipple::EndRegister,boundaryRows[0],1)==D3DERR_INVALIDCALL);
+	CHECK(memcmp(device.Registers()[WaterAircraftRipple::EndRegister-1],boundaryRows[0],sizeof(boundaryRows[0]))==0);
+	CHECK(memcmp(device.Registers()+PacketRegister,visualPacket,sizeof(visualPacket))==0);
+}
+
 static void check_foam_history_constants(PosixDevice9 *device)
 {
 	// The two new registers fit after all eight complete hulls. A stale sampler binding or
@@ -669,6 +706,7 @@ int main()
 	check_combiner(device);
 	check_lights(device);
 	check_constants(device);
+	check_aircraft_register_boundaries(d3d);
 	check_foam_history_constants(device);
 	device->Release();
 	d3d->Release();

@@ -33,6 +33,7 @@
 #define NO_DEBUG_CRC
 
 #include "Common/PerfTimer.h"
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -49,6 +50,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Statistics.h"		// MuLaw/NormalizeToRange, for the bounce sound volume
 
@@ -904,6 +906,29 @@ UpdateSleepTime PhysicsBehavior::update()
 	{
 		applyForce(&bounceForce);
 	}
+
+#ifdef __linux__
+	// The old landing splash waits for the river bed, often a tick after the wreck explodes.
+	// Capture the first descending surface crossing before landing callbacks can delete it. The
+	// client owns deduplication and visibility; no physics flags, save fields or CRC state change.
+	if( TheGlobalData && !TheGlobalData->m_headless && !TheGlobalData->m_classicGraphics
+		&& TheGlobalData->m_waterStyle == 1 && obj->isKindOf(KINDOF_AIRCRAFT) &&
+		(obj->isEffectivelyDead() || obj->getBodyModule()->getHealth() <= 0.0f) )
+	{
+		const Coord3D at = *obj->getPosition();
+		Real waterZ, bedZ;
+		if( at.z < prevPos.z && TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ, &bedZ)
+			&& waterZ > bedZ && prevPos.z > waterZ && at.z <= waterZ )
+		{
+			const Real fraction = (prevPos.z - waterZ) / (prevPos.z - at.z);
+			AircraftEffects_waterImpact(obj->getDrawable(), prevPos.x + (at.x-prevPos.x) * fraction,
+				prevPos.y + (at.y-prevPos.y) * fraction, waterZ,
+				obj->getGeometryInfo().getMajorRadius(), at.x-prevPos.x, at.y-prevPos.y,
+				max(-activeVelZ, prevPos.z-at.z) * LOGICFRAMES_PER_GAME_SECOND);
+		}
+	}
+
+#endif
 
 	Bool airborneAtEnd = obj->isAboveTerrain();
 

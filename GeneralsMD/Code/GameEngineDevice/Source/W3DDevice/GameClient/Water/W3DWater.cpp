@@ -40,6 +40,8 @@
 #include "Platform/ModernWaterBuild.h"
 #if defined(__linux__)
 #include "Platform/RenderTiming.h"
+#include "Platform/WaterAircraftRipple.h"
+#include "GameClient/AircraftEffects.h"
 #endif
 #include "stdio.h"
 #include <cstdlib>
@@ -1655,7 +1657,7 @@ static Bool wantsModernWater(void)
 		&& ModernWater::Supported();
 }
 
-/** The Modern water's registers run to c895, past any Direct3D 9 device; on Windows they go to the
+/** The Modern water's hull registers run to c895, past any Direct3D 9 device; on Windows they go to the
 		Direct3D 11 backend's own bank, which is the only device that draws with them. */
 static void setModernWaterConstants(UnsignedInt first, const float *values, size_t count)
 {
@@ -2084,6 +2086,33 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 	setModernWaterConstants(2, area, 1);
 	setModernWaterConstants(3, direction, 1);
 	setModernWaterConstants(4, light, 1);
+#if defined(__linux__)
+	// Refresh the packet for every Modern water draw, including rivers.
+	static_assert(unsigned(WaterAircraftRipple::MaxEvents) == unsigned(AircraftWaterRippleCapacity),
+		"aircraft producer and shader packet capacities must agree");
+	float ripplePacket[WaterAircraftRipple::Registers][4] = {};
+	AircraftWaterRipple ripples[WaterAircraftRipple::MaxEvents];
+	const unsigned rippleCount = AircraftEffects_copyWaterRipples(ripples, WaterAircraftRipple::MaxEvents);
+	ripplePacket[0][0] = float(rippleCount);
+	for (unsigned i=0; i<rippleCount; ++i) {
+		const AircraftWaterRipple &r=ripples[i];
+		const unsigned first=WaterAircraftRipple::HeaderRegisters+i*WaterAircraftRipple::EventRegisters;
+		float *a=ripplePacket[first], *b=ripplePacket[first+1], *c=ripplePacket[first+2];
+		a[0]=r.x; a[1]=r.y; a[2]=r.level; a[3]=r.radius;
+		b[0]=r.directionX; b[1]=r.directionY; b[2]=r.strength; b[3]=r.age;
+		c[0]=float(r.kind);
+		float *bounds=ripplePacket[1];
+		if (!i) {
+			bounds[0]=r.x-r.radius; bounds[1]=r.y-r.radius;
+			bounds[2]=r.x+r.radius; bounds[3]=r.y+r.radius;
+		} else {
+			bounds[0]=min(bounds[0],r.x-r.radius); bounds[1]=min(bounds[1],r.y-r.radius);
+			bounds[2]=max(bounds[2],r.x+r.radius); bounds[3]=max(bounds[3],r.y+r.radius);
+		}
+	}
+	setModernWaterConstants(WaterAircraftRipple::Register, &ripplePacket[0][0],
+		rippleCount ? WaterAircraftRipple::HeaderRegisters+rippleCount*WaterAircraftRipple::EventRegisters : 1);
+#endif
 	WorldHeightMap *map = TheTerrainRenderObject ? TheTerrainRenderObject->getMap() : NULL;
 	const D3DXVECTOR4 terrain(map ? map->getBorderSize() * MAP_XY_FACTOR : 0.0f,
 		m_modernHeightSide * MAP_XY_FACTOR, 255.0f * MAP_HEIGHT_SCALE, m_modernHeightTexture ? 1.0f : 0.0f);

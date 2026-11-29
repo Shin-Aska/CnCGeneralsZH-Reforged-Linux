@@ -82,7 +82,7 @@ public:
 	/// it.  A refusal for a program with no transcription, or of the other stage.
 	const SdlProgram &Engine_Vertex_Program(int program);
 	const SdlProgram &Engine_Pixel_Program(int program, const struct PixelPipelineDescription &pipeline,
-		bool waterOpenSea = false, bool waterCleanMain = false, bool waterRayFilter = false);
+		bool waterOpenSea = false, bool waterCleanMain = false, bool waterRayFilter = false, bool aircraftRipples = false);
 
 	unsigned int Programs_Built() const { return Built; }
 	/// The key a program was made under, for a refusal's log line: "" for a shader this cache did not make.

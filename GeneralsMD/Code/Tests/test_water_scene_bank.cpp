@@ -1,5 +1,6 @@
 #include "test_harness.h"
 #include "Platform/WaterSceneBank.h"
+#include "Platform/WaterAircraftRipple.h"
 #include <sstream>
 
 static WaterSceneBank::Frame fixture()
@@ -73,4 +74,23 @@ TEST(water_scene_bank_expands_strips_and_fans)
     CHECK(WaterSceneBank::TriangleList(source,WaterSceneBank::Strip)==std::vector<uint32_t>({0,1,2,2,1,3,2,3,4}));
     CHECK(WaterSceneBank::TriangleList(source,WaterSceneBank::Fan)==std::vector<uint32_t>({0,1,2,0,2,3,0,3,4}));
     CHECK(WaterSceneBank::TriangleList({0,1,2},WaterSceneBank::Triangles)==std::vector<uint32_t>({0,1,2}));
+}
+
+TEST(water_scene_bank_round_trip_preserves_aircraft_packet_after_legacy_draw)
+{
+    auto source=fixture();
+    auto &active=source.draws[1].pixelConstants;
+    active.resize(WaterAircraftRipple::EndRegister*4);
+    active[WaterAircraftRipple::Register*4]=float(WaterAircraftRipple::MaxEvents);
+    active.back()=1234.5f;
+    std::string error;
+    std::ostringstream out(std::ios::binary);
+    CHECK(WaterSceneBank::Write(out,source,error));
+    WaterSceneBank::Frame restored;
+    std::istringstream in(out.str(),std::ios::binary);
+    CHECK(WaterSceneBank::Read(in,restored,error));
+    CHECK_EQ(restored.draws.size(),source.draws.size());
+    if(restored.draws.size()!=source.draws.size()) return;
+    CHECK(restored.draws[0].pixelConstants==source.draws[0].pixelConstants);
+    CHECK(restored.draws[1].pixelConstants==active);
 }

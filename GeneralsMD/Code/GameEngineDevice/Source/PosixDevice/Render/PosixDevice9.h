@@ -53,6 +53,7 @@
 #include "Platform/WaterCoastalRender.h"
 #include "Platform/WaterCleanRender.h"
 #include "Platform/WaterHullVisualLayout.h"
+#include "Platform/WaterAircraftRipple.h"
 #include "Platform/RenderWarmup.h"
 #include <memory>
 
@@ -180,8 +181,11 @@ public:
 		VERTEX_SHADER_CONSTANT_COUNT = 256,
 		// Existing water uses c0-c175; exact mesh metadata is c176-c183 and material
 		// optics uses c190. c192-c895 supplies the three bounded fragment packet blocks.
-		PIXEL_SHADER_CONSTANT_COUNT = WaterHullVisualLayout::PixelRegisterCount
+		// The SDL-only aircraft packet follows the unchanged common hull bank.
+		PIXEL_SHADER_CONSTANT_COUNT = WaterAircraftRipple::EndRegister
 	};
+	static_assert(WaterAircraftRipple::Register == WaterHullVisualLayout::PixelRegisterCount,
+		"aircraft packet must follow the common hull bank");
 
 	PosixDevice9(PosixDirect3D9 *adapter, RenderWindow window, const D3DPRESENT_PARAMETERS &parameters);
 
