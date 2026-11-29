@@ -68,14 +68,30 @@ data, so it reports asset-dependent skips and does not replace gameplay or repla
 
 Every run also stages `linux-release-metadata` for review. Branch builds derive the candidate tag
 from the built engine's `VERSION` and use `docs/releases/vX.Y.Z.md` when present. For this candidate,
-that is [v4.5.0.md](releases/v4.5.0.md). Development versions without their own notes use the generic
+that is [v4.5.1.md](releases/v4.5.1.md). Development versions without their own notes use the generic
 engine-package notes. Pushed version tags retain any suffix and must match the engine version.
 
 Only a push of a `v` version tag can enter the publishing job, after the package checks succeed.
 A successful branch run leaves `linux-x86_64-packages` and `linux-release-metadata` as reviewable
 artifacts and does not create a tag or GitHub release.
 
-## Current upstream integration validation (2026-11-16)
+## Linux 4.5.1 validation
+
+The local x86_64 Release build used upstream `dace023f8` and engine fingerprint `69C246AB`.
+The main engine suite passed 1,025 tests, including the fork's aircraft-impact checks and
+upstream's team-start tests. The release preflight selected the same 4.5.1 notes and launch
+image from the built version and from an explicit `v4.5.1` tag.
+
+- The checkout launcher recorded a two-player match on seed 7. The recording, its playback and
+  a second match all reached frame 1,200 with checksum `6B82D994`.
+- A solo Art of Defense match spawned its first wave at frame 1,200. In the rally-point scenario,
+  the barracks trained seven Tank Hunters and five entered the five-seat bunker.
+- The jet and helicopter images in the release artwork were captured on an RTX 4060 using the
+  staged launcher and Modern water. [Linux 4.5.1 release notes](releases/v4.5.1.md)
+
+<a id="current-upstream-integration-validation-2026-11-16"></a>
+
+## Upstream integration validation (2026-11-16)
 
 The local integration branch is `sync/post-4.0.0-upstream`, combining upstream
 `761ee2ccce81f5249b8d1ab44cd789057dc7b265` with the Linux baseline

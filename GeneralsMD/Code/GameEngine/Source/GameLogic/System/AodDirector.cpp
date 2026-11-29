@@ -76,30 +76,55 @@ static const AodKind theKinds[] =
 Int Aod_kindCount( void ) { return (Int)( sizeof( theKinds ) / sizeof( theKinds[0] ) ); }
 const AodKind &Aod_kind( Int kind ) { return theKinds[kind]; }
 const char *Aod_bossName( void ) { return "ChinaTankOverlord"; }
-/* An Overlord one and a half times over at wave 5, four and a half at wave 20.  The reference batches of 2026-11-28
-	 (-aodreference, three sides at 1, 2 and 4 seats, two logic seeds): at 300% the whole budget let the wave 5 boss
-	 through on every one-seat run, at 225% on four of six, at 150% on three of six, and half the budget never
-	 stopped it. */
 /// the wave the formulas read: 1 at the least, AOD_WAVE_MOST at the most
 static Int formulaWave( Int wave )
 {
 	return max( 1, min( wave, (Int)AOD_WAVE_MOST ) );
 }
 
-/* Past AOD_GROWTH_WAVES the waves keep their points near AOD_POINTS_MOST and grow stronger instead, AOD_STRENGTH_PER_WAVE
-	 percent a wave, linear so it never overflows: 180% at wave 30, 340% at 50, 740% at 100, 3940% at 500. */
+/* Past AOD_GROWTH_WAVES the waves keep their points near AOD_POINTS_MOST and grow stronger instead, by AOD_STRENGTH_GROWTH
+	 percent a wave on the last, to AOD_STRENGTH_MOST: 166% at wave 25, 277% at 30, 777% at 40, 2197% at 50.  The square
+	 curve before it (100 + 8d + d*d/8, 452% at 50) never ended a strong defence: with the guns free to shoot from anywhere
+	 (#878) America's and the GLA's four-seat references were still on every life at waves 51 and 46 (batch b0), and a
+	 reference fills every spot it has and banks the rest, so what it holds grows no further while the waves still do.
+	 A defence twice as strong as another lasts about 6 waves longer against this one, which keeps every side's end close. */
 Int Aod_waveStrengthPercent( Int wave )
 {
-	const Int w = formulaWave( wave );
-	return w <= AOD_GROWTH_WAVES ? 100 : 100 + AOD_STRENGTH_PER_WAVE * ( w - AOD_GROWTH_WAVES );
+	const Int d = formulaWave( wave ) - AOD_GROWTH_WAVES;
+	Int strength = 100;
+	for( Int i = 0; i < d && strength < AOD_STRENGTH_MOST; ++i )
+		strength = strength * AOD_STRENGTH_GROWTH / 100;
+	return strength;
 }
 
-/* The boss's share to wave 20 as it was, 50 + 20w; past it wave 20's 450% grows with the waves' strength: 810% at 30,
-	 1530% at 50, 3330% at 100. */
+/* The pay grows at AOD_PAY_PER_WAVE percent a wave past it, linear: 140% at wave 30, 220% at 50, 420% at 100.  When it
+	 grew with the strength (8% a wave, linear) the America four-seat reference was at wave 60 with no leak at frame
+	 250000; slower pay against faster health is what ends every run, and how far it gets is the score.  Tried on that
+	 reference (map 3, logic seeds 1 and 2, waves survived): pay flat 28 and 28; pay +2 with health +8 linear 28 and 43;
+	 pay +4 with it alive at 49 (frame 250000); pay +4 with d*d/4 more health 35 and 29; with d*d/8, kept, 32 and 37. */
+Int Aod_wavePayPercent( Int wave )
+{
+	const Int d = formulaWave( wave ) - AOD_GROWTH_WAVES;
+	return d <= 0 ? 100 : 100 + AOD_PAY_PER_WAVE * d;
+}
+
+/* The boss, AOD_BOSS_BASE + AOD_BOSS_PER_WAVE w percent of an Overlord to wave 20 (275% at wave 5, 350% at 10, 500% at
+	 20); past it wave 20's 500% grows with the waves' strength: 1385% at 30, 10985% at 50.  It was 50 + 20w (150% at 5,
+	 450% at 20): with kills paying more on one and two lanes (Aod_killPayPercent) half the budget held a 150% Overlord
+	 at wave 5, and at one and a half times that throughout China's whole budget let the wave 15 one through (525%). */
 Int Aod_bossHealthPercent( Int wave )
 {
 	const Int w = formulaWave( wave );
-	return ( 50 + 20 * min( w, (Int)AOD_GROWTH_WAVES ) ) * Aod_waveStrengthPercent( w ) / 100;
+	return ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * min( w, (Int)AOD_GROWTH_WAVES ) ) * Aod_waveStrengthPercent( w ) / 100;
+}
+
+/* A kill pays more where fewer lanes share the map: on a ring every seat's guns at the pit shoot every lane's waves as
+	 they run in, so four seats held without a leak to wave 51 on the plain pay while one seat fell at 15 and two at 11
+	 to 17 (batch b0, the whole budget); paying one lane 180% and two 190% took America and the GLA alone to waves 34-49
+	 (probes q and r). Three lanes are between, unmeasured; five and six pay as four. */
+Int Aod_killPayPercent( Int lanes )
+{
+	return lanes <= 1 ? 180 : lanes == 2 ? 190 : lanes == 3 ? 145 : 100;
 }
 
 Int Aod_unitHealthPercent( Int wave, Bool boss )
@@ -109,7 +134,7 @@ Int Aod_unitHealthPercent( Int wave, Bool boss )
 
 Int Aod_wavePay( Int wave, Int amount )
 {
-	return amount * Aod_waveStrengthPercent( wave ) / 100;
+	return amount * Aod_wavePayPercent( wave ) / 100;
 }
 
 Bool Aod_isBossWave( Int wave ) { return wave > 0 && wave % AOD_BOSS_EVERY == 0; }
@@ -417,7 +442,7 @@ void AodDirector::startWave( UnsignedInt now )
 	m_pending = m_next;
 	m_next.clear();
 	m_nextWave = 0;
-	// the stipend, with the catch-up for a seat whose lane leaked the last wave it finished, both as strong as the wave
+	// the stipend, with the catch-up for a seat whose lane leaked the last wave it finished, both at the wave's pay (Aod_wavePay)
 	WaveBook &started = book( m_wave );
 	Int lowest = 0, highest = 0;
 	for( Int n = 0; n < (Int)m_paths.size(); ++n )
@@ -627,7 +652,7 @@ void AodDirector::update( void )
 			++m_kills;
 			// as strong as its wave: past wave 20 a kill pays the wave's strength share of the points
 			const Int points = unit.kind < 0 ? 4 * Aod_wavePoints( max( 1, unit.wave ) ) / 10 : Aod_kind( unit.kind ).points;
-			const Int earned = Aod_wavePay( unit.wave, AOD_KILL_PAY_PER_POINT * points );
+			const Int earned = Aod_wavePay( unit.wave, AOD_KILL_PAY_PER_POINT * points * Aod_killPayPercent( lanes ) / 100 );
 			pay( seatOfLane( unit.lane ), unit.lane, earned );
 			if( unit.wave >= 0 && unit.lane < AOD_LANES_MOST )
 				book( unit.wave ).paidKills[unit.lane] += earned;
@@ -972,7 +997,11 @@ void AodDirector::referenceDefence( UnsignedInt now )
 			const ThingTemplate *tmpl = TheThingFactory->findTemplate( needPower ? plant : buys[ m_refBought[n] % buyCount ], FALSE );
 			if( tmpl == NULL )
 				break;
-			const Int cost = tmpl->calcCostToBuild( seat );
+			/* An Overlord comes with its Gattling Cannon on top, as every player builds it: without it China's guns had no answer
+				 to the Comanches from wave 12 but the Gattling Cannon, one gun in three. */
+			const UpgradeTemplate *addOn = !needPower && tmpl->getName().compare( "ChinaTankOverlord" ) == 0
+				? TheUpgradeCenter->findUpgrade( "Upgrade_ChinaOverlordGattlingCannon" ) : NULL;
+			const Int cost = tmpl->calcCostToBuild( seat ) + ( addOn != NULL ? addOn->calcCostToBuild( seat ) : 0 );
 			const Int allowed = m_refEarned[n] * m_refPercent / 100 - m_refSpent[n];
 			if( cost > allowed || cost > (Int)seat->getMoney()->countMoney() )
 				break;
@@ -1023,6 +1052,12 @@ void AodDirector::referenceDefence( UnsignedInt now )
 					create->onBuildComplete();
 			}
 			TheAI->pathfinder()->addObjectToPathfindMap( obj );
+			if( addOn != NULL )
+				obj->giveUpgrade( addOn );
+			/* A tank put down as a gun guards its spot and goes after nothing beyond it, as a player parks it on the rim: an idle
+				 unit chases what it sees, and since #878 it sees the whole trench. */
+			if( !needPower && obj->getAI() != NULL && !obj->isKindOf( KINDOF_STRUCTURE ) )
+				obj->getAI()->aiGuardPosition( &pos, GUARDMODE_GUARD_WITHOUT_PURSUIT, CMD_FROM_AI );
 			if( spot >= 0 )
 				m_refHeld[n][spot] = obj->getID();
 			seat->getMoney()->withdraw( (UnsignedInt)cost, FALSE );
@@ -1214,7 +1249,11 @@ void AodDirector::xfer( Xfer *xfer )
 		}
 	}
 	else if( xfer->getXferMode() == XFER_LOAD )
+	{
 		m_survived = m_over == OVER_WON ? m_wave : max( 0, m_wave - 1 );
+		// the old fixed slots past the wave under way were never booked: as many books as a match that was never saved has
+		m_books.resize( m_wave > 0 ? m_wave + 1 : 0 );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

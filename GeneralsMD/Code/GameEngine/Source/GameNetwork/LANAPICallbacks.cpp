@@ -304,6 +304,7 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 		 handed the same switches, so DN= and SP= go into every options string alike.  Without -gamespeed
 		 the room keeps a LAN room's own pace. */
 	game->setDayNight( TheGlobalData->m_dayNight );
+	game->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );	// RG=0 in every copy's string alike
 	Int speed = theAutomatedGameSpeed;
 	if (speed <= 0)
 		speed = findEarlyCommandLineOption( L"-gamespeed" ) != NULL ? TheGlobalData->m_autoSkirmishGameSpeedPercent : RETAIL_GAME_SPEED_PERCENT;
@@ -389,13 +390,14 @@ void LANAPI::OnGameStart( void )
 		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 		pref["Color"] = option;
 		// a Direct Strike or Apocalypse room's map and its switched-off rules are not the host's next classic room
-		if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()))
+		if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap()))
     {
     	pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
       pref.setSuperweaponRestriction( m_currentGame->getSuperweaponRestriction() );
       pref.setInt( "UnitLimit", m_currentGame->getUnitLimit() ? 1 : 0 );
       pref.setInt( "ProRules", m_currentGame->getProRules() ? 1 : 0 );
       pref.setInt( "DayNight", m_currentGame->getDayNight() ? 1 : 0 );
+      pref.setInt( "SupplyRegrow", m_currentGame->getSupplyRegrow() ? 1 : 0 );
       pref.setInt( "IncomeSharing", m_currentGame->getIncomeSharing() );
       pref.setInt( "TechRespawn", m_currentGame->getTechRespawn() );
       pref.setInt( "SupplyPileLimit", m_currentGame->getSupplyPileLimit() );
@@ -808,7 +810,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 			pref["PlayerTemplate"] = PlayerTemplatePreference(m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
 			option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 			pref["Color"] = option;
-			if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()))
+			if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap()))
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
 			pref.write();
 		}

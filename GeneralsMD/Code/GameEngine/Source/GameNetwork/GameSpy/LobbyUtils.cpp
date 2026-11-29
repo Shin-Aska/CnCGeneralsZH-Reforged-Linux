@@ -494,7 +494,10 @@ void LobbyDrawRows( GameWindow *list, LobbyRowDraw draw, Int litRow )
 	clip.hi.x = x + width - 1;
 	clip.hi.y = y + height - 1;
 
-	// rows where W3DListBox puts them: four pixels in, scrolled by displayPos, a pixel between two
+	/* rows where W3DListBox puts them: four pixels in, scrolled by displayPos, a pixel between two.  Only
+		 whole rows are drawn: the words, bars and fills a row draws ignore the display's clip, so a row half
+		 out of the box stood its words over the column heads above it (the slider scrolls by the pixel).  The
+		 slider's furthest stop leaves the last row a pixel over the box's foot, which still counts as whole. */
 	Int top = y + 4 - data->displayPos;
 	for (Int row = 0; row < data->endPos && top < clip.hi.y; ++row)
 	{
@@ -504,8 +507,10 @@ void LobbyDrawRows( GameWindow *list, LobbyRowDraw draw, Int litRow )
 		rect.hi.x = x + width;
 		rect.hi.y = top + data->listData[row].height + 1;
 		top = rect.hi.y;
-		if (rect.hi.y <= clip.lo.y)
+		if (rect.lo.y < clip.lo.y)
 			continue;
+		if (rect.hi.y > y + height + 1)
+			break;
 
 		Bool selected = FALSE;
 		if (data->multiSelect)
@@ -728,6 +733,8 @@ Int LobbyMapMode( const AsciiString &map )
 		return HOST_MODE_DIRECT_STRIKE;
 	if (IsApocalypseMap( map ))
 		return HOST_MODE_APOCALYPSE;
+	if (IsAodMap( map ))
+		return HOST_MODE_AOD;
 	return HOST_MODE_CLASSIC;
 }
 
@@ -737,6 +744,8 @@ UnicodeString LobbyModeName( Int mode )
 		return ModeNameWithVersion( "GUI:DirectStrikeLower", "GUI:DirectStrikeVersion" );
 	if (mode == HOST_MODE_APOCALYPSE)
 		return ModeNameWithVersion( "GUI:ApocalypseLower", "GUI:ApocalypseVersion" );
+	if (mode == HOST_MODE_AOD)
+		return TheGameText->fetch( "GUI:RandomMapAodShort" );	// "Art of Defense (WIP)"
 	return TheGameText->fetch( "GUI:LobbyModeClassic" );
 }
 
@@ -747,6 +756,8 @@ UnicodeString LobbyMapName( const AsciiString &map )
 		return TheGameText->fetch( "GUI:LobbyGeneratedIsland" );
 	if (mode == HOST_MODE_APOCALYPSE)
 		return TheGameText->fetch( "GUI:LobbyGeneratedBasin" );
+	if (mode == HOST_MODE_AOD)
+		return TheGameText->fetch( "GUI:LobbyGeneratedLanes" );
 	return roomMapName( map );
 }
 

@@ -239,6 +239,7 @@ static NameKeyType checkBoxLimitArmiesID = NAMEKEY_INVALID;
 static NameKeyType checkBoxUnitLimitID = NAMEKEY_INVALID;
 static NameKeyType checkBoxProRulesID = NAMEKEY_INVALID;
 static NameKeyType checkBoxDayNightID = NAMEKEY_INVALID;
+static NameKeyType checkBoxSupplyRegrowID = NAMEKEY_INVALID;
 static NameKeyType comboBoxIncomeSharingID = NAMEKEY_INVALID;
 static NameKeyType comboBoxTechRespawnID = NAMEKEY_INVALID;
 static NameKeyType comboBoxSupplyPileLimitID = NAMEKEY_INVALID;
@@ -262,6 +263,7 @@ static GameWindow *checkBoxLimitArmies = NULL;
 static GameWindow *checkBoxUnitLimit = NULL;
 static GameWindow *checkBoxProRules = NULL;
 static GameWindow *checkBoxDayNight = NULL;
+static GameWindow *checkBoxSupplyRegrow = NULL;
 static GameWindow *comboBoxIncomeSharing = NULL;
 static GameWindow *comboBoxTechRespawn = NULL;
 static GameWindow *comboBoxSupplyPileLimit = NULL;
@@ -392,7 +394,7 @@ static void savePlayerInfo( void )
 				pref.setPreferredColor(slot->getColor());
 				pref.setPreferredFaction(slot->getPlayerTemplate());
 				// a Direct Strike room's island and its switched-off rules are not the host's next Classic room
-				if (TheGameSpyGame->amIHost() && !IsDirectStrikeMap(TheGameSpyGame->getMap()) && !IsApocalypseMap(TheGameSpyGame->getMap()))
+				if (TheGameSpyGame->amIHost() && !IsDirectStrikeMap(TheGameSpyGame->getMap()) && !IsApocalypseMap(TheGameSpyGame->getMap()) && !IsAodMap(TheGameSpyGame->getMap()))
 				{
 					pref.setPreferredMap(TheGameSpyGame->getMap());
           pref.setSuperweaponRestriction( TheGameSpyGame->getSuperweaponRestriction() );
@@ -401,6 +403,7 @@ static void savePlayerInfo( void )
           pref.setInt( "UnitLimit", TheGameSpyGame->getUnitLimit() ? 1 : 0 );
           pref.setInt( "ProRules", TheGameSpyGame->getProRules() ? 1 : 0 );
           pref.setInt( "DayNight", TheGameSpyGame->getDayNight() ? 1 : 0 );
+          pref.setInt( "SupplyRegrow", TheGameSpyGame->getSupplyRegrow() ? 1 : 0 );
           pref.setInt( "IncomeSharing", TheGameSpyGame->getIncomeSharing() );
           pref.setInt( "TechRespawn", TheGameSpyGame->getTechRespawn() );
           pref.setInt( "SupplyPileLimit", TheGameSpyGame->getSupplyPileLimit() );
@@ -1031,6 +1034,23 @@ static void handleDayNightSelection()
   }
 }
 
+static void handleSupplyRegrowSelection()
+{
+  GameInfo *myGame = TheGameSpyInfo->getCurrentStagingRoom();
+
+  if (myGame == NULL || checkBoxSupplyRegrow == NULL || myGame->getSupplyRegrow() == GadgetCheckBoxIsChecked( checkBoxSupplyRegrow ))
+    return;
+
+  myGame->setSupplyRegrow( GadgetCheckBoxIsChecked( checkBoxSupplyRegrow ) );
+  myGame->resetAccepted();
+
+  if (myGame->amIHost())
+  {
+    TheGameSpyInfo->setGameOptions();
+    WOLDisplaySlotList();// Update the accepted button UI
+  }
+}
+
 static void handleUnitLimitSelection()
 {
   GameInfo *myGame = TheGameSpyInfo->getCurrentStagingRoom();
@@ -1091,6 +1111,9 @@ static Bool s_directStrike = FALSE;
 /* And an Apocalypse one, the same way (TheHostGameMode, IsApocalypseMap): the classic room on a generated
 	 Apocalypse map, no map choice, four seats on starts 1..n (FitApocalypseRoom). */
 static Bool s_apocalypse = FALSE;
+/* And an Art of Defense one (IsAodMap): the classic room on a generated AOD map, no map choice, six seats,
+	 humans only (FitAodRoom), the map made again for the humans seated. */
+static Bool s_aod = FALSE;
 
 /// The room's name over it, and the mode after it in a Direct Strike or Apocalypse room.
 static void setRoomTitle( void )
@@ -1099,11 +1122,12 @@ static void setRoomTitle( void )
 	if (title == NULL || TheGameSpyGame == NULL)
 		return;
 	UnicodeString text = TheGameSpyGame->getGameName();
-	if (s_directStrike || s_apocalypse)
+	if (s_directStrike || s_apocalypse || s_aod)
 	{
 		text.concat(u" - ");
 		text.concat(s_directStrike ? ModeNameWithVersion("GUI:DirectStrikeLower", "GUI:DirectStrikeVersion")
-			: ModeNameWithVersion("GUI:ApocalypseLower", "GUI:ApocalypseVersion"));
+			: s_apocalypse ? ModeNameWithVersion("GUI:ApocalypseLower", "GUI:ApocalypseVersion")
+			: TheGameText->fetch("GUI:RandomMapAod"));
 	}
 	GadgetStaticTextSetText(title, text);
 }
@@ -1130,6 +1154,12 @@ static Bool fitRandomMapToRoom(GameSpyStagingRoom *game)
 		changed = FitApocalypseRoom(game);
 		changed = FitRandomMapToRoom(game) || changed;
 		changed = FitApocalypseRoom(game) || changed;
+	}
+	else if (s_aod)
+	{
+		changed = FitAodRoom(game);
+		changed = FitRandomMapToRoom(game) || changed;
+		changed = FitAodRoom(game) || changed;		// a new map cleared the start spots; lane n is start n's
 	}
 	else
 		changed = FitRandomMapToRoom(game);
@@ -1425,6 +1455,8 @@ void WOLDisplayGameOptions( void )
     UpdateProRulesCheckBox( checkBoxProRules, theGame, superweaponIsTheHostsToPick() );
   if ( checkBoxDayNight )
     UpdateDayNightCheckBox( checkBoxDayNight, theGame, superweaponIsTheHostsToPick() );
+  if ( checkBoxSupplyRegrow )
+    UpdateSupplyRegrowCheckBox( checkBoxSupplyRegrow, theGame, superweaponIsTheHostsToPick() );
   if ( comboBoxIncomeSharing )
     UpdateIncomeSharingComboBox( comboBoxIncomeSharing, theGame, superweaponIsTheHostsToPick() );
   if ( comboBoxTechRespawn )
@@ -1465,19 +1497,23 @@ void WOLDisplaySlotList( void )
 		setRoomTitle();
 		DEBUG_LOG(("ONLINE APOCALYPSE joiner room map=%s\n", game->getMap().str()));
 	}
+	if (!s_aod && !game->amIHost() && IsAodMap(game->getMap()))
+	{
+		s_aod = TRUE;
+		setRoomTitle();
+		DEBUG_LOG(("ONLINE AOD joiner room map=%s\n", game->getMap().str()));
+	}
 
 	UpdateSlotList( game, comboBoxPlayer, comboBoxColor,
 		comboBoxPlayerTemplate, comboBoxTeam, buttonAccept, buttonStart, buttonMapStartPosition );
 	UpdateAIPersonaComboBoxes( game, comboBoxAIPersona );
 	UpdateHandicapComboBoxes( game, comboBoxHandicap, comboBoxTeam );
 	UpdateLobbySeatVisuals( game );
-	// the two teams facing each other, as in the skirmish and LAN rooms; chat, accept and kick stay the
-	// room's, driven from the lobby's seat cards
-	if (s_directStrike)
-		LayoutDirectStrikeRoom(parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd", game);
 	// the four seats and no more
 	if (s_apocalypse)
 		HideLobbySeatRowsFrom(parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd", APOCALYPSE_SEATS);
+	if (s_aod)
+		HideLobbySeatRowsFrom(parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd", AOD_SEATS);
 
 	WOLDisplayGameOptions();
 
@@ -1562,6 +1598,7 @@ void InitWOLGameGadgets( void )
   checkBoxUnitLimitID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:CheckBoxUnitLimit"));
   checkBoxProRulesID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:CheckBoxProRules"));
   checkBoxDayNightID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:CheckBoxDayNight"));
+  checkBoxSupplyRegrowID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:CheckBoxSupplyRegrow"));
   comboBoxIncomeSharingID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:ComboBoxIncomeSharing"));
   comboBoxTechRespawnID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:ComboBoxTechRespawn"));
   comboBoxSupplyPileLimitID = TheNameKeyGenerator->nameToKey(AsciiString("GameSpyGameOptionsMenu.wnd:ComboBoxSupplyPileLimit"));
@@ -1606,6 +1643,10 @@ void InitWOLGameGadgets( void )
   DEBUG_ASSERTCRASH(checkBoxDayNight, ("Could not find the GameSpyGameOptionsMenu.wnd:CheckBoxDayNight" ));
   if ( checkBoxDayNight )
     UpdateDayNightCheckBox( checkBoxDayNight, TheGameSpyGame, superweaponIsTheHostsToPick() );
+  checkBoxSupplyRegrow = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, checkBoxSupplyRegrowID );
+  DEBUG_ASSERTCRASH(checkBoxSupplyRegrow, ("Could not find the GameSpyGameOptionsMenu.wnd:CheckBoxSupplyRegrow" ));
+  if ( checkBoxSupplyRegrow )
+    UpdateSupplyRegrowCheckBox( checkBoxSupplyRegrow, TheGameSpyGame, superweaponIsTheHostsToPick() );
   comboBoxIncomeSharing = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, comboBoxIncomeSharingID );
   DEBUG_ASSERTCRASH(comboBoxIncomeSharing, ("Could not find the GameSpyGameOptionsMenu.wnd:ComboBoxIncomeSharing" ));
   if ( comboBoxIncomeSharing )
@@ -1694,7 +1735,7 @@ void InitWOLGameGadgets( void )
 		}
 		else
 		{
-			PopulatePlayerSlotComboBox(comboBoxPlayer[i], GameSpyColor[GSCOLOR_PLAYER_NORMAL], FALSE, !s_apocalypse);	// Apocalypse: no computer seats
+			PopulatePlayerSlotComboBox(comboBoxPlayer[i], GameSpyColor[GSCOLOR_PLAYER_NORMAL], FALSE, !s_apocalypse && !s_aod);	// Apocalypse, Art of Defense: no computer seats
 		}
 
 		tmpString.format("GameSpyGameOptionsMenu.wnd:ComboBoxColor%d", i);
@@ -1766,7 +1807,6 @@ void InitWOLGameGadgets( void )
 	InitAIPersonaComboBoxes( parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd", comboBoxAIPersona, comboBoxAIPersonaID );
 	InitHandicapComboBoxes( parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd", comboBoxHandicap, comboBoxHandicapID );
 	InitLobbySeatVisuals( parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd" );
-	SetLobbyRoomClassic( !s_directStrike );
 	SnapLobbyRulesLists( parentWOLGameSetup, "GameSpyGameOptionsMenu.wnd" );
 
 	// the settings page and the chat log share one rectangle; this opens on the chat log
@@ -1793,6 +1833,7 @@ void DeinitWOLGameGadgets( void )
   checkBoxUnitLimit = NULL;
   checkBoxProRules = NULL;
   checkBoxDayNight = NULL;
+  checkBoxSupplyRegrow = NULL;
   comboBoxIncomeSharing = NULL;
   comboBoxTechRespawn = NULL;
   comboBoxSupplyPileLimit = NULL;
@@ -2022,6 +2063,8 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 		: IsDirectStrikeMap( TheGameSpyInfo->getCurrentStagingRoom()->getMap() );
 	s_apocalypse = TheGameSpyInfo->amIHost() ? TheHostGameMode == HOST_MODE_APOCALYPSE
 		: IsApocalypseMap( TheGameSpyInfo->getCurrentStagingRoom()->getMap() );
+	s_aod = TheGameSpyInfo->amIHost() ? TheHostGameMode == HOST_MODE_AOD
+		: IsAodMap( TheGameSpyInfo->getCurrentStagingRoom()->getMap() );
 	if (s_directStrike && !TheGameSpyInfo->amIHost())
 		DEBUG_LOG(("ONLINE DIRECTSTRIKE joiner room map=%s\n", TheGameSpyInfo->getCurrentStagingRoom()->getMap().str()));
 	if (s_apocalypse && !TheGameSpyInfo->amIHost())
@@ -2060,6 +2103,11 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 			hostMap = game->getMap();
 			DEBUG_LOG(("ONLINE APOCALYPSE host room map=%s\n", hostMap.str()));
 		}
+		if (s_aod && SetAodMap(game, TRUE))
+		{
+			hostMap = game->getMap();
+			DEBUG_LOG(("ONLINE AOD host room map=%s\n", hostMap.str()));
+		}
 		game->setMap(hostMap);
 
 		// Recorded stats games can never limit superweapons, limit armies, or have inflated starting cash.
@@ -2076,6 +2124,7 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 			 StartShrouded line stays unread; joiners take whatever the host's options string says. */
 		game->setStartShrouded( FALSE );
 		game->setDayNight( !isUsingStats && customPref.getInt( "DayNight", 0 ) != 0 );
+		game->setSupplyRegrow( isUsingStats || customPref.getInt( "SupplyRegrow", 1 ) != 0 );
 		game->setIncomeSharing( isUsingStats ? INCOME_SHARING_OFF : customPref.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
 		game->setTechRespawn( isUsingStats ? 0 : customPref.getInt( "TechRespawn", 0 ) );
 		game->setSupplyPileLimit( isUsingStats ? 0 : customPref.getInt( "SupplyPileLimit", 0 ) );
@@ -2124,6 +2173,12 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 			FitApocalypseRoom(game);
 			if (buttonSelectMap)
 				buttonSelectMap->winEnable( FALSE );	// the map is the mode's, made again for the seats on Start
+		}
+		if (s_aod)
+		{
+			FitAodRoom(game);
+			if (buttonSelectMap)
+				buttonSelectMap->winEnable( FALSE );
 		}
 
 		WOLDisplaySlotList();
@@ -3552,6 +3607,12 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					break;
 				}
 
+				if ( controlID == checkBoxSupplyRegrowID )
+				{
+					handleSupplyRegrowSelection();
+					break;
+				}
+
 				if ( LobbyTabClicked( (NameKeyType)controlID ) )
 					break;
 
@@ -3635,7 +3696,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 							GameSpyStagingRoom *game = TheGameSpyInfo->getCurrentStagingRoom();
 							if (game && IsDirectStrikeMap(game->getMap()))
 							{
-								// a Direct Strike seat card pressed this spot (DirectStrikeLobby.cpp): the player sits there
+								// a Direct Strike seat: this spot, an open seat's row or a team's head (GUIUtil.cpp's dsMoveTo)
 								handleStartPositionSelection(game->getLocalSlotNum(), i);
 								break;
 							}

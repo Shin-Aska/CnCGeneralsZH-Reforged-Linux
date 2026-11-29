@@ -6,14 +6,21 @@ natively on 64-bit Linux with SDL3 and Vulkan. [Upstream project](https://zeroho
 
 ## Downloads
 
-[Download for Linux](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/latest) ·
-[v4.3.2 release notes](docs/releases/v4.3.2.md)
+[Download the latest Linux release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/latest)
 
 Choose an AppImage, portable archive, DEB, RPM, Arch package or Flatpak. Native builds
 target x86_64 and require glibc 2.31 or newer and fontconfig. [Package details](PORTING.md#linux-packages)
 
 For development builds, look for `linux-x86_64-packages` in the completed
 [Linux workflow runs](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml).
+
+## Linux 4.5.1
+
+This checkout brings upstream’s **Art of Defense (WIP)** to Linux. Defend a generated lane solo
+or play with up to six people. Factories can now rally units into garrisons and transports.
+On Modern water, hovering helicopters send waves back from shore and low jet passes leave ripples.
+The native renderer also adds Ground Relief and an optional Vulkan compute FFT for waves.
+[4.5.1 release notes](docs/releases/v4.5.1.md) · [Upstream tracker](docs/upstream-status.md)
 
 ## Play
 
@@ -33,7 +40,7 @@ Download optional HD packs from **Options → Graphics → Manage HD Assets**.
 Turn off **Options → Graphics → Classic graphics** and restart to use these settings.
 
 - Choose **Modern** under **Water style** for Clean FFT waves that bend along shores, ship foam and optional
-  path-traced reflections. Builds after v4.3.2 also offer an opt-in Vulkan compute FFT at the same wave detail.
+  path-traced reflections.
   [Water settings](docs/linux.md#modern-water-options) · [Reflection modes](docs/linux.md#water-reflections)
 - Turn on **Options → Effects → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
   **Cloud style** for volumetric toxin impacts and puddles.
@@ -42,9 +49,6 @@ Turn off **Options → Graphics → Classic graphics** and restart to use these 
   and some sun shadows. [Ray tracing settings](docs/linux.md#hardware-ray-tracing-and-lighting)
 
 ![A carrier and escort ships on Modern water with foam around their hulls](.github/media/readme/fleet-water.png)
-
-The fork also contributes renderer ports, water improvements and campaign fixes upstream.
-[Upstream status](docs/upstream-status.md)
 
 ## Build
 

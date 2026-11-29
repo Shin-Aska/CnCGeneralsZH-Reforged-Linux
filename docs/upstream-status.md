@@ -7,12 +7,28 @@ develops graphics work before offering selected changes to the
 The [4.1.0 upstream submission plan](upstream-submission-plan-4.1.0.md) records the PR order,
 worktree branch names and acceptance checks for that submission.
 
+## Current feature status
+
+The Linux 4.5.1 candidate integrates upstream tag `v4.5.1` (`dace023f8`), following the
+previous import of `v4.5.0` in `d462bc8cb`. The feature comparison below uses the November 29
+release source. [Upstream source](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/dace023f80cd0de865cc94a7316bff2d293f704c) ·
+[Linux release notes](releases/v4.5.1.md)
+
+| Feature | Status | In upstream v4.5.1 | Still carried by the fork |
+|---|---|---|---|
+| Airborne infantry ragdoll fix | **Fixed independently upstream** | Upstream uses the actual `DYING` model-condition flag to keep living paratroopers and rappelling infantry out of ragdolls. [Upstream fix `2b8373f87`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/2b8373f8760c5903af7a56ec22b5a252622e2534) | Linux now uses the upstream runtime fix. The original Linux fix used a death snapshot from the render sync point. Its paradrop regression scenario and test script remain in the fork. [Fork fix and tests `f785c75a8`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/f785c75a860b42b118d7246cf626f52fab90a1a3) |
+| Modern-water optimization | **Partially upstream** | Static mesh and shoreline caching and load-time preparation landed in [#173](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/173). The optional Clean FFT water mode landed in [#283](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/283). | Linux skips redundant CPU vertex work in open areas of Clean FFT water. It also skips inactive shoreline and hull-contact shading and offers an opt-in Vulkan compute FFT with raster fallback. [CPU optimization `9ab3b716a`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/9ab3b716a96c6e234c2fb521f6ded52d8a6d1991) · [Vulkan changes `dbe9021e5`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) · [Benchmarks](#vulkan-water-update-2026-11-28) |
+| Ground Relief on SDL3/Vulkan | **Linux port still fork-only** | Ground Relief runs on Direct3D 11. [Upstream implementation `27da5a42b`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/27da5a42b549fa1e7b83b0af99d209e9fead3a93) | The Linux renderer exposes the option, uploads the relief atlas and samples it in the native terrain shader. [Fork port `29434fe94`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/29434fe9476e877673897e717f50b4fb421739a5) |
+| Aircraft ripples on Modern water | **Fork-only** | Upstream has jet spray, helicopter spray and rotor-tip condensation over water. Classic-water splashes landed in [#247](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/247). [Upstream aircraft effects](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.1/GeneralsMD/Code/GameEngine/Source/GameClient/AircraftEffects.cpp#L245) | Helicopter rotor wash sends waves back from shore, low-flying jets disturb the surface and impacts produce expanding rings. Water Splashes adds directional spray and foam on both water styles. [Initial port](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/facb4e049ce74c66b17da04709676460cd80a63a) · [Rotor wash and crash effects](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/2c22791479054df081edaf4bc763bf960fa6fec4) |
+
+## Earlier integrations
+
 **November 20–21, 2026 submission.** All 24 PRs from #241 through #264 merged on November 20–21 UTC.
 Their merge commits and the manual port of #266 are on upstream `main` after the v4.2.0 release.
 [Source snapshot `2fc8ef983`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/2fc8ef983d73049549c6064a02d221e84cccfdb2) ·
 [Changes since upstream v4.2.0](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/compare/v4.2.0...2fc8ef983d73049549c6064a02d221e84cccfdb2)
 
-## Linux 4.3.2
+### Linux 4.3.2
 
 The Linux 4.3.2 update integrates upstream v4.3.2 and later commits through
 `079bc531d`. It carries the Direct Strike updates, Apocalypse survival, Day and Night
@@ -92,14 +108,13 @@ The maintainer ported #170, #172 and #173 by hand and credited this fork's autho
 They were prepared against v3.8.0 (`e3e1a898`) and shipped in the following release. The SDL side
 relied on this fork's testing.
 
-## Current fork-only feature overview
+## Other fork-only features
 
 | Feature | Upstream disposition / evidence |
 |---|---|
 | Expanded weather | Gusts, intermittent rain, snow and sand layers, land/water contacts, ambience and haze/sky coupling extend the baseline SDL weather port. [Weather guide](linux.md#weather) |
-| Vulkan water optimizations after Linux v4.3.2 | The fork skips work outside shoreline and hull-contact regions, adds an opt-in compute FFT, and records GPU times for individual water passes. [Implementation and measurements](#vulkan-water-update-2026-11-28) |
 | Live water material preview | The standalone Linux preview uses the game renderer to edit material rules and includes a Toxic Look preset. [Material guide](water-preview.md) |
-| Path-traced water reflections | The fork offers an experimental path-traced mode. Upstream v4.5.0 lists Mirror, ScreenSpace, Hybrid and SkyOnly. [Upstream reflection modes](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.0/GeneralsMD/Code/Libraries/Include/Platform/WaterScreenReflection.h#L8) |
+| Path-traced water reflections | The fork offers an experimental path-traced mode. Upstream v4.5.1 lists Mirror, ScreenSpace, Hybrid and SkyOnly. [Upstream reflection modes](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.1/GeneralsMD/Code/Libraries/Include/Platform/WaterScreenReflection.h#L8) |
 | Volumetric Contaminate, toxin impacts and attached puddles | #171 closed without merging. The shared volume for toxin and radiation fields landed in #170. [Upstream recognition policy](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/2fc8ef983d73049549c6064a02d221e84cccfdb2/GeneralsMD/Code/Libraries/Include/Platform/HazardCloudPolicy.h) |
 | Asset Preloading | #169 closed without merging. It covered the encoded-audio cache, which supports ready-to-play briefings, and renderer pipeline warmup. |
 | Submerged trees, fire, smoke and steam | The fork dampens tree sway and combustion effects below the waterline, with steam on a dry-to-wet crossing. See the local validation below. |
@@ -177,7 +192,7 @@ preflight results are not a full CI pass; evidence is under
 The final handoff (`verification-handoff.txt` and `.json`), ledger and runtime artifacts are in
 `build-linux/upstream-parity-evidence/acceptance/`;
 focused diagnoses and the startup oracle remain in the sibling `final-validation/` directory.
-[The Linux validation addendum](linux.md#current-upstream-integration-validation-2026-11-16) records
+[The Linux validation addendum](linux.md#upstream-integration-validation-2026-11-16) records
 the checks, skipped-case limits and evidence names. The reconciled ledger retains earlier failed
 attempts and unchanged-fixture evidence alongside final affected reruns.
 

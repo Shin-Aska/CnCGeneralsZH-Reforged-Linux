@@ -83,6 +83,7 @@ static bool s_isIniting = FALSE;
 // it is a generated Apocalypse map (IsApocalypseMap); s_directStrike and s_apocalypse are what this room is.
 static Bool s_directStrike = FALSE;
 static Bool s_apocalypse = FALSE;
+static Bool s_aod = FALSE;		///< an Art of Defense room (IsAodMap): six seats, humans only, no map choice
 // window ids ------------------------------------------------------------------------------
 static NameKeyType parentLanGameOptionsID = NAMEKEY_INVALID;
 
@@ -133,6 +134,7 @@ static NameKeyType comboBoxPeaceTimeID = NAMEKEY_INVALID;
 static NameKeyType checkBoxUnitLimitID = NAMEKEY_INVALID;
 static NameKeyType checkBoxProRulesID = NAMEKEY_INVALID;
 static NameKeyType checkBoxDayNightID = NAMEKEY_INVALID;
+static NameKeyType checkBoxSupplyRegrowID = NAMEKEY_INVALID;
 static NameKeyType comboBoxIncomeSharingID = NAMEKEY_INVALID;
 static NameKeyType comboBoxTechRespawnID = NAMEKEY_INVALID;
 static NameKeyType comboBoxSupplyPileLimitID = NAMEKEY_INVALID;
@@ -152,6 +154,7 @@ static GameWindow *comboBoxPeaceTime = NULL;
 static GameWindow *checkBoxUnitLimit = NULL;
 static GameWindow *checkBoxProRules = NULL;
 static GameWindow *checkBoxDayNight = NULL;
+static GameWindow *checkBoxSupplyRegrow = NULL;
 static GameWindow *comboBoxIncomeSharing = NULL;
 static GameWindow *comboBoxTechRespawn = NULL;
 static GameWindow *comboBoxSupplyPileLimit = NULL;
@@ -289,7 +292,7 @@ void StartPressed(void)
 		return;
 	}
 	// a seat changed since the last frame: the new map goes out and everyone accepts it again
-	if (TheLAN->AmIHost() && ((s_apocalypse && FitApocalypseRoom(myGame)) || FitRandomMapToRoom(myGame)))
+	if (TheLAN->AmIHost() && ((s_apocalypse && FitApocalypseRoom(myGame)) || (s_aod && FitAodRoom(myGame)) || FitRandomMapToRoom(myGame)))
 	{
 		PostToLanGameOptions(SEND_GAME_OPTS);
 		return;
@@ -476,7 +479,7 @@ void LANDisableButtons()
 	comboBoxStartingCash->winEnable(false);
 
 	GameWindow *optionalGadgets[] = { comboBoxSuperweapons, comboBoxPeaceTime, checkBoxUnitLimit,
-		checkBoxProRules, checkBoxDayNight, comboBoxIncomeSharing, comboBoxTechRespawn, comboBoxSupplyPileLimit,
+		checkBoxProRules, checkBoxDayNight, checkBoxSupplyRegrow, comboBoxIncomeSharing, comboBoxTechRespawn, comboBoxSupplyPileLimit,
 		comboBoxGameSpeed };
 	for (Int i = 0; i < (Int)ARRAY_SIZE(optionalGadgets); ++i)
 	{
@@ -902,6 +905,23 @@ static void handleDayNightSelection()
   }
 }
 
+static void handleSupplyRegrowSelection()
+{
+  LANGameInfo *myGame = TheLAN->GetMyGame();
+
+  if (myGame == NULL || checkBoxSupplyRegrow == NULL || myGame->getSupplyRegrow() == GadgetCheckBoxIsChecked( checkBoxSupplyRegrow ))
+    return;
+
+  myGame->setSupplyRegrow( GadgetCheckBoxIsChecked( checkBoxSupplyRegrow ) );
+  myGame->resetAccepted();
+
+  if (myGame->amIHost() && !s_isIniting)
+  {
+    TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);
+    lanUpdateSlotList(); // Update the accepted button UI
+  }
+}
+
 static void handleUnitLimitSelection()
 {
   LANGameInfo *myGame = TheLAN->GetMyGame();
@@ -947,7 +967,7 @@ static void setLanRoomTitle( void )
 	GameWindow *title = TheWindowManager->winGetWindowFromId( parentLanGameOptions, NAMEKEY( "LanGameOptionsMenu.wnd:StaticTextTitle" ) );
 	if ( title )
 		GadgetStaticTextSetText( title, s_apocalypse ? ModeNameWithVersion( "GUI:Apocalypse", "GUI:ApocalypseVersion" )
-			: TheGameText->fetch( "GUI:RoomLanGame" ) );
+			: s_aod ? TheGameText->fetch( "GUI:RandomMapAod" ) : TheGameText->fetch( "GUI:RoomLanGame" ) );
 }
 
 void lanUpdateSlotList( void )
@@ -964,8 +984,6 @@ void lanUpdateSlotList( void )
 	// a joiner learns the mode with the host's options, which can come after his room opened
 	if (!TheLAN->AmIHost() && IsDirectStrikeMap(TheLAN->GetMyGame()->getMap()))
 		s_directStrike = TRUE;
-	if (s_directStrike)
-		LayoutDirectStrikeRoom(parentLanGameOptions, "LanGameOptionsMenu.wnd", TheLAN->GetMyGame());
 	if (!s_apocalypse && !TheLAN->AmIHost() && IsApocalypseMap(TheLAN->GetMyGame()->getMap()))
 	{
 		s_apocalypse = TRUE;
@@ -974,6 +992,13 @@ void lanUpdateSlotList( void )
 	// the four seats and no more
 	if (s_apocalypse)
 		HideLobbySeatRowsFrom(parentLanGameOptions, "LanGameOptionsMenu.wnd", APOCALYPSE_SEATS);
+	if (!s_aod && !TheLAN->AmIHost() && IsAodMap(TheLAN->GetMyGame()->getMap()))
+	{
+		s_aod = TRUE;
+		setLanRoomTitle();
+	}
+	if (s_aod)
+		HideLobbySeatRowsFrom(parentLanGameOptions, "LanGameOptionsMenu.wnd", AOD_SEATS);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -996,6 +1021,7 @@ void InitLanGameGadgets( void )
   checkBoxUnitLimitID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:CheckBoxUnitLimit" ) );
   checkBoxProRulesID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:CheckBoxProRules" ) );
   checkBoxDayNightID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:CheckBoxDayNight" ) );
+  checkBoxSupplyRegrowID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:CheckBoxSupplyRegrow" ) );
   comboBoxIncomeSharingID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:ComboBoxIncomeSharing" ) );
   comboBoxTechRespawnID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:ComboBoxTechRespawn" ) );
   comboBoxSupplyPileLimitID = TheNameKeyGenerator->nameToKey( AsciiString( "LanGameOptionsMenu.wnd:ComboBoxSupplyPileLimit" ) );
@@ -1046,6 +1072,10 @@ void InitLanGameGadgets( void )
   DEBUG_ASSERTCRASH(checkBoxDayNight, ("Could not find the checkBoxDayNight"));
 	if (checkBoxDayNight)
 		UpdateDayNightCheckBox(checkBoxDayNight, TheLAN->GetMyGame(), TheLAN->AmIHost());
+  checkBoxSupplyRegrow = TheWindowManager->winGetWindowFromId( parentLanGameOptions, checkBoxSupplyRegrowID );
+  DEBUG_ASSERTCRASH(checkBoxSupplyRegrow, ("Could not find the checkBoxSupplyRegrow"));
+	if (checkBoxSupplyRegrow)
+		UpdateSupplyRegrowCheckBox(checkBoxSupplyRegrow, TheLAN->GetMyGame(), TheLAN->AmIHost());
   comboBoxIncomeSharing =TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxIncomeSharingID );
   DEBUG_ASSERTCRASH(comboBoxIncomeSharing, ("Could not find the comboBoxIncomeSharing"));
 	if (comboBoxIncomeSharing)
@@ -1092,7 +1122,7 @@ void InitLanGameGadgets( void )
 		}
 		else
 		{
-			PopulatePlayerSlotComboBox(comboBoxPlayer[i], white, FALSE, !s_apocalypse);	// Apocalypse: no computer seats
+			PopulatePlayerSlotComboBox(comboBoxPlayer[i], white, FALSE, !s_apocalypse && !s_aod);	// Apocalypse, Art of Defense: no computer seats
 		}
 		/*
 		if(i != 0)
@@ -1155,7 +1185,6 @@ void InitLanGameGadgets( void )
 	InitAIPersonaComboBoxes( parentLanGameOptions, "LanGameOptionsMenu.wnd", comboBoxAIPersona, comboBoxAIPersonaID );
 	InitHandicapComboBoxes( parentLanGameOptions, "LanGameOptionsMenu.wnd", comboBoxHandicap, comboBoxHandicapID );
 	InitLobbySeatVisuals( parentLanGameOptions, "LanGameOptionsMenu.wnd" );
-	SetLobbyRoomClassic( !s_directStrike );
 	SnapLobbyRulesLists( parentLanGameOptions, "LanGameOptionsMenu.wnd" );
 
 	// the settings page and the chat log share one rectangle; this opens on the chat log
@@ -1180,6 +1209,7 @@ void DeinitLanGameGadgets( void )
   checkBoxUnitLimit = NULL;
   checkBoxProRules = NULL;
   checkBoxDayNight = NULL;
+  checkBoxSupplyRegrow = NULL;
   comboBoxIncomeSharing = NULL;
   comboBoxTechRespawn = NULL;
   comboBoxSupplyPileLimit = NULL;
@@ -1220,6 +1250,8 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		: ( TheLAN->GetMyGame() != NULL && IsDirectStrikeMap( TheLAN->GetMyGame()->getMap() ) );
 	s_apocalypse = TheLAN->AmIHost() ? TheHostGameMode == HOST_MODE_APOCALYPSE
 		: ( TheLAN->GetMyGame() != NULL && IsApocalypseMap( TheLAN->GetMyGame()->getMap() ) );
+	s_aod = TheLAN->AmIHost() ? TheHostGameMode == HOST_MODE_AOD
+		: ( TheLAN->GetMyGame() != NULL && IsAodMap( TheLAN->GetMyGame()->getMap() ) );
 	TheHostGameMode = HOST_MODE_CLASSIC;	// Direct Connect's room and the next Create Game ask again
 
 	LANbuttonPushed = false;
@@ -1254,6 +1286,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
     game->setProRules( pref.getInt( "ProRules", 1 ) != 0 );
     game->setStartShrouded( FALSE );	// no room offers Hidden Map; an old StartShrouded line stays unread
     game->setDayNight( pref.getInt( "DayNight", 0 ) != 0 );
+    game->setSupplyRegrow( pref.getInt( "SupplyRegrow", 1 ) != 0 );
     game->setIncomeSharing( pref.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
     game->setTechRespawn( pref.getInt( "TechRespawn", 0 ) );
     game->setSupplyPileLimit( pref.getInt( "SupplyPileLimit", 0 ) );
@@ -1281,6 +1314,13 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		{
 			game->adjustSlotsForMap();
 			FitApocalypseRoom(game);
+			buttonSelectMap->winEnable( FALSE );
+		}
+		// an Art of Defense map with six starts opens six seats; the room makes it again for the humans seated
+		if (s_aod && SetAodMap(game, TRUE))
+		{
+			game->adjustSlotsForMap();
+			FitAodRoom(game);
 			buttonSelectMap->winEnable( FALSE );
 		}
 
@@ -1418,6 +1458,8 @@ void updateGameOptions( void )
 			UpdateProRulesCheckBox( checkBoxProRules, theGame, TheLAN->AmIHost() );
 		if (checkBoxDayNight)
 			UpdateDayNightCheckBox( checkBoxDayNight, theGame, TheLAN->AmIHost() );
+		if (checkBoxSupplyRegrow)
+			UpdateSupplyRegrowCheckBox( checkBoxSupplyRegrow, theGame, TheLAN->AmIHost() );
 		if (comboBoxIncomeSharing)
 			UpdateIncomeSharingComboBox( comboBoxIncomeSharing, theGame, TheLAN->AmIHost() );
 		if (comboBoxTechRespawn)
@@ -1503,6 +1545,9 @@ void LanGameOptionsMenuUpdate( WindowLayout * layout, void *userData)
 	// under the match it launched until showShell runs its init again.  There is no room to fit a map to.
 	// an Apocalypse room: seats past four closed before the map is made for the seats, and on starts 1..n after
 	else if (parentLanGameOptions && !LANisShuttingDown && s_apocalypse && TheLAN->AmIHost() && FitApocalypseRoom(TheLAN->GetMyGame()))
+		PostToLanGameOptions(SEND_GAME_OPTS);
+	// an Art of Defense room: seats past six closed, a computer seat opened
+	else if (parentLanGameOptions && !LANisShuttingDown && s_aod && TheLAN->AmIHost() && FitAodRoom(TheLAN->GetMyGame()))
 		PostToLanGameOptions(SEND_GAME_OPTS);
 	else if (parentLanGameOptions && !LANisShuttingDown && TheLAN->AmIHost() && FitRandomMapToRoom(TheLAN->GetMyGame()))
 		PostToLanGameOptions(SEND_GAME_OPTS);
@@ -1727,6 +1772,12 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 					break;
 				}
 
+				if ( controlID == checkBoxSupplyRegrowID )
+				{
+					handleSupplyRegrowSelection();
+					break;
+				}
+
 				if ( LobbyTabClicked( (NameKeyType)controlID ) )
 					break;
 
@@ -1794,7 +1845,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 								break;	// the room is already gone: a click that landed as it closed
 							if (IsDirectStrikeMap(game->getMap()))
 							{
-								// a Direct Strike seat card pressed this spot (DirectStrikeLobby.cpp): the player sits there
+								// a Direct Strike seat: this spot, an open seat's row or a team's head (GUIUtil.cpp's dsMoveTo)
 								handleStartPositionSelection(game->getLocalSlotNum(), i);
 								break;
 							}
@@ -1943,6 +1994,8 @@ void PostToLanGameOptions( PostToLanGameType post )
 				FitApocalypseRoom(game);
 			else if (s_directStrike)
 				FitDirectStrikeRoom(game);
+			else if (s_aod)
+				FitAodRoom(game);		// the same: lane n is start n's
 
 			TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);
 			break;

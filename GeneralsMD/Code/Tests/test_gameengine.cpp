@@ -4014,6 +4014,22 @@ TEST(destroying_a_modal_window_takes_it_out_of_the_stack_wherever_it_sits)
 	CHECK( ModalStack_removeWindow( NULL, top ) == NULL );
 }
 
+/* MainMenu.cpp: a resolution change deletes the shell and builds a new main menu straight away,
+   and the old menu's GWM_DESTROY comes a pass later, after the new menu's init.  It used to clear
+   the live menu's state and every rail key went dead until the game was restarted (v4.5.0 report). */
+extern Bool MainMenu_destroyClearsMenu( const GameWindow *dying, const GameWindow *live );
+
+TEST(an_old_main_menu_destroyed_late_leaves_the_new_menu_working)
+{
+	GameWindow *oldMenu = (GameWindow *)0x1000;
+	GameWindow *newMenu = (GameWindow *)0x2000;
+	/* the new menu's init ran first: the old one's destroy must not touch it */
+	CHECK( !MainMenu_destroyClearsMenu( oldMenu, newMenu ) );
+	/* the menu in use going away, or the destroy arriving before the new init, still clears */
+	CHECK( MainMenu_destroyClearsMenu( newMenu, newMenu ) );
+	CHECK( MainMenu_destroyClearsMenu( oldMenu, NULL ) );
+}
+
 /* AIStates.cpp: a dud fight and a broken leash suspend the approach, never the shooting -
    a unit on attack move drove past whatever stood next to it during those windows. */
 extern Bool AIAttackMove_mayTakeTarget( Bool targetIsInRangeNow, Bool targetIsTheLastDud,
@@ -16513,15 +16529,15 @@ TEST(the_generator_still_turns_a_seed_into_the_bytes_it_used_to)
 {
 	CHECK( bootOnce() );
 
-	CHECK_EQ( RANDOM_MAP_GENERATOR_VERSION, 23 );
+	CHECK_EQ( RANDOM_MAP_GENERATOR_VERSION, 24 );
 
 	struct RMGFingerprint { Int m_seed, m_players, m_cells, m_style; UnsignedInt m_crc; };
 	static const RMGFingerprint theFingerprints[] =
 	{
-		{ 0, 2, 64, 0, 0xE9E74D27 },
-		{ 12345, 4, 96, 0, 0xCEFEECA4 },
-		{ 7, 8, 128, 0, 0x7F8DCF89 },
-		{ 7, 4, 200, 1, 0xBFE612A4 },
+		{ 0, 2, 64, 0, 0xE9E74DA7 },
+		{ 12345, 4, 96, 0, 0xCF06ECA4 },
+		{ 7, 8, 128, 0, 0x7F95CF89 },
+		{ 7, 4, 200, 1, 0xBFE612C4 },
 	};
 	const Int numFingerprints = sizeof(theFingerprints) / sizeof(theFingerprints[0]);
 
@@ -16825,7 +16841,7 @@ TEST(a_template_map_comes_out_the_same_twice_and_every_start_walks_to_every_othe
 	RandomMapGenerator::generate( exemplarSettings, exemplar );
 
 	// the bytes themselves, pinned like the generator's: a change here is a change to every template map's name
-	static const UnsignedInt theTemplateFingerprints[2] = { 0xCB55DF25u, 0x64B83258u };
+	static const UnsignedInt theTemplateFingerprints[2] = { 0xCB55DF26u, 0x64B83260u };
 	for( Int players = 2; players <= 8; players += 6 )
 	{
 		RandomMapSettings settings;
@@ -29554,6 +29570,19 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK( !guest.getDayNight() );
 	TheWritableGlobalData->m_dayNight = savedSwitch;
 
+	/* Supply piles regrow by default, so the key is written only when off (RG=0) and a string without it,
+		 every replay and room before the box, parses on. */
+	CHECK( host.getSupplyRegrow() );
+	CHECK( strstr( picked.str(), "RG=" ) == NULL );
+	host.setSupplyRegrow( FALSE );
+	const AsciiString bare = GameInfoOptionsString( &host, mapPath, 0 );
+	host.setSupplyRegrow( TRUE );
+	CHECK( strstr( bare.str(), "RG=0;" ) != NULL );
+	CHECK( ParseAsciiStringToGameInfo( &guest, bare ) );
+	CHECK( !guest.getSupplyRegrow() );
+	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
+	CHECK( guest.getSupplyRegrow() );
+
 	// Direct Strike's Mixed box rides as MX=1, off writing nothing, so a joiner and a replay roll the same rosters
 	CHECK( strstr( picked.str(), "MX=" ) == NULL );
 	host.setDirectStrikeMixed( TRUE );
@@ -29602,9 +29631,11 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 		full.setSupplyPileLimit( 3 );
 		full.setStartShrouded( TRUE );
 		full.setDayNight( TRUE );
+		full.setSupplyRegrow( FALSE );	// off is the longer string
 		full.setGameSpeedPercent( PLAYER_GAME_SPEED_PERCENTS[ PLAYER_GAME_SPEED_COUNT - 1 ] );
 		const AsciiString longest = GameInfoOptionsString( &full, mapPath, 0 );
 		CHECK( strstr( longest.str(), "DN=1;" ) != NULL );
+		CHECK( strstr( longest.str(), "RG=0;" ) != NULL );
 		CHECK( longest.getLength() < m_lanMaxOptionsLength );
 		CHECK( longest.getLength() < 4096 );
 	}
@@ -32945,6 +32976,216 @@ TEST(an_aod_map_walks_every_lane_from_its_entry_to_the_exit)
 	RandomMapGenerator::setAodFamilyForTests( -1 );
 }
 
+/** TerrainHeightSampling::isClearLineOfSight over the parsed map's height bytes, depth scaled: the same walk
+	over the cells (each the highest of its four corners, half a unit of slop), with every height over the lane
+	floor's 24 bytes brought down to `depth` bytes over it at most, the plateau and the walls alike. */
+static Bool aodTerrainSees( const Coord3D& from, const Coord3D& to, Real depth )
+{
+	const Int W = theRMGParse.m_width, H = theRMGParse.m_height, b = theRMGParse.m_border;
+	auto at = [&]( Int i ) { const Real h = (Real)theRMGParse.m_heights[i]; return h <= 24.0f ? h : 24.0f + ( h - 24.0f ) * depth / 38.0f; };
+	Int x = (Int)floorf( from.x / MAP_XY_FACTOR ) + b, y = (Int)floorf( from.y / MAP_XY_FACTOR ) + b;
+	const Int ex = (Int)floorf( to.x / MAP_XY_FACTOR ) + b, ey = (Int)floorf( to.y / MAP_XY_FACTOR ) + b;
+	const Int dx = abs( ex - x ), dy = abs( ey - y ), sx = ex >= x ? 1 : -1, sy = ey >= y ? 1 : -1;
+	const Int steps = std::max( dx, dy );
+	if( steps == 0 )
+		return TRUE;
+	Int num = steps / 2;
+	Real z = from.z;
+	const Real dz = ( to.z - from.z ) / (Real)steps;
+	for( Int k = 0; k < steps; k++ )
+	{
+		if( x < 0 || y < 0 || x >= W - 1 || y >= H - 1 )
+			break;
+		const Int i = y * W + x;
+		const Real h = std::max( std::max( at( i ), at( i + 1 ) ), std::max( at( i + W ), at( i + W + 1 ) ) ) * MAP_HEIGHT_SCALE;
+		if( h > z + 0.5f )
+			return FALSE;
+		z += dz;
+		num += dx >= dy ? dy : dx;
+		if( num >= steps )
+		{
+			num -= steps;
+			if( dx >= dy ) y += sy; else x += sx;
+		}
+		if( dx >= dy ) x += sx; else y += sy;
+	}
+	return TRUE;
+}
+
+/** Why an Art of Defense map's ground blocks no shot and no look (PartitionManager::isClearLineOfSightTerrain,
+	doBlockedShroudReveal), measured on every lane family at one, two, four and six seats. Guns stand on the
+	plateau 70 to 220 units out from lane 1's middle, either side of every stop; each looks, 9 units over its
+	ground (a Stinger Site, the lowest defence) at a Technical's middle (4 units over the floor), at the lane's
+	middle within 225 units (a Stinger Site's, a Patriot's or a Gattling Cannon's reach). By the terrain alone
+	the floor hides from all but the rim: printed and pinned below, with the same walk on a trench of 20 bytes
+	(12.5 units, the least whose wall stays a cliff over the pathfinder's 9.8), which sees to about 140 out.
+	With the rule every gun in reach sees, and every lane is in reach: every point of its middle has flat build
+	ground within 150 units of it. */
+TEST(aod_lane_floor_hides_behind_its_rim_but_build_ground_is_in_reach)
+{
+	CHECK( bootOnce() );
+	static const Real theOut[] = { 70.0f, 90.0f, 110.0f, 130.0f, 150.0f, 170.0f, 200.0f, 220.0f };
+	const Int outs = (Int)ARRAY_SIZE( theOut );
+	static const Int theSeats[] = { 1, 2, 4, 6 };
+	std::vector<Int> spots( outs, 0 );
+	std::vector<Real> seen( outs, 0.0f ), seenShallow( outs, 0.0f );
+	Int maps = 0, lanePoints = 0, outOfReach = 0;
+	for( Int family = 0; family < RandomMapGenerator::aodFamilyCount(); family++ )
+		for( Int s = 0; s < (Int)ARRAY_SIZE( theSeats ); s++ )
+		{
+			RandomMapGenerator::setAodFamilyForTests( family );
+			RandomMapSettings settings;
+			settings.m_numPlayers = theSeats[s];
+			settings.m_style = RandomMapGenerator::styleNamed( "aod" );
+			settings.m_seed = 11;
+			for( Int tries = 0; tries < 5 && RandomMapGenerator::aodFamilyOf( settings ) != family; tries++ )
+				settings.m_seed += 1000;
+			std::vector<char> bytes;
+			RandomMapGenerator::generate( settings, bytes );
+			CHECK( bytes.size() > 0 );
+			if( bytes.empty() )
+				continue;
+			parseGeneratedMap( bytes );
+			++maps;
+			const Int W = theRMGParse.m_width, b = theRMGParse.m_border;
+			auto cellOf = [&]( Real wx, Real wy ) { return ( (Int)( wy / MAP_XY_FACTOR ) + b ) * W + (Int)( wx / MAP_XY_FACTOR ) + b; };
+			auto ground = [&]( Real wx, Real wy ) { return (Real)theRMGParse.m_heights[cellOf( wx, wy )] * MAP_HEIGHT_SCALE; };
+			// every lane's stops, entry first, by the links
+			std::map<Int, Coord3D> byID;
+			std::map<Int, AsciiString> nameOf;
+			for( Int i = 0, named = 0; i < (Int)theRMGParse.m_waypointIDs.size(); i++ )
+				if( theRMGParse.m_waypointIDs[i] != 0 && theRMGParse.m_waypointLabels[i].isEmpty() )
+				{
+					byID[theRMGParse.m_waypointIDs[i]] = theRMGParse.m_waypointPositions[named];
+					nameOf[theRMGParse.m_waypointIDs[i]] = theRMGParse.m_waypointNames[named];
+					named++;
+				}
+			std::vector< std::vector<Coord3D> > stops;
+			for( std::map<Int, AsciiString>::iterator it = nameOf.begin(); it != nameOf.end(); ++it )
+			{
+				if( strncmp( it->second.str(), "AOD_Entry_", 10 ) != 0 )
+					continue;
+				std::vector<Coord3D> path;
+				for( Int at = it->first, k = 0; at != 0 && k < 1000; k++ )
+				{
+					path.push_back( byID[at] );
+					Int next = 0;
+					for( size_t l = 0; l < theRMGParse.m_waypointLinks.size(); l++ )
+						if( theRMGParse.m_waypointLinks[l].first == at )
+							next = theRMGParse.m_waypointLinks[l].second;
+					at = next;
+				}
+				stops.push_back( path );
+			}
+			CHECK( !stops.empty() );
+			if( stops.empty() )
+				continue;
+			// the middles of every lane as points 20 units apart, lane 1's first
+			std::vector< std::vector<Coord3D> > middles( stops.size() );
+			for( size_t n = 0; n < stops.size(); n++ )
+				for( size_t k = 1; k < stops[n].size(); k++ )
+				{
+					const Real dx = stops[n][k].x - stops[n][k - 1].x, dy = stops[n][k].y - stops[n][k - 1].y;
+					const Int steps = std::max( 1, (Int)( sqrtf( dx * dx + dy * dy ) / 20.0f ) );
+					for( Int t = 0; t < steps; t++ )
+					{
+						Coord3D p = stops[n][k - 1];
+						p.x += dx * (Real)t / (Real)steps;
+						p.y += dy * (Real)t / (Real)steps;
+						p.z = ground( p.x, p.y ) + 4.0f;
+						middles[n].push_back( p );
+					}
+				}
+			auto nearestMiddle = [&]( Real wx, Real wy )
+			{
+				Real best = 1.0e9f;
+				for( size_t n = 0; n < middles.size(); n++ )
+					for( size_t i = 0; i < middles[n].size(); i++ )
+						best = std::min( best, sqrtf( ( middles[n][i].x - wx ) * ( middles[n][i].x - wx ) + ( middles[n][i].y - wy ) * ( middles[n][i].y - wy ) ) );
+				return best;
+			};
+			const std::vector<Coord3D>& lane = stops[0];
+			for( size_t k = 1; k + 1 < lane.size(); k++ )
+			{
+				const Real dx = lane[k + 1].x - lane[k - 1].x, dy = lane[k + 1].y - lane[k - 1].y, length = sqrtf( dx * dx + dy * dy );
+				if( length <= 0.0f )
+					continue;
+				for( Int side = -1; side <= 1; side += 2 )
+					for( Int o = 0; o < outs; o++ )
+					{
+						Coord3D gun;
+						gun.x = lane[k].x - dy / length * theOut[o] * (Real)side;
+						gun.y = lane[k].y + dx / length * theOut[o] * (Real)side;
+						const Int cell = cellOf( gun.x, gun.y );
+						if( cell < 0 || cell >= (Int)theRMGParse.m_heights.size() || theRMGParse.m_heights[cell] < 50 || RMGCellSpan( cell % W, cell / W ) > 9.8f )
+							continue;
+						// as far from every other stretch of trench as from this one
+						if( nearestMiddle( gun.x, gun.y ) < theOut[o] - 15.0f )
+							continue;
+						gun.z = ground( gun.x, gun.y ) + 9.0f;
+						Int inReach = 0, clear = 0, clearShallow = 0;
+						for( size_t i = 0; i < middles[0].size(); i++ )
+						{
+							const Real tx = middles[0][i].x - gun.x, ty = middles[0][i].y - gun.y;
+							if( tx * tx + ty * ty > 225.0f * 225.0f )
+								continue;
+							++inReach;
+							clear += aodTerrainSees( gun, middles[0][i], 38.0f ) ? 1 : 0;
+							Coord3D shallowGun = gun;
+							shallowGun.z = 24.0f * MAP_HEIGHT_SCALE + ( gun.z - 9.0f - 24.0f * MAP_HEIGHT_SCALE ) * 20.0f / 38.0f + 9.0f;
+							clearShallow += aodTerrainSees( shallowGun, middles[0][i], 20.0f ) ? 1 : 0;
+						}
+						if( inReach == 0 )
+							continue;
+						++spots[o];
+						seen[o] += (Real)clear / (Real)inReach;
+						seenShallow[o] += (Real)clearShallow / (Real)inReach;
+					}
+			}
+			// every point of lane 1's middle, its ends aside, has flat plateau within 150 units: a gun there reaches it
+			for( size_t i = 3; i + 3 < middles[0].size(); i++ )
+			{
+				++lanePoints;
+				Bool buildable = FALSE;
+				for( Int oy = -15; oy <= 15 && !buildable; oy++ )
+					for( Int ox = -15; ox <= 15 && !buildable; ox++ )
+					{
+						if( ox * ox + oy * oy > 15 * 15 )
+							continue;
+						const Int cell = cellOf( middles[0][i].x + (Real)ox * MAP_XY_FACTOR, middles[0][i].y + (Real)oy * MAP_XY_FACTOR );
+						if( cell < 0 || cell >= (Int)theRMGParse.m_heights.size() || cell % W >= W - b - 1 )
+							continue;
+						buildable = theRMGParse.m_heights[cell] >= 50 && theRMGParse.m_heights[cell] < 90 && RMGCellSpan( cell % W, cell / W ) < 4.0f;
+					}
+				if( !buildable )
+				{
+					++outOfReach;
+					printf( "  aod %s at %d seats: lane middle at (%.0f,%.0f) has no build ground within 150\n", RandomMapGenerator::aodFamilyName( family ),
+						theSeats[s], middles[0][i].x, middles[0][i].y );
+				}
+			}
+		}
+	RandomMapGenerator::setAodFamilyForTests( -1 );
+	CHECK_EQ( maps, RandomMapGenerator::aodFamilyCount() * (Int)ARRAY_SIZE( theSeats ) );
+	for( Int o = 0; o < outs; o++ )
+	{
+		const Real mean = spots[o] > 0 ? 100.0f * seen[o] / (Real)spots[o] : 0.0f;
+		const Real meanShallow = spots[o] > 0 ? 100.0f * seenShallow[o] / (Real)spots[o] : 0.0f;
+		printf( "  aod sight from %3.0f out: %4d gun spots see %3.0f%% of the lane in reach over the ground (a 12.5-unit trench %3.0f%%)\n",
+			theOut[o], spots[o], mean, meanShallow );
+		CHECK( spots[o] > 100 );
+		// the pin: the rim sees most of it, from 130 out the ground hides most of it, from 170 even on the shallowest trench
+		if( theOut[o] <= 90.0f )
+			CHECK( mean > 50.0f );
+		if( theOut[o] >= 130.0f )
+			CHECK( mean < 25.0f );
+		if( theOut[o] >= 170.0f )
+			CHECK( meanShallow < 50.0f );
+	}
+	printf( "  aod build ground: %d of %d points of lane 1's middle have none within 150 units\n", outOfReach, lanePoints );
+	CHECK_EQ( outOfReach, 0 );
+}
+
 /** Not a check: with ZH_AOD_SHEET_DIR set, every lane family at one, two and four seats drawn from above, a cell a
 	pixel (aod_<family>_<seats>p.ppm: the lane's floor dark, plateau by height, mountain pale, stops red, starts
 	white), and sheet.txt naming each with its theme, for the variants sheet (C:\zhr-proofs\aod\sheet.py). */
@@ -33046,6 +33287,38 @@ TEST(aod_variants_sheet_dump)
 	RandomMapGenerator::setAodFamilyForTests( -1 );
 }
 
+/** GroundFoliage grows what a texture's Terrain.ini class says, so an AOD map lays its own grounds (theAodGrounds):
+	never the biomes' GrassType1 (RESIDENTIAL, nothing grows), DirtType1 (FIELD, a meadow on the lane floor),
+	DirtMediumType3 (BEACH_PARK, grass on the desert's floor) or RocksMediumType1Snow (SNOW_RUGGED, firs on the
+	trench walls). Seeds 5 temperate, 3 desert, 17 winter, 12 steppe. */
+TEST(an_aod_map_lays_grounds_the_foliage_reads_by_class)
+{
+	CHECK( bootOnce() );
+	struct Case { Int seed, seats; const char *grounds[4]; };
+	static const Case theCases[] =
+	{
+		{ 5, 1, { "GrassMediumType14", "SandLargeType1", "DirtType2", "RocksType1" } },
+		{ 3, 2, { "SandLargeType2", "SandType3wet", "SandLargeType1", "RocksType3" } },
+		{ 17, 4, { "SnowType1", "GrassMediumType19", "SnowLargeType1", "CliffMediumType6snow" } },
+		{ 12, 1, { "DirtMediumType11", "GrassMediumType2", "DirtType2", "RocksType1" } },
+	};
+	static const char *const theRetired[] = { "GrassType1", "DirtType1", "DirtMediumType3", "RocksMediumType1Snow" };
+	for( Int c = 0; c < (Int)( sizeof( theCases ) / sizeof( theCases[0] ) ); c++ )
+	{
+		RandomMapSettings settings;
+		settings.m_seed = theCases[c].seed;
+		settings.m_numPlayers = theCases[c].seats;
+		settings.m_style = RandomMapGenerator::styleNamed( "aod" );
+		std::vector<char> bytes;
+		RandomMapGenerator::generate( settings, bytes );
+		const std::string map( bytes.begin(), bytes.end() );
+		for( Int k = 0; k < 4; k++ )
+			CHECK( map.find( theCases[c].grounds[k] ) != std::string::npos );
+		for( Int k = 0; k < 4; k++ )
+			CHECK( map.find( theRetired[k] ) == std::string::npos );
+	}
+}
+
 /** Not a check: with ZH_AOD_MIXRATE set, how often a lane stays the family it was drawn, at one to six seats over
 	100 seeds each: the mixed lane forced, then the seed alone (how many drew mixed and how many of those kept it);
 	ZH_AOD_MIXRATE=all forces every family in turn as well. The rate item 2 of 2026-11-28 was argued with. */
@@ -33141,9 +33414,15 @@ TEST(aod_waves_grow_mix_their_kinds_and_bring_a_boss_every_fifth)
 	CHECK_EQ( Aod_kindWeight( dear, 3 ), Aod_kindWeight( cheap, 3 ) );
 	CHECK( Aod_kindWeight( dear, 10 ) > 5 * Aod_kindWeight( cheap, 10 ) );
 	CHECK( Aod_kindWeight( dear, 20 ) * Aod_kindWeight( cheap, 10 ) > Aod_kindWeight( dear, 10 ) * Aod_kindWeight( cheap, 20 ) );
-	// every boss sturdier than the last: 150% of an Overlord on wave 5, 450% on wave 20
-	CHECK_EQ( Aod_bossHealthPercent( 5 ), 150 );
-	CHECK_EQ( Aod_bossHealthPercent( 20 ), 450 );
+	// every boss sturdier than the last: 275% of an Overlord on wave 5, 500% on wave 20
+	CHECK_EQ( Aod_bossHealthPercent( 5 ), 275 );
+	CHECK_EQ( Aod_bossHealthPercent( 20 ), 500 );
+	// a kill pays more where fewer lanes share the map, never less than the plain pay
+	CHECK_EQ( Aod_killPayPercent( 1 ), 180 );
+	CHECK_EQ( Aod_killPayPercent( 2 ), 190 );
+	CHECK_EQ( Aod_killPayPercent( 4 ), 100 );
+	for( Int lanes = 1; lanes <= AOD_LANES_MOST; lanes++ )
+		CHECK( Aod_killPayPercent( lanes ) >= 100 && ( lanes < 3 || Aod_killPayPercent( lanes ) <= Aod_killPayPercent( lanes - 1 ) ) );
 	CHECK( Aod_bossHealthPercent( 10 ) > Aod_bossHealthPercent( 5 ) && Aod_bossHealthPercent( 15 ) > Aod_bossHealthPercent( 10 ) );
 	// the money: a kill pays about what the unit costs to build (a Paladin, 9 points, 900), and the start covers waves 1 to 3
 	CHECK_EQ( AOD_KILL_PAY_PER_POINT * 9, 900 );
@@ -33157,18 +33436,40 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	for( Int wave = 1; wave <= AOD_GROWTH_WAVES; wave++ )
 	{
 		CHECK_EQ( Aod_wavePoints( wave ), 6 + 3 * wave + wave * wave / 4 );
-		CHECK_EQ( Aod_bossHealthPercent( wave ), 50 + 20 * wave );
+		CHECK_EQ( Aod_bossHealthPercent( wave ), AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * wave );
 		CHECK_EQ( Aod_waveStrengthPercent( wave ), 100 );
 		CHECK_EQ( Aod_unitHealthPercent( wave, FALSE ), 100 );
+		CHECK_EQ( Aod_wavePayPercent( wave ), 100 );
 		CHECK_EQ( Aod_wavePay( wave, 900 ), 900 );
 	}
+	/* past it the pay grows clearly slower than the health, by a steady step against a growing one, so the gap widens
+		 every wave and no defence keeps pace for good; the health grows by AOD_STRENGTH_GROWTH percent a wave on the last
+		 (within the rounding down of each step) until it reaches AOD_STRENGTH_MOST and holds */
+	Int capped = 0;
+	for( Int wave = AOD_GROWTH_WAVES + 1; wave < 500; wave++ )
+	{
+		CHECK( Aod_wavePayPercent( wave ) > 100 && Aod_wavePayPercent( wave ) < Aod_waveStrengthPercent( wave ) );
+		CHECK( Aod_wavePayPercent( wave + 1 ) - Aod_wavePayPercent( wave ) == AOD_PAY_PER_WAVE );
+		CHECK_EQ( Aod_wavePay( wave, 1000 ), 10 * Aod_wavePayPercent( wave ) );
+		if( Aod_waveStrengthPercent( wave - 1 ) >= AOD_STRENGTH_MOST )
+		{
+			CHECK_EQ( Aod_waveStrengthPercent( wave ), Aod_waveStrengthPercent( wave - 1 ) );
+			capped = capped == 0 ? wave : capped;
+			continue;
+		}
+		CHECK_EQ( Aod_waveStrengthPercent( wave ), Aod_waveStrengthPercent( wave - 1 ) * AOD_STRENGTH_GROWTH / 100 );
+		if( Aod_waveStrengthPercent( wave ) < AOD_STRENGTH_MOST )
+			CHECK( ( Aod_waveStrengthPercent( wave + 1 ) - 100 ) * ( Aod_wavePayPercent( wave ) - 100 ) >= ( Aod_waveStrengthPercent( wave ) - 100 ) * ( Aod_wavePayPercent( wave + 1 ) - 100 ) );
+	}
+	CHECK( capped > 100 && capped < 120 );
+	CHECK( 2 * ( Aod_wavePayPercent( 40 ) - 100 ) < Aod_waveStrengthPercent( 40 ) - 100 );
 	// past it every formula grows or holds, never shrinks, and stays in range; the points level off under the cap
 	for( Int wave = 1; wave < 500; wave++ )
 	{
 		CHECK( Aod_wavePoints( wave + 1 ) >= Aod_wavePoints( wave ) );
 		CHECK( Aod_wavePoints( wave ) > 0 && Aod_wavePoints( wave ) <= AOD_POINTS_MOST );
 		CHECK( Aod_waveStrengthPercent( wave + 1 ) >= Aod_waveStrengthPercent( wave ) );
-		CHECK( Aod_bossHealthPercent( wave + 1 ) > Aod_bossHealthPercent( wave ) );
+		CHECK( Aod_bossHealthPercent( wave + 1 ) > Aod_bossHealthPercent( wave ) || Aod_waveStrengthPercent( wave ) >= AOD_STRENGTH_MOST );
 		CHECK( Aod_waveRank( wave + 1 ) >= Aod_waveRank( wave ) && Aod_waveRank( wave ) <= LEVEL_HEROIC );
 		CHECK( Aod_isBossWave( wave ) == ( wave % AOD_BOSS_EVERY == 0 ) );
 		CHECK( Aod_wavePay( wave + 1, 900 ) >= Aod_wavePay( wave, 900 ) );
@@ -33180,17 +33481,27 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	CHECK_EQ( Aod_wavePoints( 30 ), 216 );
 	CHECK_EQ( Aod_wavePoints( 50 ), 241 );
 	CHECK_EQ( Aod_wavePoints( 100 ), 254 );
-	CHECK_EQ( Aod_waveStrengthPercent( 30 ), 180 );
-	CHECK_EQ( Aod_waveStrengthPercent( 50 ), 340 );
-	CHECK_EQ( Aod_waveStrengthPercent( 100 ), 740 );
-	CHECK_EQ( Aod_bossHealthPercent( 30 ), 810 );
-	CHECK_EQ( Aod_bossHealthPercent( 100 ), 3330 );
+	CHECK_EQ( Aod_waveStrengthPercent( 25 ), 166 );
+	CHECK_EQ( Aod_waveStrengthPercent( 30 ), 277 );
+	CHECK_EQ( Aod_waveStrengthPercent( 40 ), 777 );
+	CHECK_EQ( Aod_waveStrengthPercent( 50 ), 2197 );
+	CHECK_EQ( Aod_waveStrengthPercent( 100 ), 404719 );
+	CHECK_EQ( Aod_wavePayPercent( 30 ), 140 );
+	CHECK_EQ( Aod_wavePayPercent( 50 ), 220 );
+	CHECK_EQ( Aod_wavePayPercent( 100 ), 420 );
+	CHECK_EQ( Aod_bossHealthPercent( 30 ), 1385 );
+	CHECK_EQ( Aod_bossHealthPercent( 100 ), 2023595 );
 	// at the formulas' last wave nothing a wave pays or a boss's health overflows: the dearest pay a wave carries
-	// is the boss kill, a catch-up stipend and a clean bonus, each at AOD_POINTS_MOST
+	// is the boss kill, a catch-up stipend and a clean bonus, each at AOD_POINTS_MOST; every wave from there to 9999
+	// and past it reads the same
 	const Int most = AOD_WAVE_MOST;
 	CHECK( Aod_wavePay( most, AOD_KILL_PAY_PER_POINT * ( 4 * AOD_POINTS_MOST / 10 ) ) > 0 );
 	CHECK( Aod_wavePay( most, AOD_STIPEND + AOD_CATCHUP_PER_POINT * AOD_POINTS_MOST ) > 0 );
-	CHECK( Aod_bossHealthPercent( most ) > Aod_bossHealthPercent( most - 1 ) );
+	CHECK( Aod_bossHealthPercent( most ) >= Aod_bossHealthPercent( most - 1 ) );
+	CHECK( Aod_bossHealthPercent( most ) > 0 && Aod_bossHealthPercent( most ) / ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * AOD_GROWTH_WAVES ) == Aod_waveStrengthPercent( most ) / 100 );
+	CHECK_EQ( Aod_wavePoints( 9999 ), Aod_wavePoints( most ) );
+	CHECK_EQ( Aod_bossHealthPercent( 9999 ), Aod_bossHealthPercent( most ) );
+	CHECK_EQ( Aod_wavePay( 9999, 900 ), Aod_wavePay( most, 900 ) );
 	CHECK_EQ( Aod_wavePoints( most * 10 ), Aod_wavePoints( most ) );
 	CHECK_EQ( Aod_bossHealthPercent( most * 10 ), Aod_bossHealthPercent( most ) );
 }
@@ -33266,4 +33577,187 @@ TEST(aircraft_crash_material_uses_water_surface_in_both_reforged_styles)
 #endif
 	TheTerrainLogic = savedTerrain;
 	TheWritableGlobalData = savedGlobals;
+}
+
+/* Skirmish AI changes teams (Jach, v4.5.0): on a twelve-player map 4v4v4 and 3v3v3v3 put a base of
+	 another team among the player's allies.  The teams were right; EA's start spot deal, seat by seat,
+	 was not.  Here that deal runs from every first spot over real and synthetic maps, then the
+	 tightening pass, and every seat must end nearer its own team's middle than any other team's. */
+namespace
+{
+	struct StartMap { const char *name; Int spots; Real x[ 16 ], y[ 16 ]; };
+
+	// EA's populateRandomStartPosition, seat order: first spot given, a new team farthest from all taken, a
+	// teammate nearest his team's first spot
+	void eaStartDeal( const StartMap &m, const Real dist[ MAX_SLOTS ][ MAX_SLOTS ], const Int team[], Int seats, Int first, Int spot[] )
+	{
+		Bool taken[ MAX_SLOTS ] = {};
+		Int teamPos[ MAX_SLOTS ];
+		for ( Int t = 0; t < MAX_SLOTS; ++t )
+			teamPos[ t ] = -1;
+		for ( Int i = 0; i < seats; ++i )
+		{
+			Int pos = -1;
+			if ( i == 0 )
+				pos = first;
+			else if ( team[ i ] < 0 || teamPos[ team[ i ] ] < 0 )
+			{
+				Real farthest = 0.0f;
+				for ( Int p = 0; p < m.spots; ++p )
+				{
+					if ( taken[ p ] )
+						continue;
+					Real sum = 0.0f;
+					for ( Int n = 0; n < m.spots; ++n )
+						if ( taken[ n ] && n != p )
+							sum += dist[ p ][ n ];
+					if ( pos < 0 || sum > farthest )
+					{
+						pos = p;
+						farthest = sum;
+					}
+				}
+			}
+			else
+			{
+				Real nearest = FLT_MAX;
+				for ( Int p = 0; p < m.spots; ++p )
+					if ( !taken[ p ] && dist[ teamPos[ team[ i ] ] ][ p ] < nearest )
+					{
+						nearest = dist[ teamPos[ team[ i ] ] ][ p ];
+						pos = p;
+					}
+			}
+			taken[ pos ] = TRUE;
+			spot[ i ] = pos;
+			if ( team[ i ] >= 0 && teamPos[ team[ i ] ] < 0 )
+				teamPos[ team[ i ] ] = pos;
+		}
+	}
+
+	// seats nearer another team's middle than their own
+	Int seatsAmongEnemies( const StartMap &m, const Int team[], Int seats, const Int spot[] )
+	{
+		Real cx[ MAX_SLOTS ] = {}, cy[ MAX_SLOTS ] = {};
+		Int count[ MAX_SLOTS ] = {};
+		for ( Int i = 0; i < seats; ++i )
+		{
+			cx[ team[ i ] ] += m.x[ spot[ i ] ];
+			cy[ team[ i ] ] += m.y[ spot[ i ] ];
+			++count[ team[ i ] ];
+		}
+		Int lost = 0;
+		for ( Int i = 0; i < seats; ++i )
+		{
+			const Int t = team[ i ];
+			const Real px = m.x[ spot[ i ] ], py = m.y[ spot[ i ] ];
+			const Real own = sqrtf( sqr( px - cx[ t ] / count[ t ] ) + sqr( py - cy[ t ] / count[ t ] ) );
+			for ( Int u = 0; u < MAX_SLOTS; ++u )
+				if ( u != t && count[ u ] && sqrtf( sqr( px - cx[ u ] / count[ u ] ) + sqr( py - cy[ u ] / count[ u ] ) ) < own )
+				{
+					++lost;
+					break;
+				}
+		}
+		return lost;
+	}
+}
+
+TEST(skirmish_start_spots_keep_each_team_in_its_own_corner)
+{
+	StartMap maps[ 4 ] = {
+		// -randommap 7 12, the generator's twelve-player map; Player_1_Start first
+		{ "rmg 7 12p", 12, { 3680, 3380, 2030, 710, 710, 2060, 710, 710, 1670, 2630, 3800, 4160 },
+		                   { 3080, 4370, 3980, 4370, 2960, 2570, 1790, 770, 1460, 710, 740, 1850 } },
+		// eight starts on a circle of 2000 round the middle
+		{ "8 ring", 8, { 4500, 3914, 2500, 1086, 500, 1086, 2500, 3914 },
+		               { 2500, 3914, 4500, 3914, 2500, 1086, 500, 1086 } },
+		{ "16 grid", 16, {}, {} },
+		// -randommap 3 12, where pairwise swaps alone left half the 4v4v4 deals mixed
+		{ "rmg 3 12p", 12, { 4010, 4340, 3080, 2540, 710, 2030, 770, 1430, 710, 2090, 2510, 4370 },
+		                   { 2630, 4370, 3260, 4220, 4370, 2930, 2540, 1670, 710, 710, 1730, 890 } },
+	};
+	for ( Int k = 0; k < 16; ++k )
+	{
+		maps[ 2 ].x[ k ] = 500.0f + 1000.0f * ( k % 4 );
+		maps[ 2 ].y[ k ] = 500.0f + 1000.0f * ( k / 4 );
+	}
+	struct Layout { Int map, seats; Int team[ 16 ]; };
+	const Layout layouts[] = {
+		{ 0, 12, { 0,0,0,0, 1,1,1,1, 2,2,2,2 } },					// 4v4v4 as the presets seat it
+		{ 0, 12, { 0,1,2, 0,1,2, 0,1,2, 0,1,2 } },					// 4v4v4 dealt round the seats
+		{ 0, 12, { 0,1,1,2,2,0,1,2,0,0,1,2 } },					// 4v4v4 picked seat by seat, as Jach did
+		{ 0, 12, { 0,0,0, 1,1,1, 2,2,2, 3,3,3 } },					// 3v3v3v3
+		{ 0, 12, { 0,1,2,3, 0,1,2,3, 0,1,2,3 } },
+		{ 1, 8,  { 0,0, 1,1, 2,2, 3,3 } },							// 2v2v2v2 on eight starts
+		{ 1, 8,  { 0,1,2,3, 0,1,2,3 } },
+		{ 2, 16, { 0,1,2,3, 0,1,2,3, 0,1,2,3, 0,1,2,3 } },			// 4v4v4v4 on sixteen
+		{ 3, 12, { 0,0,0,0, 1,1,1,1, 2,2,2,2 } },
+		{ 3, 12, { 0,1,2, 0,1,2, 0,1,2, 0,1,2 } },
+		{ 3, 12, { 0,1,1,2,2,0,1,2,0,0,1,2 } },
+		{ 3, 12, { 0,0,0, 1,1,1, 2,2,2, 3,3,3 } },
+		{ 3, 12, { 0,0,0,0,0,0, 1,1,1,1,1,1 } },					// 6v6
+	};
+	Int mixedBefore = 0;
+	for ( const Layout &l : layouts )
+	{
+		const StartMap &m = maps[ l.map ];
+		Real dist[ MAX_SLOTS ][ MAX_SLOTS ] = {};
+		for ( Int a = 0; a < m.spots; ++a )
+			for ( Int b = 0; b < m.spots; ++b )
+				dist[ a ][ b ] = sqrtf( sqr( m.x[ a ] - m.x[ b ] ) + sqr( m.y[ a ] - m.y[ b ] ) );
+		for ( Int first = 0; first < m.spots; ++first )
+		{
+			Int team[ MAX_SLOTS ], spot[ MAX_SLOTS ];
+			Bool movable[ MAX_SLOTS ];
+			for ( Int i = 0; i < MAX_SLOTS; ++i )
+			{
+				team[ i ] = i < l.seats ? l.team[ i ] : -1;
+				spot[ i ] = -1;
+				movable[ i ] = i < l.seats;
+			}
+			eaStartDeal( m, dist, team, l.seats, first, spot );
+			if ( seatsAmongEnemies( m, team, l.seats, spot ) )
+				++mixedBefore;
+			TightenTeamStartSpots( team, spot, movable, dist );
+			const Int lost = seatsAmongEnemies( m, team, l.seats, spot );
+			if ( lost )
+				printf( "  %s, layout %d, first spot %d: %d seats among enemies\n", m.name, (Int)( &l - layouts ), first, lost );
+			CHECK_EQ( lost, 0 );
+			// the same spots, each once
+			Bool used[ MAX_SLOTS ] = {};
+			for ( Int i = 0; i < l.seats; ++i )
+			{
+				CHECK( spot[ i ] >= 0 && spot[ i ] < m.spots && !used[ spot[ i ] ] );
+				if ( spot[ i ] >= 0 && spot[ i ] < m.spots )
+					used[ spot[ i ] ] = TRUE;
+			}
+		}
+	}
+	CHECK( mixedBefore > 40 );	// EA's deal alone mixes most of them: 12 of 12 first spots in the presets' 4v4v4
+
+	// a spot the player picked in the room never moves, and the free-for-all is left as dealt
+	{
+		const StartMap &m = maps[ 0 ];
+		Real dist[ MAX_SLOTS ][ MAX_SLOTS ] = {};
+		for ( Int a = 0; a < m.spots; ++a )
+			for ( Int b = 0; b < m.spots; ++b )
+				dist[ a ][ b ] = sqrtf( sqr( m.x[ a ] - m.x[ b ] ) + sqr( m.y[ a ] - m.y[ b ] ) );
+		Int team[ MAX_SLOTS ], spot[ MAX_SLOTS ], ffa[ MAX_SLOTS ];
+		Bool movable[ MAX_SLOTS ];
+		for ( Int i = 0; i < MAX_SLOTS; ++i )
+		{
+			team[ i ] = i < 12 ? i % 3 : -1;
+			spot[ i ] = ffa[ i ] = i < 12 ? i : -1;
+			movable[ i ] = i > 0 && i < 12;
+		}
+		TightenTeamStartSpots( team, spot, movable, dist );
+		CHECK_EQ( spot[ 0 ], 0 );
+		Int noTeam[ MAX_SLOTS ];
+		for ( Int i = 0; i < MAX_SLOTS; ++i )
+			noTeam[ i ] = -1;
+		TightenTeamStartSpots( noTeam, ffa, movable, dist );
+		for ( Int i = 0; i < 12; ++i )
+			CHECK_EQ( ffa[ i ], i );
+	}
 }

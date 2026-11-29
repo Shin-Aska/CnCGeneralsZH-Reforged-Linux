@@ -1519,6 +1519,14 @@ TOOLTIP:DayNight
 "Night falls after every ten minutes of day, and at night every unit sees a fifth less far."
 END
 
+GUI:SupplyRegrow
+"Pile Regrow"
+END
+
+TOOLTIP:SupplyRegrow
+"A mined-out supply pile fills up again over time, faster with a supply centre beside it. Off, an empty pile stays empty."
+END
+
 GUI:UnitLimit
 "Unit Limit"
 END
@@ -7871,6 +7879,14 @@ GUI:DirectStrikeTeamsLabel
 "TEAMS"
 END
 
+TOOLTIP:DirectStrikeTeams
+"Seats a team. A smaller size closes the seats past it; nobody seated is thrown out."
+END
+
+TOOLTIP:DirectStrikeMixed
+"Every seat gets a random mix of units drawn from all the armies."
+END
+
 GUI:DirectStrikeSpeedLabel
 "SPEED"
 END
@@ -8394,6 +8410,30 @@ GUI:RoomRules
 "RULES"
 END
 
+GUI:RoomRuleOff
+"Off"
+END
+
+GUI:RoomRuleOn
+"On"
+END
+
+GUI:RoomRuleLimit
+"Limit"
+END
+
+GUI:RoomRuleOil
+"Oil"
+END
+
+GUI:RoomRuleAll
+"All"
+END
+
+GUI:RoomRuleMinutes
+"%d min"
+END
+
 GUI:RoomChat
 "CHAT"
 END
@@ -8483,6 +8523,26 @@ GUI:GameModeDirectStrikeSolo
 END
 
 GUI:GameModeApocalypseSolo
+"YOU ALONE"
+END
+
+GUI:GameModeAod
+"ART OF DEFENSE"
+END
+
+GUI:AodVersion
+"WIP"
+END
+
+GUI:GameModeAodFact
+"Guns on the rim, waves below"
+END
+
+GUI:GameModeAodSeats
+"UP TO 6, CO-OP"
+END
+
+GUI:GameModeAodSolo
 "YOU ALONE"
 END
 
@@ -9942,6 +10002,10 @@ END
 
 GUI:LobbyGeneratedBasin
 "Generated basin"
+END
+
+GUI:LobbyGeneratedLanes
+"Generated lanes"
 END
 
 GUI:LobbyOtherBuild

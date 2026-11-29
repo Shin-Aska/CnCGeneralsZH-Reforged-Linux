@@ -99,6 +99,7 @@ void UpdateUnitLimitCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMa
 void UpdateProRulesCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
 // The day and night box, the same thing for DN.
 void UpdateDayNightCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
+void UpdateSupplyRegrowCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
 
 // The income sharing dropdown, one entry per IncomeSharing in GameInfo.h, travelling as IS.
 void PopulateIncomeSharingComboBox(GameWindow *comboBox, GameInfo *myGame, Bool hostMayEdit);
@@ -247,10 +248,8 @@ void DirectStrikeSeats(const GameInfo *game, Int seatOf[], Int slotAt[]);
 // ("StartPos=") with it, so a seat closed or taken by a human meanwhile is refused.  TRUE when it moved
 Bool DirectStrikeCanTakeSeat(const GameInfo *game, Int slot, Int seat);
 Bool DirectStrikeTakeSeat(GameInfo *game, Int slot, Int seat);
-// The room's look (SkirmishGameOptionsMenu, LanGameOptionsMenu, WOLGameSetupMenu): the Direct Strike
-// lobby over the room's layout, DirectStrikeLobby.h, its three seat cards a team facing each other.  A
-// room calls it after every slot list repaint; ShutdownLobbySeatVisuals takes it off.
-void LayoutDirectStrikeRoom(GameWindow *parent, const char *layoutFilename, const GameInfo *game);
+// The room itself is the classic one (InitLobbySeatVisuals and the room look): two teams of three in
+// seat order, the island in the map column, game speed, the team size and Mixed as its rules.
 enum
 {
 	APOCALYPSE_SEATS = 4,					///< a network room's co-op seats: RMG_APOC_SEATS_MOST, which clampSettings holds the map to
@@ -274,6 +273,14 @@ Bool IsApocalypseMap(const AsciiString &map);
 // A generated Art of Defense map (its name's "_aod" tail). Humans only (the owner, 2026-11-28): a room on
 // one has no computer seats, FitRandomMapToRoom opens any it finds, and the map is built for the humans.
 Bool IsAodMap(const AsciiString &map);
+// The Art of Defense mode (the owner, 2026-11-28: a mode button and a room of its own, like Direct Strike):
+// up to six humans, the player alone in the skirmish room.  SetAodMap stages a fresh generated map for the
+// room's humans, or for six starts with allSeats so a network room opens six seats (FitRandomMapToRoom makes
+// it again for the humans seated).  FitAodRoom opens computer seats and closes the seats past `seats`, as
+// FitApocalypseRoom does; TRUE when it changed anything
+enum { AOD_SEATS = 6, AOD_SKIRMISH_SEATS = 1 };
+Bool SetAodMap(GameInfo *game, Bool allSeats = FALSE);
+Bool FitAodRoom(GameInfo *game, Int seats = AOD_SEATS);
 // An Apocalypse room shows its four seats only: every window of the layout's seat rows from this row on
 // hidden.  A room calls it after each slot list repaint, which would show them again
 void HideLobbySeatRowsFrom(GameWindow *parent, const char *layoutFilename, Int firstHiddenRow);
@@ -338,10 +345,6 @@ void LobbyPlanRoom( const LobbySeatState seats[], Int count, Int scroll, Int hei
 /// the Apocalypse room's window instead: the survivors' head, then `count` seats in seat order, every
 /// row a seated row's height (an open seat says what it adds), at most mostShown, no scroll
 void ApocalypsePlanRoom( Int count, Int mostShown, LobbyRoomPlan &plan );
-/// FALSE while a Direct Strike lobby lies over the room, which reads its seats by the layout's rows:
-/// the room then binds rows to seats one to one and lays nothing out.  Each room says it at init and
-/// a network room again once a joiner learns the mode.
-void SetLobbyRoomClassic( Bool classic );
 /// The skirmish room has fewer rows than seats: the plan hands it the seats the window shows (seat 0
 /// first when shown), and it points its rows at them and repaints them.  The network rooms have a row
 /// a seat and set none.
@@ -361,7 +364,7 @@ Bool LobbyRoomInput( UnsignedInt msg, UnsignedIntPtr mData1 );
 // The mode a host's room is for, the Create Game and Host buttons' question.  Set by the lobby that
 // asked, read by the room it opens: LAN spends it at room init, online keeps it while hosting
 // (OnlinePeer's game.host and the options it holds back until the mode's map is staged).
-enum HostGameMode { HOST_MODE_CLASSIC = 0, HOST_MODE_DIRECT_STRIKE, HOST_MODE_APOCALYPSE };
+enum HostGameMode { HOST_MODE_CLASSIC = 0, HOST_MODE_DIRECT_STRIKE, HOST_MODE_APOCALYPSE, HOST_MODE_AOD };
 extern Int TheHostGameMode;
 // The mode question, a box in the menu language (GameModeBox.wnd's windows, drawn by code): three
 // cards, Classic lit as Enter's, and Cancel, which answers nothing.  `modsOnly` TRUE is the old Mods
