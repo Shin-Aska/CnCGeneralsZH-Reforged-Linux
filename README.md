@@ -16,11 +16,14 @@ For development builds, look for `linux-x86_64-packages` in the completed
 
 ## Linux 4.5.1
 
-This checkout brings upstream’s **Art of Defense (WIP)** to Linux. Defend a generated lane solo
-or play with up to six people. Factories can now rally units into garrisons and transports.
-On Modern water, hovering helicopters send waves back from shore and low jet passes leave ripples.
-The native renderer also adds Ground Relief and an optional Vulkan compute FFT for waves.
-[4.5.1 release notes](docs/releases/v4.5.1.md) · [Upstream tracker](docs/upstream-status.md)
+**Helicopter downwash displaces Modern water.** Hovering helicopters push down the water beneath
+them. Waves from nearby rotors overlap, bounce off shores and leave foam that lingers after the
+helicopters fly away. The native renderer also adds Ground Relief and an optional Vulkan compute FFT.
+
+Upstream’s **Art of Defense (WIP)** lets you defend a generated lane solo or play with up to six
+people. Factories can now rally units into garrisons and transports.
+[4.5.1 release notes](docs/releases/v4.5.1.md) · [Launch artwork](.github/media/releases/v4.5.1-launch.png) ·
+[Upstream tracker](docs/upstream-status.md)
 
 ## Play
 

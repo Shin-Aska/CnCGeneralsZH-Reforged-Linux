@@ -6,20 +6,15 @@ See [upstream status](docs/upstream-status.md) for which Linux features have bee
 
 ---
 
-## Unreleased
-
-- Hovering helicopters deform Modern water and leave spreading waves and foam that linger
-  after they move away, with waves returning from shorelines.
-
 ## Linux 4.5.1
 
 This release brings upstream's Art of Defense mode, revised match rooms and rally points into
 garrisons and transports to Linux. [Linux 4.5.1 release notes](docs/releases/v4.5.1.md)
 
-- On Linux, hovering helicopters send waves across Modern water that reflect from shores,
-  replacing the former rotor-tip halo. Jets leave ripples on low passes, and aircraft impacts
-  create expanding ripples. With Water Splashes enabled, crashes throw directional spray and
-  foam in both Reforged water styles.
+- Helicopter downwash displaces Modern water on ponds and seas. Waves overlap, reflect off
+  shores and linger alongside foam after the helicopters move away.
+- Jets leave ripples on low passes and aircraft impacts create expanding rings on Modern water.
+  With Water Splashes enabled, crashes throw directional spray and foam in both Reforged water styles.
 - Ground Relief adds surface detail to terrain lighting on SDL3/Vulkan. Modern water can run
   its FFT wave update in compute shaders when launched with `ZH_WATER_COMPUTE_FFT=1`.
 

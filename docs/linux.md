@@ -86,8 +86,8 @@ image from the built version and from an explicit `v4.5.1` tag.
   a second match all reached frame 1,200 with checksum `6B82D994`.
 - A solo Art of Defense match spawned its first wave at frame 1,200. In the rally-point scenario,
   the barracks trained seven Tank Hunters and five entered the five-seat bunker.
-- The jet and helicopter images in the release artwork were captured on an RTX 4060 using the
-  staged launcher and Modern water. [Linux 4.5.1 release notes](releases/v4.5.1.md)
+- The staged launcher was also used to capture low jet passes and helicopter rotor wash over
+  Modern water on an RTX 4060.
 
 <a id="current-upstream-integration-validation-2026-11-16"></a>
 
