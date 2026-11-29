@@ -584,6 +584,7 @@ public:
 	{
 		Bool						hidden;
 		Bool						fullyObscured;
+		Bool						wetAircraftCrashFire;	///< rare crash helper's terrain decision, taken before overlap
 		Bool						drawsInMirror;
 		Bool						noSave;
 		Bool						receivesDynamicLights;
@@ -607,6 +608,7 @@ public:
 	static void takeStealthClock( void );	///< once a pass, before the drawables' takeLookForDraw
 	/** Where it stood at the sync point, for the draw's own walks of the drawables: the Thing's cache moves with the tick. */
 	const Coord3D *getPositionForDraw( void ) const { return &m_lookForDraw.position; }
+	Bool isWetAircraftCrashFireForDraw( void ) const;	///< frozen inside overlap, live before it (including model-state flushes)
 
 	void colorFlash( const RGBColor *color, UnsignedInt decayFrames = DEF_DECAY_FRAMES, UnsignedInt attackFrames = 0, UnsignedInt sustainAtPeak = FALSE );  ///< flash a drawable in the color specified for a short time
 	void colorTint( const RGBColor *color );	 ///< tint this drawable the color specified
@@ -924,6 +926,7 @@ private:
 	UnsignedInt		m_shroudClearFrame;						///< Last frame the local player saw this drawable "OBJECTSHROUD_CLEAR"
 	ObjectShroudStatus	m_shroudForDraw;				///< see setShroudForDraw
 	Bool					m_objectDeadForDraw;				///< see setShroudForDraw
+	Bool					m_aircraftCrashFire;					///< immutable helper identity, taken once from its template
 	ObjectForDraw	m_objectForDraw;						///< see setObjectForDraw
 	LookForDraw		m_lookForDraw;							///< see takeLookForDraw
 

@@ -1231,10 +1231,10 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
     const bool modernWaterProgram = !SunActive
         && (pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID || pixel_engine == ENGINE_SHADER_WATER_RIVER);
     const char *waterDebug = modernWaterProgram ? getenv("ZH_WATER_DEBUG") : nullptr;
+    const bool aircraftDiagnostic = WaterAircraftRipple::IsDiagnostic(waterDebug);
     bool effectiveOpenSea = open_sea;
 	bool aircraftRipples = modernWaterProgram
-        && (PixelShaderConstants[WaterAircraftRipple::Register][0] > 0.0f
-            || (waterDebug && strcmp(waterDebug, "aircraft-ripples") == 0));
+        && (PixelShaderConstants[WaterAircraftRipple::Register][0] > 0.0f || aircraftDiagnostic);
 	const SdlProgram *pixel_program = SunActive ? &Programs->Sun_Pixel_Program(combiner, pixel_engine) : pixel_engine != ENGINE_SHADER_NONE
 		? &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, waterReflectionQuery, aircraftRipples) : &Programs->Pixel_Program(combiner);
 	if (open_sea && !pixel_program->Shader) {
@@ -2013,11 +2013,17 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 	}
     uint32_t idleWaterConstants = 0, idleWaterConstantsSize = 0;
     float aircraftClipFromWorld[16] = {};
+    // River strips are short draws: partitioning each into up to five submissions
+    // costs more than their shader's packet/union rejection. Keep the screen split
+    // for standing water, and do not prepare its extra idle layout for rivers.
+    const bool aircraftSplitEligible = aircraftRipples && !aircraftDiagnostic
+        && pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID;
 	if (pixel_program->UniformBuffers != 0 &&
 		(pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID || pixel_engine == ENGINE_SHADER_WATER_RIVER)) {
 		SdlWaterPixelConstants water;
 		Build_Water_Constants(pixel_constants, water);
-        std::memcpy(aircraftClipFromWorld, water.ClipFromWorld, sizeof(aircraftClipFromWorld));
+        if (aircraftSplitEligible)
+            std::memcpy(aircraftClipFromWorld, water.ClipFromWorld, sizeof(aircraftClipFromWorld));
         if (waterRayLayout)
             SdlValidateWaterRayFilter(*Gpu, target, water_depth, waterRayView, water, waterRayAddresses);
         const auto uploadWaterConstants = [&](const auto &waterConstants) {
@@ -2049,10 +2055,12 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
                 draw.PixelConstantsSize = bytes;
             };
             if (aircraftRipples) {
-                IdleConstants idle = {};
-                upload(idle);
-                idleWaterConstants = draw.PixelConstants;
-                idleWaterConstantsSize = draw.PixelConstantsSize;
+                if (aircraftSplitEligible) {
+                    IdleConstants idle = {};
+                    upload(idle);
+                    idleWaterConstants = draw.PixelConstants;
+                    idleWaterConstantsSize = draw.PixelConstantsSize;
+                }
                 ActiveConstants constants = {};
                 std::memcpy(constants.AircraftRipples, PixelShaderConstants[WaterAircraftRipple::Register], sizeof(constants.AircraftRipples));
                 upload(constants);
@@ -2226,8 +2234,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		draw.BlendConstants[3] = 1.0f;
 	}
     bool splitAircraft = false;
-    const bool aircraftDiagnostic = waterDebug && strcmp(waterDebug, "aircraft-ripples") == 0;
-    if (aircraftRipples && !aircraftDiagnostic && idleWaterConstantsSize) {
+    if (aircraftSplitEligible && idleWaterConstantsSize) {
         using WaterAircraftScissor::Rect;
         const Rect full = {draw.Scissor[0], draw.Scissor[1], draw.Scissor[2], draw.Scissor[3]};
         Rect affected{};

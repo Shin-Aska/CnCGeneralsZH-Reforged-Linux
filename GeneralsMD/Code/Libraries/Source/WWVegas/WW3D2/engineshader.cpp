@@ -21,6 +21,7 @@
 #include "ffvertex.h"
 #include "sdl3target.h"
 #include "Platform/WaterSurfaceModel.h"
+#include "Platform/WaterAircraftRippleShader.h"
 #include "Platform/WaterCoastalPresentation.h"
 #include "Platform/WaterOpticalModel.h"
 #include "Platform/ModernWaterMaterial.h"
@@ -709,6 +710,7 @@ static void write_modern_water(std::string & hlsl, bool river,
 	const bool bowLift=WaterBowLift::Enabled();
 	const bool visualContact=WaterHullVisual::Enabled();
 	const char *visualDebugOption=getenv("ZH_WATER_DEBUG");
+	const bool aircraftInterference=aircraftRipples && visualDebugOption && strcmp(visualDebugOption,"aircraft-interference")==0;
 	const bool visualDiagnostic=visualContact && visualDebugOption &&
 		(strcmp(visualDebugOption,"contact-mesh-query")==0 || strcmp(visualDebugOption,"contact-mesh-sources")==0);
 	hlsl.clear();
@@ -1181,6 +1183,7 @@ float4 oceanMeshHullDiagnostic(float3 world,float level,float time,float offshor
 	const char *shoreOption=getenv("ZH_WATER_SHORE_FOAM");
 	hlsl += (!shoreOption || strcmp(shoreOption,"0")!=0)
 		? "static const bool shoreFoamEnabled=true;\n" : "static const bool shoreFoamEnabled=false;\n";
+    if(aircraftRipples) hlsl+=WaterAircraftRipple::ShadingSource();
 	hlsl += R"HLSL(
 float4 main(Input input) : SV_Target
 {
@@ -1200,58 +1203,7 @@ float4 main(Input input) : SV_Target
     float2 materialUV=OpticalParameters.w>0.5?world.xy/150.0:input.TexCoord0;
     float4 base = Texture0.Sample(Sampler0, materialUV);
     float baseLevel = input.TexCoord1.y;
-)HLSL";
-    if(aircraftRipples) {
-        static_assert(WaterAircraftRipple::HeaderRegisters == 2 && WaterAircraftRipple::EventRegisters == 3,
-            "aircraft shader reads two header rows and three rows per event");
-        hlsl += "    static const int aircraftRippleMaxEvents=" + std::to_string(WaterAircraftRipple::MaxEvents) + ";\n";
-        hlsl += "    static const int aircraftRippleEventRegisters=" + std::to_string(WaterAircraftRipple::EventRegisters) + ";\n";
-        hlsl+=R"HLSL(
-    // Reject the common empty packet and pixels outside its union before visiting events.
-    float2 aircraftSlope=0;
-    if(AircraftRippleHeader[0].x>0.0 && all(world.xy>=AircraftRippleHeader[1].xy)
-        && all(world.xy<=AircraftRippleHeader[1].zw)) {
-        [loop] for(int ai=0;ai<(int)AircraftRippleHeader[0].x && ai<aircraftRippleMaxEvents;++ai) {
-            int eventIndex=ai*aircraftRippleEventRegisters;
-            float4 a=AircraftRippleEvents[eventIndex], b=AircraftRippleEvents[eventIndex+1];
-            float4 c=AircraftRippleEvents[eventIndex+2];
-            float2 delta=world.xy-a.xy;
-            float radius=max(a.w,0.01);
-            if(abs(delta.x)>radius || abs(delta.y)>radius || abs(baseLevel-a.z)>2.0) continue;
-            if(c.x>0.5 && c.x<1.5) {
-                // A jet's footprint trails along its heading and narrows across it.
-                float along=dot(delta,b.xy)/radius;
-                float across=dot(delta,float2(-b.y,b.x))/radius;
-                if(along < -1.0 || along > 0.18 || abs(across)>0.32) continue;
-                float tail=smoothstep(-1.0,-0.65,along)*(1.0-smoothstep(-0.1,0.18,along));
-                float sides=1.0-smoothstep(0.18,0.32,abs(across));
-                float phase=along*18.0-time*8.0;
-                aircraftSlope+=b.xy*(cos(phase)*tail*sides*b.z*0.24);
-            } else {
-                float d=length(delta), q=d/radius;
-                if(q>=1.0 || d<0.001) continue;
-                float amplitude;
-                if(c.x>1.5) {
-                    // Expanding impact crest: radius is the maximum extent over its lifetime.
-                    float front=0.08+0.76*(1.0-exp(-b.w*0.8));
-                    float distanceToFront=abs(q-front);
-                    float crest=1.0-smoothstep(0.035,0.13,distanceToFront);
-                    float trailing=1.0-smoothstep(0.06,0.24,abs(q-(front-0.19)));
-                    float fade=1.0-smoothstep(2.8,4.0,b.w);
-                    amplitude=(sin((q-front)*35.0)*crest
-                        +0.22*sin((q-front+0.19)*30.0)*trailing)*fade;
-                } else {
-                    // Continuous simulation time keeps a hovering rotor's rings moving.
-                    float envelope=1.0-smoothstep(0.55,1.0,q);
-                    amplitude=cos(q*18.0-time*7.0)*envelope;
-                }
-                aircraftSlope+=delta/d*amplitude*b.z*0.24;
-            }
-        }
-    }
-)HLSL";
-    }
-    hlsl+=R"HLSL(    float3 bottom = bottomPosition(input.Position.xy, world, baseLevel);
+    float3 bottom = bottomPosition(input.Position.xy, world, baseLevel);
     float3 shoreSceneBottom=bottom; // un-refracted scene hit used by the guarded terrain-match heuristic
     float depth = max(world.z - bottom.z, 0.0);
     float3 view = normalize(CameraPosition.xyz - world + float3(0, 0, 0.00001));
@@ -1338,7 +1290,150 @@ float4 main(Input input) : SV_Target
     // Reconstruct the terrain profile at fragment density, avoiding large triangular shading
     // facets from differentiating the coarse mesh's interpolated shore attenuation.
     float surfaceTerrainHeight=TerrainParameters.w>0.5?terrainHeight(world.xy):baseLevel-20.0;
-    float localTerrain = TerrainParameters.w > 0.5
+)HLSL";
+    if(aircraftRipples) {
+        static_assert(WaterAircraftRipple::HeaderRegisters == 2 && WaterAircraftRipple::EventRegisters == 3,
+            "aircraft shader reads two header rows and three rows per event");
+        hlsl += "    static const int aircraftRippleMaxEvents=" + std::to_string(WaterAircraftRipple::MaxEvents) + ";\n";
+        hlsl += "    static const int aircraftRippleEventRegisters=" + std::to_string(WaterAircraftRipple::EventRegisters) + ";\n";
+        hlsl+=R"HLSL(
+    float rotorBedDepth=baseLevel-surfaceTerrainHeight;
+    float2 rotorBedGradient=fftParameterGradient(rotorBedDepth,dx,dy);
+    float rotorBedDistance=max(rotorBedDepth,0.0)/max(length(rotorBedGradient),0.0001);
+)HLSL";
+        if(river) hlsl+=R"HLSL(
+    // U crosses a river strip from one bank to the other. Its world gradient
+    // gives distance in map units even where a bend changes the strip's width.
+    float riverU=2.0*input.TexCoord0.x;
+    float2 riverGradient=fftParameterGradient(riverU,dx,dy);
+    float rotorShoreDistance=min(riverU,1.0-riverU)/max(length(riverGradient),0.0001);
+    float rotorBankDistance=min(rotorShoreDistance,rotorBedDistance);
+    float2 rotorBankGradient=rotorBedDistance<rotorShoreDistance ? rotorBedGradient
+        : (riverU<0.5 ? riverGradient : -riverGradient);
+)HLSL";
+        else hlsl+=R"HLSL(
+    float rotorShoreDistance=OpticalParameters.z>0.5 ? opticalContext.g*100.0 : 100.0;
+    float rotorBankDistance=OpticalParameters.z>0.5 ? max(0.0,rotorShoreDistance-5.0) : rotorBedDistance;
+    float2 rotorBankGradient=rotorBedGradient;
+)HLSL";
+        hlsl+=R"HLSL(
+    // Reject the common empty packet and pixels outside its union before visiting events.
+    float2 aircraftSlope=0;
+    float2 reflectedRotorSlope=0;
+    AircraftCrests hoverCrests=(AircraftCrests)0;
+    float bankGradientLength=0.0;
+    float2 bankNormal=0;
+    bool rotorBankPrepared=false;
+)HLSL";
+        if(aircraftInterference) hlsl+="    AircraftCrests passingCrests=(AircraftCrests)0;\n";
+        hlsl+=R"HLSL(
+    if(AircraftRippleHeader[0].x>0.0 && all(world.xy>=AircraftRippleHeader[1].xy)
+        && all(world.xy<=AircraftRippleHeader[1].zw)) {
+        // Some canals are only two units deep all the way across. Use bank distance
+        // for the shore fade and depth only for the last thin film of water.
+        float rotorWet=smoothstep(0.10,1.7,min(depth,rotorBedDepth))*smoothstep(0.5,12.0,rotorShoreDistance);
+        [loop] for(int ai=0;ai<(int)AircraftRippleHeader[0].x && ai<aircraftRippleMaxEvents;++ai) {
+            int eventIndex=ai*aircraftRippleEventRegisters;
+            float4 a=AircraftRippleEvents[eventIndex], b=AircraftRippleEvents[eventIndex+1];
+            float4 c=AircraftRippleEvents[eventIndex+2];
+            float2 delta=world.xy-a.xy;
+            float radius=max(a.w,0.01);
+            if(abs(delta.x)>radius || abs(delta.y)>radius || abs(baseLevel-a.z)>2.0) continue;
+            float3 travelling;
+            float2 travelHeading=b.xy;
+            float waveNumber;
+            float pathWet=-1.0;
+            if(c.x>0.5 && c.x<1.5) {
+                // A jet's footprint trails along its heading and narrows across it.
+                float along=dot(delta,b.xy)/radius;
+                float across=dot(delta,float2(-b.y,b.x))/radius;
+                if(along < -1.0 || along > 0.18 || abs(across)>0.32) continue;
+                float tail=smoothstep(-1.0,-0.65,along)*(1.0-smoothstep(-0.1,0.18,along));
+                float sides=1.0-smoothstep(0.18,0.32,abs(across));
+                waveNumber=18.0/radius;
+                travelling=aircraftTravellingWave(along*18.0-time*8.0,tail*sides);
+            } else {
+                float d=length(delta), q=d/radius;
+                if(q>=1.0 || d<0.001) continue;
+                travelHeading=delta/d;
+                if(c.x>1.5) {
+                    waveNumber=35.0/radius;
+                    travelling=aircraftImpactWave(q,b.w);
+                } else {
+                    float coreRadius=c.z>0.0 ? max(c.y,0.01) : radius;
+                    float coreQ=d/coreRadius;
+                    float core=1.0-smoothstep(0.55,1.0,coreQ);
+                    waveNumber=18.0/coreRadius;
+                    travelling=aircraftTravellingWave(coreQ*18.0-time*7.0,core);
+                    if(c.z>0.0) {
+                        float hoverMix=saturate((radius-coreRadius)/(0.65*coreRadius));
+                        float wet=rotorWet;
+                        if(wet>0.0)
+                            wet*=rotorWaterPath(world.xy,a.xy,d,baseLevel,a.z,rotorShoreDistance);
+                        pathWet=wet;
+                        travelling*=1.0-hoverMix;
+                        travelling.x*=wet;
+                        if(wet>0.0) {
+                            float2 radial=travelHeading;
+                            float seed=6.283185*frac(dot(a.xy,float2(0.0161,0.0273)));
+                            float inner=b.z*0.24*hoverMix;
+                            float3 incident=wet*rotorHoverWave(delta,d,radial,dx,dy,time,seed,coreRadius,radius,inner,c.z);
+                            aircraftSlope+=radial*incident.x;
+                            aircraftAddCrest(hoverCrests,incident.y,incident.z);
+                            // Passing aircraft do not need shoreline samples. Prepare the
+                            // bank once, only after a live hover wave reaches this pixel.
+                            [branch] if(!rotorBankPrepared && rotorBankDistance<64.0) {
+)HLSL";
+        if(!river) hlsl+=R"HLSL(
+                                if(OpticalParameters.z>0.5) {
+                                    // Average across a terrain cell. Raw derivatives of the chamfer grid
+                                    // snap to a new tangent when a crest passes a diagonal grid vertex.
+                                    rotorBankGradient=float2(
+                                        rotorShoreClearance(world.xy+float2(8,0))-rotorShoreClearance(world.xy-float2(8,0)),
+                                        rotorShoreClearance(world.xy+float2(0,8))-rotorShoreClearance(world.xy-float2(0,8)))/16.0;
+                                }
+)HLSL";
+        hlsl+=R"HLSL(
+                                bankGradientLength=length(rotorBankGradient);
+                                bankNormal=rotorBankGradient/max(bankGradientLength,0.0001);
+                                rotorBankPrepared=true;
+                            }
+                            if(rotorBankDistance<64.0 && bankGradientLength>0.0001) {
+                                float2 mirrorDelta,returnHeading;
+                                float returnDistance;
+                                float gain=rotorBankReturn(world.xy,a.xy,bankNormal,rotorBankDistance,
+                                    baseLevel,a.z,radius,mirrorDelta,returnHeading,returnDistance);
+                                if(gain>0.0) {
+                                    float3 echo=wet*gain*rotorHoverWave(mirrorDelta,returnDistance,returnHeading,
+                                        dx,dy,time,seed,coreRadius,radius,inner,c.z);
+                                    reflectedRotorSlope+=returnHeading*echo.x;
+                                    aircraftAddCrest(hoverCrests,echo.y,echo.z);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            aircraftSlope+=travelHeading*travelling.x*b.z*0.24;
+)HLSL";
+        if(aircraftInterference) hlsl+=R"HLSL(
+            // Only the interference view needs a separate crest reference for passing aircraft.
+            if(travelling.z>0.0 && (AircraftRippleHeader[0].x>1.0 || c.z>0.0) && rotorWet>0.0) {
+                if(pathWet<0.0)
+                    pathWet=rotorWet*rotorWaterPath(world.xy,a.xy,length(delta),baseLevel,a.z,rotorShoreDistance);
+                float phasePerPixel=waveNumber*max(abs(dot(dx,travelHeading)),abs(dot(dy,travelHeading)));
+                float scale=(0.24/aircraftHoverSlopePerHeight)*b.z*pathWet*(1.0-smoothstep(1.5,3.14,phasePerPixel));
+                aircraftAddCrest(passingCrests,scale*travelling.y,scale*travelling.z);
+            }
+)HLSL";
+        hlsl+=R"HLSL(
+        }
+    }
+    aircraftSlope+=reflectedRotorSlope;
+    float hoverCrest=rotorCrestCoverage(hoverCrests.height,hoverCrests.envelope);
+)HLSL";
+    }
+    hlsl+=R"HLSL(    float localTerrain = TerrainParameters.w > 0.5
         ? terrainWaveAttenuation(baseLevel-waveTerrainHeight(world.xy), offshore) : 1.0;
 #if WATER_ONE_MEDIUM
     // A/B experiment only: the very same fine-band envelope used by CPU vertices.
@@ -1940,7 +2035,17 @@ float4 main(Input input) : SV_Target
     float oceanViewVisibility = oceanViewCosine / max(oceanViewCosine*(1.0-environmentK)+environmentK,0.0001);
     float environmentFresnel=0.025+0.975*pow(1.0-oceanViewCosine,5.0);
     float visibleFresnel = lerp(fresnel,environmentFresnel*oceanViewVisibility,offshore);
-    // Authored presentation strength makes scene reflections legible from an RTS camera.
+)HLSL";
+    if(aircraftRipples) hlsl+=R"HLSL(
+    if(hoverCrest>0.0) {
+        // Shallow rotor crests expose little facets of the reflected scene. Their
+        // signed heights have already combined, so a trough can erase the glint.
+        float patch=oceanNoise(world.xy*0.07+float2(time*0.06,-time*0.025));
+        float crestReflection=hoverCrest*(0.065+0.18*patch)*smoothstep(0.0,1.0,depth)*hullEffects.z;
+        visibleFresnel=lerp(visibleFresnel,1.0,crestReflection);
+    }
+)HLSL";
+    hlsl+=R"HLSL(    // Authored presentation strength makes scene reflections legible from an RTS camera.
     // Exchange reflected and transmitted light with a bounded blend, never add energy.
     if(pathTraced) visibleFresnel=saturate(visibleFresnel*clamp(1.0+MaterialOptics.y,0.0,4.0));
     float3 surface = lerp(body, reflection, visibleFresnel) + highlight;
@@ -2130,9 +2235,16 @@ float4 main(Input input) : SV_Target
 		hlsl += "current = float4(ssr.confidence, ssr.travel, ssr.refused, 1.0);\n";
 	if (debug && strcmp(debug, "ssr-mix") == 0)
 		hlsl += "current = float4(ssrWeight, mirrorTrust, ssr.confidence, 1.0);\n";
-    if (aircraftRipples && debug && strcmp(debug,"aircraft-ripples")==0)
-        hlsl += "{float m=saturate(length(aircraftSlope)*4.0);float2 d=aircraftSlope/max(length(aircraftSlope),1e-6);"
+    if(aircraftInterference) hlsl+=R"HLSL(
+    float combinedCrest=rotorCrestCoverage(hoverCrests.height+passingCrests.height,max(hoverCrests.envelope,passingCrests.envelope));
+    float change=combinedCrest-max(hoverCrests.strongestSingleCrest,passingCrests.strongestSingleCrest);
+    current=float4(saturate(change*5.0),0.0,saturate(-change*5.0),1.0);
+)HLSL";
+    else if(aircraftRipples && WaterAircraftRipple::IsDiagnostic(debug)) {
+        const std::string field=strcmp(debug,"aircraft-reflection")==0 ? "reflectedRotorSlope" : "aircraftSlope";
+        hlsl += "{float m=saturate(length("+field+")*4.0);float2 d="+field+"/max(length("+field+"),1e-6);"
             "current=float4((d*0.5+0.5)*m,m,1.0);}\n";
+    }
 	if (debug && strcmp(debug, "normal") == 0) hlsl += "current.rgb = normal*0.5+0.5;\n";
 	if (debug && strcmp(debug, "highlight") == 0) hlsl += "current.rgb = waterDisplay(highlight);\n";
 	if (debug && strcmp(debug, "offshore") == 0) hlsl += "current.rgb = offshore.xxx;\n";

@@ -2,6 +2,26 @@
 #define __AIRCRAFTWATERRIPPLES_H_
 
 #include "GameClient/AircraftEffects.h"
+#include <algorithm>
+
+// A rotor dwelling over one patch has time to send waves beyond the airborne spray.
+// Measure drift in footprint radii per game second so vertical bobbing never breaks a hover.
+inline float aircraftWaterHoverAmount( float previous, float horizontalSpeed, float radius, float elapsed )
+{
+	const float drift = std::clamp((horizontalSpeed / radius - 0.08f) / 0.34f, 0.0f, 1.0f);
+	const float target = 1.0f - drift * drift * (3.0f - 2.0f * drift);
+	return (std::min)(target, previous + elapsed * 0.65f);
+}
+
+inline AircraftWaterHover aircraftWaterHover( float amount, float radius, float height, float heightLimit )
+{
+	// The downwash spreads with height. Distribute its strength over the wider area
+	// and taper its contribution near the game's upper wash limit.
+	const float spread = 1.0f + 0.32f * height / radius;
+	const float top = std::clamp((heightLimit - height) / (0.20f * heightLimit), 0.0f, 1.0f);
+	const float drive = amount * top * top * (3.0f - 2.0f * top);
+	return {0.85f * radius * spread * drive, drive / (spread * spread)};
+}
 
 // Main-thread producer and published render snapshot. The copy operation reads only the
 // snapshot, so the renderer never queries objects or the logic frame during overlap.
@@ -71,7 +91,12 @@ public:
 			AircraftWaterRipple &out = m_published[m_count++];
 			out = w.ripple;
 			out.age = seconds;
-			if( out.kind != AircraftWaterImpact ) out.strength *= 1.0f - seconds / lifetime(out.kind);
+			if( out.kind != AircraftWaterImpact )
+			{
+				const float fade = 1.0f - seconds / lifetime(out.kind);
+				out.strength *= fade;
+				out.hover.strength *= fade;
+			}
 		}
 	}
 

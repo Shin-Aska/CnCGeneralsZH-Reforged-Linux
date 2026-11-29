@@ -20,20 +20,31 @@ enum AircraftWaterRippleKind
 	AircraftWaterImpact = 2
 };
 
+struct AircraftWaterHover
+{
+	float extraRadius, strength;
+};
+
 /// Bounded client-only surface disturbances. Age is in game seconds; kind uses the wire values above.
 struct AircraftWaterRipple
 {
 	float x, y, level, age;
 	float directionX, directionY, strength, radius;
 	unsigned kind;
+	AircraftWaterHover hover;
 };
 
 /// Copies at most 16 entries without advancing or otherwise changing the simulation.
 extern unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned capacity );
 
 class Drawable;
+/// Reforged aircraft crash effects for either water style; Classic Graphics keeps the original FX.
+extern bool AircraftEffects_waterCrashEnabled();
+/// Client-only admission for a crash at/below a real water surface; bridges above it stay dry.
+extern bool AircraftEffects_isWaterImpact( float x, float y, float height, float &level );
 /// A waterline crossing, captured before physics can delete the wreck; deferred to the client.
-extern void AircraftEffects_waterImpact( Drawable *draw, float x, float y, float level,
+/// directionX/Y are actual horizontal travel in world units per game second; impactSpeed is per second.
+extern void AircraftEffects_waterImpact( const Drawable *draw, float x, float y, float level,
 	float radius, float directionX, float directionY, float impactSpeed );
 
 /// once a client pass, after the drawables' own update; does its work once a logic frame

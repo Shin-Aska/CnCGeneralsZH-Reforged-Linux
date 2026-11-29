@@ -29,6 +29,15 @@ TEST(clean_shader_stages_compile_with_split_cache_bindings) {
         // their empty-packet and spatial fast paths in every generated ocean variant.
         CHECK(pixel.find("AircraftRippleHeader[0].x>0.0")!=std::string::npos);
         CHECK(pixel.find("all(world.xy>=AircraftRippleHeader[1].xy)")!=std::string::npos);
+        CHECK(pixel.find("rotorShoreDistance=OpticalParameters.z>0.5 ? opticalContext.g")!=std::string::npos);
+        CHECK(pixel.find("wet*=rotorWaterPath(world.xy,a.xy")!=std::string::npos);
+        CHECK(pixel.find("gain=rotorBankReturn(world.xy,a.xy")!=std::string::npos);
+        CHECK(pixel.find("aircraftSlope+=reflectedRotorSlope;")!=std::string::npos);
+        CHECK(pixel.find("aircraftAddCrest(hoverCrests,incident.y,incident.z)")!=std::string::npos);
+        CHECK(pixel.find("aircraftAddCrest(hoverCrests,echo.y,echo.z)")!=std::string::npos);
+        CHECK(pixel.find("visibleFresnel=lerp(visibleFresnel,1.0,crestReflection)")!=std::string::npos);
+        CHECK(pixel.find("collisionFoam")==std::string::npos);
+        CHECK(pixel.find("freshFoam=max(hullEffects.x,generatedFoam)")!=std::string::npos);
         CHECK(pixel.find("waveLightingNormal=resolvedNormal;")!=std::string::npos);
         CHECK(pixel.find("environmentSwellNormal+float3(-aircraftSlope*environmentSwellNormal.z,0)")!=std::string::npos);
         const bool cacheBindings=clean && !WaterCleanProfile::Get().nodepth;
@@ -63,6 +72,13 @@ TEST(aircraft_ripples_compile_in_river_shader) {
     std::vector<unsigned char> spirv;
     CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_RIVER,pipeline,pixel,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
     CHECK(pixel.find("AircraftRippleHeader[0].x>0.0")!=std::string::npos);
+    CHECK(pixel.find("rotorShoreDistance=min(riverU,1.0-riverU)")!=std::string::npos);
+    CHECK(pixel.find("wet*=rotorWaterPath(world.xy,a.xy")!=std::string::npos);
+    CHECK(pixel.find("rotorBankDistance=min(rotorShoreDistance,rotorBedDistance)")!=std::string::npos);
+    CHECK(pixel.find("gain=rotorBankReturn(world.xy,a.xy")!=std::string::npos);
+    CHECK(pixel.find("visibleFresnel=lerp(visibleFresnel,1.0,crestReflection)")!=std::string::npos);
+    CHECK(pixel.find("collisionFoam")==std::string::npos);
+    CHECK(pixel.find("freshFoam=max(hullEffects.x,generatedFoam)")!=std::string::npos);
     const bool compiled=SDL3_Compile_HLSL_To_SPIRV(pixel,false,spirv,log);
     if(!compiled) std::printf("river aircraft ripple shader: %s\n",log.c_str());
     CHECK(compiled);

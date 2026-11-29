@@ -2098,16 +2098,18 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 		const AircraftWaterRipple &r=ripples[i];
 		const unsigned first=WaterAircraftRipple::HeaderRegisters+i*WaterAircraftRipple::EventRegisters;
 		float *a=ripplePacket[first], *b=ripplePacket[first+1], *c=ripplePacket[first+2];
-		a[0]=r.x; a[1]=r.y; a[2]=r.level; a[3]=r.radius;
+		const float reach=r.radius+r.hover.extraRadius;
+		a[0]=r.x; a[1]=r.y; a[2]=r.level; a[3]=reach;
 		b[0]=r.directionX; b[1]=r.directionY; b[2]=r.strength; b[3]=r.age;
 		c[0]=float(r.kind);
+		if (r.hover.strength>0.0f) { c[1]=r.radius; c[2]=r.hover.strength; }
 		float *bounds=ripplePacket[1];
 		if (!i) {
-			bounds[0]=r.x-r.radius; bounds[1]=r.y-r.radius;
-			bounds[2]=r.x+r.radius; bounds[3]=r.y+r.radius;
+			bounds[0]=r.x-reach; bounds[1]=r.y-reach;
+			bounds[2]=r.x+reach; bounds[3]=r.y+reach;
 		} else {
-			bounds[0]=min(bounds[0],r.x-r.radius); bounds[1]=min(bounds[1],r.y-r.radius);
-			bounds[2]=max(bounds[2],r.x+r.radius); bounds[3]=max(bounds[3],r.y+r.radius);
+			bounds[0]=min(bounds[0],r.x-reach); bounds[1]=min(bounds[1],r.y-reach);
+			bounds[2]=max(bounds[2],r.x+reach); bounds[3]=max(bounds[3],r.y+reach);
 		}
 	}
 	setModernWaterConstants(WaterAircraftRipple::Register, &ripplePacket[0][0],

@@ -8,9 +8,10 @@ See [upstream status](docs/upstream-status.md) for which Linux features have bee
 
 ## Unreleased
 
-- On Linux, low-flying aircraft disturb Modern water. Helicopters spread rotor wash, jets leave
-  ripples on low passes, and aircraft hitting the surface create an expanding ripple.
-  Water Splashes adds spray and foam to the impact.
+- On Linux, hovering helicopters send waves across Modern water that reflect from shores,
+  replacing the former rotor-tip halo. Jets leave ripples on low passes, and aircraft impacts
+  create expanding ripples. With Water Splashes enabled, crashes throw directional spray and
+  foam in both Reforged water styles.
 - On Linux, turning off Underwater Clarity now restores the map's usual water opacity on shallow
   shelves and around sunken ruins.
 - With Ragdoll Deaths enabled, paradropped infantry now land on their feet and stay with their

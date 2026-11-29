@@ -274,6 +274,10 @@ TEST(classic_water_uses_the_original_program_and_separate_cache_identity)
         CHECK(SDL3_Shader_Retarget(expected,false));
         CHECK(EngineShader_Pixel_Program(classic,pipeline,actual,COMBINER_SHADER_TARGET_SDL3_GPU));
         CHECK(actual==expected);
+        std::string classicWithAircraft;
+        CHECK(EngineShader_Pixel_Program(classic,pipeline,classicWithAircraft,COMBINER_SHADER_TARGET_SDL3_GPU,
+            false,false,false,true));
+        CHECK(classicWithAircraft==actual);
         CHECK(EngineShader_Pixel_Program(original,pipeline,modern,COMBINER_SHADER_TARGET_SDL3_GPU));
 #if defined(__linux__)
         CHECK(actual!=modern);
@@ -2523,6 +2527,35 @@ TEST(aircraft_ripple_debug_compiles_only_when_selected)
     CHECK(ordinary.find("saturate(length(aircraftSlope)*4.0)")==std::string::npos);
     CHECK(diagnostic.find("saturate(length(aircraftSlope)*4.0)")!=std::string::npos);
     checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
+    CHECK(setenv(debug.name,"aircraft-reflection",1)==0);
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
+    CHECK(diagnostic.find("saturate(length(reflectedRotorSlope)*4.0)")!=std::string::npos);
+    CHECK(diagnostic.find("passingCrests")==std::string::npos);
+    CHECK(setenv(debug.name,"aircraft-interference",1)==0);
+    CHECK(EngineShader_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID,pipeline,diagnostic,COMBINER_SHADER_TARGET_SDL3_GPU,false,false,false,true));
+    CHECK(diagnostic.find("aircraftAddCrest(passingCrests")!=std::string::npos);
+    CHECK(diagnostic.find("float change=combinedCrest-max(")!=std::string::npos);
+    checkCompiledWaterUniformLayout(diagnostic,false,"CombinerConstants",WaterHullVisual::Enabled());
+}
+
+TEST(aircraft_ripple_variants_keep_idle_water_free_of_aircraft_work)
+{
+    SavedShaderOption debug("ZH_WATER_DEBUG");
+    CHECK(unsetenv(debug.name)==0);
+    PixelPipelineDescription pipeline={};
+    for(auto program:{ENGINE_SHADER_WATER_TRAPEZOID,ENGINE_SHADER_WATER_RIVER}) {
+        std::string idle,active;
+        CHECK(EngineShader_Pixel_Program(program,pipeline,idle,COMBINER_SHADER_TARGET_SDL3_GPU));
+        CHECK(EngineShader_Pixel_Program(program,pipeline,active,COMBINER_SHADER_TARGET_SDL3_GPU,
+            false,false,false,true));
+        CHECK(idle.find("AircraftRippleHeader")==std::string::npos);
+        CHECK(idle.find("rotorWaterPath")==std::string::npos);
+        CHECK(idle.find("rotorBedGradient")==std::string::npos);
+        CHECK(idle.find("crestReflection")==std::string::npos);
+        CHECK(active.find("AircraftRippleHeader")!=std::string::npos);
+        checkCompiledWaterUniformLayout(idle,false,"CombinerConstants",WaterHullVisual::Enabled());
+        checkCompiledWaterUniformLayout(active,false,"CombinerConstants",WaterHullVisual::Enabled());
+    }
 }
 
 TEST(screen_reflection_modes_are_bounded_and_selected_per_draw)

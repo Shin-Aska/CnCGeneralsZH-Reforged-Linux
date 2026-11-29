@@ -209,6 +209,30 @@ void W3DGameClient::structureFell(const Coord3D *pos, Real radius)
 	* ParticleSystemReforged.ini holds the systems, outside the multiplayer checksum.  Classic Graphics
 	* and renderers without this provider keep EA's water; Modern water has its own foam. */
 //-------------------------------------------------------------------------------------------------
+static Real waterSplashBrightness()
+{
+	const GlobalData::TerrainLighting &light = TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay][0];
+	return min(0.3f * (light.ambient.red + light.diffuse.red)
+		+ 0.59f * (light.ambient.green + light.diffuse.green)
+		+ 0.11f * (light.ambient.blue + light.diffuse.blue), 1.0f);
+}
+
+Bool W3DGameClient::getAircraftWaterSplashLighting(const Coord3D *pos, Real &brightness) const
+{
+	if (!TheGlobalData || !TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics) return FALSE;
+	// The crossing can be interpolated away from the visible wreck. Admit its actual position
+	// in either water style, including delayed foam whose source drawable has already gone.
+	if (!ThePartitionManager ||
+		ThePartitionManager->getShroudStatusForPlayer(TheObserverCamera.getShroudPlayerIndex(), pos) != CELLSHROUD_CLEAR)
+		return FALSE;
+	if (TheGlobalData->m_waterStyle == 0 &&
+		!DX8Wrapper::Supports_Renderer_Feature(RendererFeature::ClassicWaterSplashes))
+		return FALSE;
+	brightness = waterSplashBrightness();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void W3DGameClient::splashInWater(const Coord3D *pos, Real radius)
 {
 	if (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics || TheGlobalData->m_waterStyle != 0
@@ -230,10 +254,7 @@ void W3DGameClient::splashInWater(const Coord3D *pos, Real radius)
 
 	// the systems' colours are a day's: a night's splash takes how bright the map's light is, not its
 	// colour, which on a night map is deep blue
-	const GlobalData::TerrainLighting &light = TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay][0];
-	const Real bright = min(0.3f * (light.ambient.red + light.diffuse.red)
-		+ 0.59f * (light.ambient.green + light.diffuse.green)
-		+ 0.11f * (light.ambient.blue + light.diffuse.blue), 1.0f);
+	const Real bright = waterSplashBrightness();
 
 	// Flat layers want a real surface under them: on the sand at the water's edge they read as glass laid
 	// on a beach.  A channel's open water is only 2 deep on the maps measured (Flash Effect, Dark Night)

@@ -3588,8 +3588,16 @@ void W3DModelDraw::recalcBonesForClientParticleSystems()
 		
 			if( m_curState != NULL && drawable->testDrawableStatus( DRAWABLE_STATUS_NO_STATE_PARTICLES ) == FALSE ) 
 			{
+				// This generated crash fire field inherits napalm's broad golden disc and lens flare.
+				// At a water entry they obscure the splash; keep its smaller fire/smoke and synced
+				// damage, but never create these two surface sprites. All dry/other napalm FX survive.
+				const Bool wetCrashFire = drawable->isWetAircraftCrashFireForDraw();
 				for (std::vector<ParticleSysBoneInfo>::const_iterator it = m_curState->m_particleSysBones.begin(); it != m_curState->m_particleSysBones.end(); ++it)
 				{
+					if (wetCrashFire && it->particleSystemTemplate &&
+						(it->particleSystemTemplate->getName() == "InfernoCannonFlare" ||
+						 it->particleSystemTemplate->getName() == "InfernoCannonRing"))
+						continue;
 					ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(it->particleSystemTemplate);
 					if (sys != NULL) 
 					{

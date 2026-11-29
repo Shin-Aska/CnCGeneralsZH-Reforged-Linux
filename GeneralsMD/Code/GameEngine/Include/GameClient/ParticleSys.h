@@ -818,6 +818,16 @@ public:
 	void stop( void );													///< stop a particle system from emitting
 	void destroy( void );												///< stop emitting, and wait for particles to die, then destroy self
 
+	/// Only aircraft crash spray opts in: inherit world velocity and end each drop at water return.
+	/// Birth-time clipping works identically on CPU/GPU particles, without a per-frame collision path.
+	void setAircraftWaterImpact(Real level, const Coord3D &velocity)
+	{ m_aircraftWaterImpact = TRUE; m_aircraftWaterLevel = level; m_aircraftWaterVelocity = velocity; snapshotAircraftWaterScreenBasis(); }
+	/// Admitted once when the delayed burst is due, using live reads taken before overlap.
+	void setAircraftWaterFoam(Real level, Real radius)
+	{ m_aircraftWaterLevel = level; m_aircraftWaterFoamRadius = radius; }
+	/// Independent local X/Y/Z percentiles, using this fixed crash emitter's converted rates.
+	Bool getAircraftWaterReturn(Real along, Real lateral, Real vertical, Coord3D *position, UnsignedInt *delay) const;
+
 	void setVelocityMultiplier( const Coord3D *value ) { m_velCoeff = *value; }	///< set the velocity multiplier coefficient
 	const Coord3D *getVelocityMultiplier( void ) { return &m_velCoeff; }					///< get the velocity multiplier coefficient
 
@@ -977,6 +987,8 @@ protected:
 	void updateGroundShadow( const ParticleShadowBlob *blob );
 	void releaseGroundShadow( void );							///< give the ground blob back, if we have one
 
+	void snapshotAircraftWaterScreenBasis();	///< once per fixed crash emitter, never during particle updates
+	void takeAircraftWaterFoamForUpdate();	///< live admission for a due fixed-emitter foam burst, outside overlap
 	void makeUpdateContext( ParticleUpdateContext *context ) const;
 	Bool finishUpdate( const ParticleShadowBlob *blob );	///< the ground blob and the lifetime, after the particles
 	void addGpuSamplesToShadowBlob( ParticleShadowBlob *blob ) const;	///< the GPU particles' share of the ground blob, from the samples
@@ -1044,6 +1056,15 @@ protected:
 																										///< so that each particle gets an ever greater number
 
 	Real							m_accumulatedSizeBonus;					///< For a system that wants to make particles start bigger and bigger.  StartSizeRate
+
+	Bool m_aircraftWaterImpact;	///< transient, non-saveable crash spray only
+	Real m_aircraftWaterLevel;
+	Real m_aircraftWaterFoamRadius;
+	UnsignedInt m_aircraftWaterFoamFrame;
+	Bool m_aircraftWaterFoamAdmitted;
+	Coord3D m_aircraftWaterVelocity;
+	Bool m_aircraftWaterScreenBasisValid;
+	Coord3D m_aircraftWaterScreenX, m_aircraftWaterScreenY;
 
 	Coord3D						m_velCoeff;											///< scalar value multiplied by all velocity parameters
 	Real							m_countCoeff;										///< scalar value multiplied by burst count

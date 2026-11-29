@@ -564,7 +564,7 @@ UpdateSleepTime HelicopterSlowDeathBehavior::update( void )
 			}
 
 			// make hit ground effect
-			FXList::doFXObj( modData->m_fxHitGround, copter );
+			FXList::doFXAircraftImpact( modData->m_fxHitGround, copter );
 			ObjectCreationList::create( modData->m_oclHitGround, copter, NULL );
 
 			// and the dust and shake of how hard it hit: its fall and spiral, and the drift it carried
@@ -634,7 +634,7 @@ UpdateSleepTime HelicopterSlowDeathBehavior::update( void )
 	{
 
 		// make effect
-		FXList::doFXObj( modData->m_fxFinalBlowUp, copter );
+		FXList::doFXAircraftImpact( modData->m_fxFinalBlowUp, copter );
 		ObjectCreationList::create( modData->m_oclFinalBlowUp, copter, NULL );
 
 		// we are now all done, destroy us and make a rubble shell copter

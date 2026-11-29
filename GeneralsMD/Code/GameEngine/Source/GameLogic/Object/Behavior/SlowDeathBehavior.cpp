@@ -423,7 +423,10 @@ static Bool dataFlingsBody(const SlowDeathBehaviorModuleData* d, Bool wheels)
 		name = "FX_Reforged_ImpactHeavy";
 	else if (impactSpeed >= MEDIUM_IMPACT)
 		name = "FX_Reforged_ImpactMedium";
-	FXList::doFXObj(TheFXListStore->findFXList(name), obj);
+	if (obj->isKindOf(KINDOF_AIRCRAFT))
+		FXList::doFXAircraftImpact(TheFXListStore->findFXList(name), obj);
+	else
+		FXList::doFXObj(TheFXListStore->findFXList(name), obj);
 }
 
 //-------------------------------------------------------------------------------------------------

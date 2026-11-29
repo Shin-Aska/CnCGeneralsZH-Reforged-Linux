@@ -51,7 +51,9 @@
 #include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/View.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/AircraftWaterImpact.h"
 #include "GameClient/ParticleClosedForm.h"
 #include "GameClient/Shadow.h"
 #include "GameClient/Snow.h"
@@ -1493,6 +1495,15 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_lastPos.zero();
 	m_pos.zero();
 	m_velCoeff.zero();
+	m_aircraftWaterImpact = FALSE;
+	m_aircraftWaterLevel = 0;
+	m_aircraftWaterFoamRadius = 0;
+	m_aircraftWaterFoamFrame = 0xFFFFFFFFu;
+	m_aircraftWaterFoamAdmitted = FALSE;
+	m_aircraftWaterVelocity.zero();
+	m_aircraftWaterScreenBasisValid = FALSE;
+	m_aircraftWaterScreenX.zero();
+	m_aircraftWaterScreenY.zero();
 	//
 
 	m_attachedToDrawableID = INVALID_DRAWABLE_ID;
@@ -1832,6 +1843,59 @@ void ParticleSystem::getWorldEmissionPosition( const Coord3D &local, Coord3D *po
 	if (m_isIdentity) world = point;
 	else Matrix3D::Transform_Vector(m_transform, point, &world);
 	pos->x = world.X; pos->y = world.Y; pos->z = world.Z;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Capture the crash spray's screen projection before particle updates can overlap the logic. */
+// ------------------------------------------------------------------------------------------------
+void ParticleSystem::snapshotAircraftWaterScreenBasis()
+{
+	m_aircraftWaterScreenBasisValid = FALSE;
+	if (!TheTacticalView) return;
+	const Coord3D at = {m_localTransform.Get_X_Translation(), m_localTransform.Get_Y_Translation(), m_localTransform.Get_Z_Translation()};
+	ICoord2D screen[4];
+	if (TheTacticalView->worldToScreenTriReturn(&at, &screen[0]) == View::WTS_INVALID) return;
+	// A world-axis step large enough to survive integer screen-coordinate rounding.
+	const Real step = 64.0f;
+	for (Int axis = 0; axis < 3; ++axis)
+	{
+		Coord3D edge = at;
+		if (axis == 0) edge.x += step;
+		else if (axis == 1) edge.y += step;
+		else edge.z += step;
+		// Offscreen projections remain valid and must not change the drop's orientation.
+		if (TheTacticalView->worldToScreenTriReturn(&edge, &screen[axis+1]) == View::WTS_INVALID) return;
+	}
+	m_aircraftWaterScreenX.set(((Real)screen[1].x-(Real)screen[0].x)/step, ((Real)screen[2].x-(Real)screen[0].x)/step, ((Real)screen[3].x-(Real)screen[0].x)/step);
+	m_aircraftWaterScreenY.set(((Real)screen[1].y-(Real)screen[0].y)/step, ((Real)screen[2].y-(Real)screen[0].y)/step, ((Real)screen[3].y-(Real)screen[0].y)/step);
+	m_aircraftWaterScreenBasisValid = TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
+Bool ParticleSystem::getAircraftWaterReturn(Real along, Real lateral, Real vertical, Coord3D *position, UnsignedInt *delay) const
+{
+	if (!m_aircraftWaterImpact || m_emissionVelocityType != ORTHO) return FALSE;
+	const Real tx = max(0.0f, min(along, 1.0f));
+	const Real ty = max(0.0f, min(lateral, 1.0f));
+	const Real tz = max(0.0f, min(vertical, 1.0f));
+	const Real particleScale = 0.5f + TheGlobalData->m_particleScale * 0.5f;
+	Vector3 local, world;
+	local.X = (m_emissionVelocity.ortho.x.getMinimumValue() * (1-tx) + m_emissionVelocity.ortho.x.getMaximumValue() * tx) * particleScale;
+	local.Y = (m_emissionVelocity.ortho.y.getMinimumValue() * (1-ty) + m_emissionVelocity.ortho.y.getMaximumValue() * ty) * particleScale;
+	local.Z = (m_emissionVelocity.ortho.z.getMinimumValue() * (1-tz) + m_emissionVelocity.ortho.z.getMaximumValue() * tz) * particleScale;
+	Matrix3D::Rotate_Vector(m_localTransform, local, &world);
+	const Coord3D drift = getDriftWithWeather();
+	const Real damping = 0.5f * (m_velDamping.getMinimumValue() + m_velDamping.getMaximumValue());
+	const UnsignedInt limit = min((UnsignedInt)m_lifetime.getMinimumValue(), (UnsignedInt)(4 * LOGICFRAMES_PER_GAME_SECOND));
+	const AircraftWaterFlight flight = aircraftWaterFlight(m_localTransform.Get_Z_Translation()-m_aircraftWaterLevel,
+		world.X+m_aircraftWaterVelocity.x, world.Y+m_aircraftWaterVelocity.y, world.Z,
+		m_gravity, damping, limit, drift.x, drift.y, drift.z);
+	if (!flight.frames) return FALSE;
+	position->x = m_localTransform.Get_X_Translation() + flight.x;
+	position->y = m_localTransform.Get_Y_Translation() + flight.y;
+	position->z = m_aircraftWaterLevel;
+	*delay = flight.frames;
+	return TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2230,6 +2294,9 @@ Particle *ParticleSystem::createParticle( const ParticleInfo *info,
 		if (TheGlobalData->m_useFX == FALSE)
 			return NULL;
 
+		if (m_aircraftWaterImpact && (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics))
+			return NULL;
+
 		// Refuse fresh combustion smoke before either the CPU allocation or the GPU pool.
 		// Keep the forced save-load path above intact: existing puffs still age and disperse.
 		// Slave particles carry their master's world emitter position in ParticleInfo too.
@@ -2523,11 +2590,66 @@ const ParticleInfo *ParticleSystem::generateParticleInfo( Int particleNum, Int p
 
 	info.m_windRandomness = GameClientRandomValueReal( 0.7f, 1.3f );
 
+	if (m_aircraftWaterImpact)
+	{
+		info.m_vel.add(&m_aircraftWaterVelocity);
+		const Coord3D drift = getDriftWithWeather();
+		const UnsignedInt cap = info.m_lifetime ? min(info.m_lifetime, (UnsignedInt)(4 * LOGICFRAMES_PER_GAME_SECOND))
+			: (UnsignedInt)(4 * LOGICFRAMES_PER_GAME_SECOND);
+		const AircraftWaterFlight flight = aircraftWaterFlight(info.m_pos.z - m_aircraftWaterLevel,
+			info.m_vel.x, info.m_vel.y, info.m_vel.z, m_gravity, info.m_velDamping, cap, drift.x, drift.y, drift.z);
+		info.m_lifetime = flight.frames ? flight.frames : cap;
+		if (m_aircraftWaterScreenBasisValid)
+		{
+			Real vx = info.m_vel.x, vy = info.m_vel.y, vz = info.m_vel.z;
+			aircraftWaterTerminalVelocity(&vx, &vy, &vz, m_gravity, info.m_velDamping, info.m_lifetime);
+			const Coord3D &sx = m_aircraftWaterScreenX, &sy = m_aircraftWaterScreenY;
+			const Real initialX = sx.x*(info.m_vel.x+drift.x) + sx.y*(info.m_vel.y+drift.y) + sx.z*(info.m_vel.z+drift.z);
+			const Real initialY = sy.x*(info.m_vel.x+drift.x) + sy.y*(info.m_vel.y+drift.y) + sy.z*(info.m_vel.z+drift.z);
+			const Real terminalX = sx.x*(vx+drift.x) + sx.y*(vy+drift.y) + sx.z*(vz+drift.z);
+			const Real terminalY = sy.x*(vx+drift.x) + sy.y*(vy+drift.y) + sy.z*(vz+drift.z);
+			const Real halfRange = 0.5f * (m_angleZ.getMaximumValue()-m_angleZ.getMinimumValue());
+			const Real centre = 0.5f * (m_angleZ.getMaximumValue()+m_angleZ.getMinimumValue());
+			const Real jitter = (info.m_angleZ-centre) * min(1.0f, 0.1f/max(0.1f, halfRange));
+			AircraftWaterStreak streak;
+			if (aircraftWaterStreak(initialX, initialY, terminalX, terminalY, info.m_lifetime, jitter, &streak))
+			{
+				info.m_angleZ = streak.angle;
+				info.m_angularRateZ = streak.rate;
+				info.m_angularDamping = 1.0f;
+				info.m_particleUpTowardsEmitter = FALSE;
+			}
+		}
+	}
+
 	return &info;
 }
 
 // ------------------------------------------------------------------------------------------------
-/** Update this particle system, potentially generating new particles */
+/** Admit a due crash foam burst against the live scene at the sync point. */
+// ------------------------------------------------------------------------------------------------
+void ParticleSystem::takeAircraftWaterFoamForUpdate()
+{
+	if (m_aircraftWaterFoamRadius <= 0 || m_delayLeft || m_burstDelayLeft || m_isDestroyed || m_isStopped) return;
+	m_aircraftWaterFoamFrame = TheGameLogic->getFrame();
+	m_aircraftWaterFoamAdmitted = FALSE;
+	if (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics || TheGlobalData->m_headless
+		|| (TheGlobalData->m_waterStyle != 0 && TheGlobalData->m_waterStyle != 1)
+		|| !TheTerrainLogic || !TheGameClient) return;
+	// Crash foam has a fixed world transform and no object attachment. Read visibility and the
+	// renderer before overlap starts: neither a dead wreck nor an unattached system supplies it.
+	const Coord3D at = {m_localTransform.Get_X_Translation(), m_localTransform.Get_Y_Translation(), m_localTransform.Get_Z_Translation()};
+	Real brightness = 1;
+	if (!TheGameClient->getAircraftWaterSplashLighting(&at, brightness)) return;
+	m_aircraftWaterFoamAdmitted = aircraftWaterFoamFootprint(at.x, at.y, m_aircraftWaterFoamRadius, [this](float x, float y) {
+		Real water = 0, ground = 0;
+		return TheTerrainLogic->isUnderwater(x, y, &water, &ground) && water-ground >= 0.5f
+			&& fabs(water-m_aircraftWaterLevel) <= 0.1f;
+	});
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Capture attachment state before this particle system can update beside the logic. */
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::takeAttachForUpdate( Int localPlayerIndex )
 {
@@ -2584,6 +2706,8 @@ void ParticleSystem::takeAttachForUpdate( Int localPlayerIndex )
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Update this particle system, potentially generating new particles. */
+// ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 {
 	if (TheGlobalData->m_useFX == FALSE)
@@ -2591,6 +2715,10 @@ Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 		*keepSystem = false;
 		return false;
 	}
+	// Stop a toggled-off crash emitter before random generation and ballistic lifetime work.
+	// Already emitted drops still follow the normal CPU/GPU retirement path.
+	if (m_aircraftWaterImpact && (!TheGlobalData->m_waterSplashes || TheGlobalData->m_classicGraphics))
+		destroy();
 
 	// do initial delay ... note, this currently delays the lifetime
 	if (m_delayLeft)
@@ -2698,6 +2826,14 @@ Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 		m_pos = *controlPos;
 	}
 
+
+	// A delayed return patch gets one live admission per burst at the sync point. Systems made
+	// after that point can check directly outside overlap; an unadmitted one never leaks a burst.
+	if (m_aircraftWaterFoamRadius > 0 && !m_burstDelayLeft && !m_isDestroyed && !m_isStopped)
+	{
+		if (m_aircraftWaterFoamFrame != frame && !LogicThread::isInsideWindow()) takeAircraftWaterFoamForUpdate();
+		if (m_aircraftWaterFoamFrame != frame || !m_aircraftWaterFoamAdmitted) destroy();
+	}
 
 	//
 	// Generate new particles if the system hasn't been 'stopped' or 'destroyed'
@@ -4306,6 +4442,8 @@ void ParticleSystemManager::takeReadsForUpdate( void )
 		ParticleSystem *sys = *it;
 		if (sys && (sys->m_attachedToDrawableID || sys->m_attachedToObjectID))
 			sys->takeAttachForUpdate( m_localPlayerIndex );
+		if (sys && sys->m_aircraftWaterFoamRadius > 0)
+			sys->takeAircraftWaterFoamForUpdate();
 	}
 }
 

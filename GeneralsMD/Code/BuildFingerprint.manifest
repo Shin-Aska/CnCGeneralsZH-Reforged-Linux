@@ -2107,6 +2107,7 @@ GameEngine/Include/Common/string.h
 GameEngine/Include/Common/urllaunch.h
 GameEngine/Include/Common/version.h
 GameEngine/Include/GameClient/AircraftEffects.h
+GameEngine/Include/GameClient/AircraftWaterImpact.h
 GameEngine/Include/GameClient/AircraftWaterRipples.h
 GameEngine/Include/GameClient/AirliftPanel.h
 GameEngine/Include/GameClient/Anim2D.h
@@ -3738,6 +3739,7 @@ Libraries/Include/Platform/SunShadowMode.h
 Libraries/Include/Platform/SunShaftSettings.h
 Libraries/Include/Platform/SunSmoke.h
 Libraries/Include/Platform/WaterAircraftRipple.h
+Libraries/Include/Platform/WaterAircraftRippleShader.h
 Libraries/Include/Platform/WaterAircraftScissor.h
 Libraries/Include/Platform/WaterBedMaterial.h
 Libraries/Include/Platform/WaterBodyAnalysis.h
@@ -4890,6 +4892,7 @@ Tests/WaterOpenSeaSplitTest.h
 Tests/WaterPathBuildReference.h
 Tests/WaterPreparedViewTest.h
 Tests/WaterProjectedSampleCacheTest.h
+Tests/WaterRotorReturnRegression.h
 Tests/WaterSharedFieldTest.h
 Tests/WaterShoreHistoryReference.h
 Tests/WaterShorePreparedTest.h

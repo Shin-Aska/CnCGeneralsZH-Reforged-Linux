@@ -1406,6 +1406,8 @@ static std::vector<float> read_float_targets(SdlGpuFrame *frame,SDL_GPUTexture *
 	SDL_ReleaseGPUTransferBuffer(frame->Device(),transfer);return result;
 }
 
+#include "WaterRotorReturnRegression.h"
+
 // Verify depth-aware colour filtering with an explicit independent valid-tap case table.
 #if defined(__linux__)
 static void check_gpu_water_refraction_footprint(SdlGpuFrame *frame)
@@ -10050,6 +10052,13 @@ int main(int argc,char **argv)
 		return 77;
 	}
 	printf("sdl_gpu_frame_selfcheck: %s\n", SDL_GetGPUDeviceDriver(frame->Device()));
+	const bool rotorReturnOnly = argc == 2 && strcmp(argv[1], "--water-rotor-return-only") == 0;
+	if (argc == 1 || rotorReturnOnly) check_gpu_water_rotor_return(frame);
+	if (rotorReturnOnly) {
+		delete frame;
+		SDL_Quit();
+		return failures ? 1 : 0;
+	}
 #if defined(__linux__)
 	if (argc == 2 && strcmp(argv[1], "--water-compute-fft") == 0) {
 		const int result = check_water_compute_fft(frame);

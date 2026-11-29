@@ -176,6 +176,7 @@ static int GetSystemMetrics( int which )
 #include "Common/GameEngine.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/ControlBarSidebar.h"
 #include "GameClient/GroupPanel.h"
@@ -33192,4 +33193,77 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	CHECK( Aod_bossHealthPercent( most ) > Aod_bossHealthPercent( most - 1 ) );
 	CHECK_EQ( Aod_wavePoints( most * 10 ), Aod_wavePoints( most ) );
 	CHECK_EQ( Aod_bossHealthPercent( most * 10 ), Aod_bossHealthPercent( most ) );
+}
+
+
+// A crash's client-only water decision must use the surface rather than the bed. Both water
+// styles accept it, including the shallow shore; the compatibility preset and an actual bridge
+// above the surface keep their original dry FX. Initial/midair effects never enter this gate.
+class AircraftImpactTestTerrain : public TerrainLogic
+{
+public:
+	Real bed = 3.75f;
+	Real water = 7.0f;
+	Bool wet = TRUE;
+	Bool bridge = FALSE;
+	virtual Real getGroundHeight(Real, Real, Coord3D * = NULL) const { return bed; }
+	virtual Bool isUnderwater(Real, Real, Real *waterZ = NULL, Real *bedZ = NULL)
+	{
+		if (waterZ) *waterZ = water;
+		if (bedZ) *bedZ = bed;
+		return wet;
+	}
+	virtual Bridge *findBridgeAt(const Coord3D *) const
+	{
+		// The query only checks whether a bridge exists; it never dereferences this sentinel.
+		return bridge ? reinterpret_cast<Bridge *>(const_cast<AircraftImpactTestTerrain *>(this)) : NULL;
+	}
+};
+
+TEST(aircraft_crash_material_uses_water_surface_in_both_reforged_styles)
+{
+	GlobalData *savedGlobals = TheWritableGlobalData;
+	TerrainLogic *savedTerrain = TheTerrainLogic;
+	GlobalData globals;
+	AircraftImpactTestTerrain terrain;
+	TheWritableGlobalData = &globals;
+	TheTerrainLogic = &terrain;
+	globals.m_classicGraphics = FALSE;
+	globals.m_headless = FALSE;
+	Real surface = 0.0f;
+#ifdef __linux__
+	for (Int style = 0; style < 2; ++style)
+	{
+		globals.m_waterStyle = style;
+		CHECK(AircraftEffects_isWaterImpact(100, 200, 7, surface));
+		CHECK_EQ(surface, 7.0f);
+		CHECK(AircraftEffects_isWaterImpact(100, 200, terrain.bed, surface));
+		CHECK(!AircraftEffects_isWaterImpact(100, 200, 8.1f, surface));
+		CHECK(!AircraftEffects_isWaterImpact(100, 200, 22, surface)); // roof / airborne
+		terrain.bridge = TRUE;
+		CHECK(!AircraftEffects_isWaterImpact(100, 200, 7.5f, surface));
+		CHECK(AircraftEffects_isWaterImpact(100, 200, 6, surface)); // water beneath a bridge
+		terrain.bridge = FALSE;
+		terrain.bed = 6.99f;
+		CHECK(AircraftEffects_isWaterImpact(100, 200, terrain.bed, surface));
+		terrain.bed = 7.0f;
+		CHECK(!AircraftEffects_isWaterImpact(100, 200, terrain.bed, surface));
+		terrain.bed = 3.75f;
+		terrain.wet = FALSE;
+		CHECK(!AircraftEffects_isWaterImpact(100, 200, terrain.bed, surface));
+		terrain.wet = TRUE;
+	}
+	globals.m_classicGraphics = TRUE;
+	CHECK(!AircraftEffects_waterCrashEnabled());
+	globals.m_classicGraphics = FALSE;
+	globals.m_headless = TRUE;
+	CHECK(!AircraftEffects_waterCrashEnabled());
+	globals.m_headless = FALSE;
+	globals.m_waterStyle = 2;
+	CHECK(!AircraftEffects_waterCrashEnabled());
+#else
+	CHECK(!AircraftEffects_waterCrashEnabled());
+#endif
+	TheTerrainLogic = savedTerrain;
+	TheWritableGlobalData = savedGlobals;
 }

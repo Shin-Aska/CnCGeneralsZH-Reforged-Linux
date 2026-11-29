@@ -33,6 +33,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 
 #include "Common/DrawModule.h"
 #include "Common/LogicThread.h"
@@ -48,6 +49,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Drawable.h"
@@ -92,6 +94,7 @@ void FXObjectView::take( const Object *obj )
 {
 	id = obj->getID();
 	position = *obj->getPosition();
+	velocity.zero();
 	transform = *obj->getTransformMatrix();
 	const Player *player = obj->getControllingPlayer();
 	playerIndex = player ? player->getPlayerIndex() : -1;
@@ -530,6 +533,7 @@ public:
 	}
 
 	virtual Real blastMarkRadius() const { return -max(m_radius, 1.0f); }
+	virtual Bool isDryGroundVisual(Bool = FALSE) const { return TRUE; }
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const
 	{
@@ -607,6 +611,21 @@ class ParticleSystemFXNugget : public FXNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(ParticleSystemFXNugget, "ParticleSystemFXNugget")		
 public:
+
+	virtual Bool isDryGroundVisual(Bool crashBlast = FALSE) const
+	{
+		// JetExplosionGround is the stock sustained additive ground flare, not a midair burst.
+		// The generated Raptor crash helper's large fireball also carries a lens-flare slave;
+		// remove that water-clipped surface flash without touching this template in custom/final FX.
+		if (crashBlast && m_name == "ExplosionLarge01") return TRUE;
+		// The remaining landing systems emit dry material; small fire/smoke and special FX survive.
+		static const char *const dry[] = { "JetExplosionGround", "JetExplosionGroundDust", "JetExplosionGroundDebris",
+			"MortarDust", "CarCrushDebris", "ArtilleryBarrageDust", "AirF_AuroraDustRing",
+			"LargeStructureExplosionShockwave", "SpectreHowitzerExplosionCloud", "SpectreHowitzerShockwave" };
+		for (size_t i = 0; i < ARRAY_SIZE(dry); ++i)
+			if (m_name == dry[i]) return TRUE;
+		return FALSE;
+	}
 
 	ParticleSystemFXNugget()
 	{
@@ -1035,29 +1054,49 @@ void FXList::doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, cons
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXObj(const Object* primary, const Object* secondary) const
+Bool FXList::doFXAircraftWaterBlast(const FXList *fx, const Object *helper)
+{
+	if (!fx || !helper) return FALSE;
+	const Coord3D &at = *helper->getPosition();
+	Real waterLevel = 0.0f;
+	if (!AircraftEffects_isWaterImpact(at.x, at.y, at.z, waterLevel)) return FALSE;
+
+	// The wet decision and FXObjectView belong to this call. The helper can be deleted later in
+	// this tick; doFXObj retains its position/ID/drawable and resolves shroud after the tick as usual.
+	// FALSE also prevents another splash: the falling aircraft owns the first waterline impact.
+	fx->doFXObj(helper, NULL, TRUE, FALSE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void FXList::doFXObj(const Object* primary, const Object* secondary, Bool aircraftImpact, Bool emitSplash) const
 {
 	FXObjectView p = {}, s = {};
 	if (primary)
 		p.take(primary);
 	if (secondary)
 		s.take(secondary);
+	if (aircraftImpact && emitSplash && primary)
+	{
+		const PhysicsBehavior *physics = primary->getPhysics();
+		if (physics) p.velocity = *physics->getVelocity();
+	}
 
 	// LOGIC-THREAD.md phase 2, M5: inside a tick the FX plays after it, as the objects stood here
 	if (!LogicThread::defersEffects())
 	{
-		doFXObjNow(primary ? &p : NULL, secondary ? &s : NULL, primary);
+		doFXObjNow(primary ? &p : NULL, secondary ? &s : NULL, primary, aircraftImpact, emitSplash);
 		return;
 	}
 	const Bool hasPrimary = primary != NULL;
 	const Bool hasSecondary = secondary != NULL;
-	LogicThread::callAfterTick( [this, p, s, hasPrimary, hasSecondary]() {
-		doFXObjNow(hasPrimary ? &p : NULL, hasSecondary ? &s : NULL, hasPrimary ? TheGameLogic->findObjectByID(p.id) : NULL);
+	LogicThread::callAfterTick( [this, p, s, hasPrimary, hasSecondary, aircraftImpact, emitSplash]() {
+		doFXObjNow(hasPrimary ? &p : NULL, hasSecondary ? &s : NULL, hasPrimary ? TheGameLogic->findObjectByID(p.id) : NULL, aircraftImpact, emitSplash);
 	} );
 }
 
 //-------------------------------------------------------------------------------------------------
-void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject) const
+void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash) const
 {
 	LOGIC_CENSUS( CENSUS_FXLIST );
 	if (primary)
@@ -1099,13 +1138,28 @@ void FXList::doFXObjNow(const FXObjectView* primary, const FXObjectView* seconda
 			return;	//the primary object is fogged, shrouded or unseen stealth so don't bother with the effect.
 	}
 
+	// Only the normal aircraft landing/final phases opt into this replacement. Their stock lists
+	// contain ground dust as well as fire/debris; only their dry material layers are replaced.
+	// Audio and view shake still play; OCLs, weapons and death timers never enter this client gate.
+	Real waterLevel = 0.0f;
+	// A helper without its own splash was admitted by doFXAircraftWaterBlast before deferral.
+	// Its object may be gone now, and neither another terrain lookup nor that object is needed.
+	const Bool wetImpact = aircraftImpact && primary && (!emitSplash || AircraftEffects_isWaterImpact(
+		primary->position.x, primary->position.y, primary->position.z, waterLevel));
+	if (wetImpact && emitSplash && primary->drawable)
+		AircraftEffects_waterImpact(primary->drawable, primary->position.x, primary->position.y, waterLevel,
+			primary->boundingCircleRadius, primary->velocity.x * LOGICFRAMES_PER_GAME_SECOND,
+			primary->velocity.y * LOGICFRAMES_PER_GAME_SECOND,
+			primary->velocity.length() * LOGICFRAMES_PER_GAME_SECOND);
+
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
+		if (wetImpact && (*it)->isDryGroundVisual(!emitSplash)) continue;
 
 		// HERE THE PRIMARY IS THE GUY RECEIVING THE FX, AND SECONDARY MIGHT BE THE GUY DEALING IT
 		(*it)->doFXObj(primary, secondary);
 	}
-	if (primary)
+	if (primary && !wetImpact)
 	{
 		leaveBlastMark(&primary->position);
 		if (m_splashRadius > 0.0f)

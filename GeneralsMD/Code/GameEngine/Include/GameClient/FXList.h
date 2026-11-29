@@ -57,6 +57,7 @@ struct FXObjectView
 {
 	ObjectID				id;
 	Coord3D					position;
+	Coord3D					velocity;					///< captured physics velocity, world units per logic frame
 	Matrix3D				transform;
 	Int							playerIndex;					///< of the controlling player, -1 without one
 	Real						boundingCircleRadius;
@@ -119,6 +120,10 @@ public:
 
 	/// How wide a burn this nugget's blast asks for under Battle Marks: 0 has no say, below 0 scorches the ground itself, as wide as the value's size.
 	virtual Real blastMarkRadius() const { return 0.0f; }
+
+	/// Dry ground material and sustained surface flashes replaced when an aircraft enters water.
+	/// crashBlast scopes extra large-fireball suppression to the two generated impact helpers.
+	virtual Bool isDryGroundVisual(Bool = FALSE) const { return FALSE; }
 
 private:
 
@@ -205,7 +210,15 @@ public:
 
 	}
 
+	/// The normal jet/helicopter ground and final phases, with a client-only wet-surface replacement.
+	inline static void doFXAircraftImpact(const FXList *fx, const Object *aircraft)
+	{
+		if (fx) fx->doFXObj(aircraft, NULL, TRUE);
+	}
 
+	/// Capture a generated crash helper's wet blast before its object can disappear in the tick.
+	/// Returns FALSE on a dry surface, leaving its original drawable/bone FX path untouched.
+	static Bool doFXAircraftWaterBlast(const FXList *fx, const Object *helper);
 
 protected:
 
@@ -220,13 +233,14 @@ protected:
 		the object-based version... by default, just call the location-based implementation.
 		Note that primary and/or secondary can be null, so you must check for this.
 	*/
-	void doFXObj(const Object* primary, const Object* secondary = NULL) const;
+	// emitSplash=FALSE is reserved for doFXAircraftWaterBlast: its surface was already checked.
+	void doFXObj(const Object* primary, const Object* secondary = NULL, Bool aircraftImpact = FALSE, Bool emitSplash = TRUE) const;
 
 private:
 
 	/// what the two above do, at once outside a tick and after it for one a tick asked for
 	void doFXPosNow(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real overrideRadius) const;
-	void doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject) const;
+	void doFXObjNow(const FXObjectView* primary, const FXObjectView* secondary, const Object* primaryObject, Bool aircraftImpact, Bool emitSplash) const;
 	void leaveBlastMark(const Coord3D *at) const;
 
 	typedef std::list< FXNugget* > FXNuggetList;

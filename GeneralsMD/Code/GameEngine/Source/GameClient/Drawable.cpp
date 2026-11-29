@@ -88,6 +88,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/FXList.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/InGameUI.h"
@@ -711,6 +712,18 @@ void Drawable::advanceStealthFades( void )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Drawable::isWetAircraftCrashFireForDraw( void ) const
+{
+	if( !m_aircraftCrashFire ) return FALSE;
+	if( LogicThread::isInsideWindow() ) return m_lookForDraw.wetAircraftCrashFire;
+	// A model-state flush can draw before takeLookForDraw, and synchronous renders have no
+	// concurrent tick. Both must resolve the current position rather than an older/default look.
+	const Coord3D &at = *getPosition();
+	Real waterLevel = 0.0f;
+	return AircraftEffects_isWaterImpact(at.x, at.y, at.z, waterLevel);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** LOGIC-THREAD.md phase 3, step 3b: see LookForDraw.  Outside the window, so every getter reads the
 	* drawable's own fields. */
 //-------------------------------------------------------------------------------------------------
@@ -807,6 +820,9 @@ void Drawable::takeLookForDraw( void )
 	if( selection )
 		look.selectionColor = *selection;
 	look.position = *getPosition();
+	// Water and bridge queries can change with the logic tick. Only this rare helper needs the
+	// answer, and its draw module consumes the frozen decision while that tick runs beside it.
+	look.wetAircraftCrashFire = isWetAircraftCrashFireForDraw();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -882,6 +898,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatus statusBit
 	m_shroudClearFrame = 0;
 	m_shroudForDraw = OBJECTSHROUD_CLEAR;
 	m_objectDeadForDraw = FALSE;
+	m_aircraftCrashFire = thingTemplate->getName() == "Reforged_JetCrashFire";
 	m_objectForDraw.hasObject = FALSE;
 	m_objectForDraw.awaitingBuilder = FALSE;
 	m_objectForDraw.empDisabled = FALSE;
@@ -894,6 +911,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatus statusBit
 	m_objectForDraw.layerHeight = 0.0f;
 	m_lookForDraw.hidden = FALSE;
 	m_lookForDraw.fullyObscured = FALSE;
+	m_lookForDraw.wetAircraftCrashFire = FALSE;
 	m_lookForDraw.drawsInMirror = FALSE;
 	m_lookForDraw.noSave = BitTest( m_status, DRAWABLE_STATUS_NO_SAVE );
 	m_lookForDraw.receivesDynamicLights = TRUE;
@@ -6927,6 +6945,15 @@ void Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse,
 	if (recoilAmount != 0.0f && getObject())
 		recoilAngle -= getObject()->getOrientation();
 	const Coord3D victim = *victimPos;
+	const Object *source = getObject();
+	if (source && (source->getTemplate()->getName() == "Reforged_JetCrashImpact"
+		|| source->getTemplate()->getName() == "Reforged_BigJetCrashImpact") &&
+		FXList::doFXAircraftWaterBlast(fxl, source))
+	{
+		// Snapshot this invisible helper's wet FX now: it may disappear before drawable work runs.
+		// Its synced weapon still deals damage, and the aircraft owns the one waterline splash.
+		fxl = NULL;
+	}
 
 	// After the tick, in its place among the condition states the tick set: the barrels, muzzle flash
 	// and FX bone are the state the shot set, and the tick never flushes a render object to read them

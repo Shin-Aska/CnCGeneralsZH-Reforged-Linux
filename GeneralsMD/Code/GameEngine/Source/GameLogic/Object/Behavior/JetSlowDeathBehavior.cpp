@@ -165,7 +165,7 @@ void JetSlowDeathBehavior::onDie( const DamageInfo *damageInfo )
 		const JetSlowDeathBehaviorModuleData *modData = getJetSlowDeathBehaviorModuleData();
 		
 		// execute fx
-		FXList::doFXObj( modData->m_fxOnGroundDeath, us );
+		FXList::doFXAircraftImpact( modData->m_fxOnGroundDeath, us );
 
 		// execute ocl
 		ObjectCreationList::create( modData->m_oclOnGroundDeath, us, NULL );
@@ -398,7 +398,7 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 			TheAudio->removeAudioEvent( m_deathLoopSound.getPlayingHandle() );
 
 			// do some effects
-			FXList::doFXObj( modData->m_fxHitGround, us );
+			FXList::doFXAircraftImpact( modData->m_fxHitGround, us );
 			ObjectCreationList::create( modData->m_oclHitGround, us, NULL );
 
 			// and the dust and shake of how hard it went in
@@ -447,7 +447,7 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 		{
 
 			// do some effects
-			FXList::doFXObj( modData->m_fxFinalBlowUp, us );
+			FXList::doFXAircraftImpact( modData->m_fxFinalBlowUp, us );
 			ObjectCreationList::create( modData->m_oclFinalBlowUp, us, NULL );
 
 			// we're all done now

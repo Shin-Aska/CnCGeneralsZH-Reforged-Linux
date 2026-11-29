@@ -907,13 +907,12 @@ UpdateSleepTime PhysicsBehavior::update()
 		applyForce(&bounceForce);
 	}
 
-#ifdef __linux__
 	// The old landing splash waits for the river bed, often a tick after the wreck explodes.
 	// Capture the first descending surface crossing before landing callbacks can delete it. The
 	// client owns deduplication and visibility; no physics flags, save fields or CRC state change.
-	if( TheGlobalData && !TheGlobalData->m_headless && !TheGlobalData->m_classicGraphics
-		&& TheGlobalData->m_waterStyle == 1 && obj->isKindOf(KINDOF_AIRCRAFT) &&
-		(obj->isEffectivelyDead() || obj->getBodyModule()->getHealth() <= 0.0f) )
+	const Bool aircraftWaterCrash = AircraftEffects_waterCrashEnabled() && obj->isKindOf(KINDOF_AIRCRAFT) &&
+		(obj->isEffectivelyDead() || obj->getBodyModule()->getHealth() <= 0.0f);
+	if( aircraftWaterCrash )
 	{
 		const Coord3D at = *obj->getPosition();
 		Real waterZ, bedZ;
@@ -923,12 +922,11 @@ UpdateSleepTime PhysicsBehavior::update()
 			const Real fraction = (prevPos.z - waterZ) / (prevPos.z - at.z);
 			AircraftEffects_waterImpact(obj->getDrawable(), prevPos.x + (at.x-prevPos.x) * fraction,
 				prevPos.y + (at.y-prevPos.y) * fraction, waterZ,
-				obj->getGeometryInfo().getMajorRadius(), at.x-prevPos.x, at.y-prevPos.y,
+				obj->getGeometryInfo().getMajorRadius(),
+				(at.x-prevPos.x) * LOGICFRAMES_PER_GAME_SECOND, (at.y-prevPos.y) * LOGICFRAMES_PER_GAME_SECOND,
 				max(-activeVelZ, prevPos.z-at.z) * LOGICFRAMES_PER_GAME_SECOND);
 		}
 	}
-
-#endif
 
 	Bool airborneAtEnd = obj->isAboveTerrain();
 
@@ -939,7 +937,20 @@ UpdateSleepTime PhysicsBehavior::update()
 	if (getFlag(WAS_AIRBORNE_LAST_FRAME) && !airborneAtEnd && !getFlag(IMMUNE_TO_FALLING_DAMAGE))
 	{
 		doBounceSound(prevPos);
-		TheGameClient->splashInWater(obj->getPosition(), obj->getGeometryInfo().getBoundingCircleRadius());
+		if( aircraftWaterCrash )
+		{
+			// Also cover a wreck starting on a shallow shore or moved below the waterline by its
+			// slow-death module. This shares the surface-crossing effect's once-per-wreck guard.
+			Real waterZ, bedZ;
+			const Coord3D &at = *obj->getPosition();
+			if( TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ, &bedZ) && waterZ > bedZ && at.z <= waterZ )
+				AircraftEffects_waterImpact(obj->getDrawable(), at.x, at.y, waterZ,
+					obj->getGeometryInfo().getMajorRadius(),
+					(at.x-prevPos.x) * LOGICFRAMES_PER_GAME_SECOND, (at.y-prevPos.y) * LOGICFRAMES_PER_GAME_SECOND,
+					max(-activeVelZ, prevPos.z-at.z) * LOGICFRAMES_PER_GAME_SECOND);
+		}
+		else
+			TheGameClient->splashInWater(obj->getPosition(), obj->getGeometryInfo().getBoundingCircleRadius());
 
 		// the normal always points straight down, though we could
 		// get the alignWithTerrain() normal if it proves interesting
