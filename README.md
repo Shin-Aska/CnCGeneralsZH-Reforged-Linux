@@ -14,17 +14,6 @@ target x86_64 and require glibc 2.31 or newer and fontconfig. [Package details](
 For development builds, look for `linux-x86_64-packages` in the completed
 [Linux workflow runs](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml).
 
-## Linux 4.5.1
-
-**Helicopter downwash displaces Modern water.** Hovering helicopters push down the water beneath
-them. Waves from nearby rotors overlap, bounce off shores and leave foam that lingers after the
-helicopters fly away. The native renderer also adds Ground Relief and an optional Vulkan compute FFT.
-
-Upstream’s **Art of Defense (WIP)** lets you defend a generated lane solo or play with up to six
-people. Factories can now rally units into garrisons and transports.
-[4.5.1 release notes](docs/releases/v4.5.1.md) · [Launch artwork](.github/media/releases/v4.5.1-launch.png) ·
-[Upstream tracker](docs/upstream-status.md)
-
 ## Play
 
 You’ll need a working Vulkan driver and your own installed copies of **Generals and Zero Hour**.
@@ -55,6 +44,10 @@ Turn off **Options → Graphics → Classic graphics** and restart to use these 
 ground and water and crash visuals, including with Classic graphics enabled. It starts on. Press
 **Accept** to apply and save a change. **Water Splashes** remains a separate setting for impact
 spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)
+
+Some of these options are still only in this fork, including path-traced reflections,
+volumetric toxin impacts and aircraft wash on Modern water.
+[What has reached upstream](docs/upstream-status.md)
 
 ![A carrier and escort ships surrounded by helicopters and circular rotor wash on Modern water](.github/media/readme/fleet-water.png)
 
