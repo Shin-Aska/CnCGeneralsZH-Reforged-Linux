@@ -401,7 +401,7 @@ static bool Ocean_Compute_Requested(SDL_GPUDevice *device)
 #if defined(__linux__)
 	static const bool enabled = [] {
 		const char *option = std::getenv("ZH_WATER_COMPUTE_FFT");
-		return option && strcmp(option, "1") == 0;
+		return !option || strcmp(option, "0") != 0;
 	}();
 	return enabled && strcmp(SDL_GetGPUDeviceDriver(device), "vulkan") == 0;
 #else
@@ -896,33 +896,48 @@ bool SdlGpuFrame::Prepare_Ocean(float time, unsigned resolution, unsigned cascad
 	}
 	if (cascades == HeadedCascades && !Ocean->HeadedOutput)
 		cascades = AllCascades;
-	const unsigned Resolution=Ocean->Configuration.resolution,Phases=Ocean->Configuration.phases;
 	const bool headedOnly = cascades == HeadedCascades;
-	const unsigned firstMap = headedOnly ? 2 : 0, mapCount = 6 - firstMap;
-	const Uint64 started=SDL_GetTicksNS();
-	SDL_GPUCommandBuffer *commands=SDL_AcquireGPUCommandBuffer(GpuDevice);
-	if(!commands) return failure(SDL_GetError());
-	SDL_PushGPUDebugGroup(commands,"Modern water FFT");
-	Reset_Water_Timestamps(commands);
-	unsigned timestamp = Begin_Water_Timestamps(commands, SdlWaterGpuTiming::Fft);
 	bool compute = Ocean->Compute[0] != nullptr;
-	if (compute && !Ocean->Dispatch_Compute(commands, time, firstMap)) {
-		fprintf(stderr, "SdlGpuFrame: compute FFT recording failed; using raster FFT: %s\n", SDL_GetError());
-		SDL_PopGPUDebugGroup(commands);
-		const bool cancelled = SDL_CancelGPUCommandBuffer(commands);
-		if (WaterTimerBatch == commands) WaterTimerBatch = nullptr;
-		if (!cancelled) return failure(SDL_GetError());
+	if (!Update_Ocean_Maps(time, headedOnly, compute)) {
+		if (!compute) return failure(SDL_GetError());
+		fprintf(stderr, "SdlGpuFrame: compute FFT update failed; using raster FFT: %s\n", SDL_GetError());
 		Ocean->Release_Compute(GpuDevice);
 		compute = false;
-		commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
-		if (!commands) return failure(SDL_GetError());
-		SDL_PushGPUDebugGroup(commands, "Modern water FFT");
-		Reset_Water_Timestamps(commands);
-		timestamp = Begin_Water_Timestamps(commands, SdlWaterGpuTiming::Fft);
+		if (!Update_Ocean_Maps(time, headedOnly, false)) return failure(SDL_GetError());
 	}
+	if(previous) {
+		OceanResources *replacement=Ocean;Ocean=previous;Release_Ocean();Ocean=replacement;
+	}
+	if(rebuild) OceanFailedResolution=0;
+	// Only an additive same-phase completion may preserve a prepared draw's
+	// generation. Phase changes (even away and back) and replacements invalidate it.
+	if (!completion)
+		++OceanGeneration;
+	OceanTime = time;
+	OceanReady = true;
+	OceanReadyCascades = cascades;
+	++OceanUpdates;
+	const unsigned mapCount = headedOnly ? 4 : 6;
+	const unsigned Phases = Ocean->Configuration.phases;
+	OceanPasses += compute ? mapCount + Phases : 2 + 3 * Phases;
+	OceanCopies += mapCount * Phases + (Ocean->ArrayOutput ? 0 : mapCount * (Phases + 1));
+	return true;
+}
+
+bool SdlGpuFrame::Update_Ocean_Maps(float time, bool headedOnly, bool compute)
+{
+	using namespace WaterFftSpectrum;
+	const unsigned Resolution=Ocean->Configuration.resolution,Phases=Ocean->Configuration.phases;
+	const unsigned firstMap = headedOnly ? 2 : 0;
+	const Uint64 started=SDL_GetTicksNS();
+	SDL_GPUCommandBuffer *commands=SDL_AcquireGPUCommandBuffer(GpuDevice);
+	if(!commands) return false;
+	SDL_PushGPUDebugGroup(commands,"Modern water FFT");
+	Reset_Water_Timestamps(commands);
+	const unsigned timestamp = Begin_Water_Timestamps(commands, SdlWaterGpuTiming::Fft);
 	SDL_GPUTexture *maps[6];for(unsigned i=0;i<6;++i) maps[i]=Ocean->Map(i);
 	float parameters[8]={float(Resolution),time,0,0,Sizes[0],Sizes[1],Sizes[2],0};
-	bool ok = true;
+	bool ok = !compute || Ocean->Dispatch_Compute(commands, time, firstMap);
 	if (!compute) {
 		ok = Ocean->Pass(commands, 0, Ocean->Ping[0], Ocean->Initial, 3, parameters, false, headedOnly);
 		unsigned ping=0;
@@ -969,32 +984,18 @@ bool SdlGpuFrame::Prepare_Ocean(float time, unsigned resolution, unsigned cascad
 	}
 	SDL_PopGPUDebugGroup(commands);
 	if(!ok) {
-		SDL_CancelGPUCommandBuffer(commands);
+		const std::string reason = SDL_GetError();
 		if (WaterTimerBatch == commands) {
 			WaterTimerBatch = nullptr;
-			++WaterGpuTiming.Missing;
+			if (!compute) ++WaterGpuTiming.Missing;
 		}
-		return failure("could not record independent FFT passes");
+		if (!SDL_CancelGPUCommandBuffer(commands)) return false;
+		return SDL_SetError("could not record FFT passes: %s", reason.c_str());
 	}
 	End_Water_Timestamps(commands, timestamp);
 	ok=SerializeSubmits?Submit(commands):Submit_Flush(commands);
 	FlushMs+=double(SDL_GetTicksNS()-started)/1.0e6;++Flushes;++FlushesTotal;
-	if(!ok) return failure(SDL_GetError());
-	if(previous) {
-		OceanResources *replacement=Ocean;Ocean=previous;Release_Ocean();Ocean=replacement;
-	}
-	if(rebuild) OceanFailedResolution=0;
-	// Only an additive same-phase completion may preserve a prepared draw's
-	// generation. Phase changes (even away and back) and replacements invalidate it.
-	if (!completion)
-		++OceanGeneration;
-	OceanTime = time;
-	OceanReady = true;
-	OceanReadyCascades = cascades;
-	++OceanUpdates;
-	OceanPasses += compute ? mapCount + Phases : 2 + 3 * Phases;
-	OceanCopies += mapCount * Phases + (Ocean->ArrayOutput ? 0 : mapCount * (Phases + 1));
-	return true;
+	return ok;
 }
 
 WaterFftSpectrum::Configuration SdlGpuFrame::Ocean_Configuration() const

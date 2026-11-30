@@ -15,8 +15,9 @@ garrisons and transports to Linux. [Linux 4.5.1 release notes](docs/releases/v4.
   shores and linger alongside foam after the helicopters move away.
 - Jets leave ripples on low passes and aircraft impacts create expanding rings on Modern water.
   With Water Splashes enabled, crashes throw directional spray and foam in both Reforged water styles.
-- Ground Relief adds surface detail to terrain lighting on SDL3/Vulkan. Modern water can run
-  its FFT wave update in compute shaders when launched with `ZH_WATER_COMPUTE_FFT=1`.
+- Ground Relief adds surface detail to terrain lighting on SDL3/Vulkan. Modern water now uses
+  compute FFT by default on supported Vulkan GPUs and falls back to raster automatically.
+  Set `ZH_WATER_COMPUTE_FFT=0` at launch to force raster.
 
 ## Linux 4.3.2
 

@@ -1579,9 +1579,12 @@ if(ZH_PLATFORM_POSIX)
   add_test(NAME sdl_gpu_frame_selfcheck COMMAND sdl_gpu_frame_selfcheck)
 
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_test(NAME sdl_water_compute_fft COMMAND sdl_gpu_frame_selfcheck --water-compute-fft)
-    set_tests_properties(sdl_water_compute_fft PROPERTIES SKIP_RETURN_CODE 77
-      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ZH_WATER_COMPUTE_FFT=1")
+    add_test(NAME sdl_water_compute_fft COMMAND ${CMAKE_COMMAND} -E env --unset=ZH_WATER_COMPUTE_FFT
+      $<TARGET_FILE:sdl_gpu_frame_selfcheck> --water-compute-fft)
+    set_tests_properties(sdl_water_compute_fft PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+    add_test(NAME sdl_water_raster_fft COMMAND sdl_gpu_frame_selfcheck --water-raster-fft)
+    set_tests_properties(sdl_water_raster_fft PROPERTIES SKIP_RETURN_CODE 77
+      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ZH_WATER_COMPUTE_FFT=0")
 
     # Explicit opt-in hardware proof: no window/assets; manual --require-rtx4060 asserts the proof GPU.
     add_executable(test_hardware_sun_shadow ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_hardware_sun_shadow.cpp)

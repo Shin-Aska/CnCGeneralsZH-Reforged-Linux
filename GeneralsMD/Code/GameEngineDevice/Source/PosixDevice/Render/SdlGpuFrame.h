@@ -597,6 +597,7 @@ private:
 	bool FailNextOceanRebuild = false;
 	bool Create_Ocean(WaterFftSpectrum::Configuration configuration);
 	bool Upload_Ocean_Spectrum(bool cycle=false);
+	bool Update_Ocean_Maps(float time, bool headedOnly, bool compute);
 	void Release_Ocean();
 	bool Fail_Ocean(const char *reason);
 

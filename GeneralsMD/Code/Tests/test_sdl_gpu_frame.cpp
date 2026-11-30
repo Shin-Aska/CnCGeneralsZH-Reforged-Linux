@@ -10011,9 +10011,11 @@ static int check_water_compute_fft(SdlGpuFrame *frame)
 	std::vector<std::vector<float>> reference(frame->Ocean_Configuration().levels);
 	for (unsigned level = 0; level < reference.size(); ++level) reference[level] = read_ocean(frame, level);
 	CHECK(frame->Prepare_Ocean(8.25f, 64));
+	const auto updates = frame->Ocean_Updates();
 	frame->Fail_Next_Ocean_Compute_Pass_For_Test();
 	CHECK(frame->Prepare_Ocean(7.25f, 64));
 	CHECK(!frame->Ocean_Uses_Compute_Fft());
+	CHECK(frame->Ocean_Updates() == updates + 1);
 	for (unsigned level = 0; level < reference.size(); ++level) {
 		const auto actual = read_ocean(frame, level);
 		CHECK(!actual.empty() && actual.size() == reference[level].size());
@@ -10021,6 +10023,9 @@ static int check_water_compute_fft(SdlGpuFrame *frame)
 		CHECK(std::equal(actual.begin(), actual.end(), reference[level].begin(),
 			[](float a, float b) { return std::abs(a - b) <= 1e-5f * (1.0f + std::abs(b)); }));
 	}
+
+	CHECK(frame->Prepare_Ocean(7.5f, 64));
+	CHECK(!frame->Ocean_Uses_Compute_Fft());
 
 	if (timingEnabled) {
 		const auto fft = frame->Take_Water_Gpu_Timing();
@@ -10127,8 +10132,10 @@ int main(int argc,char **argv)
 		return result;
 	}
 #endif
-	if (argc == 2 && strcmp(argv[1], "--water-fft-only") == 0) {
+	const bool rasterFft = argc == 2 && strcmp(argv[1], "--water-raster-fft") == 0;
+	if (rasterFft || (argc == 2 && strcmp(argv[1], "--water-fft-only") == 0)) {
 		check_gpu_fft_ocean(frame);
+		if (rasterFft) CHECK(!frame->Ocean_Uses_Compute_Fft());
 		delete frame;
 		SDL_Quit();
 		return failures ? 1 : 0;

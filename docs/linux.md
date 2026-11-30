@@ -461,12 +461,12 @@ switches take precedence, and the next save replaces the old quality key.
 Changing these controls keeps reflection and refraction choices independent;
 selecting a global graphics preset intentionally sets its water controls too.
 
-Set `ZH_WATER_COMPUTE_FFT=1` when launching a Linux Vulkan build to try the compute
-wave update. Each compute workgroup keeps a full FFT row or column in shared GPU
-memory and writes to the existing wave textures. The experiment uses the selected
-wave resolution and automatically falls back to the raster FFT if compute setup
-or recording fails. Set `ZH_WATER_PROFILE=1` to see `producer=compute` or
-`producer=raster` in the FFT setup log.
+Modern water uses compute shaders for FFT waves by default on supported Linux Vulkan GPUs.
+Each workgroup transforms a full row or column at the selected wave resolution. The renderer
+automatically uses raster if compute setup fails and retries a failed compute update with raster
+at the same wave phase. To force raster, set `ZH_WATER_COMPUTE_FFT=0` at launch. Leaving it
+unset or setting it to `1` enables automatic selection. Set `ZH_WATER_PROFILE=1` to see
+`producer=compute` or `producer=raster` in the FFT setup log.
 
 On Linux Vulkan, combine `ZH_WATER_GPU_TIMING=1` with `ZH_GPU_TIMING_LOGIC` and
 `ZH_GPU_TIMING_CSV` to record GPU times for the water material, planar capture,
