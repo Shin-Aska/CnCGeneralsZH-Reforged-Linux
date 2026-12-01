@@ -113,18 +113,37 @@ as_root() { docker exec "$1" sh -c "$2"; }
 
 # install_cmd <distribution> <minimal|drawn>: the package manager's own command, as a player would type it
 install_cmd() {
-	local weak
+	local apt_update="apt-get -q update"
+	case "$1" in
+		ubuntu-*|appimage-ubuntu-*)
+			# Jammy uses sources.list and Noble uses deb822. Keep their original
+			# suites, components and signing keys when switching the mirror.
+			apt_update="$(cat <<'UPDATE'
+(
+	apt-get -q -o Acquire::http::Timeout=15 -o APT::Update::Error-Mode=any update && exit 0
+	echo "Retrying Ubuntu package indexes on azure.archive.ubuntu.com"
+	for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+		if [ -f "$source" ]; then
+			sed -i -E 's#(https?://)(archive|security)\.ubuntu\.com/ubuntu#\1azure.archive.ubuntu.com/ubuntu#g' "$source" || exit 1
+		fi
+	done
+	apt-get -q -o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o APT::Update::Error-Mode=any update
+)
+UPDATE
+)"
+			;;
+	esac
 	case "$1:$2" in
-		debian*:minimal|ubuntu*:minimal) echo "apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install --no-install-recommends '$DEB'";;
-		debian*:drawn|ubuntu*:drawn) echo "apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install '$DEB' xvfb";;
+		debian*:minimal|ubuntu*:minimal) echo "$apt_update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install --no-install-recommends '$DEB'";;
+		debian*:drawn|ubuntu*:drawn) echo "$apt_update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install '$DEB' xvfb";;
 		fedora*:minimal) echo "dnf -q -y --setopt=install_weak_deps=False install '$RPM'";;
 		fedora*:drawn) echo "dnf -q -y install '$RPM' xorg-x11-server-Xvfb";;
 		opensuse*:minimal) echo "zypper -q -n install --allow-unsigned-rpm --no-recommends '$RPM'";;
 		opensuse*:drawn) echo "zypper -q -n install --allow-unsigned-rpm '$RPM' xvfb-run xorg-x11-server-Xvfb";;
 		arch*:minimal) echo "pacman -Sy --noconfirm && pacman -U --noconfirm '$ARCHPKG'";;
 		arch*:drawn) echo "pacman -Sy --noconfirm && pacman -U --noconfirm '$ARCHPKG' && pacman -S --noconfirm vulkan-icd-loader vulkan-swrast libx11 libxkbcommon libxcursor libxrandr libxi alsa-lib dbus xorg-server-xvfb";;
-		appimage*:minimal) echo "apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install --no-install-recommends libfontconfig1";;
-		appimage*:drawn) echo "apt-get -q update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install libfontconfig1 libvulkan1 mesa-vulkan-drivers libx11-6 libxext6 libxcursor1 libxi6 libxrandr2 libxkbcommon0 xvfb";;
+		appimage*:minimal) echo "$apt_update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install --no-install-recommends libfontconfig1";;
+		appimage*:drawn) echo "$apt_update && DEBIAN_FRONTEND=noninteractive apt-get -q -y install libfontconfig1 libvulkan1 mesa-vulkan-drivers libx11-6 libxext6 libxcursor1 libxi6 libxrandr2 libxkbcommon0 xvfb";;
 	esac
 }
 
@@ -169,7 +188,7 @@ check_distribution() {	# check_distribution <label> <image> <format>
 	# Minimal installation: either the missing-data smoke test, or E1 at the pins.
 	start_container "$name" "$image" || { say "$label: cannot start $image"; return 1; }
 	if ! as_root "$name" "$(install_cmd "$label" minimal)" > "$T/install-minimal.log" 2>&1; then
-		say "$label: the minimal install failed:"; tail -5 "$T/install-minimal.log"; docker rm -f "$name" > /dev/null; return 1
+		say "$label: the minimal install failed:"; cat "$T/install-minimal.log"; docker rm -f "$name" > /dev/null; return 1
 	fi
 	if ! docker network disconnect bridge "$name" > /dev/null 2>&1; then
 		say "$label: could not disconnect the test container from the network"; docker rm -f "$name" > /dev/null; return 1
@@ -207,7 +226,7 @@ RUNNER
 	if [ $DRAW -eq 1 ]; then
 		start_container "$name" "$image" || { say "$label: cannot start $image"; return 1; }
 		if ! as_root "$name" "$(install_cmd "$label" drawn)" > "$T/install-drawn.log" 2>&1; then
-			say "$label: the default install failed:"; tail -5 "$T/install-drawn.log"; docker rm -f "$name" > /dev/null; return 1
+			say "$label: the default install failed:"; cat "$T/install-drawn.log"; docker rm -f "$name" > /dev/null; return 1
 		fi
 		local run=/usr/bin/zero-hour-reforged shot
 		[ "$format" = appimage ] && run="$APPIMAGE"
