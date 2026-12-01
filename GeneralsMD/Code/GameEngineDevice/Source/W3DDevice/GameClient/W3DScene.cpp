@@ -34,6 +34,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
+#include "Platform/RigidOrderedRanges.h"
 #include "Platform/RenderLighting.h"
 #include "Platform/RenderPost.h"
 #include "Platform/RenderEffects.h"
@@ -1498,6 +1499,7 @@ void RTS3DScene::updatePlayerColorPasses(void)
 DECLARE_PERF_TIMER(NonTerrainRender)
 void RTS3DScene::Render(RenderInfoClass & rinfo)
 {
+    RigidOrderedRanges::ViewScope orderedWorldView(m_customPassMode==SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode()==EXTRA_PASS_DISABLE ? (ShaderClass::Is_Backface_Culling_Inverted()?2u:1u) : 0u);
 	float postNear, postFar;
 	rinfo.Camera.Get_Clip_Planes(postNear, postFar);
 	RenderPost::ViewScope postView(m_customPassMode == SCENE_PASS_DEFAULT &&

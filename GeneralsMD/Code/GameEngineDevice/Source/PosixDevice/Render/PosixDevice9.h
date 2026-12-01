@@ -1,3 +1,4 @@
+namespace RigidOrderedRanges {struct Shared;struct Range;}
 /*
 **	Copyright 2026 İlyas Akın
 **	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
@@ -63,6 +64,7 @@
 #include <vector>
 enum class SdlSceneCapturePhase;
 
+namespace ProjectedShadowGpu { struct Descriptor; }
 struct SdlGpuParticlesContext;
 class SdlGpuFrame;
 class SdlPipelineCache;
@@ -203,6 +205,8 @@ public:
     void Clear_Hardware_Sun(bool release = false);
 	bool Begin_Sun_Shadow(unsigned size);
 #if defined(__linux__)
+	bool Prove_Redundant_Sun_Geometry(const SunShadow::InstancedCasterRun *primary, unsigned primaryCount,
+        const SunShadow::InstancedCasterRun *secondary, unsigned secondaryCount, unsigned *reason = nullptr);
 	bool Draw_Instanced_Sun_Casters(const SunShadow::InstancedCasterRun *runs, unsigned runCount,
 		const float *const *worlds, unsigned instanceCount);
 #endif
@@ -250,6 +254,15 @@ public:
 	/// -offscreen's presents, paced at hz a second (0: unpaced); SdlGpuFrame::Set_Offscreen_Presents.
 	void Present_Offscreen(unsigned int hz);
 	SdlGpuFrame * Get_Gpu() const { return Gpu; }
+    // Private read-only census queries; no renderer object or packet fields.
+    bool Supports_Ordered_Rigid(unsigned fvf) const;
+    bool Inspect_Ordered_Rigid(RigidOrderedRanges::Shared &);
+    bool Draw_Ordered_Rigid(const RigidOrderedRanges::Range *,const float *worlds,unsigned count);
+    bool Validate_Ordered_Rigid(const RigidOrderedRanges::Shared &,const RigidOrderedRanges::Range &) const;
+    // Retains the existing experimental archive symbol when layering the census.
+	/// Complete native terrain projection, or no recorded draw on refusal.
+	bool Draw_Projected_Shadow_Geometry(const ProjectedShadowGpu::Descriptor *,
+		unsigned count, unsigned vertices, unsigned indices);
 	void Begin_Post(const RenderPost::Settings &settings);
 	void Set_Post_Environment(const RenderPost::Environment &environment);
 	void Set_Post_Shroud(IDirect3DBaseTexture9 *, float seconds, bool written, float fogLight, bool fogged);
@@ -558,6 +571,11 @@ protected:
 		unsigned int StartIndex;
 		const void *UserVertices;		///< DrawPrimitiveUP's
 		unsigned int UserStride;
+        const RigidOrderedRanges::Range *OrderedRanges=nullptr;
+        const float *OrderedWorlds=nullptr;
+        const RigidOrderedRanges::Shared *OrderedShared=nullptr;
+        unsigned OrderedCount=0;
+        bool *OrderedAccepted=nullptr;
 	};
 	/// Records a fixed-function draw on the GPU: the state resolved, the GPU copies brought up to date, and
 	/// what can still change staged.  Headless, nothing.

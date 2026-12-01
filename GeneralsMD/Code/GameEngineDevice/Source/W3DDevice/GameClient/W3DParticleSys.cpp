@@ -715,16 +715,21 @@ static Int pickSmokeLights( ParticleSystem *sys, const SmokeLight *lights, Int c
 	Particle *p = sys->getFirstParticle();
 	if (p == NULL)
 		return 0;
-	Real minX = p->getPosition()->x, maxX = minX;
-	Real minY = p->getPosition()->y, maxY = minY;
-	Real minZ = p->getPosition()->z, maxZ = minZ;
-	for (p = p->m_systemNext; p; p = p->m_systemNext)
+	Coord3D minimum, maximum;
+	if (!sys->getSmokeLightBounds( &minimum, &maximum ))
 	{
-		const Coord3D *pos = p->getPosition();
-		minX = WWMath::Min( minX, pos->x );	maxX = WWMath::Max( maxX, pos->x );
-		minY = WWMath::Min( minY, pos->y );	maxY = WWMath::Max( maxY, pos->y );
-		minZ = WWMath::Min( minZ, pos->z );	maxZ = WWMath::Max( maxZ, pos->z );
+		minimum = maximum = *p->getPosition();
+		for (p = p->m_systemNext; p; p = p->m_systemNext)
+		{
+			const Coord3D *pos = p->getPosition();
+			minimum.x = WWMath::Min( minimum.x, pos->x ); maximum.x = WWMath::Max( maximum.x, pos->x );
+			minimum.y = WWMath::Min( minimum.y, pos->y ); maximum.y = WWMath::Max( maximum.y, pos->y );
+			minimum.z = WWMath::Min( minimum.z, pos->z ); maximum.z = WWMath::Max( maximum.z, pos->z );
+		}
 	}
+	const Real minX = minimum.x, maxX = maximum.x;
+	const Real minY = minimum.y, maxY = maximum.y;
+	const Real minZ = minimum.z, maxZ = maximum.z;
 
 	Int n = 0;
 	for (Int i = 0; i < count && n < SMOKE_LIGHTS_PER_SYSTEM; ++i)
@@ -2992,6 +2997,80 @@ const std::vector<W3DParticleSystemManager::SunMapCaster> &W3DParticleSystemMana
 	return m_sunMapCasters;
 }
 
+// One scoped reservation owner. A submitted span keeps the original quad order;
+// only adjacent equal-state source ranges share the heavy sorting-state snapshot.
+class AdjacentBillboardBatch {
+    using Span = PointGroupClass::SortingBillboardSpan;
+    PointGroupClass::SortingBillboardRange range_ = {};
+    Span span_;
+    TextureClass *texture_ = nullptr;
+    ShaderClass shader_;
+    unsigned short lastOffset_ = 0;
+    unsigned short lastVertices_ = 0;
+    unsigned members_ = 0;
+
+public:
+    AdjacentBillboardBatch() = default;
+    AdjacentBillboardBatch(const AdjacentBillboardBatch &) = delete;
+    AdjacentBillboardBatch &operator=(const AdjacentBillboardBatch &) = delete;
+    ~AdjacentBillboardBatch() {
+        REF_PTR_RELEASE(range_.Array);
+        REF_PTR_RELEASE(texture_);
+    }
+
+    void Flush() {
+        if (!range_.Array) {
+            return;
+        }
+        const unsigned flags = span_.Flags;
+        PointGroupClass::Insert_Sorted_Billboards(&range_, int(span_.Quads), texture_, shader_,
+            (flags & Span::GLOW) != 0, (flags & Span::FIRE) != 0, (flags & Span::EMISSIVE) != 0,
+            (flags & Span::HARD_EDGE) != 0, (flags & Span::PRESERVE_WIDTH) != 0);
+        // Insert binds the combined span. Preserve the wrapper state that the last
+        // original call left, including its source offset/count for following draws.
+        if (members_ > 1) {
+            DX8Wrapper::Set_Sorting_Vertex_Range(span_.Array, lastOffset_, lastVertices_);
+        }
+        REF_PTR_RELEASE(texture_);
+        span_ = {};
+        members_ = 0;
+    }
+
+    void Append(PointGroupClass::SortingBillboardRange *range, int quads, TextureClass *texture,
+        const ShaderClass &shader, bool glow, bool fire, bool emissive, bool hardEdge, bool preserveWidth) {
+        if (quads <= 0) {
+            REF_PTR_RELEASE(range->Array);
+            return;
+        }
+        WWASSERT(range->Array && range->Vertices && quads <= PointGroupClass::BILLBOARD_QUAD_CAPACITY);
+        Span next;
+        next.Array = range->Array;
+        next.Vertices = range->Vertices;
+        next.Texture = texture;
+        next.Shader = shader.Get_Bits();
+        next.Flags = (glow ? Span::GLOW : 0u) | (fire ? Span::FIRE : 0u) |
+            (emissive ? Span::EMISSIVE : 0u) | (hardEdge ? Span::HARD_EDGE : 0u) |
+            (preserveWidth ? Span::PRESERVE_WIDTH : 0u);
+        next.Offset = range->Offset;
+        next.Quads = unsigned(quads);
+        if (range_.Array && span_.Can_Append(next)) {
+            span_.Quads += next.Quads;
+            ++members_;
+            REF_PTR_RELEASE(range->Array);
+        } else {
+            Flush();
+            range_ = *range;
+            range->Array = nullptr;
+            span_ = next;
+            shader_ = shader;
+            REF_PTR_SET(texture_, texture);
+            members_ = 1;
+        }
+        lastOffset_ = static_cast<unsigned short>(next.Offset);
+        lastVertices_ = static_cast<unsigned short>(next.Quads * 4);
+    }
+};
+
 /**
  * Hack because DoParticles is called from Flush(), which is called
  * multiple times per frame.  We only want to render once.
@@ -3068,6 +3147,21 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	// leaves out what neither would draw: drawable systems, empty ones and ones the player cannot see.
 	refreshFrameView();
 	m_billboardFills.clear();
+    struct BillboardReservations {
+        std::vector<BillboardFill> &fills;
+        bool armed = true;
+        ~BillboardReservations() {
+            if (!armed) {
+                return;
+            }
+            for (auto &fill : fills) {
+                REF_PTR_RELEASE(fill.range.Array);
+                REF_PTR_RELEASE(fill.overflow.Array);
+            }
+        }
+        void Disarm() { armed = false; }
+    } reservations{m_billboardFills};
+    // Store each reservation in its owner before the next allocation/job can fail.
 	for (size_t v = 0; v < m_frameView.size(); ++v)
 	{
 		ParticleSystem *sys = m_frameView[ v ].system;
@@ -3103,10 +3197,12 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		fill.fire = sys->getTemplate()->isFireLook();
 		fill.hardEdge = sys->isAttachedToMine();
 		fill.texture =particleTexture( sys->getParticleTypeName() );
-		PointGroupClass::Reserve_Sorted_Billboards( fill.rangeCapacity, &fill.range );
-		if (room > fill.rangeCapacity)
-			PointGroupClass::Reserve_Sorted_Billboards(room - fill.rangeCapacity, &fill.overflow);
-		m_billboardFills.push_back( fill );
+        m_billboardFills.push_back(fill);
+        BillboardFill &reserved = m_billboardFills.back();
+        PointGroupClass::Reserve_Sorted_Billboards(reserved.rangeCapacity, &reserved.range);
+        if (room > reserved.rangeCapacity) {
+            PointGroupClass::Reserve_Sorted_Billboards(room - reserved.rangeCapacity, &reserved.overflow);
+        }
 	}
 
 	BillboardFillJob fillJob;
@@ -3199,6 +3295,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	}
 	drawGroundFields();
 
+    AdjacentBillboardBatch billboardBatch;
 	size_t nextFill = 0;
 	for (size_t v = 0; v < m_frameView.size(); ++v)
 	{
@@ -3209,10 +3306,10 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		if (nextFill < m_billboardFills.size() && m_billboardFills[ nextFill ].system == sys)
 		{
 			BillboardFill &fill = m_billboardFills[ nextFill++ ];
-			PointGroupClass::Insert_Sorted_Billboards( &fill.range, std::min(fill.quads, fill.rangeCapacity), fill.texture, fill.shader, fill.glow != FALSE, fill.fire != FALSE,
+			billboardBatch.Append( &fill.range, std::min(fill.quads, fill.rangeCapacity), fill.texture, fill.shader, fill.glow != FALSE, fill.fire != FALSE,
 				sys->getTemplate()->isEmissive() != FALSE, fill.hardEdge != FALSE, fill.waterClips != NULL );
 			if (fill.overflow.Array)
-				PointGroupClass::Insert_Sorted_Billboards(&fill.overflow, std::max(0, fill.quads - fill.rangeCapacity), fill.texture, fill.shader,
+				billboardBatch.Append(&fill.overflow, std::max(0, fill.quads - fill.rangeCapacity), fill.texture, fill.shader,
 					fill.glow != FALSE, fill.fire != FALSE, sys->getTemplate()->isEmissive() != FALSE, fill.hardEdge != FALSE, true);
 			m_fieldParticleCount += fill.fieldIncrement * fill.drawn;
 			m_onScreenParticleCount += fill.drawn;
@@ -3221,6 +3318,8 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 #endif
 			continue;
 		}
+        // No pending node may cross an immediate/legacy draw or its state changes.
+        billboardBatch.Flush();
 #if ZH_MODERN_WATER
 		if (replaceLegacyVesselFoam(sys, m_frameView[ v ].owner))
 			continue;
@@ -3483,6 +3582,10 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 
 	}// next system
+    billboardBatch.Flush();
+    if (nextFill == m_billboardFills.size()) {
+        reservations.Disarm();
+    }
 
 		/// @todo lorenzen sez: this should be debug only:
 	TheParticleSystemManager->setOnScreenParticleCount(m_onScreenParticleCount);

@@ -81,13 +81,16 @@ public:
 	
 	static void SetMinVertexBufferSize( unsigned val );
 
-	/// Polygons refused since the start because the pool's node list was full; they are not drawn.
+	/// Kept for existing scene telemetry. The dynamically sized pool has no fixed-cap refusals.
 	static unsigned Get_Refused_Polygon_Count();
 
 	/// Phases of every flush since the reset.  Depth and the radix are sort, filling the dynamic
 	/// buffers is copy, and Draw_Triangles is draw.  A frame flushes more than once.
 	static void Reset_Flush_Profile();
 	static void Get_Flush_Profile(unsigned &entries, float &sort_ms, float &copy_ms, float &draw_ms);
+	/// Retained sorting-node storage, for detecting growth independently of the current frame's work.
+	static void Get_Node_Pool_Profile(unsigned &allocated, unsigned &pooled, unsigned &queued, unsigned &peak_queued);
+	static void Get_Class_Profile(unsigned &classes, unsigned long long &probes, unsigned &max_probe);
 
 	/// Where the flush can hand work to more threads: work(0..count-1, context), returning once all of
 	/// it is done.  WW3D2 cannot see the game's job pool, so the device layer installs one; without it
@@ -125,6 +128,11 @@ public:
 	/// blends the same draws in the same order; otherwise it stays where the sort put it.  Writes the
 	/// drawing order, entry indices, into order[] and returns how many runs that makes.
 	static unsigned _Group_Runs(const unsigned short* states, const SortTiles* tiles, unsigned count,
+		unsigned* order);
+	/// The live renderer uses wide node/state identities. Keep the narrow API's flag and semantics
+	/// for existing callers; its high bit cannot represent more than 32768 distinct states.
+	static constexpr unsigned SORT_WIDE_STATE_FIXED = 0x80000000u;
+	static unsigned _Group_Runs(const unsigned* states, const SortTiles* tiles, unsigned count,
 		unsigned* order);
 
 	/// Triangles inserted while this is on take no shadow and no smoke shade, as emissive quads do

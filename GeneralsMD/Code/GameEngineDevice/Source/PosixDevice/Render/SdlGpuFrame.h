@@ -42,6 +42,7 @@
 #include <stdint.h>
 #include <string>
 #include <vector>
+#include "SdlGpuOrderedIndirect.h"
 
 struct SDL_GPUBuffer;
 struct SDL_GPUDevice;
@@ -267,6 +268,18 @@ public:
 	/// the visible command stream unchanged, permitting an exactly-once legacy fallback. At most 4096
 	/// packets per call; all constants are copied before return and resource lifetimes are as above.
 	bool Record_Native_Draw_Batch(const SdlNativeDrawPacket *packets, unsigned count);
+	// Private MDI factor: one shared immutable state, caller-validated real VB/IB ranges.
+	// False appends nothing. Matrix bytes must be staged in expectedBatch/generation.
+	// Prepared packets have null/zero Blocks/Count and retain validated current-batch constants.
+	bool Record_Prepared_Native_Draw_Batch(const SdlNativeDrawPacket *packets, unsigned count,
+		uint64_t expectedBatch, uint64_t expectedGeneration);
+	bool Record_Native_Indexed_Indirect(const SdlTarget &target, const SdlRecordedDraw &common,
+		const SdlNativeUniformBlock *blocks, unsigned blockCount, const SdlOrderedIndexedSubrun *entries,
+		unsigned count, uint32_t matrixBase, uint64_t expectedBatch, uint64_t expectedGeneration);
+	SdlOrderedIndirectLimits Ordered_Indirect_Limits() const;
+	SdlOrderedIndirectStats Ordered_Indirect_Stats() const;
+	void Ordered_Indirect_Draw_Limit_For_Test(uint32_t limit);
+	void Ordered_Indirect_Arena_Limit_For_Test(uint32_t limit);
 	/// A GPU object nothing will record again, released once the batch that may use it has gone.
 	void Release_After_Batch(SDL_GPUTexture * texture, SDL_GPUBuffer * buffer);
 	/// Counts flushes: what a GPU copy compares to know whether this batch has used it.
@@ -527,6 +540,7 @@ private:
 	SdlGpuFrame();
 	bool Create_Targets(unsigned int width, unsigned int height);
 	void Release_Targets();
+	bool Flush(const SdlTarget *colourSource, SDL_GPUTexture *colourDestination, bool *colourCopied);
 	bool Record_Batch(struct SDL_GPUCommandBuffer * commands);
 	bool Record_Passes(struct SDL_GPUCommandBuffer * commands, SDL_GPUBuffer * stream);
 	bool Begin_Pass(struct SDL_GPUCommandBuffer * commands, const SdlTarget & target, bool clear_colour, bool clear_depth,

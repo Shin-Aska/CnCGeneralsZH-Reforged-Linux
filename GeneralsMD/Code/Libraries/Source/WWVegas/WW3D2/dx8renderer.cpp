@@ -43,8 +43,15 @@
 //#define ENABLE_STRIPING
 
 #include "Platform/RenderLighting.h"
+#if defined(__linux__)
+#include "../../../../GameEngine/Include/Common/Errors.h"
+#endif
 #include "Platform/RenderEffects.h"
 #include "Platform/SunShadow.h"
+#if defined(__linux__)
+#include "Platform/SunRepeatGeometry.h"
+#include "SunRepeatMapper.h"
+#endif
 #include "Platform/RenderTeamGlow.h"
 #include "dx8renderer.h"
 #include "dx8wrapper.h"
@@ -72,7 +79,12 @@
 #include "htree.h"
 
 #include <algorithm>
+#include <memory>
 #include <tuple>
+#include <cstdlib>
+#include <cstring>
+#include <cstdio>
+#include <new>
 #include <vector>
 
 /*
@@ -1823,8 +1835,17 @@ unsigned DX8TextureCategoryClass::Add_Mesh(
 
 // ----------------------------------------------------------------------------
 
+#if defined(__linux__)
+#include "RigidOrderedEligibility.h"
+#include "RigidOrderedGather.inc"
+#endif
+
 void DX8TextureCategoryClass::Render(void)
 {
+#if defined(__linux__)
+    bool orderedRefused = !DX8Wrapper::Supports_Ordered_Ranges();
+    std::unique_ptr<RigidOrderedGather::Run> orderedRun;
+#endif
 	#ifdef WWDEBUG
 	if (!WW3D::Expose_Prelit()) {
 	#endif
@@ -2091,6 +2112,59 @@ void DX8TextureCategoryClass::Render(void)
 		/*
 		** Render mesh using either sorting or immediate pipeline
 		*/
+#if defined(__linux__)
+        if (!orderedRefused && prt->Get_Next_Visible()
+            && RigidOrderedEligibility::Classify(vmaterial, theShader,
+                container->Is_Sorting(), m_gForceMultiply) != RigidOrderedRanges::InvalidCategory) {
+            if (!orderedRun) {
+                // Run has only bounded value arrays; no rendering constructor.
+                orderedRun.reset(new (std::nothrow) RigidOrderedGather::Run);
+                if (!orderedRun) orderedRefused = true;
+            }
+            if (orderedRun && !orderedRefused) {
+                auto &run = *orderedRun;
+                try {
+                    RigidOrderedGather::Gather(run, prt, this, vmaterial, theShader,
+                        container->Is_Sorting(), m_gForceMultiply, pass);
+                } catch (const std::bad_alloc &) {
+                    run.Count = 0;
+                    orderedRefused = true;
+                } catch (ErrorCode error) {
+                    if (error != ERROR_OUT_OF_MEMORY) throw;
+                    run.Count = 0;
+                    orderedRefused = true;
+                }
+                if (run.RefuseCategory) {
+                    orderedRefused = true;
+                }
+                if (run.CycleTail) {
+                    run.CycleTail->Set_Next_Visible(nullptr);
+                    orderedRefused = true;
+                }
+                if (run.Count > 1) {
+                    RigidOrderedRanges::CategoryScope categoryScope(run.Kind);
+                    if (DX8Wrapper::Draw_Ordered_Ranges(run.Ranges, run.Worlds[0], run.Count)) {
+                        RigidOrderedGather::Restore(run);
+                        auto *after = run.Tasks[run.Count - 1]->Get_Next_Visible();
+                        if (last_prt == nullptr) {
+                            render_task_head = after;
+                        } else {
+                            last_prt->Set_Next_Visible(after);
+                        }
+                        for (unsigned i = 0; i < run.Count; ++i) {
+                            delete run.Tasks[i];
+                        }
+                        prt = after;
+                        continue;
+                    }
+                    // No native source was published; replay every original task.
+                    orderedRefused = true;
+                }
+            }
+        }
+
+#endif
+
 		//(gth) this if statement's contents are not tabbed to avoid perforce merge problems...
 		if (!DX8RendererDebugger::Is_Enabled() || !mesh->Is_Disabled_By_Debugger()) {
 
@@ -2496,6 +2570,8 @@ struct ShadowCasterGroup
 	unsigned InstanceCount;
 	unsigned FirstInstance;
 	unsigned BaseVertex;
+	unsigned FirstSecondary = 0, SecondaryCount = 0;
+	bool FallbackQueued = false;
 };
 
 struct ShadowCasterInstance
@@ -2515,6 +2591,13 @@ struct ShadowCasterRunEntry
 
 static unsigned _ShadowCasterPass = 1;
 static std::vector<ShadowCasterPiece> _ShadowCasterPieces;
+#if defined(__linux__)
+static std::vector<ShadowCasterPiece> _ShadowCasterSecondaryPieces;
+static bool Shadow_Repeat_Enabled() {
+    static const bool enabled = [] { const char *v = std::getenv("ZH_SUN_REPEAT_GEOMETRY"); return !v || std::strcmp(v, "0") != 0; }();
+    return enabled;
+}
+#endif
 static std::vector<ShadowCasterGroup> _ShadowCasterGroups;
 static std::vector<ShadowCasterInstance> _ShadowCasterInstances;
 static std::vector<const float *> _ShadowCasterWorlds;
@@ -2590,7 +2673,7 @@ static bool Shadow_Caster_Alpha_Is_Texture(DX8TextureCategoryClass * category, c
 
 /* One base pass piece of a model as a run, or the reason the model goes the old way. */
 static int Describe_Shadow_Caster_Piece(DX8PolygonRendererClass * renderer, bool skin,
-	ShadowCasterPiece & record)
+	ShadowCasterPiece & record, bool coverage_only = false)
 {
 	DX8TextureCategoryClass * category = renderer->Get_Texture_Category();
 	if (category == NULL) {
@@ -2599,16 +2682,16 @@ static int Describe_Shadow_Caster_Piece(DX8PolygonRendererClass * renderer, bool
 	}
 	const ShaderClass shader = category->Get_Shader();
 	DX8FVFCategoryContainer * container = category->Get_Container();
-	if (shader.Get_Src_Blend_Func() != ShaderClass::SRCBLEND_ONE
-		|| shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) {
+	if (!coverage_only && (shader.Get_Src_Blend_Func() != ShaderClass::SRCBLEND_ONE
+		|| shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO)) {
 		return DX8MeshRendererClass::SHADOW_OLD_BLENDED;
 	}
-	const bool alpha_tested = shader.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE;
+	const bool alpha_tested = !coverage_only && shader.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE;
 #if defined(__linux__)
 	// The SDL program writes opaque depth. Keep material coverage and order-dependent
 	// depth tests on the legacy path.
 	if (alpha_tested) return DX8MeshRendererClass::SHADOW_OLD_ALPHA_TEST;
-	if (shader.Get_Color_Mask() != ShaderClass::COLOR_WRITE_ENABLE
+	if ((!coverage_only && shader.Get_Color_Mask() != ShaderClass::COLOR_WRITE_ENABLE)
 		|| (shader.Get_Depth_Compare() != ShaderClass::PASS_LESS && shader.Get_Depth_Compare() != ShaderClass::PASS_LEQUAL)) {
 		return DX8MeshRendererClass::SHADOW_OLD_FORMAT;
 	}
@@ -2692,6 +2775,9 @@ static void Clear_Shadow_Casters()
 {
 	_ShadowCasterInstances.clear();
 	_ShadowCasterPieces.clear();
+#if defined(__linux__)
+	_ShadowCasterSecondaryPieces.clear();
+#endif
 	_ShadowCasterGroups.clear();
 	_ShadowCasterBones.clear();
 	_ShadowCasterLastTree = NULL;
@@ -2723,7 +2809,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 		// A rigid mesh's offset is nought (only a skin's fill sets one) unless it is waiting for room.
 		reason = SHADOW_OLD_STREAMING;
 #if defined(__linux__)
-	} else if (skin || has_material_passes || model->Get_Pass_Count() != 1) {
+	} else if (skin || has_material_passes || (model->Get_Pass_Count() != 1 && !Shadow_Repeat_Enabled())) {
 		reason = SHADOW_OLD_FORMAT;
 #else
 	} else if (skin && has_material_passes) {
@@ -2738,7 +2824,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 	if (model->ShadowCasterPass != _ShadowCasterPass) {
 		/* The model's first instance this pass.  Every base pass piece has to be taken, or the model
 			 goes the old way whole.  Only pass 0 is drawn: a later pass is the same triangles again and
-			 adds no depth the first did not write. */
+			 on Linux is omitted only after the current-buffer proof at Flush; every refusal queues all original passes. */
 		model->ShadowCasterPass = _ShadowCasterPass;
 		if (model->Get_Flag(MeshGeometryClass::SORT)) {
 			reason = SHADOW_OLD_SORTED;
@@ -2746,12 +2832,37 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 			reason = SHADOW_OLD_CAMERA_FACING;
 		}
 		const size_t first = _ShadowCasterPieces.size();
+#if defined(__linux__)
+		const size_t secondary_first = _ShadowCasterSecondaryPieces.size();
+#endif
 		DX8PolygonRendererListIterator it(&(model->PolygonRendererList));
 		for (; reason < 0 && !it.Is_Done(); it.Next()) {
 			DX8PolygonRendererClass * renderer = it.Peek_Obj();
 			if (renderer->Get_Pass() != 0) {
-				continue;
-			}
+#if defined(__linux__)
+                ShadowCasterPiece secondary;
+                reason = Describe_Shadow_Caster_Piece(renderer, false, secondary, true);
+                if (reason < 0) {
+                    if (_ShadowCasterSecondaryPieces.size() >= 8192 || _ShadowCasterSecondaryPieces.size()-secondary_first >= 4096)
+                        reason = SHADOW_OLD_FORMAT;
+                    else try { _ShadowCasterSecondaryPieces.push_back(secondary); }
+                    catch (const std::bad_alloc &) { reason = SHADOW_OLD_REFUSED; }
+                    catch (ErrorCode error) { if (error != ERROR_OUT_OF_MEMORY) throw; reason = SHADOW_OLD_REFUSED; }
+                }
+#else
+                continue;
+#endif
+            }
+#if defined(__linux__)
+            // Only exact audited stateless texture-coordinate mappers are safe.
+            // Custom subclasses, ID impersonation and time-varying mappers refuse.
+            if (model->Get_Pass_Count() != 1) {
+                auto *category = renderer->Get_Texture_Category();
+                auto *material = category ? const_cast<VertexMaterialClass *>(category->Peek_Material()) : NULL;
+                if (!SunRepeatMapper::MaterialCoordinatesOnly(material)) reason = SHADOW_OLD_FORMAT;
+            }
+            if (renderer->Get_Pass() != 0 || reason >= 0) continue;
+#endif
 			ShadowCasterPiece piece;
 			reason = Describe_Shadow_Caster_Piece(renderer, skin, piece);
 			if (reason < 0) {
@@ -2762,7 +2873,11 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 			reason = SHADOW_OLD_NO_BASE_PASS;
 		}
 		if (reason >= 0) {
+
 			_ShadowCasterPieces.resize(first);
+#if defined(__linux__)
+			_ShadowCasterSecondaryPieces.resize(secondary_first);
+#endif
 			model->ShadowCasterGroup = -1 - reason;
 		} else {
 			Merge_Shadow_Caster_Pieces(first);
@@ -2773,6 +2888,10 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 			group.InstanceCount = 0;
 			group.FirstInstance = 0;
 			group.BaseVertex = 0;
+#if defined(__linux__)
+			group.FirstSecondary = secondary_first;
+			group.SecondaryCount = _ShadowCasterSecondaryPieces.size() - secondary_first;
+#endif
 			model->ShadowCasterGroup = (int)_ShadowCasterGroups.size();
 			_ShadowCasterGroups.push_back(group);
 		}
@@ -2814,6 +2933,50 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 	++_ShadowCasterGroups[instance.Group].InstanceCount;
 	return true;
 }
+
+
+// The removed rigid secondary would have run during the next rigid-container walk.
+// Scan that whole pending interval, including categories of models refused by the
+// lean collector: a farther ALWAYS/GREATER write between equal passes invalidates
+// idempotence. Procedural passes and unrecognized mapper types are arbitrary stateful work, so refuse.
+#if defined(__linux__)
+bool DX8TextureCategoryClass::Shadow_Repeat_Interval_Monotone()
+{
+    if (!render_task_head) return true;
+    return SunRepeatMapper::Interval(unsigned(shader.Get_Depth_Compare()) + 1, material, false);
+}
+bool DX8FVFCategoryContainer::Shadow_Repeat_Interval_Monotone()
+{
+    if (!SunRepeatMapper::Interval(D3DCMP_LESSEQUAL, NULL, visible_matpass_head || AnyDelayedPassesToRender)) return false;
+    for (unsigned pass = 0; pass < MAX_PASSES; ++pass) {
+        TextureCategoryListIterator it(&visible_texture_category_list[pass]);
+        for (; !it.Is_Done(); it.Next()) if (!it.Peek_Obj()->Shadow_Repeat_Interval_Monotone()) return false;
+    }
+    return true;
+}
+
+#endif
+
+#if defined(__linux__)
+static SunShadow::InstancedCasterRun Shadow_Repeat_Run(const ShadowCasterPiece &piece, unsigned cull)
+{
+    SunShadow::InstancedCasterRun run = {};
+    run.Vertices = piece.Vertices; run.Indices = piece.Indices; run.Stride = piece.Stride;
+    run.StartIndex = piece.StartIndex; run.IndexCount = piece.IndexCount;
+    run.CullMode = piece.Culled ? cull : D3DCULL_NONE;
+    run.DepthFunction = piece.DepthFunction; run.Strip = piece.Strip;
+    return run;
+}
+static void Queue_Shadow_Group_Fallback(ShadowCasterGroup &group, unsigned group_id, DX8PolygonRendererList &renderers)
+{
+    if (group.FallbackQueued) return;
+    for (const auto &instance : _ShadowCasterInstances) if (instance.Group == group_id) {
+        DX8PolygonRendererListIterator it(&renderers);
+        for (; !it.Is_Done(); it.Next()) DX8TextureCategoryClass::Queue_Render_Task(it.Peek_Obj(), instance.Mesh);
+    }
+    group.FallbackQueued = true;
+}
+#endif
 
 void DX8MeshRendererClass::Flush_Shadow_Casters()
 {
@@ -2892,9 +3055,39 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 	const unsigned long cull = ShaderClass::Is_Backface_Culling_Inverted() ? D3DCULL_CCW : D3DCULL_CW;
 #if defined(__linux__)
 	static std::vector<SunShadow::InstancedCasterRun> runs;
-	runs.clear();
-	for (const ShadowCasterGroup &group : _ShadowCasterGroups) {
-		for (unsigned pieceIndex = group.FirstPiece; pieceIndex < group.FirstPiece + group.PieceCount; ++pieceIndex) {
+    runs.clear();
+    bool enclosing_monotone = true;
+    if (!_ShadowCasterSecondaryPieces.empty()) for (int i = 0; i < texture_category_container_lists_rigid.Count(); ++i) {
+        FVFCategoryListIterator it(texture_category_container_lists_rigid[i]);
+        for (; !it.Is_Done(); it.Next())
+            if (!it.Peek_Obj()->Shadow_Repeat_Interval_Monotone()) enclosing_monotone = false;
+    }
+	for (ShadowCasterGroup &group : _ShadowCasterGroups) {
+        if (group.SecondaryCount) {
+            bool proven = false;
+            try {
+                if (enclosing_monotone) {
+                    // Ordinary 1+1 proof descriptors stay on the stack. Retain the
+                    // bounded generic layout for split primary/secondary categories.
+                    SunShadow::InstancedCasterRun onePrimary, oneSecondary;
+                    std::vector<SunShadow::InstancedCasterRun> primaryStorage, secondaryStorage;
+                    SunShadow::InstancedCasterRun *primary = &onePrimary, *secondary = &oneSecondary;
+                    if (group.PieceCount != 1 || group.SecondaryCount != 1) {
+                        primaryStorage.resize(group.PieceCount); secondaryStorage.resize(group.SecondaryCount);
+                        primary = primaryStorage.data(); secondary = secondaryStorage.data();
+                    }
+                    for (unsigned i = 0; i < group.PieceCount; ++i)
+                        primary[i] = Shadow_Repeat_Run(_ShadowCasterPieces[group.FirstPiece+i], cull);
+                    for (unsigned i = 0; i < group.SecondaryCount; ++i)
+                        secondary[i] = Shadow_Repeat_Run(_ShadowCasterSecondaryPieces[group.FirstSecondary+i], cull);
+                    proven = SunShadow::RedundantCasterGeometry(DX8Wrapper::_Get_D3D_Device(),
+                        primary, group.PieceCount, secondary, group.SecondaryCount);
+                }
+            } catch (const std::bad_alloc &) { proven = false; }
+            catch (ErrorCode error) { if (error != ERROR_OUT_OF_MEMORY) throw; proven = false; }
+            if (!proven) { Queue_Shadow_Group_Fallback(group, unsigned(group.Model->ShadowCasterGroup), group.Model->PolygonRendererList); continue; }
+        }
+        for (unsigned pieceIndex = group.FirstPiece; pieceIndex < group.FirstPiece + group.PieceCount; ++pieceIndex) {
 			const ShadowCasterPiece &piece = _ShadowCasterPieces[pieceIndex];
 			SunShadow::InstancedCasterRun run;
 			run.Vertices = piece.Vertices;
@@ -2910,7 +3103,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 			runs.push_back(run);
 		}
 	}
-	const bool ready = SunShadow::DrawInstancedCasters(DX8Wrapper::_Get_D3D_Device(), runs.data(), runs.size(),
+	const bool ready = runs.empty() || SunShadow::DrawInstancedCasters(DX8Wrapper::_Get_D3D_Device(), runs.data(), runs.size(),
 		_ShadowCasterWorlds.data(), count);
 	if (ready) {
 		Shadow_Lean_Draws += runs.size();
@@ -3004,6 +3197,9 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 		// without this.
 		for (size_t index = 0; index < _ShadowCasterInstances.size(); ++index) {
 			MeshClass * mesh = _ShadowCasterInstances[index].Mesh;
+#if defined(__linux__)
+			if (_ShadowCasterGroups[_ShadowCasterInstances[index].Group].FallbackQueued) continue;
+#endif
 			MeshModelClass * model = mesh->Peek_Model();
 			DX8PolygonRendererListIterator it(&(model->PolygonRendererList));
 			for (; !it.Is_Done(); it.Next()) {

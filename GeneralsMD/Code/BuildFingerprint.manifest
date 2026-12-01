@@ -3361,6 +3361,7 @@ GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DTreeDraw.h
 GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DTruckDraw.h
 GameEngineDevice/Include/W3DDevice/GameClient/ParticleGpuShader.h
 GameEngineDevice/Include/W3DDevice/GameClient/ParticleGpuShaderSources.h
+GameEngineDevice/Include/W3DDevice/GameClient/ProjectedShadowGpu.h
 GameEngineDevice/Include/W3DDevice/GameClient/ReachOverlayShaderSources.h
 GameEngineDevice/Include/W3DDevice/GameClient/StructureCollapse.h
 GameEngineDevice/Include/W3DDevice/GameClient/SubObjectBoneWalk.h
@@ -3476,12 +3477,16 @@ GameEngineDevice/Source/PosixDevice/Render/PosixResources9.h
 GameEngineDevice/Source/PosixDevice/Render/SdlConstants.h
 GameEngineDevice/Source/PosixDevice/Render/SdlCreationLog.h
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuDepthFormat.h
+GameEngineDevice/Source/PosixDevice/Render/SdlGpuDirectTerrain.inc
+GameEngineDevice/Source/PosixDevice/Render/SdlGpuFlushPolicy.h
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.h
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrameBatch.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFramePathTracing.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrameSmoke.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrameSunShadow.cpp
+GameEngineDevice/Source/PosixDevice/Render/SdlGpuOrderedIndirect.h
+GameEngineDevice/Source/PosixDevice/Render/SdlGpuOrderedIndirect.inc
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuParticles.cpp
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuParticles.h
 GameEngineDevice/Source/PosixDevice/Render/SdlGpuParticlesContext.h
@@ -3718,6 +3723,7 @@ Libraries/Include/Platform/ModernWaterBuild.h
 Libraries/Include/Platform/ModernWaterConfig.h
 Libraries/Include/Platform/ModernWaterMaterial.h
 Libraries/Include/Platform/MsvcFloatCasts.h
+Libraries/Include/Platform/OptionalAllocation.h
 Libraries/Include/Platform/PosixD3D9/d3d9.h
 Libraries/Include/Platform/PosixD3D9/d3d9caps.h
 Libraries/Include/Platform/PosixD3D9/d3d9types.h
@@ -3732,10 +3738,17 @@ Libraries/Include/Platform/RenderWarmup.h
 Libraries/Include/Platform/RenderWaterFoam.h
 Libraries/Include/Platform/RendererCapabilities.h
 Libraries/Include/Platform/RendererName.h
+Libraries/Include/Platform/RigidLightSnapshot.h
+Libraries/Include/Platform/RigidOrderedRanges.h
+Libraries/Include/Platform/RigidOrderedShader.h
+Libraries/Include/Platform/RigidTaskLifetimeGuard.h
+Libraries/Include/Platform/RigidTaskRunGuard.h
 Libraries/Include/Platform/SdlHazardCloud.h
 Libraries/Include/Platform/SdlHazardCloudFlow.h
 Libraries/Include/Platform/SleepMilliseconds.h
 Libraries/Include/Platform/StrdupAsWindows.h
+Libraries/Include/Platform/SunRepeatGeometry.h
+Libraries/Include/Platform/SunRepeatGeometryFast.h
 Libraries/Include/Platform/SunShadow.h
 Libraries/Include/Platform/SunShadowMode.h
 Libraries/Include/Platform/SunShaftSettings.h
@@ -3816,6 +3829,7 @@ Libraries/Include/Platform/WaterProjectedMesh.h
 Libraries/Include/Platform/WaterProjectedMeshCache.h
 Libraries/Include/Platform/WaterProjectedSampleCache.h
 Libraries/Include/Platform/WaterRenderCaches.h
+Libraries/Include/Platform/WaterRotorPreparedReuse.h
 Libraries/Include/Platform/WaterSceneBank.h
 Libraries/Include/Platform/WaterScreenReflection.h
 Libraries/Include/Platform/WaterSharedField.h
@@ -3825,6 +3839,7 @@ Libraries/Include/Platform/WaterShoreHistory.h
 Libraries/Include/Platform/WaterShoreOverlay.h
 Libraries/Include/Platform/WaterShoreSource.h
 Libraries/Include/Platform/WaterShoreSupport.h
+Libraries/Include/Platform/WaterShoreWork.h
 Libraries/Include/Platform/WaterStaticSampleCache.h
 Libraries/Include/Platform/WaterSurfaceModel.h
 Libraries/Include/Platform/WaterTerrainCulling.h
@@ -3908,6 +3923,7 @@ Libraries/Source/WWVegas/Miles6/include/Mss.h
 Libraries/Source/WWVegas/Miles6/miles_dispatch.cpp
 Libraries/Source/WWVegas/Miles6/miniaudio/miles_miniaudio.cpp
 Libraries/Source/WWVegas/Miles6/xaudio2/miles_xaudio2.cpp
+Libraries/Source/WWVegas/WW3D2/D3DXBytecodeCapability.h
 Libraries/Source/WWVegas/WW3D2/DX8 Rationalizations.txt
 Libraries/Source/WWVegas/WW3D2/DX8 Status.txt
 Libraries/Source/WWVegas/WW3D2/DX8ToolModifications.txt
@@ -3921,7 +3937,10 @@ Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterAVel.tbl
 Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterPlanes0.w3d
 Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterVel.tbl
 Libraries/Source/WWVegas/WW3D2/RequiredAssets/w3d_missing_texture.tga
+Libraries/Source/WWVegas/WW3D2/RigidOrderedEligibility.h
+Libraries/Source/WWVegas/WW3D2/RigidOrderedGather.inc
 Libraries/Source/WWVegas/WW3D2/State Management.txt
+Libraries/Source/WWVegas/WW3D2/SunRepeatMapper.h
 Libraries/Source/WWVegas/WW3D2/aabtree.cpp
 Libraries/Source/WWVegas/WW3D2/aabtree.h
 Libraries/Source/WWVegas/WW3D2/aabtreebuilder.cpp
@@ -4858,6 +4877,7 @@ Libraries/Source/profile/test1/test1.cpp
 Libraries/Source/profile/test1/test1.dsp
 Libraries/Source/sdl3-metal-windowless.patch
 Libraries/Source/sdl3-rayquery-NOTICE.txt
+Libraries/Source/sdl3-vulkan-ordered-draw.patch
 Libraries/Source/sdl3-vulkan-rayquery-optional-migration.patch
 Libraries/Source/sdl3-vulkan-rayquery.patch
 Libraries/Source/template.cpp
@@ -5054,6 +5074,7 @@ Tests/test_observer_camera.inc
 Tests/test_observerhud.cpp
 Tests/test_online.cpp
 Tests/test_online_self.inc
+Tests/test_optional_render_allocation.cpp
 Tests/test_options_menu.inc
 Tests/test_partition_collide.inc
 Tests/test_pathfind_slicing.inc
@@ -5070,6 +5091,7 @@ Tests/test_postprocess.cpp
 Tests/test_postshader.cpp
 Tests/test_premain_strings.cpp
 Tests/test_production_input.inc
+Tests/test_projected_shadow_gpu.cpp
 Tests/test_publish_linux_executable.sh
 Tests/test_registryfile.cpp
 Tests/test_render_hooks.cpp
@@ -5078,10 +5100,15 @@ Tests/test_renderer_atmosphere.cpp
 Tests/test_renderer_effects.cpp
 Tests/test_renderer_foundation.cpp
 Tests/test_renderer_lighting.cpp
+Tests/test_renderer_ordered.cpp
 Tests/test_renderer_particles.cpp
 Tests/test_renderer_water_foam.cpp
+Tests/test_rigid_no_rtti.cpp
+Tests/test_rigid_ordered_plan.cpp
+Tests/test_rigid_task_lifetime.cpp
 Tests/test_road_buffer.cpp
 Tests/test_room_layout.inc
+Tests/test_scene_colour_tail.inc
 Tests/test_score_layout.inc
 Tests/test_score_screen.inc
 Tests/test_script_timers.inc
@@ -5090,11 +5117,13 @@ Tests/test_sdl_atmosphere.cpp
 Tests/test_sdl_classic_foam.cpp
 Tests/test_sdl_distortion.cpp
 Tests/test_sdl_gpu_depth_format.cpp
+Tests/test_sdl_gpu_flush_policy.cpp
 Tests/test_sdl_gpu_frame.cpp
 Tests/test_sdl_gpu_particles.cpp
 Tests/test_sdl_gpu_particles_context.cpp
 Tests/test_sdl_heat.cpp
 Tests/test_sdl_input.cpp
+Tests/test_sdl_ordered_indirect.cpp
 Tests/test_sdl_owner_release.cpp
 Tests/test_sdl_pipeline_state.cpp
 Tests/test_sdl_platform.cpp
@@ -5102,10 +5131,13 @@ Tests/test_sdl_post.cpp
 Tests/test_sdl_program_cache.cpp
 Tests/test_sdl_reach.cpp
 Tests/test_sdl_storage.cpp
+Tests/test_sdl_storage_allocation.cpp
 Tests/test_selection_priority.inc
 Tests/test_shader_sdl.cpp
 Tests/test_single_player.inc
 Tests/test_smooth_motion.cpp
+Tests/test_sorting_billboards.cpp
+Tests/test_sun_repeat_geometry.cpp
 Tests/test_sun_shadow_sorting.cpp
 Tests/test_supply_center_save.inc
 Tests/test_support.cpp
@@ -5128,7 +5160,9 @@ Tests/test_water_path_gpu.cpp
 Tests/test_water_path_model_digest.cpp
 Tests/test_water_path_tracing.cpp
 Tests/test_water_preview_preset.cpp
+Tests/test_water_rotor_prepared.cpp
 Tests/test_water_scene_bank.cpp
+Tests/test_water_shore_work.cpp
 Tests/test_water_tracks.cpp
 Tests/test_water_wave_heading.cpp
 Tests/test_weather_particle_math.cpp

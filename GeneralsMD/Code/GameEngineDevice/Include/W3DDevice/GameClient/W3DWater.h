@@ -314,7 +314,11 @@ protected:
 	struct ModernWaterMotionGeometryProfile {
 		double mesh = 0, fill = 0, submit = 0, refine = 0, cull = 0, shoreClip = 0, compact = 0;
 		size_t patches = 0, baseVertices = 0, baseTriangles = 0, refinedVertices = 0, refinedTriangles = 0,
-			preparedVertices = 0, preparedTriangles = 0;
+			preparedVertices = 0, preparedTriangles = 0, refinePlanHits=0,refinePlanMisses=0,collectionHits=0,collectionMisses=0;
+#if defined(__linux__)
+        WaterTerrainCulling::CacheProfile cullCache;
+        WaterWaveCageMesh::CacheProfile shoreCache;
+#endif
 	} m_modernMotionGeometry;
 
 #if defined(__linux__)
@@ -322,6 +326,9 @@ protected:
 	WaterProjectedMeshCache::Profile m_modernMotionTopology;
 	WaterPreparedMeshCache::Profile m_modernMotionPrepared;
 	WaterPreparedMeshCache::Cache m_modernPreparedMeshCache;
+    WaterPreparedMeshCache::StaticCache m_modernStaticPreparation;
+    WaterBowRefinement::SubdivisionCache m_modernRotorSubdivision;
+    WaterBowRefinement::CollectionCache m_modernRotorCollection;
 	WaterTerrainCulling::WetNodeCache m_modernTerrainProofCache{WaterOpticalContext::MaxLevels};
 	WaterStaticSampleCache::Cache m_modernStaticSamples;
 	WaterRenderCaches::Settings m_modernCacheSettings;

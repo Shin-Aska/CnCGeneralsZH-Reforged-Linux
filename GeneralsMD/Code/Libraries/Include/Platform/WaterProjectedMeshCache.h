@@ -2,6 +2,7 @@
 #pragma once
 #include "WaterProjectedMesh.h"
 #include <deque>
+#include <memory>
 
 namespace WaterProjectedMeshCache {
 // Optional coarse CPU attribution. The caller supplies its existing clock; null
@@ -33,10 +34,11 @@ public:
     bool Build(const WaterProjectedMesh::Point corners[4], const WaterProjectedMesh::Projection &projection,
         WaterProjectedMesh::Resolution resolution, WaterProjectedMesh::Mesh &out, size_t vertexBudget = 60000,
         const std::vector<WaterProjectedMesh::BoundaryKnot> &knots = {}, bool *reused = nullptr,
-        Profile *profile = nullptr) {
+        Profile *profile = nullptr, std::shared_ptr<const WaterProjectedMesh::Mesh> *immutableBase = nullptr) {
         if (profile)
             profile->Begin();
         if (reused) *reused=false;
+        if(immutableBase) immutableBase->reset();
         for (const Entry &entry : entries_) {
             if (profile)
                 ++profile->probes;
@@ -47,10 +49,11 @@ public:
                 ++profile->hits;
             }
             // Callers refine, cull and clip their copy. None of those edits can enter the cache.
-            out=entry.mesh;
+            out=*entry.mesh;
+            if(immutableBase) *immutableBase=entry.mesh;
             if (profile) {
                 profile->Mark(profile->hitCopyMs);
-                profile->hitCopyBytes += ProfileMeshBytes(entry.mesh);
+                profile->hitCopyBytes += ProfileMeshBytes(*entry.mesh);
             }
             if (reused) *reused=true;
             return true;
@@ -69,10 +72,11 @@ public:
         if (!maxEntries_ || out.vertices.size()>maxVertices_) return true;
         while (!entries_.empty() && (entries_.size()>=maxEntries_ ||
             cachedVertices_>maxVertices_-out.vertices.size())) {
-            cachedVertices_-=entries_.front().mesh.vertices.size();entries_.pop_front();
+            cachedVertices_-=entries_.front().mesh->vertices.size();entries_.pop_front();
         }
         entries_.emplace_back(corners,projection,resolution,vertexBudget,knots,out);
         cachedVertices_+=out.vertices.size();
+        if(immutableBase) *immutableBase=entries_.back().mesh;
         if (profile) {
             profile->Mark(profile->storeMs);
             profile->storeCopyBytes += ProfileMeshBytes(out) + knots.size() * sizeof(WaterProjectedMesh::BoundaryKnot);
@@ -96,10 +100,10 @@ private:
         WaterProjectedMesh::Resolution resolution;
         size_t vertexBudget;
         std::vector<WaterProjectedMesh::BoundaryKnot> knots;
-        WaterProjectedMesh::Mesh mesh;
+        std::shared_ptr<const WaterProjectedMesh::Mesh> mesh;
         Entry(const WaterProjectedMesh::Point c[4],const WaterProjectedMesh::Projection &p,
             WaterProjectedMesh::Resolution r,size_t budget,const std::vector<WaterProjectedMesh::BoundaryKnot> &k,
-            const WaterProjectedMesh::Mesh &m):projection(p),resolution(r),vertexBudget(budget),knots(k),mesh(m) {
+            const WaterProjectedMesh::Mesh &m):projection(p),resolution(r),vertexBudget(budget),knots(k),mesh(std::make_shared<const WaterProjectedMesh::Mesh>(m)) {
             std::copy(c,c+4,corners);
         }
         bool Matches(const WaterProjectedMesh::Point c[4],const WaterProjectedMesh::Projection &p,

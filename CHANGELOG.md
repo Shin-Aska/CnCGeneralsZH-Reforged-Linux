@@ -6,6 +6,11 @@ See [upstream status](docs/upstream-status.md) for which Linux features have bee
 
 ---
 
+## Linux unreleased
+
+- Improved rendering performance on Linux Vulkan in crowded helicopter scenes over Modern
+  water, including the 100-helicopter test scene.
+
 ## Linux 4.5.1
 
 This release brings upstream's Art of Defense mode, revised match rooms and rally points into

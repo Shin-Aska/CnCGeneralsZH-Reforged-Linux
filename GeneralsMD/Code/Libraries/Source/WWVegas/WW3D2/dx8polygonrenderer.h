@@ -93,6 +93,8 @@ public:
 	unsigned							Get_Index_Offset(void)	{ return index_offset; }
 	inline unsigned						Get_Pass(void)	{ return pass; }
 	unsigned							Get_Index_Count(void)	{ return index_count; }
+    unsigned Get_Min_Vertex_Index() const {return min_vertex_index;}
+    unsigned Get_Vertex_Index_Range() const {return vertex_index_range;}
 	bool								Is_Strip(void)	{ return strip; }
 
 	MeshModelClass*				Get_Mesh_Model_Class() { return mmc; }

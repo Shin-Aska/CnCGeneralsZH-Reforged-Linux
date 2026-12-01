@@ -1,3 +1,4 @@
+namespace RigidOrderedRanges {struct Range;}
 /*
 **	Command & Conquer Generals Zero Hour(tm)
 **	Copyright 2025 Electronic Arts Inc.
@@ -563,6 +564,8 @@ public:
 
 	static void Apply_Render_State_Changes();	// Apply deferred render state changes (will be called automatically by Draw...)
 
+    static bool Supports_Ordered_Ranges();
+	static bool Draw_Ordered_Ranges(const RigidOrderedRanges::Range *,const float *worlds,unsigned count);
 	static void Draw_Triangles(
 		unsigned buffer_type,
 		unsigned short start_index,

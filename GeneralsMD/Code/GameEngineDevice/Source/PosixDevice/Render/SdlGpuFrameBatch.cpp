@@ -1,3 +1,5 @@
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
 /*
 **	Copyright 2026 İlyas Akın
 **	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
@@ -276,11 +278,14 @@ bool SdlGpuFrame::Record_Native_Draw_Batch(const SdlNativeDrawPacket *packets, u
 		Draws.reserve(Draws.size() + count);
 		Commands.reserve(Commands.size() + count);
 		Targets.reserve(Targets.size() + count);
-	} catch (const std::exception &) { return false; }
+	} catch (const std::bad_alloc &) { return false; }
+    catch (ErrorCode error) { if (error != ERROR_OUT_OF_MEMORY) throw; return false; }
 	for (unsigned i = 0; i < count; ++i)
 		Append_Native_Draw(packets[i].Target, packets[i].Draw, packets[i].Blocks, packets[i].Count);
 	return true;
 }
+
+#include "SdlGpuOrderedIndirect.inc"
 
 void SdlGpuFrame::Append_Native_Draw(const SdlTarget &target, const SdlRecordedDraw &source,
 	const SdlNativeUniformBlock *blocks, unsigned count)
@@ -341,6 +346,10 @@ void SdlGpuFrame::End_Batch()
 	Commands.clear();
 	Targets.clear();
 	Draws.clear();
+	if (auto *indirect = ordered_indirect_state(this)) {
+		indirect->Records.clear();
+		indirect->Bytes.clear();
+	}
 	StreamBytes.clear();
 	UploadBytes.clear();
 	ConstantBytes.clear();
@@ -367,9 +376,13 @@ bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands)
 	if (Commands.empty() && Uploads.empty()) {
 		return true;
 	}
+	auto *indirect = ordered_indirect_state(this);
+	const uint32_t indirect_size = indirect ? uint32_t(indirect->Bytes.size()) : 0;
 	const uint32_t stream_size = (uint32_t)((StreamBytes.size() + 3) & ~(size_t)3);
 	const uint32_t upload_base = (uint32_t)((stream_size + STAGING_ALIGNMENT - 1) & ~(STAGING_ALIGNMENT - 1));
-	const uint32_t total = upload_base + (uint32_t)UploadBytes.size();
+	uint32_t total = upload_base + (uint32_t)UploadBytes.size();
+	const uint32_t indirect_base = (total + STAGING_ALIGNMENT - 1) & ~(STAGING_ALIGNMENT - 1);
+	if (indirect_size) total = indirect_base + indirect_size;
 	if (total > 0) {
 		if (TransferSize < total) {
 			if (Transfer != NULL) SDL_ReleaseGPUTransferBuffer(GpuDevice, Transfer);
@@ -404,6 +417,7 @@ bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands)
 		}
 		if (!StreamBytes.empty()) memcpy(mapped, &StreamBytes[0], StreamBytes.size());
 		if (!UploadBytes.empty()) memcpy(mapped + upload_base, &UploadBytes[0], UploadBytes.size());
+		if (indirect_size) memcpy(mapped + indirect_base, indirect->Bytes.data(), indirect_size);
 		SDL_UnmapGPUTransferBuffer(GpuDevice, Transfer);
 
 		SDL_GPUCopyPass * copy = SDL_BeginGPUCopyPass(commands);
@@ -414,6 +428,12 @@ bool SdlGpuFrame::Record_Batch(SDL_GPUCommandBuffer * commands)
 			SDL_GPUTransferBufferLocation source = { Transfer, 0 };
 			SDL_GPUBufferRegion region = { StreamBuffer, 0, stream_size };
 			SDL_UploadToGPUBuffer(copy, &source, &region, true);
+		}
+		if (indirect_size) {
+			SDL_GPUTransferBufferLocation source = {Transfer, indirect_base};
+			SDL_GPUBufferRegion destination = {indirect->Buffer, 0, indirect_size};
+			// One upload/cycle per batch; all groups retain their disjoint byte offsets.
+			SDL_UploadToGPUBuffer(copy, &source, &destination, true);
 		}
 		for (size_t i = 0; i < Uploads.size(); ++i) {
 			const Upload & upload = Uploads[i];
@@ -601,6 +621,8 @@ bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer *
 	uint32_t pushed_water_pixel[SdlRecordedDraw::WATER_PIXEL_BLOCKS];
 	memset(pushed_water_pixel,0xFF,sizeof(pushed_water_pixel));
 
+	auto *indirectState = ordered_indirect_state(this);
+	size_t nextIndirect = 0;
 	for (size_t i = 0; i <= Commands.size(); ++i) {
 		const bool end = i == Commands.size();
 		const Command * command = end ? NULL : &Commands[i];
@@ -704,7 +726,12 @@ bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer *
 			memset(pushed_water_pixel,0xFF,sizeof(pushed_water_pixel));
 			continue;
 		}
-		const SdlRecordedDraw & draw = Draws[Commands[i].Draw];
+		const uint32_t drawIndex = Commands[i].Draw;
+		const SdlRecordedDraw & draw = Draws[drawIndex];
+		const OrderedIndirectRecord *indirect = nullptr;
+		if (indirectState && nextIndirect < indirectState->Records.size()
+			&& indirectState->Records[nextIndirect].DrawIndex == drawIndex)
+			indirect = &indirectState->Records[nextIndirect++];
 		if (last == NULL || last->Pipeline != draw.Pipeline) {
 			SDL_BindGPUGraphicsPipeline(pass, draw.Pipeline);
 		}
@@ -753,9 +780,6 @@ bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer *
 			}
 			SDL_BindGPUFragmentSamplers(pass, 0, bindings, draw.SamplerCount);
 		}
-		if(draw.VertexStorageCount && (last==nullptr || last->VertexStorageCount!=draw.VertexStorageCount ||
-			memcmp(last->VertexStorageBuffers,draw.VertexStorageBuffers,sizeof(draw.VertexStorageBuffers[0])*draw.VertexStorageCount)))
-			SDL_BindGPUVertexStorageBuffers(pass,0,draw.VertexStorageBuffers,draw.VertexStorageCount);
 		if (draw.VertexSamplerCount > 0 && (last == NULL || last->VertexSamplerCount != draw.VertexSamplerCount
 			|| memcmp(last->VertexTextures, draw.VertexTextures, sizeof(draw.VertexTextures[0]) * draw.VertexSamplerCount) != 0
 			|| memcmp(last->VertexSamplers, draw.VertexSamplers, sizeof(draw.VertexSamplers[0]) * draw.VertexSamplerCount) != 0)) {
@@ -792,7 +816,18 @@ bool SdlGpuFrame::Record_Passes(SDL_GPUCommandBuffer * commands, SDL_GPUBuffer *
 		if(modernWater) SDL_PushGPUDebugGroup(commands,"Modern water material");
 		const unsigned timestamp = modernWater
 			? Begin_Water_Timestamps(commands, SdlWaterGpuTiming::Material) : NoWaterTimestamp;
-		if (draw.IndexSize != 0) {
+		if (indirect) {
+			for (uint32_t first = 0; first < indirect->Count; ) {
+				const uint32_t remaining = indirect->Count - first;
+				const uint32_t count = std::min(remaining, indirect->MaxDraws);
+				SDL_DrawGPUIndexedPrimitivesIndirect(pass, indirectState->Buffer,
+					indirect->Offset + first * sizeof(SDL_GPUIndexedIndirectDrawCommand), count);
+				++indirectState->Statistics.EncodedCalls;
+				indirectState->Statistics.EncodedSubruns += count;
+				first += count;
+			}
+		}
+		else if (draw.IndexSize != 0) {
 			SDL_DrawGPUIndexedPrimitives(pass, draw.Count, draw.InstanceCount ? draw.InstanceCount : 1,
 				draw.First, draw.BaseVertex, 0);
 		}

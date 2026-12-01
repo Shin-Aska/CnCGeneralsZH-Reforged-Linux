@@ -33,6 +33,7 @@
 #include "Common/LogicThread.h"
 
 #include <algorithm>
+#include <cstring>
 #include <mutex>
 
 #define DEFINE_PARTICLE_SYSTEM_NAMES
@@ -1015,6 +1016,8 @@ void Particle::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void Particle::xfer( Xfer *xfer )
 {
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_system->invalidateSmokeLightBounds();
 
 	// version 
 	XferVersion currentVersion = 1;
@@ -1200,7 +1203,7 @@ void ParticleSystemInfo::xfer( Xfer *xfer )
 	xfer->xferAsciiString( &m_particleTypeName );
 
 	// angles
-	GameClientRandomVariable	tempRandom;	//for backwards compatibility when we supported x,y
+	GameClientRandomVariable	tempRandom = {};	// discarded legacy X/Y slots must not save stack bytes
 	xfer->xferUser( &tempRandom, sizeof( GameClientRandomVariable ) );
 	xfer->xferUser( &tempRandom, sizeof( GameClientRandomVariable ) );
 	xfer->xferUser( &m_angleZ, sizeof( GameClientRandomVariable ) );
@@ -1638,6 +1641,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_attachedSystemName = sysTemplate->m_attachedSystemName;
 	m_particleCount = 0;
 	m_personalityStore = 0;
+	m_smokeLightBoundsValid = m_pendingSmokeLightBounds = FALSE;
 	m_controlParticle = NULL;
 	m_groundShadow = NULL;
 	m_inSunMapStamp = 0;
@@ -2991,6 +2995,7 @@ void ParticleSystem::makeUpdateContext( ParticleUpdateContext *context ) const
 // ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::update( Int localPlayerIndex )
 {
+	invalidateSmokeLightBounds();
 	Bool keepSystem = true;
 	if (!updateEmission( localPlayerIndex, &keepSystem ))
 		return keepSystem;
@@ -3049,6 +3054,9 @@ Bool ParticleSystem::isUpdateIndependent( void ) const
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::updateParticlesMark( void )
 {
+	invalidateSmokeLightBounds();
+	const Bool gatherSmokeBounds = TheGlobalData->m_smokeFireLighting
+		&& m_shaderType == ParticleSystemInfo::ALPHA && !m_template->isEmissive();
 	ParticleUpdateContext context;
 	makeUpdateContext( &context );
 	particleShadowBlobReset( &m_pendingShadowBlob );
@@ -3064,6 +3072,24 @@ void ParticleSystem::updateParticlesMark( void )
 		p->setDiesThisUpdate( !alive );
 		if (!alive)
 			++m_pendingDeaths;
+		if (alive && gatherSmokeBounds)
+		{
+			const Coord3D *pos = p->getPosition();
+			if (!m_pendingSmokeLightBounds)
+			{
+				m_smokeLightMinimum = m_smokeLightMaximum = *pos;
+				m_pendingSmokeLightBounds = TRUE;
+			}
+			else
+			{
+				m_smokeLightMinimum.x = WWMath::Min( m_smokeLightMinimum.x, pos->x );
+				m_smokeLightMaximum.x = WWMath::Max( m_smokeLightMaximum.x, pos->x );
+				m_smokeLightMinimum.y = WWMath::Min( m_smokeLightMinimum.y, pos->y );
+				m_smokeLightMaximum.y = WWMath::Max( m_smokeLightMaximum.y, pos->y );
+				m_smokeLightMinimum.z = WWMath::Min( m_smokeLightMinimum.z, pos->z );
+				m_smokeLightMaximum.z = WWMath::Max( m_smokeLightMaximum.z, pos->z );
+			}
+		}
 		// one decal stands in for the whole cloud, so measure the survivors as we pass them
 		if (alive && m_pendingCastsGroundShadow)
 		{
@@ -3078,6 +3104,9 @@ void ParticleSystem::updateParticlesMark( void )
 // ------------------------------------------------------------------------------------------------
 Bool ParticleSystem::reapAndFinishUpdate( void )
 {
+	// Mutations between mark and reap cancel the pending bounds. Only this pass's expected
+	// removals may invalidate them without discarding the already measured survivor footprint.
+	const Bool smokeBoundsReady = m_pendingSmokeLightBounds;
 	// Particles are appended as they are born and most die of age, so the dead are nearly always at
 	// the head of the list.  Walking the whole list a second time after the marking pass cost more
 	// than the marking pass saved on a single core; stopping once every marked particle is gone does
@@ -3095,7 +3124,17 @@ Bool ParticleSystem::reapAndFinishUpdate( void )
 		p = next;
 	}
 
+	m_smokeLightBoundsValid = smokeBoundsReady;
 	return finishUpdate( &m_pendingShadowBlob );
+}
+
+Bool ParticleSystem::getSmokeLightBounds( Coord3D *minimum, Coord3D *maximum ) const
+{
+	if (!m_smokeLightBoundsValid)
+		return FALSE;
+	*minimum = m_smokeLightMinimum;
+	*maximum = m_smokeLightMaximum;
+	return TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3213,6 +3252,25 @@ void ParticleSystem::addGpuSamplesToShadowBlob( ParticleShadowBlob *blob ) const
 	const UnsignedInt now = ParticleSystemManager::getParticleFrame();
 	const UnsignedInt samples = getGpuSampleCount();
 	const Coord3D drift = getDriftWithWeather();
+	// A burst commonly shares age and damping. Each memo is local to this
+	// footprint and caches only the unchanged evaluator's exact result.
+	struct DampedSumMemo {
+		Bool valid = FALSE;
+		UnsignedInt age = 0;
+		Real rate = 0.0f, value = 0.0f;
+
+		Real get(Real nextRate, UnsignedInt nextAge)
+		{
+			// Byte keys retain signed-zero and NaN-payload distinctions.
+			if (!valid || age != nextAge || std::memcmp(&rate, &nextRate, sizeof(rate)) != 0) {
+				value = particleDampedSum(nextRate, nextAge);
+				rate = nextRate;
+				age = nextAge;
+				valid = TRUE;
+			}
+			return value;
+		}
+	} travelSum, sizeSum;
 	for (UnsignedInt i = 0; i < samples; ++i)
 	{
 		const GpuSpawnSample &sample = getGpuSample( i );
@@ -3221,10 +3279,10 @@ void ParticleSystem::addGpuSamplesToShadowBlob( ParticleShadowBlob *blob ) const
 		if (k >= info.m_lifetime)
 			continue;
 
-		const Real travel = info.m_velDamping * particleDampedSum( info.m_velDamping, k );
+		const Real travel = info.m_velDamping * travelSum.get(info.m_velDamping, k);
 		const Real x = info.m_pos.x + k * drift.x + info.m_vel.x * travel;
 		const Real y = info.m_pos.y + k * drift.y + info.m_vel.y * travel;
-		const Real size = info.m_size + info.m_sizeRate * particleDampedSum( info.m_sizeRateDamping, k );
+		const Real size = info.m_size + info.m_sizeRate * sizeSum.get(info.m_sizeRateDamping, k);
 
 		Real alpha = info.m_alphaKey[ 0 ].value;
 		for (Int j = 1; j < MAX_KEYFRAMES && info.m_alphaKey[ j ].frame; ++j)
@@ -3552,6 +3610,7 @@ void ParticleSystem::addParticle( Particle *particleToAdd )
 {
 	if (particleToAdd->m_inSystemList)
 		return;
+	invalidateSmokeLightBounds();
 
 	if (!m_systemParticlesHead)
 	{
@@ -3585,6 +3644,7 @@ void ParticleSystem::removeParticle( Particle *particleToRemove )
 {
 	if (!particleToRemove->m_inSystemList)
 		return;
+	invalidateSmokeLightBounds();
 
 	// remove links from prev & next objs
 	if (particleToRemove->m_systemNext)

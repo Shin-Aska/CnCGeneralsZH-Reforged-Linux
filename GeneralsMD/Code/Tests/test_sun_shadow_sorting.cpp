@@ -16,6 +16,7 @@
 #include "sortingrenderer.h"
 #include "shader.h"
 #include "vertmaterial.h"
+#include "SunRepeatMapper.h"
 #include "ffshader.h"
 #include "ww3d.h"
 #include "wwmath.h"
@@ -333,6 +334,128 @@ static void check_instanced_depth(PosixDevice9 *device)
     ib->Release_Ref();
 }
 
+// Exact dynamic identity is necessary: an ID-matching subclass can override
+// Calculate_Texture_Matrix (called virtually by inherited Apply), not just Apply.
+class RepeatCustomEnvironment : public EnvironmentMapperClass {
+public:
+    RepeatCustomEnvironment() : EnvironmentMapperClass(0) {}
+    void Calculate_Texture_Matrix(Matrix4x4 &matrix) override { ++Calls; matrix.Make_Identity(); }
+    unsigned Calls = 0;
+};
+class RepeatTimeEnvironment : public EnvironmentMapperClass {
+public:
+    RepeatTimeEnvironment() : EnvironmentMapperClass(0) {}
+    bool Is_Time_Variant() override { return true; }
+};
+class RepeatUnknownMapper : public TextureMapperClass {
+public:
+    RepeatUnknownMapper() : TextureMapperClass(0) {}
+    void glueEnforcer() const override {}
+    TextureMapperClass *Clone() const override { return NULL; }
+    void Apply(int) override { ++Calls; }
+    void Calculate_Texture_Matrix(Matrix4x4 &matrix) override { ++Calls; matrix.Make_Identity(); }
+    unsigned Calls = 0;
+};
+static void check_repeat_mapper_admission()
+{
+    EnvironmentMapperClass actual(0), wrongStage(1);
+    RepeatCustomEnvironment custom;
+    RepeatTimeEnvironment time;
+    RepeatUnknownMapper unknown;
+    CHECK(SunRepeatMapper::CoordinateOnly(NULL, 0));
+    CHECK(SunRepeatMapper::CoordinateOnly(&actual, 0));
+    CHECK(!SunRepeatMapper::CoordinateOnly(&wrongStage, 0));
+    CHECK(!SunRepeatMapper::CoordinateOnly(&actual, MeshMatDescClass::MAX_TEX_STAGES));
+    CHECK(custom.Mapper_ID() == actual.Mapper_ID());
+    CHECK(!SunRepeatMapper::CoordinateOnly(&custom, 0));
+    CHECK(!SunRepeatMapper::CoordinateOnly(&time, 0));
+    CHECK(!SunRepeatMapper::CoordinateOnly(&unknown, 0));
+    CHECK(custom.Calls == 0 && unknown.Calls == 0); // proof invokes no custom virtual behavior
+    auto *material = new VertexMaterialClass;
+    auto *mapper = new EnvironmentMapperClass(0);
+    material->Set_Mapper(mapper, 0); mapper->Release_Ref();
+    CHECK(SunRepeatMapper::MaterialCoordinatesOnly(material));
+    CHECK(SunRepeatMapper::Interval(D3DCMP_LESS, material, false));
+    CHECK(SunRepeatMapper::Interval(D3DCMP_LESSEQUAL, material, false));
+    CHECK(!SunRepeatMapper::Interval(D3DCMP_ALWAYS, material, false));
+    CHECK(!SunRepeatMapper::Interval(D3DCMP_GREATER, material, false));
+    CHECK(!SunRepeatMapper::Interval(D3DCMP_LESSEQUAL, material, true)); // queued procedural/delayed
+    material->Release_Ref();
+}
+
+// Same physical source geometry through real legacy sun draws versus primary-only
+// instancing. Coverage of the blended pass is deliberately interpolated per vertex.
+static void check_repeat_geometry_depth(PosixDevice9 *device)
+{
+    auto *vb = new DX8VertexBufferClass(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX2, 6);
+    auto *ib = new DX8IndexBufferClass(9);
+    {
+        VertexBufferClass::WriteLockClass lock(vb);
+        auto *vertices = static_cast<VertexFormatXYZNDUV2 *>(lock.Get_Vertex_Array());
+        for (unsigned i=0;i<6;++i) {
+            vertices[i]={}; vertices[i].x=i%3==1?.75f:-.75f;
+            vertices[i].y=i%3==2?.75f:-.75f; vertices[i].z=i<3?.5f:.25f;
+            vertices[i].diffuse=i%3==0?0x00ffffff:0xffffffff; vertices[i].nz=1;
+        }
+    }
+    { IndexBufferClass::WriteLockClass lock(ib); const unsigned short indices[]={0,1,2,0,1,2,3,4,5};
+      std::memcpy(lock.Get_Index_Array(),indices,sizeof(indices)); }
+    SunShadow::InstancedCasterRun primary={vb->Get_DX8_Vertex_Buffer(),ib->Get_DX8_Index_Buffer(),
+        vb->FVF_Info().Get_FVF_Size(),0,3,0,2,D3DCULL_NONE,D3DCMP_LESSEQUAL,false};
+    auto secondary=primary; secondary.StartIndex=3;
+    Matrix3D worlds3d[]={Matrix3D(1),Matrix3D(1)}; worlds3d[0].Set_Translation(Vector3(-.125f,0,0));
+    worlds3d[1].Set_Translation(Vector3(.125f,0,0));
+    const float *worlds[]={&worlds3d[0][0][0],&worlds3d[1][0][0]};
+    auto *environmentMaterial = new VertexMaterialClass;
+    auto *environmentMapper = new EnvironmentMapperClass(0);
+    environmentMaterial->Set_Mapper(environmentMapper, 0); environmentMapper->Release_Ref();
+    CHECK(SunRepeatMapper::MaterialCoordinatesOnly(environmentMaterial));
+    const auto capture=[&](bool omit,bool nearer,bool always,bool native,bool subset){
+        CHECK(SunShadow::Begin(device,64));
+        DX8Wrapper::Set_Transform(D3DTS_VIEW,Matrix3D(1));
+        DX8Wrapper::Set_Projection_Transform_With_Z_Bias(Matrix4x4(true),0,1);
+        ShaderClass shader; shader.Set_Texturing(ShaderClass::TEXTURING_ENABLE);
+        shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+        DX8Wrapper::Set_Shader(shader);
+        DX8Wrapper::Set_Material(environmentMaterial);
+        DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING,FALSE);
+        DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE,D3DFILL_SOLID);
+        DX8Wrapper::Set_Vertex_Buffer(vb); DX8Wrapper::Set_Index_Buffer(ib,0);
+        DX8Wrapper::Apply_Render_State_Changes();
+        secondary.StartIndex=nearer?6:3; unsigned reason=999;
+        CHECK(SunShadow::RedundantCasterGeometry(device,&primary,1,&secondary,1,&reason)==!nearer);
+        auto mismatch = secondary; mismatch.CullMode = D3DCULL_CW;
+        CHECK(!SunShadow::RedundantCasterGeometry(device,&primary,1,&mismatch,1,&reason));
+        mismatch = secondary; mismatch.DepthFunction = D3DCMP_ALWAYS;
+        CHECK(!SunShadow::RedundantCasterGeometry(device,&primary,1,&mismatch,1,&reason));
+        if (native) CHECK(SunShadow::DrawInstancedCasters(device,&primary,1,worlds,2));
+        else for (const auto &world:worlds3d) { DX8Wrapper::Set_Transform(D3DTS_WORLD,world); DX8Wrapper::Draw_Triangles(0,1,0,6); }
+        if (always) {
+            DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC,D3DCMP_ALWAYS);
+            Matrix3D farther(1); farther.Set_Translation(Vector3(0,0,.25f));
+            DX8Wrapper::Set_Transform(D3DTS_WORLD,farther); DX8Wrapper::Draw_Triangles(0,1,0,6);
+        }
+        if (!omit) {
+            DX8Wrapper::Set_Material(NULL); // original secondary is ordinary UV, not environment mapped
+            shader.Set_Texturing(ShaderClass::TEXTURING_DISABLE);
+            shader.Set_Src_Blend_Func(ShaderClass::SRCBLEND_SRC_ALPHA);
+            shader.Set_Dst_Blend_Func(ShaderClass::DSTBLEND_ONE_MINUS_SRC_ALPHA);
+            shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+            shader.Set_Primary_Gradient(subset?ShaderClass::GRADIENT_MODULATE:ShaderClass::GRADIENT_DISABLE);
+            DX8Wrapper::Set_Shader(shader);
+            for (const auto &world:worlds3d) { DX8Wrapper::Set_Transform(D3DTS_WORLD,world); DX8Wrapper::Draw_Triangles(secondary.StartIndex,1,0,6); }
+        }
+        DX8Wrapper::Invalidate_Cached_Render_States(); CHECK(SunShadow::End(device));
+        std::vector<float> depth; CHECK(device->Read_Sun_Shadow(depth)); return depth;
+    };
+    CHECK(capture(false,false,false,false,false)==capture(true,false,false,true,false));
+    CHECK(capture(false,false,false,false,true)==capture(true,false,false,true,true));
+    CHECK(capture(false,true,false,false,true)!=capture(true,true,false,true,true));
+    CHECK(capture(false,false,true,false,true)!=capture(true,false,true,true,true));
+    DX8Wrapper::Set_Material(NULL); environmentMaterial->Release_Ref();
+    vb->Release_Ref(); ib->Release_Ref();
+}
+
 int main()
 {
     setenv("ZH_SUN_SHADOW_MODE", "mapped", 1);
@@ -362,6 +485,8 @@ int main()
     check_sorted_coverage(device, false);
     check_sorted_coverage(device, true); // Reuses recycled nodes and reverses the final effect.
     check_instanced_depth(device);
+    check_repeat_mapper_admission();
+    check_repeat_geometry_depth(device);
     check_sorted_model_packets(device);
     SortingRendererClass::Deinit();
     DX8Wrapper::Shutdown();

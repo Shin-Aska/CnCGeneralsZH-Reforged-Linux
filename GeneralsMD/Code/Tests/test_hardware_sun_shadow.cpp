@@ -357,6 +357,68 @@ int main(int argc,char **argv)
             }
             frame->Set_Target(target);
         }
+        // Two distant edits leave sixty byte-identical triangles between them.
+        // Sparse dirty bounds must clear both OLD footprints while retaining the
+        // center caster. Exact-size storage reuse also keeps the outer BLAS
+        // addresses, so the root must rebuild even when those addresses match.
+        {
+            const float quads[3][12] = {
+                {-.875f,-.5f,.4f, -.625f,-.5f,.4f, -.625f,.5f,.4f, -.875f,.5f,.4f},
+                {-.125f,-.5f,.6f,  .125f,-.5f,.6f,  .125f,.5f,.6f, -.125f,.5f,.6f},
+                { .625f,-.5f,.5f,  .875f,-.5f,.5f,  .875f,.5f,.5f,  .625f,.5f,.5f},
+            };
+            const unsigned corners[2][3] = {{0,1,2},{0,2,3}};
+            std::vector<float> sparseTriangles;
+            for (unsigned triangle = 0; triangle < 64; ++triangle) {
+                const unsigned quad = triangle < 2 ? 0 : triangle >= 62 ? 2 : 1;
+                for (unsigned vertex : corners[triangle & 1])
+                    sparseTriangles.insert(sparseTriangles.end(), quads[quad] + vertex * 3,
+                        quads[quad] + vertex * 3 + 3);
+            }
+            auto movedTriangles = sparseTriangles;
+            for (unsigned triangle = 0; triangle < 64; ++triangle) {
+                if (triangle >= 2 && triangle < 62) continue;
+                for (unsigned vertex = 0; vertex < 3; ++vertex) {
+                    const unsigned at = triangle * 9 + vertex * 3;
+                    movedTriangles[at] += triangle < 2 ? .125f : -.125f;
+                    movedTriangles[at + 2] = triangle < 2 ? .35f : .45f;
+                }
+            }
+            const std::vector<uint32_t> sparseEnds = {2,62,64};
+            std::unique_ptr<SdlHardwareSunShadow> sparseShadow(SdlHardwareSunShadow::Create(
+                *frame,sparseTriangles.data(),192,nullptr,192,error,sparseEnds,sparseEnds));
+            if (!sparseShadow) {
+                std::fprintf(stderr,"sparse sun regression setup failed: %s\n",error.c_str());
+                ++failures;
+            } else for (unsigned pass = 0; pass < 3; ++pass) {
+                const bool moved = pass == 1;
+                const auto &triangles = moved ? movedTriangles : sparseTriangles;
+                frame->Set_Target(sunTarget);
+                frame->Clear_Back_Buffer(false,true,false,0,.75f,0);
+                if (!sparseShadow->UpdateGeometry(triangles.data(),192,nullptr,192,error,sparseEnds,sparseEnds) ||
+                    !sparseShadow->RenderSunDepth(sunTarget,inverse,error) ||
+                    !sparseShadow->MergeSunDepth(sunTarget,error,false) ||
+                    !frame->Read_Depth(sunTarget.Depth,64,64,mask) || mask.size()!=4096) {
+                    std::fprintf(stderr,"sparse sun regression pass %u failed: %s / %s\n",
+                        pass,error.c_str(),SDL_GetError());
+                    ++failures;
+                    continue;
+                }
+                unsigned mismatches = 0;
+                for (unsigned y = 0; y < 64; ++y) for (unsigned x = 0; x < 64; ++x) {
+                    float expected = .75f;
+                    if (y >= 16 && y < 48) {
+                        if (x >= (moved ? 8u : 4u) && x < (moved ? 16u : 12u)) expected = moved ? .35f : .4f;
+                        if (x >= 28 && x < 36) expected = .6f;
+                        if (x >= (moved ? 48u : 52u) && x < (moved ? 56u : 60u)) expected = moved ? .45f : .5f;
+                    }
+                    if (!std::isfinite(mask[y*64+x]) || std::fabs(mask[y*64+x]-expected)>1e-5f) ++mismatches;
+                }
+                std::printf("sparse distant edits + stable center pass %u: mismatches=%u\n",pass,mismatches);
+                if (mismatches) ++failures;
+            }
+            frame->Set_Target(target);
+        }
         // Geometry outside the first view lives in uninitialized guard tiles.
         // Entering it must populate only the newly exposed cells before merging.
         const float lazyPositions[]={

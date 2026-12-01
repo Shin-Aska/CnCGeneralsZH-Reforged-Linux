@@ -1,0 +1,18 @@
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -13033,3 +13033,15 @@
++    /* Publish actual enabled draw capabilities after logical-device creation and optional-ray fallback. */
++    SDL_SetBooleanProperty(renderer->props, "zhr.vulkan.enabled.multi_draw_indirect",
++        renderer->supportsMultiDrawIndirect && features.desiredVulkan10DeviceFeatures.multiDrawIndirect);
++    SDL_SetBooleanProperty(renderer->props, "zhr.vulkan.enabled.draw_indirect_first_instance",
++        features.desiredVulkan10DeviceFeatures.drawIndirectFirstInstance != VK_FALSE);
++    SDL_SetNumberProperty(renderer->props, "zhr.vulkan.limits.max_draw_indirect_count",
++        renderer->physicalDeviceProperties.properties.limits.maxDrawIndirectCount);
++    SDL_SetBooleanProperty(renderer->props, "zhr.vulkan.device.discrete",
++        renderer->physicalDeviceProperties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU);
++    SDL_SetNumberProperty(renderer->props, "zhr.vulkan.limits.max_vertex_input_attributes",
++        renderer->physicalDeviceProperties.properties.limits.maxVertexInputAttributes);
++
+     // FIXME: just move this into this function
+     result = (SDL_GPUDevice *)SDL_calloc(1, sizeof(SDL_GPUDevice));
+     ASSIGN_DRIVER(VULKAN)

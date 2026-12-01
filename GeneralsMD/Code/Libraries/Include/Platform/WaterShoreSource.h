@@ -187,6 +187,46 @@ public:
         if(!next.support.Build(next.grid,next.cells,width,height,polygons,terrain))return BuildResult::Invalid;
         *this=std::move(next);return BuildResult::Ready;
     }
+    struct Temporal {
+        std::array<float,WaterShoreFoam::ModeCount> sine{},cosine{};
+    };
+    static Temporal PrepareTime(double time) {
+        Temporal temporal;
+        auto &sine=temporal.sine;auto &cosine=temporal.cosine;
+        for(unsigned mode=0;mode<WaterShoreFoam::ModeCount;++mode) {
+            const float phase=-float(time)*WaterShoreFoam::Modes[mode].omega;
+            sine[mode]=std::sin(phase);cosine[mode]=std::cos(phase);
+        }
+        return temporal;
+    }
+    // Contexts are immutable for this joined call. Each cell writes only its
+    // own rate, retaining the original quadrature and mode accumulation order.
+    void EvaluateRange(const Temporal &temporal,const WaterShoreHistory::Cell*nodes,size_t count,double*rates) const {
+        const auto &sine=temporal.sine;const auto &cosine=temporal.cosine;
+        for(size_t i=0;i<count;++i) {
+            rates[i]=0;if(nodes[i].sourceIndex>=contexts.size())continue;
+            const Context&node=contexts[nodes[i].sourceIndex];
+            for(const SampleContext&context:node.quadrature) {
+                // Both conditions prove a zero final source for every phase;
+                // retain the original wave/front accumulation for active quads.
+                if (context.rate.prefix <= 0 || (context.frontWeights.value[0] == 0
+                    && context.frontWeights.value[1] == 0 && context.frontWeights.value[2] == 0))
+                    continue;
+                WaterShoreFoam::Wave wave;float front=0;
+                for(unsigned mode=0;mode<WaterShoreFoam::ModeCount;++mode) {
+                    const auto&m=WaterShoreFoam::Modes[mode];
+                    const float s=context.sine[mode]*cosine[mode]+context.cosine[mode]*sine[mode];
+                    const float c=context.cosine[mode]*cosine[mode]-context.sine[mode]*sine[mode];
+                    const float derivative=m.amplitude*(c+.26f*(c*c-s*s));
+                    wave.height+=m.amplitude*(s+.26f*s*c);wave.dx+=derivative*m.kx;wave.dy+=derivative*m.ky;wave.dt-=derivative*m.omega;
+                    front+=context.frontWeights.value[mode]*WaterShoreFoam::FrontKernel(s,c);
+                }
+                // A phase-locked birth mask only removes old-source support. No new
+                // per-cell trigonometry, graph cells, upload work or time state is added.
+                rates[i] += .25 * PreparedRate(context.rate, wave) * WaterShoreFoam::Clamp(front, 0, 1);
+            }
+        }
+    }
     void operator()(double time,const WaterShoreHistory::Cell*nodes,size_t count,double*rates) const {
         std::array<float,WaterShoreFoam::ModeCount> sine{},cosine{};
         for(unsigned mode=0;mode<WaterShoreFoam::ModeCount;++mode) {

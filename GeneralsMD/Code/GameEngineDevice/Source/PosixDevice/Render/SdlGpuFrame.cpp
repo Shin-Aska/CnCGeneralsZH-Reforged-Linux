@@ -1,3 +1,5 @@
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
 /*
 **	Copyright 2026 İlyas Akın
 **	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
@@ -19,6 +21,7 @@
 // The device's frame on SDL3 GPU (decision 7, phase A3a).  See SdlGpuFrame.h.
 
 #include "SdlGpuFrame.h"
+#include "SdlGpuFlushPolicy.h"
 #include "SdlGpuDepthFormat.h"
 #include "SdlPresentMode.h"
 #include "sdl3shadercompile.h"
@@ -183,11 +186,7 @@ SdlGpuFrame::SdlGpuFrame() :
 	DeviceGeneration = SceneGeneration;
 	memset(LastConstants,0,sizeof(LastConstants));memset(LastConstantsSize,0,sizeof(LastConstantsSize));
 	InFlight[0] = InFlight[1] = NULL;
-	// ZH_GPU_FLUSH_LIMIT=<n>: at most n mid-frame flushes in flight (default 3); 0 lets them pile up as before
-	// the ring, which is how the ring's effect is measured.
-	if (const char * limit = getenv("ZH_GPU_FLUSH_LIMIT")) {
-		FlushLimit = (unsigned int)strtoul(limit, NULL, 10);
-	}
+	// Create selects the final bound once the real device is known, preserving explicit overrides.
 	// ZH_GPU_BATCH_DRAWS=<n>: at most n draws in one batch (default 2048); 0 lets a batch grow until Present.
 	if (const char * draws = getenv("ZH_GPU_BATCH_DRAWS")) {
 		BatchDrawLimit = (unsigned int)strtoul(draws, NULL, 10);
@@ -237,6 +236,17 @@ SdlGpuFrame * SdlGpuFrame::Create(RenderWindow window, unsigned int width, unsig
 		delete frame;
 		return NULL;
 	}
+    // Use the selected backend/adapter's advertised type, not a vendor/name guess.
+    // Unknown/shared/software devices and lower-memory hosts keep the original bound.
+#if defined(__linux__)
+    const bool linuxHost = true;
+#else
+    const bool linuxHost = false;
+#endif
+    const bool discrete = SDL_GetBooleanProperty(SDL_GetGPUDeviceProperties(frame->GpuDevice),
+        "zhr.vulkan.device.discrete", false);
+    frame->FlushLimit = SdlGpuFlushPolicy::Select(linuxHost, SDL_GetGPUDeviceDriver(frame->GpuDevice),
+        discrete, SDL_GetSystemRAM(), getenv("ZH_GPU_FLUSH_LIMIT"));
 	// The one place a RenderWindow is taken back to what it is: C2 hands the device its SDL_Window.
 	frame->Window = reinterpret_cast<SDL_Window *>(window);
 	if (frame->Window != NULL && !SDL_ClaimWindowForGPUDevice(frame->GpuDevice, frame->Window)) {
@@ -1772,6 +1782,19 @@ bool SdlGpuFrame::Capture_Scene_Colour(const SdlTarget &source, SDL_GPUTexture *
 {
     if (!source.Colour || !source.Width || !source.Height || !destination ||
         destination == source.Colour || destination == source.Depth) return false;
+    const char *tailOption = getenv("ZH_SCENE_COLOUR_TAIL");
+#if defined(__linux__)
+    const bool tailEnabled = !tailOption || strcmp(tailOption, "0") != 0;
+#else
+    const bool tailEnabled = tailOption && strcmp(tailOption, "1") == 0;
+#endif
+    if (!SerializeSubmits && tailEnabled && Has_Pending_Work()) {
+        // The copy is a tail of the pending scene, not a CPU readback. Record all
+        // existing passes, then the exact copy, and submit once at the same bound.
+        bool copied = false;
+        const bool flushed = Flush(&source, destination, &copied);
+        return flushed && copied;
+    }
     if (Has_Pending_Work() && !Flush()) return false;
     SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
     if (!commands) return false;
@@ -1839,14 +1862,14 @@ bool SdlGpuFrame::Has_Pending_Work() const
 bool SdlGpuFrame::Register_Owner_Release_Hook(OwnerReleaseHook hook)
 {
 	if (!GpuDevice || !hook) return false;
-	try {
+	return OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
 		FrameOwnerHooks &entry = NativeOwnerHooks[this];
 		if (entry.TearingDown) return false;
 		for (unsigned i = 0; i < entry.Count; ++i) if (entry.Hooks[i] == hook) return true;
 		if (entry.Count == entry.Hooks.size()) return false;
 		entry.Hooks[entry.Count++] = hook;
 		return true;
-	} catch (const std::exception &) { return false; }
+	});
 }
 
 void SdlGpuFrame::Unregister_Owner_Release_Hook(OwnerReleaseHook hook)
@@ -1894,20 +1917,41 @@ void SdlGpuFrame::Discard_Pending_Work_For_Teardown()
 
 bool SdlGpuFrame::Flush()
 {
-	const Uint64 start = SDL_GetTicksNS();
-	SDL_GPUCommandBuffer * commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
-	if (commands == NULL) {
-		++FlushFailureSerial;
-		return false;
-	}
-	const bool recorded = Record_Batch(commands);
-	const bool submitted = SerializeSubmits ? Submit(commands) : Submit_Flush(commands);
-	End_Batch();
-	FlushMs += (double)(SDL_GetTicksNS() - start) / 1.0e6;
-	++Flushes;
-	++FlushesTotal;
-	if (!submitted || !recorded) ++FlushFailureSerial;
-	return submitted && recorded;
+    return Flush(nullptr, nullptr, nullptr);
+}
+
+bool SdlGpuFrame::Flush(const SdlTarget *colourSource, SDL_GPUTexture *colourDestination, bool *colourCopied)
+{
+    if (colourCopied) *colourCopied = false;
+    const Uint64 start = SDL_GetTicksNS();
+    SDL_GPUCommandBuffer * commands = SDL_AcquireGPUCommandBuffer(GpuDevice);
+    if (commands == NULL) {
+        ++FlushFailureSerial;
+        return false;
+    }
+    const bool recorded = Record_Batch(commands);
+    bool copied = false;
+    if (recorded && colourSource && colourDestination) {
+        SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(commands);
+        if (copy) {
+            SDL_GPUTextureLocation from = {}, to = {};
+            from.texture = colourSource->Colour;
+            to.texture = colourDestination;
+            SDL_CopyGPUTextureToTexture(copy, &from, &to, colourSource->Width, colourSource->Height, 1, false);
+            SDL_EndGPUCopyPass(copy);
+            copied = true;
+        }
+        // A refused copy still submits the preceding scene, exactly as before.
+        // It rejects cache acceptance without changing the scene's flush status.
+    }
+    const bool submitted = SerializeSubmits ? Submit(commands) : Submit_Flush(commands);
+    End_Batch();
+    FlushMs += (double)(SDL_GetTicksNS() - start) / 1.0e6;
+    ++Flushes;
+    ++FlushesTotal;
+    if (!submitted || !recorded) ++FlushFailureSerial;
+    if (colourCopied) *colourCopied = copied && submitted && recorded;
+    return submitted && recorded;
 }
 
 // A flush's submit, with a fence kept until the GPU is done: the ones done are let go, and past FlushLimit the

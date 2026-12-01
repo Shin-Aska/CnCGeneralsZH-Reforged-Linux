@@ -1,3 +1,8 @@
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
+#include "Platform/RigidOrderedRanges.h"
+#include "SdlPipelineCache.h"
+#include "PosixResources9.h"
 // Explicit main-scene ownership. Mirrors, sun capture and arbitrary render textures keep their targets.
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"
@@ -949,4 +954,163 @@ bool Available(IDirect3DDevice9 *device) { return supports_hdr(device); }
 namespace RenderWaterFoam {
 bool Available(IDirect3DDevice9 *device) { return supports_depth_capture(device); }
 bool Ready(IDirect3DDevice9 *device) { return device && static_cast<PosixDevice9 *>(device)->Prepare_Classic_Water_Foam(); }
+}
+
+bool PosixDevice9::Supports_Ordered_Rigid(unsigned fvf) const
+{
+    if (!RigidOrderedRanges::Batch() || !Gpu || !Pipelines || SunActive
+        || !RigidOrderedRanges::ActiveView().Pass) {
+        return false;
+    }
+    SdlVertexLayout layout;
+    std::string reason;
+    return OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+        return Sdl_Vertex_Layout(fvf, layout, reason)
+            && Pipelines->Rigid_Input_Supported(layout.AttributeCount);
+    });
+}
+
+// Read-only authoritative state inspection. No pipeline creation, mirroring,
+// buffer lock/unlock, world updates, draws, captures or reader flush is performed.
+bool PosixDevice9::Inspect_Ordered_Rigid(RigidOrderedRanges::Shared &out)
+{
+    using namespace RigidOrderedRanges;
+    out = {};
+    if (!Batch() || !Gpu || !ActiveView().Pass || SunActive) {
+        return false;
+    }
+    SdlGpuParticlesContext context;
+    if (!Read_Particle_Context(context)) {
+        return false;
+    }
+    const unsigned pass = context.Pass == SdlGpuParticlesPass::MainScene ? 1
+        : context.Pass == SdlGpuParticlesPass::Reflection ? 2 : 0;
+    if (!pass || pass != ActiveView().Pass || !context.Target.Colour || !context.Target.Depth) {
+        return false;
+    }
+    out.Pass = pass;
+    out.Present = PresentCount;
+    out.Frame = context.FrameSerial;
+    out.Generation = GpuDeviceGeneration;
+    out.Colour = context.Target.Colour;
+    out.Depth = context.Target.Depth;
+    out.Width = context.Target.Width;
+    out.Height = context.Target.Height;
+
+    const bool plainAlpha = StandardAlpha() && RenderStates[D3DRS_ALPHABLENDENABLE]
+        && !RenderStates[D3DRS_ZWRITEENABLE] && RenderStates[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA
+        && RenderStates[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA
+        && RenderStates[D3DRS_BLENDOP] == D3DBLENDOP_ADD
+        && !RenderStates[D3DRS_SEPARATEALPHABLENDENABLE] && !RenderStates[D3DRS_ALPHATESTENABLE]
+        && RenderStates[D3DRS_ZFUNC] == D3DCMP_LESSEQUAL
+        && RenderStates[D3DRS_LIGHTING] && (FVF & D3DFVF_NORMAL);
+    const bool ordinaryOpaque = !RenderStates[D3DRS_ALPHABLENDENABLE] && RenderStates[D3DRS_ZWRITEENABLE];
+    if (VertexShader || PixelShader || ShoreActive || GlowDraw || EmissiveDraw || TeamGlowDraw
+        || SmokeGlow || ModelEffect || RenderStates[D3DRS_CLIPPLANEENABLE]
+        || (!ordinaryOpaque && !plainAlpha) || !RenderStates[D3DRS_ZENABLE]
+        || RenderStates[D3DRS_FILLMODE] != D3DFILL_SOLID
+        || (RenderStates[D3DRS_COLORWRITEENABLE] & 7u) != 7u) {
+        return false;
+    }
+    if (RenderStates[D3DRS_STENCILENABLE]) {
+        const auto keepOrReplace = [](unsigned operation) {
+            return operation == D3DSTENCILOP_KEEP || operation == D3DSTENCILOP_REPLACE;
+        };
+        if (RenderStates[D3DRS_STENCILFUNC] != D3DCMP_ALWAYS
+            || RenderStates[D3DRS_STENCILFAIL] != D3DSTENCILOP_KEEP
+            || RenderStates[D3DRS_STENCILZFAIL] != D3DSTENCILOP_KEEP
+            || !keepOrReplace(RenderStates[D3DRS_STENCILPASS])) {
+            return false;
+        }
+        if (RenderStates[D3DRS_TWOSIDEDSTENCILMODE]
+            && (RenderStates[D3DRS_CCW_STENCILFUNC] != D3DCMP_ALWAYS
+                || RenderStates[D3DRS_CCW_STENCILFAIL] != D3DSTENCILOP_KEEP
+                || RenderStates[D3DRS_CCW_STENCILZFAIL] != D3DSTENCILOP_KEEP
+                || !keepOrReplace(RenderStates[D3DRS_CCW_STENCILPASS]))) {
+            return false;
+        }
+    }
+    if ((FVF & D3DFVF_POSITION_MASK) != D3DFVF_XYZ || !StreamStrides[0]) {
+        return false;
+    }
+    auto *vertices = dynamic_cast<PosixVertexBuffer9 *>(Streams[0]);
+    auto *indices = dynamic_cast<PosixIndexBuffer9 *>(Indices);
+    if (!vertices || !indices) {
+        return false;
+    }
+    D3DVERTEXBUFFER_DESC vertexDescription = {};
+    D3DINDEXBUFFER_DESC indexDescription = {};
+    if (vertices->GetDesc(&vertexDescription) != D3D_OK || indices->GetDesc(&indexDescription) != D3D_OK
+        || vertexDescription.FVF != FVF || StreamStrides[0] < 12
+        || ((vertexDescription.Usage | indexDescription.Usage) & D3DUSAGE_DYNAMIC)
+        || vertices->storage().lockCount() || indices->storage().lockCount()
+        || (indexDescription.Format != D3DFMT_INDEX16 && indexDescription.Format != D3DFMT_INDEX32)) {
+        return false;
+    }
+    out.Vertex = vertices;
+    out.Index = indices;
+    out.FVF = FVF;
+    out.Stride = StreamStrides[0];
+    out.StreamOffset = StreamOffsets[0];
+    out.IndexSize = indexDescription.Format == D3DFMT_INDEX32 ? 4 : 2;
+    out.VertexBytes = vertices->storage().length();
+    out.IndexBytes = indices->storage().length();
+    out.VertexVersion = vertices->storage().version();
+    out.IndexVersion = indices->storage().version();
+    return true;
+}
+
+bool PosixDevice9::Validate_Ordered_Rigid(const RigidOrderedRanges::Shared &shared,
+    const RigidOrderedRanges::Range &range) const
+{
+    auto *vertices = dynamic_cast<PosixVertexBuffer9 *>(Streams[0]);
+    auto *indices = dynamic_cast<PosixIndexBuffer9 *>(Indices);
+    if (!Gpu || shared.Generation != GpuDeviceGeneration || !vertices || !indices
+        || vertices != shared.Vertex || indices != shared.Index
+        || vertices->storage().version() != shared.VertexVersion
+        || indices->storage().version() != shared.IndexVersion
+        || vertices->storage().lockCount() || indices->storage().lockCount()) {
+        return false;
+    }
+    if (!shared.Stride || (shared.IndexSize != 2 && shared.IndexSize != 4)
+        || shared.Stride != StreamStrides[0] || shared.StreamOffset != StreamOffsets[0]
+        || shared.FVF != FVF || shared.VertexBytes != vertices->storage().length()
+        || shared.IndexBytes != indices->storage().length()
+        || shared.IndexSize != (indices->format() == D3DFMT_INDEX32 ? 4u : 2u)) {
+        return false;
+    }
+    if (range.BaseVertex < 0 || !range.VertexCount || range.VertexCount > 65535
+        || range.MinVertex > 65535 || range.FirstIndex > 65535 || !range.IndexCount
+        || range.IndexCount % 3 || range.IndexCount / 3 > 65535) {
+        return false;
+    }
+    if (uint64_t(range.FirstIndex) + range.IndexCount > shared.IndexBytes / shared.IndexSize
+        || uint64_t(shared.StreamOffset)
+            + (uint64_t(range.BaseVertex) + range.MinVertex + range.VertexCount) * shared.Stride > shared.VertexBytes) {
+        return false;
+    }
+    const uint8_t *data = indices->storage().bytes() + uint64_t(range.FirstIndex) * shared.IndexSize;
+    for (unsigned i = 0; i < range.IndexCount; ++i) {
+        uint32_t index = 0;
+        if (shared.IndexSize == 4) {
+            std::memcpy(&index, data + i * 4, 4);
+        } else {
+            uint16_t value;
+            std::memcpy(&value, data + i * 2, 2);
+            index = value;
+        }
+        if (index < range.MinVertex || uint64_t(index) >= uint64_t(range.MinVertex) + range.VertexCount) {
+            return false;
+        }
+    }
+    return true;
+}
+namespace RigidOrderedRanges {
+bool Supported(IDirect3DDevice9 *device, unsigned fvf)
+{
+    auto *native = dynamic_cast<PosixDevice9 *>(device);
+    return native && native->Supports_Ordered_Rigid(fvf);
+}
+bool Inspect(IDirect3DDevice9 *device,Shared &out){auto *native=dynamic_cast<PosixDevice9 *>(device);if(!native){out={};return false;}return native->Inspect_Ordered_Rigid(out);}
+bool Validate(IDirect3DDevice9 *device,const Shared &shared,const Range &range){auto *native=dynamic_cast<PosixDevice9 *>(device);return native && native->Validate_Ordered_Rigid(shared,range);}
 }

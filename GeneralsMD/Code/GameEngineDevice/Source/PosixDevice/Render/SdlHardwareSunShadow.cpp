@@ -160,6 +160,20 @@ bool changed_triangle_bounds(const std::vector<SunTriangle> &previous, const std
         --oldEnd;
         --newEnd;
     }
+    // Keep the original 16-triangle groups, so sparse bounds never outnumber
+    // the old conservative bounds. Highly fragmented edits use the old path.
+    bool sparse = previous.size() == current.size();
+    if (sparse) {
+        size_t changedGroups = 0;
+        const size_t totalGroups = (oldEnd - first + 15) / 16;
+        const size_t sparseBudget = std::min(size_t(256), (totalGroups + 1) / 2);
+        for (size_t begin = first; begin < oldEnd; begin += 16) {
+            bool differs = false;
+            for (size_t i = begin; i < std::min(begin + 16, oldEnd); ++i)
+                if (!same(previous[i], current[i])) { differs = true; break; }
+            if (differs && ++changedGroups > sparseBudget) { sparse = false; break; }
+        }
+    }
     // Both removed and added geometry can change the nearest hit. Bound the
     // edited range in small groups to preserve gaps between buildings.
     const auto addBounds = [&](const std::vector<SunTriangle> &triangles, size_t end) {
@@ -167,7 +181,14 @@ bool changed_triangle_bounds(const std::vector<SunTriangle> &previous, const std
         for (size_t begin = first; begin < end; begin += TrianglesPerBound) {
             SunBounds box = {INFINITY, INFINITY, INFINITY, -INFINITY, -INFINITY, -INFINITY};
             const size_t limit = std::min(begin + TrianglesPerBound, end);
+            bool touched = false;
             for (size_t i = begin; i < limit; ++i) {
+                // Equal-length arrays have a stable triangle correspondence for
+                // this exact comparison. Every mismatch contributes both its old
+                // and new triangle; identical intervening geometry cannot change
+                // the nearest hit, even when several distant meshes move.
+                if (sparse && same(previous[i], current[i])) continue;
+                touched = true;
                 for (size_t coordinate = 0; coordinate < triangles[i].size(); ++coordinate) {
                     const float value = triangles[i][coordinate];
                     if (!std::isfinite(value)) return false;
@@ -176,7 +197,7 @@ bool changed_triangle_bounds(const std::vector<SunTriangle> &previous, const std
                     box[axis + 3] = std::max(box[axis + 3], value);
                 }
             }
-            bounds.push_back(box);
+            if (touched) bounds.push_back(box);
         }
         return true;
     };

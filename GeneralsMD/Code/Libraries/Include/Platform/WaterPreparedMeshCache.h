@@ -1,7 +1,10 @@
 /* Exact reuse of terrain-culled, rest-waterline-clipped projected water meshes, one per patch. */
 #pragma once
 #include "WaterProjectedMesh.h"
+#include "WaterTerrainCulling.h"
+#include "WaterWaveCageMesh.h"
 #include <deque>
+#include <list>
 #include <memory>
 
 namespace WaterPreparedMeshCache {
@@ -9,7 +12,7 @@ namespace WaterPreparedMeshCache {
 struct Profile {
     double (*clock)() = nullptr;
     double stamp = 0, lookupMs = 0, hitCopyMs = 0, validationMs = 0, storeCopyMs = 0, storeMs = 0, computeMs = 0;
-    size_t probes = 0, hits = 0, misses = 0, hitCopyBytes = 0, storeCopyBytes = 0;
+    size_t probes = 0, hits = 0, misses = 0, hitCopyBytes = 0, storeCopyBytes = 0, direct = 0;
     void Begin() {
         stamp = clock();
     }
@@ -25,6 +28,66 @@ inline size_t ProfileMeshBytes(const WaterProjectedMesh::Mesh &m) {
         + m.transitions.size() * sizeof(WaterProjectedMesh::CentreTransition)
         + m.collars.size() * sizeof(WaterProjectedMesh::BoundaryCollar);
 }
+// Producer-owned immutable base pins establish exact source IDs. These entries
+// hold weak pins, so expired topology or map views cannot keep whole meshes alive.
+// Terrain/support generations belong to the renderer's existing invalidation path.
+class StaticCache {
+public:
+    struct Key {
+        const uint8_t *heights=nullptr,*support=nullptr;
+        uint64_t generation=0;
+        int width=0,height=0,border=0;
+        double spacing=0,heightScale=0,level=0,verticalBound=0,horizontalBound=0;
+        bool operator==(const Key &b) const {
+            return heights==b.heights && support==b.support && generation==b.generation && width==b.width && height==b.height && border==b.border &&
+                Equal(spacing,b.spacing) && Equal(heightScale,b.heightScale) && Equal(level,b.level) &&
+                Equal(verticalBound,b.verticalBound) && Equal(horizontalBound,b.horizontalBound);
+        }
+    private:
+        static bool Equal(double a,double b) { return std::memcmp(&a,&b,sizeof(double))==0; }
+    };
+    struct View {
+        std::vector<WaterTerrainCulling::TriangleProof> *triangles=nullptr;
+        std::vector<WaterWaveCageMesh::VertexSample> *vertices=nullptr;
+        std::vector<WaterWaveCageMesh::EdgeSample> *edges=nullptr;
+        explicit operator bool() const { return triangles!=nullptr; }
+    };
+    explicit StaticCache(size_t maxBytes=8u*1024u*1024u,size_t maxEntries=8):maxBytes_(maxBytes),maxEntries_(maxEntries) {}
+    View Prepare(const std::shared_ptr<const WaterProjectedMesh::Mesh> &base,const Key &key) {
+        if(!base || !maxBytes_ || !maxEntries_ || base->indices.size()%3) return {};
+        for(auto &e:entries_) if(e.base.lock().get()==base.get() && e.key==key) return {&e.triangles,&e.vertices,&e.edges};
+        size_t required=0;
+        const size_t counts[]={base->indices.size()/3,base->vertices.size(),4096};
+        const size_t widths[]={sizeof(WaterTerrainCulling::TriangleProof),sizeof(WaterWaveCageMesh::VertexSample),sizeof(WaterWaveCageMesh::EdgeSample)};
+        for(unsigned i=0;i<3;++i) {
+            if(counts[i]>(maxBytes_-required)/widths[i]) return {};
+            required+=counts[i]*widths[i];
+        }
+        Entry e;e.base=base;e.key=key;
+        e.triangles.resize(base->indices.size()/3);e.vertices.resize(base->vertices.size());e.edges.reserve(4096);
+        e.bytes=e.triangles.capacity()*sizeof(WaterTerrainCulling::TriangleProof)+e.vertices.capacity()*sizeof(WaterWaveCageMesh::VertexSample)+
+            e.edges.capacity()*sizeof(WaterWaveCageMesh::EdgeSample);
+        if(e.bytes>maxBytes_) return {};
+        while(!entries_.empty() && (entries_.size()>=maxEntries_ || bytes_>maxBytes_-e.bytes)) { bytes_-=entries_.front().bytes;entries_.pop_front(); }
+        const size_t addedBytes=e.bytes;entries_.push_back(std::move(e));bytes_+=addedBytes;auto &stored=entries_.back();
+        return {&stored.triangles,&stored.vertices,&stored.edges};
+    }
+    void Clear() { entries_.clear();bytes_=0; }
+    size_t CachedBytes() const { return bytes_; }
+    size_t EntryCount() const { return entries_.size(); }
+private:
+    struct Entry {
+        std::weak_ptr<const WaterProjectedMesh::Mesh> base;
+        Key key;
+        std::vector<WaterTerrainCulling::TriangleProof> triangles;
+        std::vector<WaterWaveCageMesh::VertexSample> vertices;
+        std::vector<WaterWaveCageMesh::EdgeSample> edges;
+        size_t bytes=0;
+    };
+    std::list<Entry> entries_;
+    size_t bytes_=0,maxBytes_,maxEntries_;
+};
+
 class Cache {
 public:
     class View {

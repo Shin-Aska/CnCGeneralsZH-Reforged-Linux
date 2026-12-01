@@ -84,6 +84,13 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include "d3dx9runtime.h"
+#include "D3DXBytecodeCapability.h"
+#if defined(__linux__)
+#include "../../../../GameEngine/Include/Common/Errors.h"
+#endif
+#include "Platform/RigidOrderedRanges.h"
+#include <cstdio>
+#include <new>
 #include "ffprobe.h"
 #include "ffshadercache.h"
 #include "dx11runtime.h"
@@ -3052,6 +3059,10 @@ public:
 			return;
 		}
 
+		// Only the exact known Linux stub makes D3D9 preparation fruitless.
+		// SDL's real generated programs and the ordinary draw are independent.
+		if (D3DX9_Bytecode_Compiler_Known_Unavailable()) return;
+
 		IDirect3DPixelShader9 * existing = NULL;
 		Device->GetPixelShader(&existing);
 		if (existing != NULL) {
@@ -3290,6 +3301,87 @@ void DX8Wrapper::Draw(
 //
 //
 // ----------------------------------------------------------------------------
+
+bool DX8Wrapper::Supports_Ordered_Ranges()
+{
+#if defined(__linux__)
+    if (!RigidOrderedRanges::Enabled() || !_Is_Triangle_Draw_Enabled()
+        || Direct3D11_Present_Is_Enabled()
+        || (CombinerShaders_Are_Enabled() && !D3DX9_Bytecode_Compiler_Known_Unavailable())
+        || render_state.vertex_buffer_types[0] != BUFFER_TYPE_DX8
+        || render_state.index_buffer_type != BUFFER_TYPE_DX8
+        || render_state.vba_offset || render_state.iba_offset
+        || !render_state.vertex_buffers[0] || !render_state.index_buffer) {
+        return false;
+    }
+#ifdef MESH_RENDER_SNAPSHOT_ENABLED
+    if (WW3D::Is_Snapshot_Activated()) {
+        return false;
+    }
+#endif
+    auto *vertices = static_cast<DX8VertexBufferClass *>(render_state.vertex_buffers[0]);
+    auto *indices = static_cast<DX8IndexBufferClass *>(render_state.index_buffer);
+    if (!vertices->Get_DX8_Vertex_Buffer() || !indices->Get_DX8_Index_Buffer()) {
+        return false;
+    }
+    // Query only immutable device capability and the wrapper's already-bound FVF.
+    // No Apply_Render_State_Changes, device state getters or task walk is needed.
+    return RigidOrderedRanges::Supported(D3DDevice, vertices->FVF_Info().Get_FVF());
+#else
+    return false;
+#endif
+}
+
+bool DX8Wrapper::Draw_Ordered_Ranges(const RigidOrderedRanges::Range *ranges,
+    const float *worlds, unsigned count)
+{
+#if defined(__linux__)
+    if (!ranges || !worlds || count < 2 || count > 256 || !Supports_Ordered_Ranges()) {
+        return false;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (!ranges[i].IndexCount
+            || (DrawPolygonLowBoundLimit && DrawPolygonLowBoundLimit >= ranges[i].IndexCount / 3)) {
+            return false;
+        }
+    }
+    DX8_THREAD_ASSERT();
+    Apply_Render_State_Changes();
+    if (!RigidOrderedRanges::Draw(D3DDevice, ranges, worlds, count)) {
+        return false;
+    }
+
+    // Commit source inventory only after atomic native publication. A refusal
+    // leaves both task ownership and this probe cadence to ordinary replay.
+    const auto reportInventoryAllocationFailure = [] {
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            std::fprintf(stderr, "ordered rigid: diagnostic inventory allocation failed after committed source run\n");
+        }
+    };
+    try {
+        for (unsigned i = 0; i < count; ++i) {
+            if (FixedFunctionProbe_Samples_Draw()) {
+                Flush_Deferred_D3D9_State();
+                FixedFunctionProbe_Record(D3DDevice);
+            }
+            CombinerShaderBinding binding(D3DDevice);
+            DX8_RECORD_RENDER(ranges[i].IndexCount / 3, ranges[i].VertexCount, render_state.shader);
+            DX8_RECORD_DRAW_CALLS();
+        }
+    } catch (const std::bad_alloc &) {
+        reportInventoryAllocationFailure();
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        reportInventoryAllocationFailure();
+    }
+    ++number_of_DX8_calls;
+    return true;
+#else
+    return false;
+#endif
+}
 
 void DX8Wrapper::Draw_Triangles(
 	unsigned buffer_type,

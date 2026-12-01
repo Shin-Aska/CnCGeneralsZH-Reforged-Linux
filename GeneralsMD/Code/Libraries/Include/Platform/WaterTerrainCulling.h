@@ -9,6 +9,19 @@ namespace WaterTerrainCulling
 {
 constexpr size_t MaxTriangleSamples = 1024;
 constexpr size_t MaxMeshSamples = 4u * 1024u * 1024u;
+struct TriangleProof { size_t samples=0; bool ready=false,dry=false; };
+struct CacheProfile { size_t hits=0,computed=0; };
+struct WorkProfile { size_t samples=0;bool limitReached=false; };
+// The producer guarantees that retained triangles still belong to the immutable
+// base and that proofs share its exact terrain generation and displacement bounds.
+struct StaticPreparation {
+    std::vector<TriangleProof> *proofs=nullptr;
+    const std::vector<unsigned> *removed=nullptr;
+    size_t replacementIndex=0;
+    std::vector<unsigned> *vertexSources=nullptr;
+    CacheProfile *profile=nullptr;
+    WorkProfile *work=nullptr;
+};
 
 // Shared by loading preparation and the live proof, including float displacement
 // rounding. Never replace this multiplication predicate with division/floor.
@@ -222,7 +235,7 @@ inline bool ValidMesh(const WaterProjectedMesh::Mesh &mesh)
 
 // All references in collars/transitions are world coordinates or authored edge IDs,
 // not mesh vertex indices. Retain those tables and each surviving vertex verbatim.
-inline void Install(WaterProjectedMesh::Mesh &mesh, std::vector<uint16_t> &indices)
+inline void Install(WaterProjectedMesh::Mesh &mesh, std::vector<uint16_t> &indices, std::vector<unsigned> *vertexSources = nullptr)
 {
     std::vector<int> remap(mesh.vertices.size(), -1);
     for (uint16_t index : indices)
@@ -231,11 +244,13 @@ inline void Install(WaterProjectedMesh::Mesh &mesh, std::vector<uint16_t> &indic
     }
 
     size_t retained = 0;
+    if(vertexSources) { vertexSources->clear();vertexSources->reserve(mesh.vertices.size()); }
     for (size_t i = 0; i < remap.size(); ++i)
     {
         if (remap[i] == 0)
         {
             remap[i] = int(retained);
+            if(vertexSources) vertexSources->push_back(unsigned(i));
             // Stable old-index order means the destination never passes unread input.
             if (retained != i)
                 mesh.vertices[retained] = mesh.vertices[i];
@@ -272,7 +287,8 @@ inline bool CompactVertices(WaterProjectedMesh::Mesh &mesh)
 inline bool CullDryTriangles(
     WaterProjectedMesh::Mesh &mesh, const uint8_t *heights,
     int width, int height, int border, double spacing, double heightScale,
-    double level, double verticalBound, double horizontalBound, WetNodeCache *cache = nullptr)
+    double level, double verticalBound, double horizontalBound, WetNodeCache *cache = nullptr,
+    StaticPreparation *preparation = nullptr)
 {
     if (!heights || width < 2 || height < 2 || width > 2048 || height > 2048 ||
         border < 0 || border > (width - 2) / 2 || border > (height - 2) / 2 ||
@@ -284,6 +300,12 @@ inline bool CullDryTriangles(
         return false;
     }
 
+    auto *staticProofs=preparation?preparation->proofs:nullptr;
+    const auto *removed=preparation?preparation->removed:nullptr;
+    const size_t replacementIndex=preparation?preparation->replacementIndex:0;
+    auto *vertexSources=preparation?preparation->vertexSources:nullptr;
+    auto *profile=preparation?preparation->profile:nullptr;
+    bool workLimitReached=false;
     // Vertices and shader displacement ultimately use float; include their rounding
     // before converting bounds to grid cells and comparing terrain/water elevations.
     const double epsilon = 8 * std::numeric_limits<float>::epsilon();
@@ -299,8 +321,22 @@ inline bool CullDryTriangles(
     indices.reserve(mesh.indices.size());
     size_t work = 0;
 
+    size_t sourceTriangle=0,removedCursor=0;
     for (size_t triangle = 0; triangle < mesh.indices.size(); triangle += 3)
     {
+        TriangleProof *cached=nullptr;
+        if(staticProofs && removed && triangle<replacementIndex) {
+            while(removedCursor<removed->size() && (*removed)[removedCursor]==sourceTriangle) { ++sourceTriangle;++removedCursor; }
+            if(sourceTriangle<staticProofs->size()) cached=&(*staticProofs)[sourceTriangle++];
+        }
+        bool dry=false;
+        if(cached && cached->ready) {
+            if(profile) ++profile->hits;
+            if(cached->samples<=MaxMeshSamples-work) { work+=cached->samples;dry=cached->dry; }
+            else workLimitReached=true;
+        } else {
+        if(profile) ++profile->computed;
+        size_t sampleCost=0;bool cacheableProof=true;
         const auto a = mesh.vertices[mesh.indices[triangle]].world;
         const auto b = mesh.vertices[mesh.indices[triangle + 1]].world;
         const auto c = mesh.vertices[mesh.indices[triangle + 2]].world;
@@ -318,7 +354,6 @@ inline bool CullDryTriangles(
         minY = (minY - margin) / spacing + border;
         maxY = (maxY + margin) / spacing + border;
 
-        bool dry = false;
         if (std::isfinite(minX) && std::isfinite(maxX) &&
             std::isfinite(minY) && std::isfinite(maxY) &&
             minX >= 0 && minY >= 0 && maxX <= width - 1 && maxY <= height - 1)
@@ -329,9 +364,12 @@ inline bool CullDryTriangles(
             const int lastY = int(std::ceil(maxY));
             const size_t samples = size_t(lastX - firstX + 1) * size_t(lastY - firstY + 1);
 
+            if(samples<=MaxTriangleSamples && samples>MaxMeshSamples-work) {
+                cacheableProof=false;workLimitReached=true;
+            }
             if (samples <= MaxTriangleSamples && samples <= MaxMeshSamples - work)
             {
-                work += samples;
+                work += samples;sampleCost=samples;
                 dry = true;
                 // Most ocean triangles encounter wet terrain immediately. Keep
                 // that scalar early exit before lazily building/querying a table.
@@ -355,6 +393,8 @@ inline bool CullDryTriangles(
             }
         }
 
+        if(cached && cacheableProof) { cached->samples=sampleCost;cached->dry=dry;cached->ready=true; }
+        }
         if (!dry)
         {
             indices.insert(
@@ -362,7 +402,8 @@ inline bool CullDryTriangles(
         }
     }
 
-    Install(mesh, indices);
+    if(preparation && preparation->work) { preparation->work->samples=work;preparation->work->limitReached=workLimitReached; }
+    Install(mesh, indices,vertexSources);
     return true;
 }
 }

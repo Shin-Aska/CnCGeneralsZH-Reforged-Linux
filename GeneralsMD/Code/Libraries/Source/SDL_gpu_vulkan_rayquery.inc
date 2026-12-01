@@ -35,6 +35,10 @@ typedef struct ZHR_RaySunBuildings {
     Uint64 maxPrimitives, update;
     VkDeviceSize bytes, peakBytes;
     Uint64 reused, blasBuilds, tlasBuilds, evictions;
+    // Storage is recycled only after the caller has
+    // retired the prior query and all current exact geometry hits are protected.
+    bool storageReuse;
+    Uint64 slotRewrites, storageAllocations, storageFallbacks, storageMapFailures;
 } ZHR_RaySunBuildings;
 
 struct ZHR_SDLRayScene {
@@ -279,6 +283,11 @@ void ZHR_SDLRayDestroySceneAfterRetirement(ZHR_SDLRayScene *s)
             (unsigned long long)sun->update, (unsigned long long)sun->reused,
             (unsigned long long)sun->blasBuilds, (unsigned long long)sun->tlasBuilds,
             (unsigned long long)sun->evictions, (unsigned long long)sun->peakBytes);
+        SDL_LogInfo(SDL_LOG_CATEGORY_GPU,
+            "Sun building storage: enabled=%u slot-rewrites=%llu allocations=%llu allocating-fallbacks=%llu map-failures=%llu",
+            (unsigned)sun->storageReuse, (unsigned long long)sun->slotRewrites,
+            (unsigned long long)sun->storageAllocations, (unsigned long long)sun->storageFallbacks,
+            (unsigned long long)sun->storageMapFailures);
     }
     if (s->profilePool) {
         ZHR_RayProfileRead(s);
@@ -719,6 +728,61 @@ static Uint32 ZHR_RaySunFindBuilding(const ZHR_RaySunBuildings *sun, const float
     return ZHR_MaxSunBuildings;
 }
 
+static bool ZHR_RaySunRewriteBuilding(ZHR_SDLRayScene *s, const float *xyz, Uint32 vertices, Uint32 *slot)
+{
+    ZHR_RaySunBuildings *sun = s->sunBuildings;
+    VulkanRenderer *r = s->renderer;
+    const size_t vertexBytes = (size_t)vertices * 12;
+    Uint32 oldest = ZHR_MaxSunBuildings;
+    for (Uint32 i = 0; i < ZHR_MaxSunBuildings; ++i) {
+        const ZHR_RaySunBuilding *building = &sun->buildings[i];
+        const ZHR_SDLRayScene *part = building->scene;
+        if (!part || building->lastUse == sun->update || building->vertices != vertices || !building->xyz ||
+            !building->address || part->split || part->tlas || part->index.buffer ||
+            part->vertexCapacity != vertices || part->primitiveCapacity != vertices / 3 ||
+            !part->vertex.memory || !part->vertex.buffer || part->vertex.bytes < vertexBytes ||
+            !part->blas || !part->scratch.buffer || !part->bottomBuild.scratchData.deviceAddress ||
+            part->bottomBuild.mode != VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR ||
+            part->bottomBuild.srcAccelerationStructure != VK_NULL_HANDLE ||
+            part->bottomBuild.dstAccelerationStructure != part->blas ||
+            part->bottomBuild.geometryCount != 1 || part->bottomBuild.pGeometries != &part->bottomGeometry ||
+            part->bottomRange.primitiveCount != vertices / 3 ||
+            part->bottomGeometry.geometryType != VK_GEOMETRY_TYPE_TRIANGLES_KHR)
+            continue;
+        const VkAccelerationStructureGeometryTrianglesDataKHR *tri = &part->bottomGeometry.geometry.triangles;
+        if (tri->vertexFormat != VK_FORMAT_R32G32B32_SFLOAT || tri->vertexStride != 12 ||
+            tri->maxVertex != vertices - 1 || tri->indexType != VK_INDEX_TYPE_NONE_KHR ||
+            tri->vertexData.deviceAddress != part->vertex.address || tri->transformData.deviceAddress)
+            continue;
+        if (oldest == ZHR_MaxSunBuildings || building->lastUse < sun->buildings[oldest].lastUse)
+            oldest = i;
+    }
+    if (oldest == ZHR_MaxSunBuildings) return false;
+    ZHR_RaySunBuilding *building = &sun->buildings[oldest];
+    ZHR_SDLRayScene *part = building->scene;
+    void *mapped = NULL;
+    // Vertex memory was allocated HOST_VISIBLE | HOST_COHERENT. The existing
+    // caller's query fence has retired all reads of this BLAS and its inputs.
+    // Mapping is the only fallible operation: leave every old cache key and
+    // generation marker untouched if it fails, then use the allocating path.
+    if (r->vkMapMemory(r->logicalDevice, part->vertex.memory, 0, vertexBytes, 0, &mapped) != VK_SUCCESS) {
+        ++sun->storageMapFailures;
+        return false;
+    }
+    SDL_memcpy(mapped, xyz, vertexBytes);
+    r->vkUnmapMemory(r->logicalDevice, part->vertex.memory);
+    SDL_memcpy(building->xyz, xyz, vertexBytes);
+    building->lastUse = sun->update;
+    // Geometry descriptors, exact counts, aligned scratch and AS address remain
+    // unchanged. Reuse storage with a full BUILD, never an UPDATE/refit. The
+    // existing !part->built comparison forces the TLAS update even at the same
+    // address, and the record path inserts BLAS->TLAS->query barriers.
+    part->built = false;
+    ++sun->slotRewrites;
+    *slot = oldest;
+    return true;
+}
+
 static bool ZHR_RaySunAddBuilding(ZHR_SDLRayScene *s, const float *xyz, Uint32 vertices, Uint32 *slot)
 {
     VulkanRenderer *r = s->renderer;
@@ -763,6 +827,7 @@ static bool ZHR_RaySunAddBuilding(ZHR_SDLRayScene *s, const float *xyz, Uint32 v
     sun->buildings[*slot] = next;
     sun->bytes += next.bytes;
     sun->peakBytes = SDL_max(sun->peakBytes, sun->bytes);
+    ++sun->storageAllocations;
     return true;
 fail:
     ZHR_RaySunBuildingDestroy(&next);
@@ -810,7 +875,12 @@ bool ZHR_SDLRayUpdateSunBuildingScene(ZHR_SDLRayScene *s, const float *xyz, Uint
             const Uint32 vertices = (end - first) * 3;
             slots[i] = ZHR_RaySunFindBuilding(sun, source, vertices);
             if (slots[i] == ZHR_MaxSunBuildings) {
-                if (!ZHR_RaySunAddBuilding(s, source, vertices, &slots[i])) return false;
+                bool rewritten = false;
+                if (sun->storageReuse) {
+                    rewritten = ZHR_RaySunRewriteBuilding(s, source, vertices, &slots[i]);
+                    if (!rewritten) ++sun->storageFallbacks;
+                }
+                if (!rewritten && !ZHR_RaySunAddBuilding(s, source, vertices, &slots[i])) return false;
             } else {
                 ++sun->reused;
             }
@@ -857,6 +927,10 @@ ZHR_SDLRayScene *ZHR_SDLRayCreateSunBuildingScene(SDL_GPUDevice *device, const f
     props.pNext = &properties;
     r->vkGetPhysicalDeviceProperties2KHR(r->physicalDevice, &props);
     ZHR_RaySunBuildings *sun = s->sunBuildings;
+    const char *storageReuse = SDL_getenv("ZH_SUN_BUILDING_STORAGE_REUSE");
+    // Supported Vulkan sun scenes reuse exact-size inactive storage by default.
+    // Read this opt-out once at creation, never while matching or rebuilding slots.
+    sun->storageReuse = !storageReuse || SDL_strcmp(storageReuse, "0") != 0;
     sun->capacity = (Uint32)SDL_min((Uint64)ZHR_MaxSunBuildings, properties.maxInstanceCount);
     sun->maxPrimitives = properties.maxPrimitiveCount;
     if (buildingCount > sun->capacity) { SDL_SetError("sun building count exceeds device limits"); goto fail; }

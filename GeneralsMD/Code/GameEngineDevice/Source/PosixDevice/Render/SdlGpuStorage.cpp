@@ -114,6 +114,12 @@ bool SdlGpuStorage::Create(uint32_t size, SDL_GPUBufferUsageFlags usage, Buffer 
     if (!native) return fail(error,SDL_GetError());
     try { Buffers.push_back({native,size,usage,1}); }
     catch (const std::bad_alloc &) { SDL_ReleaseGPUBuffer(Device,native); return fail(error,"storage slot allocation failed"); }
+    catch (...) {
+        // Engine operator new may throw ErrorCode. Release the unpublished
+        // handle before the optional caller handles that allocation failure.
+        SDL_ReleaseGPUBuffer(Device,native);
+        throw;
+    }
     buffer={unsigned(Buffers.size()-1),1,size,this}; return true;
 }
 bool SdlGpuStorage::Replace(Buffer &buffer, uint32_t size, SDL_GPUBufferUsageFlags usage, std::string &error)
@@ -139,6 +145,12 @@ bool SdlGpuStorage::Submit(SDL_GPUCommandBuffer *commands, SDL_GPUTransferBuffer
         SDL_CancelGPUCommandBuffer(commands);
         if (transfer) SDL_ReleaseGPUTransferBuffer(Device,transfer);
         return fail(error,"storage submission tracking allocation failed");
+    }
+    catch (...) {
+        // No submission owns these resources until the tracking reserve succeeds.
+        SDL_CancelGPUCommandBuffer(commands);
+        if (transfer) SDL_ReleaseGPUTransferBuffer(Device,transfer);
+        throw;
     }
     SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
     if (!fence) {

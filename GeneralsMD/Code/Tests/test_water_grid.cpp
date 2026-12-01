@@ -1314,6 +1314,37 @@ TEST(water_prepared_mesh_cache_keeps_one_entry_per_patch_and_evicts_fifo)
 }
 
 #include "WaterPreparedViewTest.h"
+namespace {
+WaterProjectedMesh::Mesh localPreparedGrid()
+{
+    using namespace WaterProjectedMesh;
+    Mesh mesh;
+    for(int y=0;y<5;++y) for(int x=0;x<8;++x) {
+        Vertex v;v.world={double(x*10),double(y*10)};v.lattice=y*8+x;
+        // A shoreline crossing chain reaching an authored seam stays blocked.
+        if(x==3 && y==2) v.boundary=0;
+        mesh.vertices.push_back(v);
+    }
+    for(unsigned y=0;y<4;++y) for(unsigned x=0;x<7;++x) {
+        const uint16_t a=uint16_t(y*8+x),b=uint16_t(a+1),c=uint16_t(a+8),d=uint16_t(c+1);
+        mesh.indices.insert(mesh.indices.end(),{a,b,d,a,d,c});
+    }
+    mesh.cells=28;
+    return mesh;
+}
+WaterProjectedMesh::Mesh localPreparedEdit(const WaterProjectedMesh::Mesh &base,unsigned source,double amount)
+{
+    auto mesh=base;
+    const uint16_t a=base.indices[source*3],b=base.indices[source*3+1],c=base.indices[source*3+2];
+    const auto p=base.vertices[a].world,q=base.vertices[b].world,r=base.vertices[c].world;
+    WaterProjectedMesh::Vertex v;
+    v.world={p.x*.3+q.x*amount+r.x*(.7-amount),p.y*.3+q.y*amount+r.y*(.7-amount)};
+    const uint16_t added=uint16_t(mesh.vertices.size());mesh.vertices.push_back(v);
+    mesh.indices.erase(mesh.indices.begin()+source*3,mesh.indices.begin()+source*3+3);
+    mesh.indices.insert(mesh.indices.end(),{a,b,added,b,c,added,c,a,added});
+    return mesh;
+}
+}
 
 TEST(water_projected_clipping_preserves_reversed_shared_authored_boundaries)
 {
@@ -4196,6 +4227,209 @@ TEST(water_bow_refinement_protected_only_or_nonfresh_geometry_cannot_admit)
 	const Point small[4]={{-20,-20},{20,-20},{20,20},{-20,20}};
 	Mesh protectedMesh;CHECK(Build(small,view.projection,view.resolution,protectedMesh));CHECK(!protectedMesh.indices.empty());
 	CHECK(!HasRefinableDemand(protectedMesh,view,small,actual.prepared));
+}
+
+/* Exact ordering regression against the original map-based subdivision. */
+namespace WaterBowRefinementIndexTest {
+using namespace WaterBowRefinement;
+bool SameMeshIncludingInvalid(const WaterProjectedMesh::Mesh &a,const WaterProjectedMesh::Mesh &b) {
+    if(a.indices!=b.indices || a.cells!=b.cells || a.vertices.size()!=b.vertices.size() ||
+        a.collars.size()!=b.collars.size() || a.transitions.size()!=b.transitions.size()) return false;
+    for(size_t i=0;i<a.vertices.size();++i) {
+        const auto &x=a.vertices[i],&y=b.vertices[i];
+        if(std::memcmp(&x.world,&y.world,sizeof(x.world)) || x.boundary!=y.boundary ||
+            std::memcmp(&x.edgeParameter,&y.edgeParameter,sizeof(x.edgeParameter)) || x.knot!=y.knot ||
+            x.transition!=y.transition || x.collar!=y.collar || x.lattice!=y.lattice) return false;
+    }
+    return true;
+}
+inline double DemandReference(const Prepared &p,unsigned level,Logical at,Point world,double admission=1) {
+    if(level<1||level>2||!Finite(world)) return 0;
+    const double dx=world.x-p.bow.origin.x,dy=world.y-p.bow.origin.y;
+    const double across=(-dx*p.bow.forward.y+dy*p.bow.forward.x)/p.bow.sigmaAcross;
+    const double along=(dx*p.bow.forward.x+dy*p.bow.forward.y)/p.bow.sigmaAlong+
+        WaterVesselWaves::BowCurvature*(std::sqrt(1+across*across)-1);
+    // Bound the inverse image of the registered bow field without CPU FFT sampling.
+    // The curved normalized profile has a global Jacobian Frobenius bound L; moving
+    // by at most R can reduce its profile distance by at most R*L. Radial support
+    // expands by R as well. The existing cell crop and topology budgets stay fixed.
+    const double radius=WaterFftGeometry::MaxHorizontalDisplacement;
+    const double lipschitz=std::sqrt(1/(p.bow.sigmaAlong*p.bow.sigmaAlong)+
+        (1+WaterVesselWaves::BowCurvature*WaterVesselWaves::BowCurvature)/(p.bow.sigmaAcross*p.bow.sigmaAcross));
+    const double profile=(std::max)(0.0,std::hypot(along,across)-radius*lipschitz);
+    const double radial=(std::max)(0.0,std::hypot(world.x-p.bow.hullCentre.x,world.y-p.bow.hullCentre.y)-radius);
+    double physical=(1-Smooth(1.5,3,profile))*(1-Smooth(p.bow.reach-30,p.bow.reach,radial));
+    if(p.bow.shoulder) {
+        const auto lower=WaterBowShoulder::InverseProfileLowerBounds(p.bow.contour,{world.x,world.y},radius);
+        physical=(1-Smooth(WaterBowShoulder::ShoulderFadeStart,WaterBowShoulder::ShoulderFadeEnd,lower.x))*
+            (1-Smooth(WaterBowShoulder::ShoulderFadeStart,WaterBowShoulder::ShoulderFadeEnd,lower.y))*
+            (1-Smooth(p.bow.reach-30,p.bow.reach,radial));
+    }
+    const double cellDistance=(std::max)(std::abs(at.x*.25-p.cell.x),std::abs(at.y*.25-p.cell.y));
+    const double window=1-Smooth(3,CoreRadius,cellDistance);
+    return Smooth(0,1,p.desiredDepth-double(level-1))*p.heightGate*physical*window*Saturate(admission);
+}
+
+template<class Weight> bool SubdivideReference(const Topology &input,const WaterProjectedMesh::Projection &projection,
+    Weight weight,Topology &output,unsigned levels=2,bool lockBoundary=true) {
+    if(levels>2 || input.nodes.size()>MaxTopologyNodes || input.triangles.size()>MaxTopologyTriangles) return false;
+    for(const Node &n:input.nodes) if(!Finite(n.world)||!Finite(n.screen)) return false;
+    for(const Triangle &t:input.triangles) if(t.a>=input.nodes.size()||t.b>=input.nodes.size()||t.c>=input.nodes.size()||
+        !std::isfinite(t.gate)||t.gate<0||t.gate>1) return false;
+    Topology current=input;
+    std::vector<Point> targets;targets.reserve(MaxTopologyNodes);for(const Node &n:input.nodes) targets.push_back(n.screen);
+    for(unsigned level=1;level<=levels;++level) {
+        if(current.triangles.size()>MaxTopologyTriangles/4) return false;
+        struct Edge { unsigned lo=0,hi=0,count=0,node=0;double gate=1,amount=0; };
+        using Key=std::array<int,4>;std::map<Key,Edge> edges;
+        auto edgeKey=[&](unsigned a,unsigned b) {
+            if(current.nodes[b].logical<current.nodes[a].logical) std::swap(a,b);
+            const Logical x=current.nodes[a].logical,y=current.nodes[b].logical;
+            return Key{{x.x,x.y,y.x,y.y}};
+        };
+        for(const Triangle &t:current.triangles) {
+            const unsigned p[3]={t.a,t.b,t.c};
+            for(unsigned e=0;e<3;++e) {
+                unsigned a=p[e],b=p[(e+1)%3];if(current.nodes[b].logical<current.nodes[a].logical) std::swap(a,b);
+                Edge &edge=edges[edgeKey(a,b)];edge.lo=a;edge.hi=b;++edge.count;edge.gate=(std::min)(edge.gate,t.gate);
+            }
+        }
+        if(current.nodes.size()+edges.size()>MaxTopologyNodes) return false;
+        current.nodes.reserve(current.nodes.size()+edges.size());
+        for(auto &entry:edges) {
+            Edge &e=entry.second;const Node lo=current.nodes[e.lo],hi=current.nodes[e.hi];
+            Node node;node.logical={(lo.logical.x+hi.logical.x)/2,(lo.logical.y+hi.logical.y)/2};
+            const Point target={(targets[e.lo].x+targets[e.hi].x)*.5,(targets[e.lo].y+targets[e.hi].y)*.5};
+            Point finalWorld;if(!projection.Transform(target,finalWorld,true)) return false;
+            const double demand=weight(level,node.logical,finalWorld);
+            if(!std::isfinite(demand)||demand<0||demand>1) return false;
+            e.amount=(lockBoundary&&e.count==1)?0:demand*e.gate;
+            if(e.amount==0 || (lo.screen.x==hi.screen.x && lo.screen.y==hi.screen.y)) {
+                node.screen=lo.screen;node.world=lo.world;node.parent=int(e.lo);
+            } else {
+                node.screen={lo.screen.x+(hi.screen.x-lo.screen.x)*(.5*e.amount),lo.screen.y+(hi.screen.y-lo.screen.y)*(.5*e.amount)};
+                if(!projection.Transform(node.screen,node.world,true)) return false;
+            }
+            e.node=unsigned(current.nodes.size());current.nodes.push_back(node);targets.push_back(target);
+        }
+        std::vector<Triangle> triangles;triangles.reserve(current.triangles.size()*4);
+        for(const Triangle &t:current.triangles) {
+            const Edge &ab=edges.at(edgeKey(t.a,t.b)),&bc=edges.at(edgeKey(t.b,t.c)),&ca=edges.at(edgeKey(t.c,t.a));
+            // Every parent edge must open before its children gain detail. If just one edge
+            // collapses, a degenerate child's distinct logical edge can coincide with another
+            // physical edge; independently splitting it would break nonlinear displaced seams.
+            // The minimum fades all such coincident descendants to exact aliases continuously.
+            const double gate=t.gate*(std::min)({ab.amount,bc.amount,ca.amount});
+            triangles.push_back({t.a,ab.node,ca.node,gate});triangles.push_back({ab.node,t.b,bc.node,gate});
+            triangles.push_back({ca.node,bc.node,t.c,gate});triangles.push_back({ab.node,bc.node,ca.node,gate});
+        }
+        current.triangles.swap(triangles);
+    }
+    output=std::move(current);return true;
+}
+
+}
+
+TEST(water_bow_refinement_sorted_edges_match_map_reference_exactly)
+{
+    using namespace WaterBowRefinement;
+    for(unsigned fixture=0;fixture<6;++fixture) {
+        auto base=bowTestGrid(4,3);const auto projection=bowTestProjection();
+        if(fixture==1) std::reverse(base.triangles.begin(),base.triangles.end());
+        if(fixture==2) for(auto &t:base.triangles) std::swap(t.a,t.c);
+        if(fixture==3) {
+            // Preserve last-encounter endpoint ownership when logical keys coincide.
+            auto node=base.nodes[0];node.world.x+=.01;node.screen.x+=.01;
+            base.nodes.push_back(node);base.triangles.back().a=unsigned(base.nodes.size()-1);
+        }
+        if(fixture==4) base.triangles[0].gate=0;
+        if(fixture==5) base.triangles[0].a=unsigned(base.nodes.size());
+        for(unsigned step=0;step<12;++step) for(unsigned levels=0;levels<=2;++levels) {
+            const auto weight=[&](unsigned level,Logical logical,Point) {
+                return double((unsigned(logical.x+logical.y)+level+step)%11)/10;
+            };
+            Topology actual,expected;actual.nodes.push_back(Node{});expected=actual;
+            const bool a=Subdivide(base,projection,weight,actual,levels,step%2!=0);
+            const bool b=WaterBowRefinementIndexTest::SubdivideReference(base,projection,weight,expected,levels,step%2!=0);
+            CHECK(a==b);CHECK(bowTestSameTopology(actual,expected));
+        }
+    }
+}
+
+TEST(water_bow_refinement_index_matches_linear_moving_windows_and_mesh)
+{
+    using namespace WaterProjectedMesh;using namespace WaterBowRefinement;
+    auto view=bowTestView();view.resolution={80,80};
+    const Point corners[4]={{-190,-180},{195,-165},{185,190},{-180,180}};
+    Mesh base;CHECK(Build(corners,view.projection,view.resolution,base));
+    size_t indexedChanges=0;
+    for(unsigned fixture=0;fixture<8;++fixture) {
+        Mesh input=base;
+        if(fixture==1) std::reverse(input.indices.begin(),input.indices.end());
+        if(fixture==2) for(auto &v:input.vertices) v.lattice=-1;
+        if(fixture==3) input.indices[0]=65535;
+        if(fixture==4) input.indices.push_back(0);
+        if(fixture==5) input.vertices[input.indices.back()].world.x=NAN;
+        if(fixture==6) view.resolution={1025,1025}; // exact linear fallback
+        if(fixture==7) view.resolution={80,80};
+        CollectionIndex index(input,view,corners);
+        // Index validity covers addressing and grid bounds. Nonfinite positions
+        // remain the refinement validator's responsibility, so fixture 5 indexes.
+        const bool indexable=fixture!=3 && fixture!=4 && fixture!=6;
+        CHECK(index.ValidFor(input,view)==indexable);
+        for(unsigned step=0;step<12;++step) {
+            std::vector<Active> active;
+            for(unsigned region=0;region<1+step%3;++region) {
+                auto a=bowTestActive(view,(step-5.)*25+region*20,(region-1.)*45,region+1);
+                a.amount=double(step%5)/4;
+                CHECK(HasRefinableDemand(input,view,corners,a.prepared,&index)==HasRefinableDemand(input,view,corners,a.prepared));
+                active.push_back(a);
+            }
+            Topology actual,expected;std::vector<unsigned> sources,reference;
+            const bool a=Collect(input,view,corners,active,actual,sources,&index);
+            const bool b=Collect(input,view,corners,active,expected,reference);
+            CHECK(a==b);
+            // Invalid inputs may fail before extracting a partial topology.
+            if(a && b) {CHECK(sources==reference);CHECK(bowTestSameTopology(actual,expected));}
+            auto out=input,ref=input;Stats stats,refStats;
+            CollectionIndex outIndex(out,view,corners);
+            CHECK(outIndex.ValidFor(out,view)==indexable);
+            CHECK(!index.ValidFor(out,view));
+            const bool refined=Refine(out,view,corners,active,65535,stats,MaxAddedVertices,MaxAddedTriangles,&outIndex);
+            const bool referenceRefined=Refine(ref,view,corners,active,65535,refStats);
+            CHECK(refined==referenceRefined);
+            if(indexable && stats.addedVertices) ++indexedChanges;
+            CHECK(WaterBowRefinementIndexTest::SameMeshIncludingInvalid(out,ref));
+            CHECK(stats.regions==refStats.regions && stats.addedVertices==refStats.addedVertices &&
+                stats.addedTriangles==refStats.addedTriangles && stats.sourceTriangles==refStats.sourceTriangles && stats.rejected==refStats.rejected);
+            // An index bound to another mesh must take the exact linear fallback.
+            auto mismatch=input;Stats mismatchStats;
+            CHECK(!index.ValidFor(mismatch,view));
+            CHECK(Refine(mismatch,view,corners,active,65535,mismatchStats,MaxAddedVertices,MaxAddedTriangles,&index)==referenceRefined);
+            CHECK(WaterBowRefinementIndexTest::SameMeshIncludingInvalid(mismatch,ref));
+            CHECK(mismatchStats.regions==refStats.regions && mismatchStats.addedVertices==refStats.addedVertices &&
+                mismatchStats.addedTriangles==refStats.addedTriangles && mismatchStats.sourceTriangles==refStats.sourceTriangles && mismatchStats.rejected==refStats.rejected);
+        }
+    }
+    CHECK(indexedChanges>0);
+}
+
+TEST(water_bow_refinement_window_shortcut_preserves_physical_demand_bits)
+{
+    using namespace WaterBowRefinement;
+    const auto view=bowTestView();
+    for(unsigned step=0;step<8;++step) {
+        auto a=bowTestActive(view,step*12-42.,step*4-14.);
+        a.amount=double(step%5)/4;
+        a.prepared.bow.forward={std::cos(step*.7),std::sin(step*.7)};
+        for(int y=-12;y<=12;++y) for(int x=-12;x<=12;++x) for(unsigned level=1;level<=2;++level) {
+            const Logical logical={int(a.prepared.cell.x*4)+x*2,int(a.prepared.cell.y*4)+y*2};
+            const Point world={double(x*20),double(y*20)};
+            const double actual=Demand(a.prepared,level,logical,world,a.amount);
+            const double expected=WaterBowRefinementIndexTest::DemandReference(a.prepared,level,logical,world,a.amount);
+            CHECK_MEM(&actual,&expected,sizeof(actual));
+        }
+    }
 }
 
 #include "Platform/WaterShoreFoam.h"
@@ -7498,3 +7732,157 @@ TEST(water_clean_medium_eligibility_tracks_current_map_source_preparation)
 }
 
 #endif // __linux__
+
+TEST(water_bow_refinement_cached_edge_recipes_recompute_exact_dynamic_geometry)
+{
+    using namespace WaterBowRefinement;
+    SubdivisionCache cache;
+    for(unsigned frame=0;frame<24;++frame) {
+        auto base=bowTestGrid(3,3);auto projection=bowTestProjection();
+        projection.matrix[7]=.03+.001*frame;CHECK(projection.Prepare());
+        for(size_t i=0;i<base.nodes.size();++i) {
+            auto &n=base.nodes[i];n.screen.x+=.001*frame;n.screen.y-=.0007*frame;
+            CHECK(projection.Transform(n.screen,n.world,true));
+        }
+        for(size_t i=0;i<base.triangles.size();++i) base.triangles[i].gate=(i+frame)%4==0?0:.2+.01*frame;
+        const auto weight=[frame](unsigned level,Logical at,Point world) {
+            if((unsigned(at.x+at.y)+frame)%7==0) return 0.;
+            return Smooth(-2,2,std::sin(world.x*.7+world.y*.4+frame*.1+level));
+        };
+        Topology expected,actual;
+        CHECK(Subdivide(base,projection,weight,expected,2,frame%2));
+        CHECK(Subdivide(base,projection,weight,actual,2,frame%2,&cache));
+        CHECK(bowTestSameTopology(actual,expected));
+        for(size_t i=0;i<actual.nodes.size();++i) {
+            CHECK(std::memcmp(&actual.nodes[i].world,&expected.nodes[i].world,sizeof(Point))==0);
+            CHECK(std::memcmp(&actual.nodes[i].screen,&expected.nodes[i].screen,sizeof(Point))==0);
+        }
+    }
+    CHECK(cache.Hits()==46 && cache.Misses()==2 && cache.CachedBytes()>0);
+    // Triangle ownership/order and logical coordinates are structural keys.
+    auto base=bowTestGrid(3,3);std::swap(base.triangles[0],base.triangles[1]);
+    Topology actual,expected;const auto weight=[](unsigned,Logical,Point) { return .7; };
+    CHECK(Subdivide(base,bowTestProjection(),weight,expected,2));
+    CHECK(Subdivide(base,bowTestProjection(),weight,actual,2,true,&cache));CHECK(bowTestSameTopology(actual,expected));
+    CHECK(cache.Misses()==4);
+    const auto sentinel=actual;auto invalid=[](unsigned,Logical,Point) { return -1.; };
+    CHECK(!Subdivide(base,bowTestProjection(),invalid,actual,2,true,&cache));CHECK(bowTestSameTopology(actual,sentinel));
+    SubdivisionCache disabled(0);CHECK(Subdivide(base,bowTestProjection(),weight,actual,2,true,&disabled));
+    CHECK(bowTestSameTopology(actual,expected) && disabled.CachedBytes()==0);
+    cache.Clear();CHECK(cache.CachedBytes()==0 && cache.Hits()==0 && cache.Misses()==0);
+}
+
+TEST(water_projected_base_pin_survives_clear_and_mutable_refinement_copy)
+{
+    using namespace WaterProjectedMesh;
+    const Point polygon[4]={{-200,-200},{200,-200},{200,200},{-200,200}};
+    const auto projection=testWaterProjection();Mesh mesh;bool reused=false;
+    WaterProjectedMeshCache::Cache cache;
+    std::shared_ptr<const Mesh> pin;
+    CHECK(cache.Build(polygon,projection,{16,12},mesh,60000,{},&reused,nullptr,&pin));
+    CHECK(pin && !reused && projectedCacheSameMesh(mesh,*pin));
+    const auto saved=*pin;
+    mesh.vertices[0].world.x+=1;CHECK(projectedCacheSameMesh(saved,*pin));
+    CHECK(cache.Build(polygon,projection,{16,12},mesh,60000,{},&reused,nullptr,&pin));
+    CHECK(reused && projectedCacheSameMesh(mesh,*pin));
+    cache.Clear();CHECK(cache.EntryCount()==0 && projectedCacheSameMesh(saved,*pin));
+    WaterProjectedMeshCache::Cache disabled(0);
+    CHECK(disabled.Build(polygon,projection,{16,12},mesh,60000,{},&reused,nullptr,&pin));
+    CHECK(!pin && !reused);
+}
+
+TEST(water_static_preparation_matches_full_pipeline_with_moving_shoreline_edits)
+{
+    auto grid=localPreparedGrid();for(auto &v:grid.vertices) v.boundary=-1;
+    auto immutable=std::make_shared<const WaterProjectedMesh::Mesh>(grid);
+    const auto &base=*immutable;std::vector<uint8_t> heights;
+    for(int y=0;y<5;++y) for(int x=0;x<8;++x) heights.push_back(uint8_t(x*10));
+    WaterPreparedMeshCache::StaticCache cache;
+    WaterPreparedMeshCache::StaticCache::Key key;
+    key.heights=heights.data();key.support=heights.data();key.generation=7;key.width=8;key.height=5;
+    key.spacing=10;key.heightScale=1;key.level=35.12345;
+    const auto depth=[&](WaterProjectedMesh::Point p) { return key.level-p.x; };
+    const auto eligible=[](WaterProjectedMesh::Point) { return true; };
+    size_t actualSamples=0,referenceSamples=0;
+    for(unsigned frame=0;frame<24;++frame) {
+        const unsigned source=(frame%4)*14+(frame%7)*2;
+        auto actual=localPreparedEdit(base,source,.2+.01*frame),expected=actual;
+        auto cached=cache.Prepare(immutable,key);CHECK(bool(cached));
+        const std::vector<unsigned> removed={source};std::vector<unsigned> vertexSources;
+        CHECK(WaterTerrainCulling::CullDryTriangles(expected,heights.data(),8,5,0,10,1,key.level,0,0));
+        CHECK(WaterWaveCageMesh::ClipRestWaterline(expected,[&](WaterProjectedMesh::Point p) { ++referenceSamples;return depth(p); },eligible));
+        CHECK(WaterTerrainCulling::CompactVertices(expected));
+        WaterTerrainCulling::StaticPreparation cullPreparation;
+        cullPreparation.proofs=cached.triangles;cullPreparation.removed=&removed;
+        cullPreparation.replacementIndex=base.indices.size()-3;cullPreparation.vertexSources=&vertexSources;
+        CHECK(WaterTerrainCulling::CullDryTriangles(actual,heights.data(),8,5,0,10,1,key.level,0,0,nullptr,&cullPreparation));
+        WaterWaveCageMesh::StaticPreparation shorePreparation;
+        shorePreparation.vertices=cached.vertices;shorePreparation.vertexSources=&vertexSources;shorePreparation.edges=cached.edges;
+        CHECK(WaterWaveCageMesh::ClipRestWaterline(actual,[&](WaterProjectedMesh::Point p) { ++actualSamples;return depth(p); },eligible,
+            65535,&shorePreparation));
+        CHECK(WaterTerrainCulling::CompactVertices(actual));
+        CHECK(projectedCacheSameMesh(actual,expected));
+    }
+    CHECK(actualSamples<referenceSamples && cache.EntryCount()==1 && cache.CachedBytes()>0);
+    auto previous=cache.Prepare(immutable,key);CHECK(previous.vertices->front().ready && !previous.edges->empty());
+    ++key.generation;auto changed=cache.Prepare(immutable,key);CHECK(!changed.vertices->front().ready);
+    CHECK(cache.EntryCount()==2);
+    // A distinct immutable topology token has distinct ownership even with equal bytes.
+    auto other=std::make_shared<const WaterProjectedMesh::Mesh>(base);
+    changed=cache.Prepare(other,key);CHECK(!changed.vertices->front().ready);
+    WaterPreparedMeshCache::StaticCache bounded(cache.CachedBytes(),1);
+    CHECK(bool(bounded.Prepare(immutable,key)));CHECK(bool(bounded.Prepare(other,key)));CHECK(bounded.EntryCount()==1);
+    WaterPreparedMeshCache::StaticCache disabled(1);
+    CHECK(!disabled.Prepare(immutable,key) && disabled.CachedBytes()==0);
+    cache.Clear();CHECK(cache.CachedBytes()==0 && cache.EntryCount()==0);
+}
+
+TEST(water_static_triangle_proofs_preserve_original_running_sample_budget)
+{
+    using namespace WaterProjectedMesh;
+    Mesh base;
+    // Every duplicate source box costs 31*31 samples and is provably dry.
+    // Its repeated traversal reaches the original global work budget.
+    for(Point p:{Point{20,20},Point{300,20},Point{20,300}}) { Vertex v;v.world=p;base.vertices.push_back(v); }
+    for(unsigned i=0;i<5000;++i) base.indices.insert(base.indices.end(),{0,1,2});
+    std::vector<uint8_t> heights(33*33,100);
+    std::vector<WaterTerrainCulling::TriangleProof> proofs(5000);
+    std::vector<unsigned> removed;
+    for(unsigned repeat=0;repeat<2;++repeat) {
+        auto actual=base,expected=base;
+        WaterTerrainCulling::WorkProfile actualWork,expectedWork;
+        actualWork.samples=expectedWork.samples=123;
+        WaterTerrainCulling::StaticPreparation native,cached;
+        native.work=&expectedWork;cached.work=&actualWork;cached.proofs=&proofs;cached.removed=&removed;
+        cached.replacementIndex=base.indices.size();
+        CHECK(WaterTerrainCulling::CullDryTriangles(expected,heights.data(),33,33,0,10,1,5,0,0,nullptr,&native));
+        CHECK(WaterTerrainCulling::CullDryTriangles(actual,heights.data(),33,33,0,10,1,5,0,0,nullptr,&cached));
+        CHECK(actualWork.samples==expectedWork.samples && actualWork.limitReached==expectedWork.limitReached &&
+            actualWork.limitReached && projectedCacheSameMesh(actual,expected));
+    }
+    CHECK(proofs.front().ready && !proofs.back().ready);
+}
+
+TEST(water_bow_persistent_collection_rebinds_exact_immutable_base_and_view)
+{
+    using namespace WaterBowRefinement;using namespace WaterProjectedMesh;
+    const Point corners[4]={{-300,-300},{300,-300},{300,300},{-300,300}};
+    auto view=bowTestView();Mesh base;CHECK(Build(corners,view.projection,view.resolution,base));
+    auto pin=std::make_shared<const Mesh>(base);CollectionCache cache;
+    for(unsigned frame=0;frame<16;++frame) {
+        Mesh actual=base,expected=base;bool reused=false;
+        const auto *index=cache.Acquire(pin,actual,view,corners,&reused);
+        CHECK(index && reused==(frame>0) && index->ValidFor(actual,view));
+        auto active=bowTestActive(view,double(frame)-8,3);active.amount=.2+.04*frame;
+        CHECK(HasRefinableDemand(actual,view,corners,active.prepared,index)==HasRefinableDemand(expected,view,corners,active.prepared));
+        Stats a,b;CHECK(Refine(actual,view,corners,{active},60000,a,MaxAddedVertices,MaxAddedTriangles,index));
+        CHECK(Refine(expected,view,corners,{active},60000,b));CHECK(projectedCacheSameMesh(actual,expected));
+    }
+    CHECK(cache.CachedBytes()>0);
+    bool reused=true;Mesh actual=base;
+    view.width+=.001;CHECK(cache.Acquire(pin,actual,view,corners,&reused) && !reused);
+    auto other=std::make_shared<const Mesh>(base);CHECK(cache.Acquire(other,actual,view,corners,&reused) && !reused);
+    actual.vertices[0].world.x+=.01;CHECK(!cache.Acquire(pin,actual,view,corners));actual=base;
+    CollectionCache disabled(0);CHECK(!disabled.Acquire(pin,actual,view,corners));
+    cache.Clear();CHECK(cache.CachedBytes()==0);
+}

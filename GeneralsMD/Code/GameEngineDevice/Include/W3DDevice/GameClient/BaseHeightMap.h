@@ -424,6 +424,21 @@ public:
 	/// The drawn ground at half cell (x2, y2) of the whole map, border included, in world units: the
 	/// map's own height where both are even, TerrainSubdivide::height between.
 	Real drawnHalfZ(Int x2, Int y2);
+	/// Borrow one strided row from the exact retained samples drawnHalfZ reads. The caller must
+	/// finish reading before terrain updates; NULL keeps absent/out-of-range tables on that method.
+	const Real *drawnHalfRow(Int x2, Int y2, Int samples, Int step) const
+	{
+		if (m_drawnHalfMap == NULL || m_drawnHalfMap != m_map || x2 < 0 || y2 < 0 ||
+			samples <= 0 || step <= 0 || x2 >= m_drawnHalfWidth || y2 >= m_drawnHalfHeight ||
+			samples - 1 > (m_drawnHalfWidth - 1 - x2) / step)
+			return NULL;
+		if (size_t(y2) > m_drawnHalf.size() / size_t(m_drawnHalfWidth))
+			return NULL;
+		const size_t first = size_t(y2) * m_drawnHalfWidth + x2;
+		return first < m_drawnHalf.size() && size_t(samples - 1) <= (m_drawnHalf.size() - 1 - first) / size_t(step)
+			? &m_drawnHalf[first] : NULL;
+	}
+
 	/// The drawn ground at a world point: the tiles' triangles, subdivided or whole cells, on drawnFlip's diagonal.
 	Real getDrawnHeight(Real x, Real y);
 	/// The step in half cells the things on the ground lay their vertices at: 1 subdivided, 2 not.
@@ -460,6 +475,20 @@ protected:
 public:
 	/// A cell's diagonal as the drawn ground cuts it: the tiles' own while subdivided, the map's bit otherwise.
 	Bool drawnFlip(Int x, Int y);
+	/// Borrow a complete span of the same cached diagonal bytes drawnFlip uses. This view shares
+	/// drawnHalfRow's synchronous lifetime; callers retain drawnFlip for uncached terrain.
+	const UnsignedByte *drawnFlipRow(Int x, Int y, Int cells) const
+	{
+		if (m_map == NULL || m_drawnFlipWidth <= 0 || x < 0 || y < 0 || cells <= 0 ||
+			x >= m_drawnFlipWidth || cells > m_drawnFlipWidth - x)
+			return NULL;
+		if (size_t(y) > m_drawnFlip.size() / size_t(m_drawnFlipWidth))
+			return NULL;
+		const size_t first = size_t(y) * m_drawnFlipWidth + x;
+		return first < m_drawnFlip.size() && size_t(cells) <= m_drawnFlip.size() - first
+			? &m_drawnFlip[first] : NULL;
+	}
+
 protected:
 
 

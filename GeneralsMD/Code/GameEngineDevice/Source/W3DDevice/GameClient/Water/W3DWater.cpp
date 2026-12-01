@@ -55,6 +55,9 @@
 #include "Platform/WaterUnderwaterClarity.h"
 #include "Platform/WaterCoastalCrest.h"
 #include "Platform/WaterShoreOverlay.h"
+#include "Platform/WaterRotorPreparedReuse.h"
+#include "Common/Errors.h"
+#include "Platform/WaterShoreWork.h"
 #include "Platform/WaterFoamWindow.h"
 #include "Platform/WaterFoamParticlePolicy.h"
 #include "Platform/WaterHullContact.h"
@@ -109,6 +112,7 @@
 #include "Common/GameState.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
+#include "Common/JobSystem.h"
 #include "Common/PerfTimer.h"
 #include "Common/Xfer.h"
 #include "Common/GameLOD.h"
@@ -1579,6 +1583,19 @@ void WaterRenderObjClass::prepareModernWaterShore(void)
 #endif
 }
 
+static WaterShoreWork::Source modernWaterShoreWork(const WaterShoreSource::Batch &batch)
+{
+    const char *option=std::getenv("ZH_WATER_SHORE_JOBS");
+    const char *verify=std::getenv("ZH_WATER_SHORE_JOBS_VERIFY");
+#if defined(__linux__)
+    const bool parallel = !option || std::strcmp(option, "0") != 0;
+#else
+    const bool parallel = option && std::strcmp(option, "1") == 0;
+#endif
+    return WaterShoreWork::Source(batch, parallel ? &JobSystem::parallel_for : nullptr,
+        verify && std::strcmp(verify,"1")==0);
+}
+
 void WaterRenderObjClass::updateModernWaterShore(void)
 {
 #if ZH_MODERN_WATER
@@ -1631,7 +1648,8 @@ void WaterRenderObjClass::updateModernWaterShore(void)
 	}
 	if (m_modernShoreReady && m_modernShoreHistory.ValidFor(m_modernShoreRevision)) {
 		const double advanceStart = motionProfile ? modernWaterProfileMilliseconds() : 0;
-		const auto result = m_modernShoreHistory.Advance(m_modernWaveTime, m_modernShoreSource);
+		auto sourceWork=modernWaterShoreWork(m_modernShoreSource);
+		const auto result = m_modernShoreHistory.Advance(m_modernWaveTime, sourceWork);
 		if (motionProfile) {
 			advanceCpu = modernWaterProfileMilliseconds() - advanceStart;
 			advanceResult = int(result);
@@ -1793,7 +1811,8 @@ void WaterRenderObjClass::bindModernWaterFoam(Real level, Bool river)
 				}
 				profile.Mark(profile.vessel);
 				if (atlas && coast) {
-					const auto &states = m_modernShoreHistory.Preview(m_modernShoreSource);
+					auto sourceWork=modernWaterShoreWork(m_modernShoreSource);
+					const auto &states = m_modernShoreHistory.Preview(sourceWork);
 					profile.Mark(profile.preview);
 					const WaterShoreHistory::Mapping shoreMap = {map.originX, map.originY, map.widthWorld, map.heightWorld,
 						map.widthPixels, map.heightPixels};
@@ -2040,7 +2059,10 @@ void WaterRenderObjClass::synchronizeWaterStyle(void)
 	m_modernProjectedSamples.Clear();
 #if defined(__linux__)
 	m_modernTopologyCache.Clear();
+    m_modernRotorSubdivision.Clear();
+    m_modernRotorCollection.Clear();
 	m_modernPreparedMeshCache.Clear();
+    m_modernStaticPreparation.Clear();
 	m_modernTerrainProofCache.Clear();
 	m_modernStaticSamples.Clear();
 	m_modernCacheSettingsValid = FALSE;
@@ -2505,7 +2527,10 @@ void WaterRenderObjClass::clearModernWaterOpticalTextures(void)
 	// The existing optical invalidation covers terrain bytes, map identity/dimensions,
 	// authored polygons/levels and device resets. Static CPU samples share that lifetime.
 	m_modernTopologyCache.Clear();
+    m_modernRotorSubdivision.Clear();
+    m_modernRotorCollection.Clear();
 	m_modernPreparedMeshCache.Clear();
+    m_modernStaticPreparation.Clear();
 	m_modernTerrainProofCache.Clear();
 	m_modernStaticSamples.Clear();
 	m_modernCacheSettingsValid = FALSE;
@@ -5259,7 +5284,10 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		settings.height = targetHeight;
 		if (m_modernCacheSettingsValid && !(settings == m_modernCacheSettings)) {
 			m_modernTopologyCache.Clear();
+    m_modernRotorSubdivision.Clear();
+    m_modernRotorCollection.Clear();
 			m_modernPreparedMeshCache.Clear();
+    m_modernStaticPreparation.Clear();
 			m_modernTerrainProofCache.Clear();
 			m_modernStaticSamples.Clear();
 		}
@@ -5536,7 +5564,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 			"\"mesh_ms\":%.6f,\"fill_ms\":%.6f,\"submit_ms\":%.6f,\"topology_lookup_ms\":%.6f,\"topology_hit_copy_ms\":%.6f,\"topology_build_ms\":%.6f,\"topology_store_ms\":%.6f,\"hull_refine_ms\":%.6f,"
 			"\"prepared_lookup_ms\":%.6f,\"prepared_hit_copy_ms\":%.6f,\"prepared_validation_ms\":%.6f,\"prepared_store_copy_ms\":%.6f,\"prepared_store_ms\":%.6f,\"prepared_compute_ms\":%.6f,\"terrain_cull_ms\":%.6f,\"shore_clip_ms\":%.6f,\"compact_ms\":%.6f,\"other_mesh_glue_ms\":%.6f,"
 			"\"patches\":%zu,\"topology_hits\":%zu,\"topology_misses\":%zu,\"topology_probes\":%zu,\"prepared_hits\":%zu,\"prepared_misses\":%zu,\"prepared_probes\":%zu,\"topology_hit_copy_bytes\":%zu,\"topology_store_copy_bytes\":%zu,\"prepared_hit_copy_bytes\":%zu,\"prepared_store_copy_bytes\":%zu,"
-			"\"base_vertices\":%zu,\"base_triangles\":%zu,\"refined_vertices\":%zu,\"refined_triangles\":%zu,\"prepared_vertices\":%zu,\"prepared_triangles\":%zu,"
+			"\"prepared_direct\":%zu,\"collection_hits\":%zu,\"collection_misses\":%zu,\"refine_plan_hits\":%zu,\"refine_plan_misses\":%zu,\"static_cull_hits\":%zu,\"static_cull_computed\":%zu,\"static_vertex_hits\":%zu,\"static_vertex_computed\":%zu,\"static_edge_hits\":%zu,\"static_edge_computed\":%zu,\"base_vertices\":%zu,\"base_triangles\":%zu,\"refined_vertices\":%zu,\"refined_triangles\":%zu,\"prepared_vertices\":%zu,\"prepared_triangles\":%zu,"
 			"\"terrain_proof_bytes\":%zu,\"terrain_proof_entries\":%zu,\"terrain_proof_builds\":%zu,\"terrain_proof_query_hits\":%zu,"
 			"\"legacy_profile_enabled\":%u,\"legacy_mesh_delta_ms\":%.6f,\"legacy_fill_delta_ms\":%.6f,\"legacy_submit_delta_ms\":%.6f,\"legacy_topology_hits\":%zu,\"legacy_topology_misses\":%zu,\"legacy_prepared_hits\":%zu,\"legacy_prepared_misses\":%zu}\n",
 			(unsigned long long) m_modernMotionProfileSerial, unsigned(WW3D::Get_Frame_Count()),
@@ -5546,7 +5574,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 			g.mesh - accounted,
 			g.patches, t.hits, t.misses, t.probes, p.hits, p.misses, p.probes, t.hitCopyBytes, t.storeCopyBytes,
 			p.hitCopyBytes, p.storeCopyBytes,
-			g.baseVertices, g.baseTriangles, g.refinedVertices, g.refinedTriangles, g.preparedVertices,
+			p.direct,g.collectionHits,g.collectionMisses,g.refinePlanHits,g.refinePlanMisses,g.cullCache.hits,g.cullCache.computed,g.shoreCache.vertexHits,g.shoreCache.vertexComputed,g.shoreCache.edgeHits,g.shoreCache.edgeComputed,g.baseVertices, g.baseTriangles, g.refinedVertices, g.refinedTriangles, g.preparedVertices,
 			g.preparedTriangles,
 			m_modernTerrainProofCache.CachedBytes(), m_modernTerrainProofCache.EntryCount(),
 			m_modernTerrainProofCache.BuildCount(), m_modernTerrainProofCache.QueryHits(),
@@ -6873,6 +6901,21 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 			const WaterProjectedMesh::Mesh *preparedMesh = &projectedMesh;
 #if defined(__linux__)
 			WaterPreparedMeshCache::Cache::View preparedView;
+            bool staticBaseEligible=false;
+            std::shared_ptr<const WaterProjectedMesh::Mesh> projectedBaseMesh;
+            WaterBowRefinement::Edit rotorEdit;
+            static thread_local WaterRotorPreparedReuse::Cache rotorPreparedCache;
+            WaterRotorPreparedReuse::Key rotorPreparedKey;
+            WaterRotorPreparedReuse::Result rotorPreparedResult, rotorPreparedStored;
+            WaterBowRefinement::Stats rotorPreparedStats;
+            size_t rotorRefinedVertices=0,rotorRefinedTriangles=0;
+            bool rotorPreparedEligible=false;
+            const char *reuseOption=std::getenv("ZH_WATER_ROTOR_PREPARED_REUSE");
+            const bool rotorPreparedEnabled=!reuseOption || std::strcmp(reuseOption,"0")!=0;
+            const char *verifyOption=std::getenv("ZH_WATER_ROTOR_PREPARED_VERIFY");
+            const bool rotorPreparedVerify=verifyOption && std::strcmp(verifyOption,"1")==0;
+            const char *traceOption=std::getenv("ZH_WATER_ROTOR_PREPARED_TRACE");
+            const bool rotorPreparedTrace=traceOption && std::strcmp(traceOption,"1")==0;
 #endif
 			WaterFftGeometry::SeamFade fftSeam;
 			const double profileMeshStart = (m_modernProfileEnabled
@@ -6940,7 +6983,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 			bool reused=false;
 			built=m_modernTopologyCache.Build(polygon,projection,{m_modernProjectedColumns,m_modernProjectedRows},
 						projectedMesh, m_modernProjectedBudget, boundaryKnots, &reused,
-						m_modernMotionProfileEnabled ? &m_modernMotionTopology : nullptr);
+						m_modernMotionProfileEnabled ? &m_modernMotionTopology : nullptr,&projectedBaseMesh);
 					if (m_modernProfileEnabled) {
 				if (reused) ++m_modernProfile.topologyHits; else ++m_modernProfile.topologyMisses;
 			}
@@ -7023,6 +7066,7 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 				m_modernBowRejected += bowStats.rejected ? 1 : 0;
 			}
 #if defined(__linux__)
+                staticBaseEligible=projectedBaseMesh && projectedBaseMesh->vertices.size()==projectedMesh.vertices.size();
 				// The persisted wet tiles, rather than the moving aircraft, own this detail.
 				// Reuse the bounded red/green interior replacement: bow detail already in
 				// this mesh is retained, and all authored collars keep their exact topology.
@@ -7082,37 +7126,106 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 						const double x=a.peak*a.prepared.heightGate,y=b.peak*b.prepared.heightGate;
 						return x!=y ? x>y : a.tile<b.tile;
 					});
-					std::vector<WaterBowRefinement::Active> active;
-					for (const auto &candidate:detail) {
-						bool covered=false;
-						for (const auto &a:active) if (std::hypot(a.prepared.cell.x-candidate.prepared.cell.x,
-							a.prepared.cell.y-candidate.prepared.cell.y)<WaterBowRefinement::CoreRadius) covered=true;
-						if (covered) continue;
-						// Bound full-mesh eligibility probes independently of the tile count.
-						if (m_modernRotorProbes>=WaterBowRefinement::MaxRegions*2) break;
-						++m_modernRotorProbes;
-						if (WaterBowRefinement::HasRefinableDemand(projectedMesh,rotorView,polygon,candidate.prepared))
-							active.push_back({candidate.prepared,1});
-						if (active.size()+m_modernRotorRegions==WaterBowRefinement::MaxRegions) break;
+					if (!detail.empty()) {
+                        bool collectionReused=false;
+                        const WaterBowRefinement::CollectionIndex *rotorIndex=nullptr;
+                        bool indexAllocationAccepted=true;
+                        if(staticBaseEligible) indexAllocationAccepted=OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+                            rotorIndex=m_modernRotorCollection.Acquire(projectedBaseMesh,projectedMesh,rotorView,polygon,&collectionReused);
+                            return true;
+                        });
+                        const bool rotorInputProven=staticBaseEligible && rotorIndex;
+                        std::unique_ptr<WaterBowRefinement::CollectionIndex> freshIndex;
+                        if(indexAllocationAccepted && !rotorIndex) OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+                            freshIndex.reset(new WaterBowRefinement::CollectionIndex(projectedMesh,rotorView,polygon));
+                            rotorIndex=freshIndex.get();
+                            return true;
+                        });
+                        // A refused optional index uses Collect's original scalar extraction.
+                        if(m_modernMotionProfileEnabled) {
+                            if(collectionReused) ++m_modernMotionGeometry.collectionHits;
+                            else ++m_modernMotionGeometry.collectionMisses;
+                        }
+						std::vector<WaterBowRefinement::Active> active;
+						for (const auto &candidate:detail) {
+							bool covered=false;
+							for (const auto &a:active) if (std::hypot(a.prepared.cell.x-candidate.prepared.cell.x,
+								a.prepared.cell.y-candidate.prepared.cell.y)<WaterBowRefinement::CoreRadius) covered=true;
+							if (covered) continue;
+							// Bound local eligibility probes independently of the tile count.
+							if (m_modernRotorProbes>=WaterBowRefinement::MaxRegions*2) break;
+							++m_modernRotorProbes;
+							if (WaterBowRefinement::HasRefinableDemand(projectedMesh,rotorView,polygon,candidate.prepared,rotorIndex))
+								active.push_back({candidate.prepared,1});
+							if (active.size()+m_modernRotorRegions==WaterBowRefinement::MaxRegions) break;
+						}
+						WaterBowRefinement::Stats stats;
+                        const size_t planHits=m_modernRotorSubdivision.Hits(),planMisses=m_modernRotorSubdivision.Misses();
+                        const size_t budget=min(size_t(65535),projectedMesh.vertices.size()
+                            +active.size()*WaterBowRefinement::RegionVertices);
+                        // Selection, ranking, overlap rejection and probe consumption remain live.
+                        // Only exact effective geometry inputs below authorize a completed result.
+                        if(rotorPreparedEnabled && rotorInputProven && !m_modernMotionFrozen && m_modernHulls.empty()
+                            && rotorPreparedKey.Active(active)) {
+                            auto &key=rotorPreparedKey;
+                            key.View(rotorView,polygon);
+                            key.Integer(budget);key.Integer(m_modernProjectedBudget);
+                            key.Integer(m_modernRotorVertices);key.Integer(m_modernRotorTriangles);
+                            key.Integer(m_modernRotorRegions);key.Integer(m_modernRotorProbes);
+                            key.Pointer(oceanContext);key.Pointer(m_modernHeights.data());key.Pointer(oceanContext->waveCageSupport.data());
+                            key.Integer(m_modernShoreRevision);key.Integer(m_modernHeightWidth);key.Integer(m_modernHeightHeight);
+                            key.Integer(m_modernHeightBorder);key.Scalar(MAP_XY_FACTOR);key.Scalar(MAP_HEIGHT_SCALE);
+                            key.Scalar(points[0].Z);key.Scalar(displacementBound+.01f);
+                            key.Scalar(WaterFftGeometry::MaxHorizontalDisplacement+.01f);
+                            key.Scalar(m_modernCamera.X);key.Scalar(m_modernCamera.Y);key.Scalar(m_modernCamera.Z);
+                            const bool cull=m_modernCamera.Z>points[0].Z+displacementBound+.01f &&
+                                WaterTerrainCulling::CameraAboveTerrain(m_modernHeights.data(),m_modernHeightWidth,m_modernHeightHeight,
+                                    m_modernHeightBorder,MAP_XY_FACTOR,MAP_HEIGHT_SCALE,m_modernCamera.X,m_modernCamera.Y,m_modernCamera.Z);
+                            key.Integer(cull);key.Integer(waveCageAvailable);key.Integer(rotorPatch);
+                            key.Integer(m_modernClean);key.Integer(m_modernShared);key.Integer(m_modernOneMediumWind);
+                            key.Integer(m_renderingMirror);key.Integer(m_modernMeshCells);key.Scalar(m_modernMeshMorph);
+                            rotorPreparedEligible=key.Valid();
+                            if(rotorPreparedEligible) rotorPreparedResult=rotorPreparedCache.Find(projectedBaseMesh,key);
+                        }
+                        if(rotorPreparedResult && !rotorPreparedVerify) {
+                            stats=rotorPreparedResult.stats;
+                            rotorRefinedVertices=rotorPreparedResult.refinedVertices;
+                            rotorRefinedTriangles=rotorPreparedResult.refinedTriangles;
+                        } else {
+                            WaterBowRefinement::Refine(projectedMesh,rotorView,polygon,active,budget,stats,
+                                WaterBowRefinement::MaxAddedVertices-m_modernRotorVertices,
+                                WaterBowRefinement::MaxAddedTriangles-m_modernRotorTriangles,rotorIndex,&rotorEdit,&m_modernRotorSubdivision);
+                            rotorRefinedVertices=projectedMesh.vertices.size();rotorRefinedTriangles=projectedMesh.indices.size()/3;
+                        }
+                        rotorPreparedStats=stats;
+                        if(m_modernMotionProfileEnabled) {
+                            m_modernMotionGeometry.refinePlanHits+=m_modernRotorSubdivision.Hits()-planHits;
+                            m_modernMotionGeometry.refinePlanMisses+=m_modernRotorSubdivision.Misses()-planMisses;
+                        }
+						m_modernRotorVertices+=stats.addedVertices;
+						m_modernRotorTriangles+=stats.addedTriangles;
+						m_modernRotorRegions+=stats.regions;
 					}
-					WaterBowRefinement::Stats stats;
-					const size_t budget=min(size_t(65535),projectedMesh.vertices.size()
-						+active.size()*WaterBowRefinement::RegionVertices);
-					WaterBowRefinement::Refine(projectedMesh,rotorView,polygon,active,budget,stats,
-						WaterBowRefinement::MaxAddedVertices-m_modernRotorVertices,
-						WaterBowRefinement::MaxAddedTriangles-m_modernRotorTriangles);
-					m_modernRotorVertices+=stats.addedVertices;
-					m_modernRotorTriangles+=stats.addedTriangles;
-					m_modernRotorRegions+=stats.regions;
 				}
 #endif
 					if (m_modernMotionProfileEnabled) {
 						m_modernMotionGeometry.refine += modernWaterProfileMilliseconds() - motionRefineStart;
-						m_modernMotionGeometry.refinedVertices += projectedMesh.vertices.size();
-						m_modernMotionGeometry.refinedTriangles += projectedMesh.indices.size() / 3;
+#if defined(__linux__)
+                        m_modernMotionGeometry.refinedVertices += rotorPreparedResult && !rotorPreparedVerify ? rotorRefinedVertices : projectedMesh.vertices.size();
+                        m_modernMotionGeometry.refinedTriangles += rotorPreparedResult && !rotorPreparedVerify ? rotorRefinedTriangles : projectedMesh.indices.size()/3;
+#else
+                        m_modernMotionGeometry.refinedVertices += projectedMesh.vertices.size();
+                        m_modernMotionGeometry.refinedTriangles += projectedMesh.indices.size()/3;
+#endif
 					}
 					// Terrain rejection and rest-waterline clipping depend on the complete refined
 			// mesh and static optical fields. Bow admission/refinement above stays live.
+#if defined(__linux__)
+            if(rotorPreparedResult && !rotorPreparedVerify) {
+                preparedMesh=rotorPreparedResult.mesh.get();
+                if(m_modernProfileEnabled) ++m_modernProfile.preparedHits;
+            } else {
+#endif
 			const Bool cullTerrain=(m_modernCamera.Z > points[0].Z + displacementBound + 0.01f &&
 				WaterTerrainCulling::CameraAboveTerrain(
 					m_modernHeights.data(), m_modernHeightWidth, m_modernHeightHeight,
@@ -7122,15 +7235,52 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 #if defined(__linux__)
 					terrainProofCache = &m_modernTerrainProofCache;
 #endif
-					auto prepareSurface = [&](WaterProjectedMesh::Mesh &mesh) {
-						const double motionCullStart = m_modernMotionProfileEnabled ? modernWaterProfileMilliseconds() : 0;
+					const auto restDepth = [&](const WaterProjectedMesh::Point &p) {
+                        return points[0].Z - WaterWaveCage::Height(m_modernHeights.data(),
+                            m_modernHeightWidth,m_modernHeightHeight,m_modernHeightBorder,
+                            MAP_XY_FACTOR,MAP_HEIGHT_SCALE,float(p.x),float(p.y));
+                    };
+#if defined(__linux__)
+                    WaterPreparedMeshCache::StaticCache::View staticPreparation;
+                    if(staticBaseEligible && !rotorEdit.removed.empty()) {
+                        WaterPreparedMeshCache::StaticCache::Key key;
+                        key.heights=m_modernHeights.data();key.support=oceanContext->waveCageSupport.data();
+                        key.generation=m_modernShoreRevision;key.width=m_modernHeightWidth;key.height=m_modernHeightHeight;
+                        key.border=m_modernHeightBorder;key.spacing=MAP_XY_FACTOR;key.heightScale=MAP_HEIGHT_SCALE;
+                        key.level=points[0].Z;key.verticalBound=displacementBound+.01f;
+                        key.horizontalBound=WaterFftGeometry::MaxHorizontalDisplacement+.01f;
+                        OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+                            staticPreparation=m_modernStaticPreparation.Prepare(projectedBaseMesh,key);
+                            return true;
+                        });
+                    }
+#endif
+                    auto prepareSurface = [&](WaterProjectedMesh::Mesh &mesh) {
+                        std::vector<unsigned> vertexSources;
+#if defined(__linux__)
+                        bool useStatic=staticPreparation && &mesh==&projectedMesh;
+                        // Source IDs are optional, but must be available before cull compaction
+                        // changes vertex numbering. Disable both reuse stages if reservation fails.
+                        if(useStatic && cullTerrain && !OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+                            vertexSources.reserve(mesh.vertices.size());return true;
+                        })) useStatic=false;
+#endif
+                        const double motionCullStart = m_modernMotionProfileEnabled ? modernWaterProfileMilliseconds() : 0;
 						if (cullTerrain)
 				{
-							WaterTerrainCulling::CullDryTriangles(
+                            WaterTerrainCulling::StaticPreparation cullPreparation;
+#if defined(__linux__)
+                            cullPreparation.proofs=useStatic?staticPreparation.triangles:nullptr;
+                            cullPreparation.removed=useStatic?&rotorEdit.removed:nullptr;
+                            cullPreparation.replacementIndex=rotorEdit.replacementIndex;
+                            cullPreparation.vertexSources=useStatic?&vertexSources:nullptr;
+                            cullPreparation.profile=m_modernMotionProfileEnabled?&m_modernMotionGeometry.cullCache:nullptr;
+#endif
+                            WaterTerrainCulling::CullDryTriangles(
 								mesh, m_modernHeights.data(), m_modernHeightWidth, m_modernHeightHeight,
 								m_modernHeightBorder, MAP_XY_FACTOR, MAP_HEIGHT_SCALE, points[0].Z,
 								displacementBound + 0.01f,
-								WaterFftGeometry::MaxHorizontalDisplacement + 0.01f, terrainProofCache);
+								WaterFftGeometry::MaxHorizontalDisplacement + 0.01f, terrainProofCache,&cullPreparation);
 						}
 
 						if (m_modernMotionProfileEnabled)
@@ -7139,12 +7289,6 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 
 						if (waveCageAvailable)
 				{
-					const auto depth = [&](const WaterProjectedMesh::Point &p)
-					{
-						return points[0].Z - WaterWaveCage::Height(
-							m_modernHeights.data(), m_modernHeightWidth, m_modernHeightHeight,
-							m_modernHeightBorder, MAP_XY_FACTOR, MAP_HEIGHT_SCALE, float(p.x), float(p.y));
-					};
 					const auto supported = [&](const WaterProjectedMesh::Point &p)
 					{
 						return WaterSurfaceModel::SampleOffshore(
@@ -7155,7 +7299,14 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 
 					// Split only supported interior triangles at the rest waterline. The helper
 					// retains authored seams and leaves the original mesh intact if its budget fails.
-					WaterWaveCageMesh::ClipRestWaterline(mesh, depth, supported);
+                    WaterWaveCageMesh::StaticPreparation shorePreparation;
+#if defined(__linux__)
+                    shorePreparation.vertices=useStatic?staticPreparation.vertices:nullptr;
+                    shorePreparation.vertexSources=useStatic?&vertexSources:nullptr;
+                    shorePreparation.edges=useStatic?staticPreparation.edges:nullptr;
+                    shorePreparation.profile=m_modernMotionProfileEnabled?&m_modernMotionGeometry.shoreCache:nullptr;
+#endif
+                    WaterWaveCageMesh::ClipRestWaterline(mesh,restDepth,supported,65535,&shorePreparation);
 				}
 
 						if (m_modernMotionProfileEnabled)
@@ -7167,16 +7318,54 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 							m_modernMotionGeometry.compact += modernWaterProfileMilliseconds() - motionCompactStart;
 					};
 #if defined(__linux__)
-			bool reused=false;
-					preparedView = m_modernPreparedMeshCache.ProcessView(projectedMesh, points[0].Z, cullTerrain,
+            bool reused=false;
+                    if(staticPreparation && !m_modernMotionFrozen) {
+                        // Moving rotor morphs miss the whole-mesh cache. Static proofs
+                        // already share its immutable work; keep this result in the draw's
+                        // own mesh. Frozen/static draws retain the pinned cache path.
+                        const double directStart=m_modernMotionProfileEnabled?modernWaterProfileMilliseconds():0;
+                        prepareSurface(projectedMesh);
+                        if(m_modernMotionProfileEnabled) {
+                            m_modernMotionPrepared.computeMs+=modernWaterProfileMilliseconds()-directStart;
+                            ++m_modernMotionPrepared.direct;
+                        }
+                    } else {
+                    preparedView = m_modernPreparedMeshCache.ProcessView(projectedMesh, points[0].Z, cullTerrain,
 						waveCageAvailable, prepareSurface, &reused, m_modernMotionProfileEnabled ? &m_modernMotionPrepared : nullptr,
 						rotorPatch ? 1u : 0u);
 					preparedMesh = &preparedView.Get();
+                    }
 					if (m_modernProfileEnabled) {
 				if (reused) ++m_modernProfile.preparedHits; else ++m_modernProfile.preparedMisses;
 			}
 #else
 			prepareSurface(projectedMesh);
+#endif
+#if defined(__linux__)
+            }
+            if(rotorPreparedEligible) {
+                bool equal=true;
+                if(rotorPreparedResult && rotorPreparedVerify) {
+                    equal=WaterRotorPreparedReuse::SameMesh(*preparedMesh,*rotorPreparedResult.mesh) &&
+                        rotorPreparedStats.addedVertices==rotorPreparedResult.stats.addedVertices &&
+                        rotorPreparedStats.addedTriangles==rotorPreparedResult.stats.addedTriangles &&
+                        rotorPreparedStats.regions==rotorPreparedResult.stats.regions &&
+                        rotorPreparedStats.sourceTriangles==rotorPreparedResult.stats.sourceTriangles &&
+                        rotorPreparedStats.rejected==rotorPreparedResult.stats.rejected;
+                    if(!equal) rotorPreparedCache.Clear();
+                } else if(!rotorPreparedResult && preparedMesh==&projectedMesh) {
+                    // Only transfer a draw-owned mesh. A borrowed prepared-cache view already
+                    // has an owner and is left alone; no optional full-mesh clone is required.
+                    rotorPreparedStored=rotorPreparedCache.StoreOwned(projectedBaseMesh,rotorPreparedKey,
+                        projectedMesh,rotorPreparedStats,rotorRefinedVertices,rotorRefinedTriangles);
+                    if(rotorPreparedStored) preparedMesh=rotorPreparedStored.mesh.get();
+                }
+                if(rotorPreparedTrace || rotorPreparedVerify) std::fprintf(stderr,
+                    "water-rotor-prepared: key=%llu mesh=%llu words=%zu hit=%u skipped=%u verified=%u equal=%u probes=%zu regions=%zu vertices=%zu triangles=%zu bytes=%zu stored=%u\n",
+                    (unsigned long long)rotorPreparedKey.Digest(),(unsigned long long)WaterRotorPreparedReuse::MeshDigest(*preparedMesh),rotorPreparedKey.WordCount(),unsigned(bool(rotorPreparedResult)),
+                    unsigned(bool(rotorPreparedResult)&&!rotorPreparedVerify),unsigned(bool(rotorPreparedResult)&&rotorPreparedVerify),unsigned(equal),
+                    m_modernRotorProbes,m_modernRotorRegions,preparedMesh->vertices.size(),preparedMesh->indices.size()/3,rotorPreparedCache.Bytes(),unsigned(bool(rotorPreparedStored)));
+            }
 #endif
 					if (m_modernMotionProfileEnabled) {
 						m_modernMotionGeometry.preparedVertices += preparedMesh->vertices.size();

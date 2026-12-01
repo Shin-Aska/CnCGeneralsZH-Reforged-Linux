@@ -6,6 +6,17 @@
 
 namespace WaterWaveCageMesh {
 constexpr unsigned WaterlineIterations = 16;
+struct VertexSample { double depth=0; bool eligible=false,ready=false; };
+struct EdgeSample { uint32_t key=0; WaterProjectedMesh::Point world{}; };
+struct CacheProfile { size_t vertexHits=0,vertexComputed=0,edgeHits=0,edgeComputed=0; };
+// Source IDs refer to the unchanged immutable base prefix before cull compaction.
+// Samples and edge positions require that base's exact terrain/support generation.
+struct StaticPreparation {
+    std::vector<VertexSample> *vertices=nullptr;
+    const std::vector<unsigned> *vertexSources=nullptr;
+    std::vector<EdgeSample> *edges=nullptr;
+    CacheProfile *profile=nullptr;
+};
 // Section 8 of Jeschke et al. (2020): insert rest-waterline vertices before
 // evaluating the cage map. Samplers take a WaterProjectedMesh::Point; depth is
 // water level minus bilinear terrain height, and eligible selects cage support.
@@ -17,9 +28,14 @@ constexpr unsigned WaterlineIterations = 16;
 // islands or multiple terrain crossings with equal-sign edge endpoints.
 template <class DepthSampler, class EligibleSampler>
 inline bool ClipRestWaterline(WaterProjectedMesh::Mesh &mesh, DepthSampler depthSampler,
-    EligibleSampler eligibleSampler, size_t maxVertices = 65535) {
+    EligibleSampler eligibleSampler, size_t maxVertices = 65535, StaticPreparation *preparation = nullptr) {
     using namespace WaterProjectedMesh;
-    if (maxVertices > 65535 || mesh.vertices.size() > maxVertices || mesh.indices.size() % 3)
+    auto *staticSamples=preparation?preparation->vertices:nullptr;
+    const auto *vertexSources=preparation?preparation->vertexSources:nullptr;
+    auto *staticEdges=preparation?preparation->edges:nullptr;
+    auto *profile=preparation?preparation->profile:nullptr;
+    if (maxVertices > 65535 || mesh.vertices.size() > maxVertices || mesh.indices.size() % 3 ||
+        (vertexSources && !vertexSources->empty() && vertexSources->size()!=mesh.vertices.size()))
         return false;
     const size_t triangleCount = mesh.indices.size() / 3;
     std::vector<double> depths(mesh.vertices.size());
@@ -28,10 +44,16 @@ inline bool ClipRestWaterline(WaterProjectedMesh::Mesh &mesh, DepthSampler depth
         const auto &v = mesh.vertices[i];
         if (!std::isfinite(v.world.x) || !std::isfinite(v.world.y))
             return false;
-        depths[i] = depthSampler(v.world);
-        if (!std::isfinite(depths[i]))
-            return false;
-        eligibleVertex[i] = v.boundary < 0 && v.collar < 0 && v.transition < 0 && eligibleSampler(v.world);
+        const size_t source=vertexSources && !vertexSources->empty()?(*vertexSources)[i]:i;
+        VertexSample *cached=staticSamples && source<staticSamples->size()?&(*staticSamples)[source]:nullptr;
+        if(cached && cached->ready) { if(profile) ++profile->vertexHits;depths[i]=cached->depth;eligibleVertex[i]=cached->eligible; }
+        else {
+            if(profile) ++profile->vertexComputed;
+            depths[i] = depthSampler(v.world);
+            if (!std::isfinite(depths[i])) return false;
+            eligibleVertex[i] = v.boundary < 0 && v.collar < 0 && v.transition < 0 && eligibleSampler(v.world);
+            if(cached) { cached->depth=depths[i];cached->eligible=eligibleVertex[i]!=0;cached->ready=true; }
+        }
     }
     struct Edge {
         size_t owner[2] = {0, 0};
@@ -114,8 +136,16 @@ inline bool ClipRestWaterline(WaterProjectedMesh::Mesh &mesh, DepthSampler depth
     // Always evaluate in canonical endpoint order, independently of winding.
         const uint16_t first = (std::min)(a, b), second = (std::max)(a, b);
         const Point p = mesh.vertices[first].world, q = mesh.vertices[second].world;
+        const unsigned sourceFirst=vertexSources && !vertexSources->empty()?(*vertexSources)[first]:first;
+        const unsigned sourceSecond=vertexSources && !vertexSources->empty()?(*vertexSources)[second]:second;
+        const bool staticEdge=staticEdges && staticSamples && sourceFirst<staticSamples->size() && sourceSecond<staticSamples->size();
+        const uint32_t sourceKey=(uint32_t(sourceFirst)<<16)|sourceSecond;
+        auto stored=staticEdge?std::lower_bound(staticEdges->begin(),staticEdges->end(),sourceKey,
+            [](const EdgeSample &sample,uint32_t value) { return sample.key<value; }):std::vector<EdgeSample>::iterator{};
+        const bool edgeHit=staticEdge && stored!=staticEdges->end() && stored->key==sourceKey;
+        if(profile) { if(edgeHit) ++profile->edgeHits;else ++profile->edgeComputed; }
         double low = 0, high = 1, lowDepth = depths[first];
-        for (unsigned step = 0; step < WaterlineIterations; ++step) {
+        if(!edgeHit) for (unsigned step = 0; step < WaterlineIterations; ++step) {
             const double mid = (low + high) * .5;
             const Point point{p.x + (q.x - p.x) * mid, p.y + (q.y - p.y) * mid};
             const double depth = depthSampler(point);
@@ -140,7 +170,8 @@ inline bool ClipRestWaterline(WaterProjectedMesh::Mesh &mesh, DepthSampler depth
             return 0;
     }
         Vertex v;
-        v.world = {p.x + (q.x - p.x) * parameter, p.y + (q.y - p.y) * parameter};
+        v.world = edgeHit?stored->world:Point{p.x + (q.x - p.x) * parameter, p.y + (q.y - p.y) * parameter};
+        if(staticEdge && !edgeHit && staticEdges->size()<staticEdges->capacity()) staticEdges->insert(stored,EdgeSample{sourceKey,v.world});
         e.vertex = int(originalVertices + added.size());
         added.push_back(v);
         return uint16_t(e.vertex);

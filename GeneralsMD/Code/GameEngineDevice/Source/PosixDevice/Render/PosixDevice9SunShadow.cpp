@@ -1,3 +1,5 @@
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
 // Render-only sun capture. The snapshot owns COM references across caster queue flushes.
 #include "PosixDevice9.h"
 #include "PosixResources9.h"
@@ -10,6 +12,7 @@
 #include "engineshader.h"
 #include "Platform/SunShadowMode.h"
 #include "Platform/SunShadow.h"
+#include "Platform/SunRepeatGeometryFast.h"
 #include "Platform/SunSmoke.h"
 #include "ffshader.h"
 #include <SDL3/SDL.h>
@@ -121,6 +124,51 @@ bool PosixDevice9::Sun_Target(SdlTarget &target) const
 }
 
 #if defined(__linux__)
+
+bool PosixDevice9::Prove_Redundant_Sun_Geometry(const SunShadow::InstancedCasterRun *primary, unsigned primaryCount,
+    const SunShadow::InstancedCasterRun *secondary, unsigned secondaryCount, unsigned *reason)
+{
+    auto fail = [&](unsigned r) { if (reason) *reason = r; return false; };
+    // These are the effective native raster conditions, not asset shader guesses.
+    // The ordinary fixed-function caster program writes depth only; alpha may discard
+    // a secondary subset, but cannot introduce fragments beyond its input triangles.
+    if (!SunActive || !Sun || SunFailed || SunCasterEffect || VertexShader || PixelShader
+        || RenderStates[D3DRS_CLIPPLANEENABLE] || RenderStates[D3DRS_FILLMODE] != D3DFILL_SOLID
+        || Viewport.X || Viewport.Y || Viewport.Width != Sun->Target.Width || Viewport.Height != Sun->Target.Height
+        || Viewport.MinZ != 0.0f || Viewport.MaxZ != 1.0f) return fail(SunRepeatGeometry::State);
+    if (!primary || !secondary || !primaryCount || !secondaryCount || primaryCount > 4096 || secondaryCount > 4096)
+        return fail(SunRepeatGeometry::Bound);
+    auto describe = [](const SunShadow::InstancedCasterRun &run, SunRepeatGeometry::View &view) {
+        if (!run.Vertices || !run.Indices) return false;
+        auto *vertices = static_cast<PosixVertexBuffer9 *>(run.Vertices);
+        auto *indices = static_cast<PosixIndexBuffer9 *>(run.Indices);
+        if (vertices->storage().lockCount() || indices->storage().lockCount()) return false;
+        view = {vertices, vertices->storage().length(), run.Stride,
+            indices->storage().bytes(), indices->storage().length(),
+            indices->format() == D3DFMT_INDEX32 ? 4u : 2u, run.StartIndex, run.IndexCount,
+            run.CullMode, unsigned(run.DepthFunction), run.Strip};
+        return true;
+    };
+    auto prove = [&](const SunRepeatGeometry::View *first, const SunRepeatGeometry::View *later) {
+        const unsigned result = SunRepeatGeometry::ProveFast(first, primaryCount, later, secondaryCount);
+        if (reason) *reason = result;
+        return result == SunRepeatGeometry::Proven;
+    };
+    // No descriptor-vector allocation for the ordinary physical 1+1 layout.
+    if (primaryCount == 1 && secondaryCount == 1) {
+        SunRepeatGeometry::View first, later;
+        if (!describe(primary[0], first) || !describe(secondary[0], later)) return fail(SunRepeatGeometry::Format);
+        return prove(&first, &later);
+    }
+    try {
+        std::vector<SunRepeatGeometry::View> first(primaryCount), later(secondaryCount);
+        for (unsigned i = 0; i < primaryCount; ++i) if (!describe(primary[i], first[i])) return fail(SunRepeatGeometry::Format);
+        for (unsigned i = 0; i < secondaryCount; ++i) if (!describe(secondary[i], later[i])) return fail(SunRepeatGeometry::Format);
+        return prove(first.data(), later.data());
+    } catch (const std::bad_alloc &) { return fail(SunRepeatGeometry::Allocation); }
+    catch (ErrorCode error) { if (error != ERROR_OUT_OF_MEMORY) throw; return fail(SunRepeatGeometry::Allocation); }
+}
+
 bool PosixDevice9::Draw_Instanced_Sun_Casters(const SunShadow::InstancedCasterRun *runs, unsigned runCount,
     const float *const *worlds, unsigned instanceCount)
 {
@@ -638,6 +686,11 @@ bool Begin(IDirect3DDevice9 *device, unsigned size)
 #endif
 }
 #if defined(__linux__)
+bool RedundantCasterGeometry(IDirect3DDevice9 *device, const InstancedCasterRun *primary, unsigned primaryCount,
+    const InstancedCasterRun *secondary, unsigned secondaryCount, unsigned *reason)
+{
+    return device && static_cast<PosixDevice9 *>(device)->Prove_Redundant_Sun_Geometry(primary, primaryCount, secondary, secondaryCount, reason);
+}
 bool DrawInstancedCasters(IDirect3DDevice9 *device, const InstancedCasterRun *runs, unsigned runCount,
     const float *const *worlds, unsigned instanceCount)
 {

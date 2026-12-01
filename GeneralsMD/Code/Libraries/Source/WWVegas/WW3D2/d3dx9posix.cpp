@@ -21,6 +21,7 @@
 // of our own where Windows binds d3dx9_43.dll.  The headers say what each group does and why.
 
 #include "d3dx9runtime.h"
+#include "D3DXBytecodeCapability.h"
 #include "d3dx9math.h"
 #include "d3dx9posix.h"
 #include "d3dx9portable.h"
@@ -248,6 +249,13 @@ D3DXCreateVolumeTextureFunction		D3DXCreateVolumeTexture = NULL;
 D3DXCreateTextureFromFileExFunction	D3DXCreateTextureFromFileExA = NULL;
 D3DXFilterTextureFunction			D3DXFilterTexture = NULL;
 D3DXLoadSurfaceFromSurfaceFunction	D3DXLoadSurfaceFromSurface = NULL;
+
+#if defined(__linux__)
+bool D3DX9_Bytecode_Compiler_Known_Unavailable()
+{
+	return D3DXCompileShader == posix_compile_shader;
+}
+#endif
 
 bool Bind_D3DX9_Runtime(void)
 {

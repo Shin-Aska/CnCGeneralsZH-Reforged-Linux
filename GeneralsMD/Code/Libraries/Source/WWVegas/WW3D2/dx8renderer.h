@@ -106,6 +106,9 @@ public:
 	static bool							Queue_Render_Task(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh);
 	static DX8FVFCategoryContainer *	Peek_Container_Of(DX8PolygonRendererClass * p_renderer,MeshClass * p_mesh);
 
+	#if defined(__linux__)
+	bool Shadow_Repeat_Interval_Monotone();
+	#endif
 	void									Render(void);
 	bool									Anything_To_Render() { return (render_task_head != NULL); }
 	void									Clear_Render_List() { render_task_head = NULL; }
@@ -220,6 +223,9 @@ public:
 
 	inline unsigned Get_FVF() const { return FVF; }
 	IndexBufferClass * Peek_Index_Buffer() const { return index_buffer; }
+	#if defined(__linux__)
+	bool Shadow_Repeat_Interval_Monotone();
+	#endif
 
 	inline void Add_Visible_Texture_Category(DX8TextureCategoryClass * tex_category,int pass) 
 	{

@@ -1622,6 +1622,11 @@ if(ZH_PLATFORM_POSIX)
   set_target_properties(test_renderer_effects PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_renderer_effects PRIVATE ${ZH_POSIX_RENDER_DIR})
   target_link_libraries(test_renderer_effects PRIVATE posixd3d9 ffshader sdl3shadercompile SDL3::SDL3-static)
+  if(ZH_PLATFORM_LINUX)
+    target_link_options(test_renderer_effects PRIVATE
+      "-Wl,--wrap=SDL_AcquireGPUCommandBuffer" "-Wl,--wrap=SDL_BeginGPUCopyPass"
+      "-Wl,--wrap=SDL_SubmitGPUCommandBufferAndAcquireFence" "-Wl,--wrap=SDL_CopyGPUTextureToTexture")
+  endif()
   add_test(NAME test_renderer_effects COMMAND test_renderer_effects)
   add_test(NAME test_renderer_effects_gpu COMMAND test_renderer_effects --gpu)
   set_tests_properties(test_renderer_effects_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -1651,6 +1656,42 @@ if(ZH_PLATFORM_POSIX)
   add_test(NAME test_renderer_lighting COMMAND test_renderer_lighting)
   add_test(NAME test_renderer_lighting_gpu COMMAND test_renderer_lighting --gpu)
   set_tests_properties(test_renderer_lighting_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+
+  if(ZH_PLATFORM_LINUX)
+    add_executable(test_renderer_ordered ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_ordered.cpp)
+    set_target_properties(test_renderer_ordered PROPERTIES CXX_STANDARD 17)
+    target_include_directories(test_renderer_ordered PRIVATE ${ZH_POSIX_RENDER_DIR}
+      ${WW}/WW3D2 ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include/Precompiled)
+    target_link_libraries(test_renderer_ordered PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
+    target_link_options(test_renderer_ordered PRIVATE "-Wl,--wrap=calloc")
+    add_test(NAME test_renderer_ordered_gpu COMMAND test_renderer_ordered)
+    set_tests_properties(test_renderer_ordered_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+    add_test(NAME test_renderer_ordered_disabled_gpu COMMAND test_renderer_ordered)
+    set_tests_properties(test_renderer_ordered_disabled_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+      ENVIRONMENT "ZH_RIGID_ORDERED_BATCH=0;ZH_RIGID_ORDERED_INDIRECT=0;ZH_RIGID_ORDERED_STATIC_ENV=0;ZH_RIGID_ORDERED_STANDARD_ALPHA=0")
+    foreach(fault prepare shader pipeline stage record)
+      add_test(NAME test_renderer_ordered_${fault}_gpu COMMAND test_renderer_ordered)
+      set_tests_properties(test_renderer_ordered_${fault}_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+        ENVIRONMENT "ZH_RIGID_ORDERED_FAULT=${fault}")
+    endforeach()
+    add_test(NAME test_renderer_ordered_allocation_gpu COMMAND test_renderer_ordered)
+    set_tests_properties(test_renderer_ordered_allocation_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+      ENVIRONMENT "ZH_RIGID_ORDERED_ALLOC_FAIL=plan")
+    add_executable(test_sdl_ordered_indirect ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_ordered_indirect.cpp)
+    set_target_properties(test_sdl_ordered_indirect PROPERTIES CXX_STANDARD 17)
+    target_include_directories(test_sdl_ordered_indirect PRIVATE ${ZH_POSIX_RENDER_DIR})
+    target_link_libraries(test_sdl_ordered_indirect PRIVATE posixd3d9 ffvertex engineshader sdl3shadercompile SDL3::SDL3-static)
+    add_test(NAME test_sdl_ordered_indirect_gpu COMMAND test_sdl_ordered_indirect)
+    set_tests_properties(test_sdl_ordered_indirect_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      add_library(test_rigid_no_rtti OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_rigid_no_rtti.cpp)
+      target_include_directories(test_rigid_no_rtti PRIVATE ${WW}/WW3D2 ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug
+        ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include
+        ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include/Platform/PosixD3D9)
+      target_compile_options(test_rigid_no_rtti PRIVATE -fno-rtti)
+      set_target_properties(test_rigid_no_rtti PROPERTIES CXX_STANDARD 17)
+    endif()
+  endif()
 
   add_executable(test_sdl_post ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_post.cpp)
   set_target_properties(test_sdl_post PROPERTIES CXX_STANDARD 17)
@@ -1746,6 +1787,15 @@ if(ZH_PLATFORM_POSIX)
   add_test(NAME test_sdl_storage COMMAND test_sdl_storage)
   add_test(NAME test_sdl_storage_gpu COMMAND test_sdl_storage --gpu)
   set_tests_properties(test_sdl_storage_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+
+  # Detached handles verify allocation cleanup without creating a GPU device.
+  add_executable(test_sdl_storage_allocation ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_storage_allocation.cpp)
+  set_target_properties(test_sdl_storage_allocation PROPERTIES CXX_STANDARD 17)
+  target_include_directories(test_sdl_storage_allocation PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render
+    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include)
+  target_link_libraries(test_sdl_storage_allocation PRIVATE sdl3shadercompile)
+  add_test(NAME test_sdl_storage_allocation COMMAND test_sdl_storage_allocation)
 
   # A3c's resolve: the device's state into the generators' descriptions and the constants their
   # programs read, on a headless device.  No GPU.
@@ -2668,6 +2718,24 @@ target_include_directories(test_grown_radar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 # W3DDevice/GameClient/TerrainSubdivide.h: the subdivided ground through the samples, near the plane.
 add_lib_test(test_terrain_subdivide)
 target_include_directories(test_terrain_subdivide PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+# Native projected shadows: bounded terrain storage and complete batch admission.
+# Source-order planning, lifetime/cycle refusal and geometry proof need no GPU.
+foreach(name test_rigid_ordered_plan test_rigid_task_lifetime test_sun_repeat_geometry
+             test_water_rotor_prepared test_water_shore_work test_sdl_gpu_flush_policy test_optional_render_allocation)
+  add_lib_test(${name})
+  set_target_properties(${name} PROPERTIES CXX_STANDARD 17)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include
+    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${name} PRIVATE -ffp-contract=off)
+  endif()
+endforeach()
+target_include_directories(test_optional_render_allocation PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
+find_package(Threads REQUIRED)
+target_link_libraries(test_water_shore_work PRIVATE Threads::Threads)
+
+add_lib_test(test_projected_shadow_gpu)
+target_include_directories(test_projected_shadow_gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
 # W3DDevice/GameClient/TerrainRelief.h: the Ground Relief option's relief, made from the terrain atlas.
 add_lib_test(test_terrain_relief)
 target_include_directories(test_terrain_relief PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
@@ -2828,10 +2896,21 @@ target_include_directories(test_w3dlayout PRIVATE
 # off Windows (W2).
 add_lib_test(test_ffvertex ffvertex)
 
+# Device-free sorting/billboard regressions use the same source on both ports.
+# POSIX links the engine's real renderer/pool glue, like test_road_buffer above;
+# Windows adds the cases to test_ww3d2 and keeps its existing pool/debug stubs.
+if(ZH_PLATFORM_POSIX)
+  add_lib_test(test_sorting_billboards w3ddevice ww3d2 posixdevice gameengine)
+  set_target_properties(test_sorting_billboards PROPERTIES CXX_STANDARD 17)
+  target_include_directories(test_sorting_billboards PRIVATE
+    ${WW}/WW3D2 ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WWSaveLoad ${WW}/Wwutil)
+endif()
+
 # Every test from here to test_pixelcentre links the renderer or a Direct3D backend, so they exist
 # only where those targets do.  D2 through D5 bring the Metal side back with tests of its own.
 if(ZH_PLATFORM_WINDOWS)
 add_lib_test(test_ww3d2 ww3d2 wwsaveload wwlib wwmath wwdebug)
+target_sources(test_ww3d2 PRIVATE ${TESTS}/test_sorting_billboards.cpp)
 target_include_directories(test_ww3d2 PRIVATE
   ${WW}/WW3D2 ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WWSaveLoad ${WW}/Wwutil)
 
@@ -3684,7 +3763,9 @@ if(ZH_PLATFORM_POSIX)
     endforeach()
   elseif(ZH_PLATFORM_LINUX)
     foreach(_zh_test sdl_gpu_frame_selfcheck sdl_program_cache_selfcheck sdl_pipeline_state_selfcheck
-                     posix_gpu_draw_selfcheck ffref_gpu_selfcheck ffref_capture_selfcheck test_sun_shadow_sorting ragdoll_paradrop
+                     posix_gpu_draw_selfcheck ffref_gpu_selfcheck ffref_capture_selfcheck test_sun_shadow_sorting test_renderer_ordered_gpu test_renderer_ordered_disabled_gpu
+                     test_renderer_ordered_prepare_gpu test_renderer_ordered_shader_gpu test_renderer_ordered_pipeline_gpu
+                     test_renderer_ordered_stage_gpu test_renderer_ordered_record_gpu test_renderer_ordered_allocation_gpu test_sdl_ordered_indirect_gpu ragdoll_paradrop
                      test_renderer_foundation_gpu test_renderer_lighting_gpu test_sdl_post_gpu test_sdl_ao_gpu test_sdl_storage_gpu test_sdl_atmosphere_gpu test_sdl_distortion_gpu test_sdl_heat_gpu test_sdl_reach_gpu test_sdl_owner_release_gpu test_sdl_classic_foam_gpu test_sdl_gpu_particles_gpu test_renderer_particles_gpu test_renderer_effects_gpu test_renderer_water_foam_gpu test_sdl_gpu_particles_context test_renderer_atmosphere_gpu test_team_glow_gpu test_baseline_weather_gpu)
       if(TEST ${_zh_test})
         set_property(TEST ${_zh_test} APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")

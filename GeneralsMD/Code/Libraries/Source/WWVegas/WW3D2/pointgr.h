@@ -216,6 +216,9 @@ public:
 	static void				_Init(void);
 	static void				_Shutdown(void);
 
+    // Shared with the quad index buffers and the adjacent sorted-billboard batch.
+    enum { BILLBOARD_VERTEX_CAPACITY = 2048, BILLBOARD_QUAD_CAPACITY = BILLBOARD_VERTEX_CAPACITY / 4 };
+
 	/// Would Render put billboards drawn with this shader into the sorting pool?
 	static bool				Would_Sort_Billboards(const ShaderClass &shader);
 
@@ -228,6 +231,36 @@ public:
 		VertexFormatXYZNDUV2 *	Vertices;
 		unsigned short				Offset;
 	};
+
+    // A written span, not its reservation capacity. Only consecutive compatible spans
+    // may share one sorting node; the per-emitter vertex payload stays untouched.
+    struct SortingBillboardSpan {
+        enum RenderFlag {
+            GLOW = 1u << 0,
+            FIRE = 1u << 1,
+            EMISSIVE = 1u << 2,
+            HARD_EDGE = 1u << 3,
+            PRESERVE_WIDTH = 1u << 4
+        };
+        VertexBufferClass *Array = nullptr;
+        VertexFormatXYZNDUV2 *Vertices = nullptr;
+        TextureClass *Texture = nullptr;
+        unsigned Shader = 0;
+        unsigned Flags = 0;
+        unsigned Offset = 0;
+        unsigned Quads = 0;
+
+        bool Can_Append(const SortingBillboardSpan &next) const {
+            if (!Array || Array != next.Array || Texture != next.Texture ||
+                Shader != next.Shader || Flags != next.Flags || !Vertices || !next.Vertices ||
+                !Quads || !next.Quads || Quads > BILLBOARD_QUAD_CAPACITY ||
+                next.Quads > BILLBOARD_QUAD_CAPACITY - Quads || Offset > 65535 || next.Offset > 65535 ||
+                Offset + Quads * 4 > 65535 || next.Offset + next.Quads * 4 > 65535) {
+                return false;
+            }
+            return Offset + Quads * 4 == next.Offset && Vertices + Quads * 4 == next.Vertices;
+        }
+    };
 
 	/// Reserve four vertices a quad, at most MAX_VB_SIZE of them.  Render thread only.
 	static void				Reserve_Sorted_Billboards(int quads, SortingBillboardRange *range);

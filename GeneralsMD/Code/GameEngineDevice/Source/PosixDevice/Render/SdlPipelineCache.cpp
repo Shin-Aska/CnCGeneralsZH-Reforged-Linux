@@ -1,3 +1,4 @@
+#include "Platform/RigidOrderedShader.h"
 /*
 **	Copyright 2026 İlyas Akın
 **	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
@@ -313,6 +314,13 @@ SdlPipelineCache::~SdlPipelineCache()
 	}
 }
 
+bool SdlPipelineCache::Rigid_Input_Supported(unsigned ordinaryAttributes) const
+{
+    if(!Device || strcmp(SDL_GetGPUDeviceDriver(Device),"vulkan"))return false;
+    const Sint64 locations=SDL_GetNumberProperty(SDL_GetGPUDeviceProperties(Device),RigidOrderedShader::VertexAttributesProperty,0);
+    return locations>=0 && RigidOrderedShader::SupportsInput(ordinaryAttributes,uint64_t(locations));
+}
+
 SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, bool sunReceiver)
 {
 	if (LastPipeline != NULL && memcmp(&key, &LastKey, sizeof(key)) == 0) {
@@ -331,21 +339,29 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 	SDL_GPUGraphicsPipeline *pipeline = NULL;
 	if (Sdl_Vertex_Layout(key.FVF, layout, refusal)) {
 		SDL_GPUVertexBufferDescription buffers[2] = {};
-		buffers[0].pitch = key.ShadowCasterStride ? key.ShadowCasterStride : layout.Stride;
+		const bool rigid=(key.ShadowCasterStride & RigidOrderedShader::PipelineFlag)!=0;
+		const bool instanced=key.ShadowCasterStride!=0;
+        // SDL caps total attributes at16, while the rigid shader uses locations8..19.
+        // Refuse before pipeline creation on an unknown/lower-limit device.
+        if(rigid && !Rigid_Input_Supported(layout.AttributeCount)) {
+            Pipelines[key]=nullptr;return nullptr;
+        }
+
+		buffers[0].pitch = instanced ? (key.ShadowCasterStride & ~RigidOrderedShader::PipelineFlag) : layout.Stride;
 		buffers[0].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-		SDL_GPUVertexAttribute attributes[SdlVertexLayout::MAXIMUM_ATTRIBUTES + 4];
+		SDL_GPUVertexAttribute attributes[SdlVertexLayout::MAXIMUM_ATTRIBUTES + RigidOrderedShader::Rows];
 		for (unsigned int i = 0; i < layout.AttributeCount; ++i) {
 			attributes[i].location = layout.Location[i];
 			attributes[i].buffer_slot = 0;
 			attributes[i].format = (SDL_GPUVertexElementFormat)layout.Format[i];
 			attributes[i].offset = layout.Offset[i];
 		}
-		if (key.ShadowCasterStride) {
+		if (instanced) {
 			buffers[1].slot = 1;
-			buffers[1].pitch = 16 * sizeof(float);
+			buffers[1].pitch = rigid ? RigidOrderedShader::MatrixBytes : 16 * sizeof(float);
 			buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-			for (unsigned row = 0; row < 4; ++row) {
-				attributes[layout.AttributeCount + row] = { row + 1, 1,
+			for (unsigned row = 0; row < (rigid ? RigidOrderedShader::Rows : 4); ++row) {
+				attributes[layout.AttributeCount + row] = { row + (rigid ? RigidOrderedShader::FirstLocation : 1), 1,
 					SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row * 16 };
 			}
 		}
@@ -368,9 +384,9 @@ SDL_GPUGraphicsPipeline *SdlPipelineCache::Pipeline(const SdlPipelineKey &key, b
 		info.vertex_shader = key.VertexShader;
 		info.fragment_shader = key.PixelShader;
 		info.vertex_input_state.vertex_buffer_descriptions = buffers;
-		info.vertex_input_state.num_vertex_buffers = key.ShadowCasterStride ? 2 : 1;
+		info.vertex_input_state.num_vertex_buffers = instanced ? 2 : 1;
 		info.vertex_input_state.vertex_attributes = attributes;
-		info.vertex_input_state.num_vertex_attributes = layout.AttributeCount + (key.ShadowCasterStride ? 4 : 0);
+		info.vertex_input_state.num_vertex_attributes = layout.AttributeCount + (instanced ? (rigid ? RigidOrderedShader::Rows : 4) : 0);
 		info.primitive_type = (SDL_GPUPrimitiveType)key.Primitive;
 		info.rasterizer_state.fill_mode = (SDL_GPUFillMode)key.Fill;
 		info.rasterizer_state.cull_mode = (SDL_GPUCullMode)key.Cull;

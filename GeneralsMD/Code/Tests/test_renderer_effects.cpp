@@ -178,8 +178,16 @@ static int gpu()
         result=failures?1:0;
     }SDL_Quit();return result;
 }
+#include "test_scene_colour_tail.inc"
+
 int main(int argc,char **argv)
 {
-    cpu();if(failures)return 1;int result=0;if(argc>1 && !std::strcmp(argv[1],"--gpu"))result=gpu();
+    cpu();
+    if(failures)return 1;
+    int result=0;
+    if(argc>1 && !std::strcmp(argv[1],"--gpu")) {
+        result=gpu();
+        if(!result)result=scene_colour_tail_gpu();
+    }
     std::printf("native model effects: %u checks, %u failures\n",checks,failures);return result?result:failures?1:0;
 }

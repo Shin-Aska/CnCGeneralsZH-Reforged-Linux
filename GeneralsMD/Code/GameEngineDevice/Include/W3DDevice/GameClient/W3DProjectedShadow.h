@@ -77,6 +77,7 @@ class W3DProjectedShadowManager	: public ProjectedShadowManager
 		void flushDecals(W3DShadowTexture *texture, ShadowType type);	///<empty queue by rendering all decals with given texture
 
 	private:
+		void insertShadow(W3DProjectedShadow *shadow, W3DProjectedShadow *&head);
 		W3DProjectedShadow *m_shadowList;
 		W3DProjectedShadow *m_decalList;
 		TextureClass	*m_dynamicRenderTarget;	///<offscreen video memory texture used to render all shadow textures.
@@ -126,6 +127,9 @@ class W3DProjectedShadow	: public Shadow
 		Real	m_decalOffsetV;		/// texture coordinate offset so not centered at object origin.
 		Real	m_decalCenterU;		/// object-space X of the model's box centre, for a decal laid down the sun ray.
 		Int		m_flags;			/// custom rendering flags
+		// The exact link that names this shadow: the manager head or its predecessor's next.
+		// It stays stable while linked, so retiring short-lived particle blobs needs no list scan.
+		W3DProjectedShadow **m_previousLink;
 		virtual void release(void)	{TheW3DProjectedShadowManager->removeShadow(this);}	///<release shadow from manager
 };
 

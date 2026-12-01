@@ -1,12 +1,16 @@
 /* Bounded render-only refinement of projected water near a submitted vessel's bow. */
 #pragma once
 #include "Platform/WaterProjectedMesh.h"
+#include "Platform/OptionalAllocation.h"
 #include "Platform/WaterHullModel.h"
 #include "Platform/WaterFftGeometry.h"
 #include "Platform/WaterVesselWaves.h"
 #include <array>
 #include <map>
 #include <limits>
+#include <deque>
+#include <list>
+#include <memory>
 
 namespace WaterBowRefinement {
 using Point=WaterProjectedMesh::Point;
@@ -22,12 +26,77 @@ inline double Saturate(double x) { return (std::max)(0.0,(std::min)(1.0,x)); }
 inline double Smooth(double a,double b,double x) { const double t=Saturate((x-a)/(b-a));return t*t*(3-2*t); }
 inline bool Finite(Point p) { return std::isfinite(p.x)&&std::isfinite(p.y); }
 
+// Canonical logical edge ownership is independent of projection, demand and
+// morph. Cache only that recipe; all physical coordinates, aliases and gates
+// are recomputed in the original arithmetic order on every use.
+struct SubdivisionEdge { unsigned lo=0,hi=0,count=0,node=0;double gate=1,amount=0; };
+class SubdivisionCache {
+    template<class T> using Scratch = std::vector<T, OptionalAllocation::Allocator<T>>;
+    struct Entry {
+        Scratch<Logical> logical;
+        Scratch<std::array<unsigned,3>> triangles;
+        Scratch<SubdivisionEdge> edges;
+        Scratch<unsigned> edgeFor;
+        size_t bytes=0;
+    };
+    Scratch<Entry> entries_;
+    size_t bytes_=0,maxBytes_,maxEntries_,hits_=0,misses_=0;
+public:
+    explicit SubdivisionCache(size_t maxBytes=4u*1024u*1024u,size_t maxEntries=16):maxBytes_(maxBytes),maxEntries_(maxEntries) {}
+    bool Lookup(const Topology &input,std::vector<SubdivisionEdge> &edges,std::vector<unsigned> &edgeFor) {
+        for(const auto &e:entries_) {
+            if(e.logical.size()!=input.nodes.size() || e.triangles.size()!=input.triangles.size()) continue;
+            bool same=true;
+            for(size_t i=0;i<e.logical.size();++i)
+                if(e.logical[i].x!=input.nodes[i].logical.x || e.logical[i].y!=input.nodes[i].logical.y) { same=false;break; }
+            if(!same) continue;
+            for(size_t i=0;i<e.triangles.size();++i) {
+                const auto &t=input.triangles[i];
+                if(e.triangles[i]!=std::array<unsigned,3>{{t.a,t.b,t.c}}) { same=false;break; }
+            }
+            if(!same) continue;
+            edges.assign(e.edges.begin(),e.edges.end());edgeFor.assign(e.edgeFor.begin(),e.edgeFor.end());
+            for(auto &edge:edges) { edge.gate=1;edge.amount=0;edge.node=0; }
+            size_t ordinal=0;
+            for(const auto &t:input.triangles) for(unsigned k=0;k<3;++k) {
+                auto &edge=edges[edgeFor[ordinal++]];edge.gate=(std::min)(edge.gate,t.gate);
+            }
+            ++hits_;return true;
+        }
+        ++misses_;return false;
+    }
+    void Store(const Topology &input,const std::vector<SubdivisionEdge> &edges,const std::vector<unsigned> &edgeFor) {
+        if(!maxEntries_ || !maxBytes_) return;
+        try {
+        Entry entry;
+        entry.logical.reserve(input.nodes.size());entry.triangles.reserve(input.triangles.size());
+        for(const auto &n:input.nodes) entry.logical.push_back(n.logical);
+        for(const auto &t:input.triangles) entry.triangles.push_back({{t.a,t.b,t.c}});
+        entry.edges.assign(edges.begin(),edges.end());entry.edgeFor.assign(edgeFor.begin(),edgeFor.end());
+        entry.bytes=entry.logical.capacity()*sizeof(Logical)+entry.triangles.capacity()*sizeof(std::array<unsigned,3>)+
+            entry.edges.capacity()*sizeof(SubdivisionEdge)+entry.edgeFor.capacity()*sizeof(unsigned);
+        if(entry.bytes>maxBytes_) return;
+        while(!entries_.empty() && (entries_.size()>=maxEntries_ || bytes_>maxBytes_-entry.bytes)) {
+            bytes_-=entries_.front().bytes;entries_.erase(entries_.begin());
+        }
+        const size_t addedBytes=entry.bytes;
+        entries_.push_back(std::move(entry));bytes_+=addedBytes;
+        } catch (const std::bad_alloc &) {
+            // Recipe storage is optional; the caller already has the exact live edges.
+        }
+    }
+    void Clear() { entries_.clear();bytes_=hits_=misses_=0; }
+    size_t Hits() const { return hits_; }
+    size_t Misses() const { return misses_; }
+    size_t CachedBytes() const { return bytes_; }
+};
+
 // Red subdivision with shared edge samples also represents green stitches: a zero edge
 // collapses to its canonical logical endpoint. Children target their CURRENT parents, so
 // topology birth/death converges even after a nonlinear GPU displacement/sample operation.
 // Output is atomic on rejection; independent callers may stress every edge separately.
 template<class Weight> bool Subdivide(const Topology &input,const WaterProjectedMesh::Projection &projection,
-    Weight weight,Topology &output,unsigned levels=2,bool lockBoundary=true) {
+    Weight weight,Topology &output,unsigned levels=2,bool lockBoundary=true, SubdivisionCache *cache=nullptr) {
     if(levels>2 || input.nodes.size()>MaxTopologyNodes || input.triangles.size()>MaxTopologyTriangles) return false;
     for(const Node &n:input.nodes) if(!Finite(n.world)||!Finite(n.screen)) return false;
     for(const Triangle &t:input.triangles) if(t.a>=input.nodes.size()||t.b>=input.nodes.size()||t.c>=input.nodes.size()||
@@ -36,24 +105,40 @@ template<class Weight> bool Subdivide(const Topology &input,const WaterProjected
     std::vector<Point> targets;targets.reserve(MaxTopologyNodes);for(const Node &n:input.nodes) targets.push_back(n.screen);
     for(unsigned level=1;level<=levels;++level) {
         if(current.triangles.size()>MaxTopologyTriangles/4) return false;
-        struct Edge { unsigned lo=0,hi=0,count=0,node=0;double gate=1,amount=0; };
-        using Key=std::array<int,4>;std::map<Key,Edge> edges;
-        auto edgeKey=[&](unsigned a,unsigned b) {
-            if(current.nodes[b].logical<current.nodes[a].logical) std::swap(a,b);
-            const Logical x=current.nodes[a].logical,y=current.nodes[b].logical;
-            return Key{{x.x,x.y,y.x,y.y}};
-        };
+        using Edge=SubdivisionEdge;
+        std::vector<Edge> edges;
+        std::vector<unsigned> edgeFor;
+        if(!cache || !cache->Lookup(current,edges,edgeFor)) {
+        using Key=std::array<int,4>;
+        struct Occurrence { Key key;unsigned lo,hi,ordinal;double gate; };
+        std::vector<Occurrence> occurrences;occurrences.reserve(current.triangles.size()*3);
         for(const Triangle &t:current.triangles) {
             const unsigned p[3]={t.a,t.b,t.c};
             for(unsigned e=0;e<3;++e) {
                 unsigned a=p[e],b=p[(e+1)%3];if(current.nodes[b].logical<current.nodes[a].logical) std::swap(a,b);
-                Edge &edge=edges[edgeKey(a,b)];edge.lo=a;edge.hi=b;++edge.count;edge.gate=(std::min)(edge.gate,t.gate);
+                const Logical x=current.nodes[a].logical,y=current.nodes[b].logical;
+                occurrences.push_back({{{x.x,x.y,y.x,y.y}},a,b,unsigned(occurrences.size()),t.gate});
             }
+        }
+        // Canonical key order is the old map's iteration order. Preserve encounter
+        // order within each key too: coincident logical edges use its last endpoints.
+        std::sort(occurrences.begin(),occurrences.end(),[](const Occurrence &a,const Occurrence &b) {
+            return a.key<b.key || (a.key==b.key && a.ordinal<b.ordinal);
+        });
+        edges.reserve(occurrences.size());
+        edgeFor.resize(occurrences.size());
+        for(size_t i=0;i<occurrences.size();++i) {
+            const auto &o=occurrences[i];
+            if(i==0 || o.key!=occurrences[i-1].key) edges.push_back(Edge{});
+            Edge &edge=edges.back();edge.lo=o.lo;edge.hi=o.hi;++edge.count;
+            edge.gate=(std::min)(edge.gate,o.gate);edgeFor[o.ordinal]=unsigned(edges.size()-1);
+        }
+            if(cache) cache->Store(current,edges,edgeFor);
         }
         if(current.nodes.size()+edges.size()>MaxTopologyNodes) return false;
         current.nodes.reserve(current.nodes.size()+edges.size());
-        for(auto &entry:edges) {
-            Edge &e=entry.second;const Node lo=current.nodes[e.lo],hi=current.nodes[e.hi];
+        for(Edge &e:edges) {
+            const Node lo=current.nodes[e.lo],hi=current.nodes[e.hi];
             Node node;node.logical={(lo.logical.x+hi.logical.x)/2,(lo.logical.y+hi.logical.y)/2};
             const Point target={(targets[e.lo].x+targets[e.hi].x)*.5,(targets[e.lo].y+targets[e.hi].y)*.5};
             Point finalWorld;if(!projection.Transform(target,finalWorld,true)) return false;
@@ -69,8 +154,10 @@ template<class Weight> bool Subdivide(const Topology &input,const WaterProjected
             e.node=unsigned(current.nodes.size());current.nodes.push_back(node);targets.push_back(target);
         }
         std::vector<Triangle> triangles;triangles.reserve(current.triangles.size()*4);
+        size_t edgeOrdinal=0;
         for(const Triangle &t:current.triangles) {
-            const Edge &ab=edges.at(edgeKey(t.a,t.b)),&bc=edges.at(edgeKey(t.b,t.c)),&ca=edges.at(edgeKey(t.c,t.a));
+            const Edge &ab=edges[edgeFor[edgeOrdinal]],&bc=edges[edgeFor[edgeOrdinal+1]],&ca=edges[edgeFor[edgeOrdinal+2]];
+            edgeOrdinal+=3;
             // Every parent edge must open before its children gain detail. If just one edge
             // collapses, a degenerate child's distinct logical edge can coincide with another
             // physical edge; independently splitting it would break nonlinear displaced seams.
@@ -158,6 +245,12 @@ inline bool PrepareBow(const Bow &bow,const View &view,Prepared &out,double safe
 }
 inline double Demand(const Prepared &p,unsigned level,Logical at,Point world,double admission=1) {
     if(level<1||level>2||!Finite(world)) return 0;
+    // The fixed logical window is independent of the physical bow/rotor field.
+    // Most nodes in another admitted region (and the outer extraction ring) are
+    // exact zeroes; reject those before evaluating the physical inverse bounds.
+    const double cellDistance=(std::max)(std::abs(at.x*.25-p.cell.x),std::abs(at.y*.25-p.cell.y));
+    const double window=1-Smooth(3,CoreRadius,cellDistance);
+    if(window==0) return 0;
     const double dx=world.x-p.bow.origin.x,dy=world.y-p.bow.origin.y;
     const double across=(-dx*p.bow.forward.y+dy*p.bow.forward.x)/p.bow.sigmaAcross;
     const double along=(dx*p.bow.forward.x+dy*p.bow.forward.y)/p.bow.sigmaAlong+
@@ -178,8 +271,6 @@ inline double Demand(const Prepared &p,unsigned level,Logical at,Point world,dou
             (1-Smooth(WaterBowShoulder::ShoulderFadeStart,WaterBowShoulder::ShoulderFadeEnd,lower.y))*
             (1-Smooth(p.bow.reach-30,p.bow.reach,radial));
     }
-    const double cellDistance=(std::max)(std::abs(at.x*.25-p.cell.x),std::abs(at.y*.25-p.cell.y));
-    const double window=1-Smooth(3,CoreRadius,cellDistance);
     return Smooth(0,1,p.desiredDepth-double(level-1))*p.heightGate*physical*window*Saturate(admission);
 }
 // Exact authored patch identity; no camera coordinate or transient draw index participates.
@@ -236,6 +327,7 @@ class Protection {
     struct Line { WaterProjectedMesh::Plane world,screen;double worldScale=0,screenScale=0; };
     std::vector<Line> lines;WaterProjectedMesh::Projection projection{};
 public:
+    size_t CachedBytes() const { return lines.capacity()*sizeof(Line); }
     bool Prepare(const Point corners[4],const View &view) {
         lines.clear();projection=view.projection;
         const double sx=2*(1+projection.margin)/view.resolution.columns,sy=2*(1+projection.margin)/view.resolution.rows;
@@ -263,26 +355,168 @@ public:
         return gate;
     }
 };
+// Per immutable projected mesh, shared by the admission probes and the final extraction.
+// The mesh, view and authored corners must remain unchanged through the final Collect.
+// Buckets contain only fresh lattice triangles. Query results are sorted back into source
+// order so vertex numbering, edge ownership and replacement index order stay identical.
+class CollectionCache;
+class CollectionIndex {
+    friend class CollectionCache;
+    const WaterProjectedMesh::Mesh *mesh_;
+    const View *boundView_;
+    View view_;
+    Protection protection_;
+    std::vector<unsigned> offsets_,sources_;
+    mutable std::vector<double> gates_;
+    bool valid_=false;
+public:
+    CollectionIndex(const WaterProjectedMesh::Mesh &mesh,const View &view,const Point corners[4]):mesh_(&mesh),boundView_(&view),view_(view) {
+        if(view.resolution.columns<2||view.resolution.rows<2||mesh.indices.size()%3) return;
+        const size_t columns=size_t(view.resolution.columns)+1,rows=size_t(view.resolution.rows)+1;
+        // Production grids are bounded at 192 x 128; reject unreasonable indexing
+        // allocations rather than deriving an allocation from malformed dimensions.
+        if(columns>1024 || rows>1024) return;
+        const size_t cells=columns*rows;
+        std::vector<unsigned> cellFor(mesh.indices.size()/3,unsigned(cells));
+        offsets_.resize(cells+1);
+        for(size_t i=0;i<mesh.indices.size();i+=3) {
+            const unsigned ids[3]={mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
+            for(unsigned id:ids) if(id>=mesh.vertices.size()) return;
+            if(!Eligible(mesh.vertices[ids[0]])||!Eligible(mesh.vertices[ids[1]])||!Eligible(mesh.vertices[ids[2]])) continue;
+            int column=view.resolution.columns,row=view.resolution.rows;
+            for(unsigned id:ids) { const int slot=mesh.vertices[id].lattice;
+                column=(std::min)(column,slot%(view.resolution.columns+1));row=(std::min)(row,slot/(view.resolution.columns+1)); }
+            const unsigned cell=unsigned(size_t(row)*columns+column);
+            cellFor[i/3]=cell;++offsets_[cell+1];
+        }
+        for(size_t i=1;i<offsets_.size();++i) offsets_[i]+=offsets_[i-1];
+        sources_.resize(offsets_.back());auto next=offsets_;
+        for(size_t i=0;i<cellFor.size();++i) if(cellFor[i]<cells) sources_[next[cellFor[i]]++]=unsigned(i);
+        protection_.Prepare(corners,view);gates_.assign(mesh.vertices.size(),-1);valid_=true;
+    }
+    static bool Eligible(const WaterProjectedMesh::Vertex &v) {
+        return v.lattice>=0&&v.boundary<0&&v.knot<0&&v.transition<0&&v.collar<0;
+    }
+    bool ValidFor(const WaterProjectedMesh::Mesh &mesh,const View &view) const {
+        return valid_ && &mesh==mesh_ && &view==boundView_;
+    }
+    template<class Allocator> bool Query(const std::vector<Active> &active,std::vector<unsigned,Allocator> &selected) const {
+        selected.clear();if(!valid_) return false;
+        for(const Active &a:active) {
+            if(!(a.amount>0 && a.prepared.heightGate>0 && a.prepared.desiredDepth>0)) continue;
+            const double left=std::floor(a.prepared.cell.x-WindowRadius),right=std::floor(a.prepared.cell.x+WindowRadius);
+            const double top=std::floor(a.prepared.cell.y-WindowRadius),bottom=std::floor(a.prepared.cell.y+WindowRadius);
+            // Match ordered floating comparisons, including NaN and far off-screen cells.
+            if(!(left<=view_.resolution.columns && right>=0 && top<=view_.resolution.rows && bottom>=0)) continue;
+            const int x0=int((std::max)(0.0,left)),x1=int((std::min)(double(view_.resolution.columns),right));
+            const int y0=int((std::max)(0.0,top)),y1=int((std::min)(double(view_.resolution.rows),bottom));
+            for(int y=y0;y<=y1;++y) {
+                const size_t row=size_t(y)*(view_.resolution.columns+1);
+                // CSR buckets are contiguous across a row. One span retains the exact
+                // cell/source order while avoiding an insertion check for every cell.
+                selected.insert(selected.end(),sources_.begin()+offsets_[row+x0],sources_.begin()+offsets_[row+x1+1]);
+            }
+        }
+        std::sort(selected.begin(),selected.end());selected.erase(std::unique(selected.begin(),selected.end()),selected.end());
+        return true;
+    }
+    double Gate(unsigned id,const Node &n) const {
+        double &gate=gates_[id];if(gate<0) gate=protection_.Gate(n.world,n.screen,view_);return gate;
+    }
+};
+// Cache immutable extraction buckets and protection gates across renders. Acquire
+// accepts only the renderer's untouched mutable copy of its pinned base topology.
+// Binding expires at the next Acquire/Clear; no mutable draw geometry is retained.
+class CollectionCache {
+    struct Entry {
+        std::weak_ptr<const WaterProjectedMesh::Mesh> base;
+        View view;
+        std::array<Point,4> corners;
+        std::unique_ptr<CollectionIndex> index;
+        size_t bytes=0;
+    };
+    std::list<Entry> entries_;
+    size_t bytes_=0,maxBytes_,maxEntries_;
+    static bool Same(double a,double b) { return std::memcmp(&a,&b,sizeof(double))==0; }
+    static bool Same(const View &a,const View &b) {
+        if(a.resolution.columns!=b.resolution.columns || a.resolution.rows!=b.resolution.rows || !Same(a.width,b.width) || !Same(a.height,b.height)) return false;
+        for(unsigned i=0;i<3;++i) if(!Same(a.verticalClip[i],b.verticalClip[i])) return false;
+        for(unsigned i=0;i<9;++i) if(!Same(a.projection.matrix[i],b.projection.matrix[i]) || !Same(a.projection.inverse[i],b.projection.inverse[i])) return false;
+        const auto &x=a.projection,&y=b.projection;
+        return Same(x.depth.a,y.depth.a) && Same(x.depth.b,y.depth.b) && Same(x.depth.c,y.depth.c) &&
+            Same(x.nearDistance,y.nearDistance) && Same(x.farDistance,y.farDistance) && Same(x.margin,y.margin);
+    }
+public:
+    explicit CollectionCache(size_t maxBytes=4u*1024u*1024u,size_t maxEntries=8):maxBytes_(maxBytes),maxEntries_(maxEntries) {}
+    const CollectionIndex *Acquire(const std::shared_ptr<const WaterProjectedMesh::Mesh> &base,
+        const WaterProjectedMesh::Mesh &copy,const View &view,const Point corners[4],bool *reused=nullptr) {
+        if(reused) *reused=false;
+        if(!base || !maxBytes_ || !maxEntries_ || base->vertices.size()!=copy.vertices.size() || base->indices.size()!=copy.indices.size()) return nullptr;
+        // Validate the borrowed copy before rebinding: matching ownership alone
+        // cannot authorize stale gates after a caller edits coordinates or flags.
+        if(base->indices!=copy.indices) return nullptr;
+        for(size_t i=0;i<copy.vertices.size();++i) {
+            const auto &a=base->vertices[i],&b=copy.vertices[i];
+            if(!Same(a.world.x,b.world.x) || !Same(a.world.y,b.world.y) || !Same(a.edgeParameter,b.edgeParameter) ||
+                a.boundary!=b.boundary || a.knot!=b.knot || a.transition!=b.transition || a.collar!=b.collar || a.lattice!=b.lattice) return nullptr;
+        }
+        for(auto &e:entries_) {
+            if(e.base.lock().get()!=base.get() || !Same(e.view,view)) continue;
+            bool same=true;
+            for(unsigned i=0;i<4;++i) if(!Same(e.corners[i].x,corners[i].x) || !Same(e.corners[i].y,corners[i].y)) same=false;
+            if(!same) continue;
+            e.index->mesh_=&copy;e.index->boundView_=&view;
+            if(reused) *reused=true;return e.index.get();
+        }
+        Entry e;e.base=base;e.view=view;std::copy(corners,corners+4,e.corners.begin());
+        e.index.reset(new CollectionIndex(copy,view,corners));
+        if(!e.index->valid_) return nullptr;
+        e.bytes=e.index->offsets_.capacity()*sizeof(unsigned)+e.index->sources_.capacity()*sizeof(unsigned)+
+            e.index->gates_.capacity()*sizeof(double)+e.index->protection_.CachedBytes()+sizeof(Entry)+sizeof(CollectionIndex);
+        if(e.bytes>maxBytes_) return nullptr;
+        while(!entries_.empty() && (entries_.size()>=maxEntries_ || bytes_>maxBytes_-e.bytes)) { bytes_-=entries_.front().bytes;entries_.pop_front(); }
+        const size_t addedBytes=e.bytes;entries_.push_back(std::move(e));bytes_+=addedBytes;return entries_.back().index.get();
+    }
+    void Clear() { entries_.clear();bytes_=0; }
+    size_t CachedBytes() const { return bytes_; }
+};
 // One extraction path is shared by admission and actual tessellation. Screen-visible hulls
 // alone are insufficient: another same-level polygon must not spend a region's reservation.
 inline bool Collect(const WaterProjectedMesh::Mesh &mesh,const View &view,const Point corners[4],
-    const std::vector<Active> &active,Topology &base,std::vector<unsigned> &sourceTriangles) {
+    const std::vector<Active> &active,Topology &base,std::vector<unsigned> &sourceTriangles,
+    const CollectionIndex *index=nullptr) {
     if(view.resolution.columns<2||view.resolution.rows<2||mesh.indices.size()%3||active.size()>MaxRegions) return false;
-    Protection protection;protection.Prepare(corners,view);
+    bool indexed=index && index->ValidFor(mesh,view);
+    std::vector<unsigned,OptionalAllocation::Allocator<unsigned>> selected;
+    if(indexed) {
+        try { indexed=index->Query(active,selected); }
+        catch (const std::bad_alloc &) { indexed=false; }
+        // A partial query has no authority over scalar selection or the persistent index.
+        if(!indexed) selected.clear();
+    }
+    Protection protection;if(!indexed) protection.Prepare(corners,view);
     base.nodes.clear();base.triangles.clear();sourceTriangles.clear();
     std::vector<int> nodeFor(mesh.vertices.size(),-1);
-    auto eligible=[](const WaterProjectedMesh::Vertex &v) { return v.lattice>=0&&v.boundary<0&&v.knot<0&&v.transition<0&&v.collar<0; };
-    for(size_t i=0;i<mesh.indices.size();i+=3) {
+    std::vector<double,OptionalAllocation::Allocator<double>> gates;
+    if(!indexed) {
+        try { gates.assign(mesh.vertices.size(),-1); }
+        catch (const std::bad_alloc &) { /* original per-node Gate calculation below */ }
+    }
+    const size_t count=indexed?selected.size():mesh.indices.size()/3;
+    for(size_t entry=0;entry<count;++entry) {
+        const size_t i=(indexed?selected[entry]:entry)*3;
         const unsigned ids[3]={mesh.indices[i],mesh.indices[i+1],mesh.indices[i+2]};
-        for(unsigned id:ids) if(id>=mesh.vertices.size()) return false;
-        if(!eligible(mesh.vertices[ids[0]])||!eligible(mesh.vertices[ids[1]])||!eligible(mesh.vertices[ids[2]])) continue;
-        int column=view.resolution.columns,row=view.resolution.rows;
-        for(unsigned id:ids) { const int slot=mesh.vertices[id].lattice;column=(std::min)(column,slot%(view.resolution.columns+1));row=(std::min)(row,slot/(view.resolution.columns+1)); }
-        bool selected=false;
-        for(const Active &a:active) if(a.amount>0 && a.prepared.heightGate>0 && a.prepared.desiredDepth>0 &&
-            column>=std::floor(a.prepared.cell.x-WindowRadius)&&column<=std::floor(a.prepared.cell.x+WindowRadius)&&
-            row>=std::floor(a.prepared.cell.y-WindowRadius)&&row<=std::floor(a.prepared.cell.y+WindowRadius)) selected=true;
-        if(!selected) continue;
+        if(!indexed) {
+            for(unsigned id:ids) if(id>=mesh.vertices.size()) return false;
+            if(!CollectionIndex::Eligible(mesh.vertices[ids[0]])||!CollectionIndex::Eligible(mesh.vertices[ids[1]])||!CollectionIndex::Eligible(mesh.vertices[ids[2]])) continue;
+            int column=view.resolution.columns,row=view.resolution.rows;
+            for(unsigned id:ids) { const int slot=mesh.vertices[id].lattice;column=(std::min)(column,slot%(view.resolution.columns+1));row=(std::min)(row,slot/(view.resolution.columns+1)); }
+            bool selected=false;
+            for(const Active &a:active) if(a.amount>0 && a.prepared.heightGate>0 && a.prepared.desiredDepth>0 &&
+                column>=std::floor(a.prepared.cell.x-WindowRadius)&&column<=std::floor(a.prepared.cell.x+WindowRadius)&&
+                row>=std::floor(a.prepared.cell.y-WindowRadius)&&row<=std::floor(a.prepared.cell.y+WindowRadius)) selected=true;
+            if(!selected) continue;
+        }
         Triangle t;unsigned *target[3]={&t.a,&t.b,&t.c};
         for(unsigned k=0;k<3;++k) {
             const unsigned id=ids[k];const auto &v=mesh.vertices[id];
@@ -291,32 +525,41 @@ inline bool Collect(const WaterProjectedMesh::Mesh &mesh,const View &view,const 
                 const double limit=1+view.projection.margin;
                 n.screen={limit*(double(n.logical.x)*.5/view.resolution.columns-1),limit*(double(n.logical.y)*.5/view.resolution.rows-1)};
                 nodeFor[id]=int(base.nodes.size());base.nodes.push_back(n);
+                if(!indexed && !gates.empty()) gates[id]=protection.Gate(n.world,n.screen,view);
             }
             *target[k]=unsigned(nodeFor[id]);const Node &n=base.nodes[*target[k]];
-            t.gate=(std::min)(t.gate,protection.Gate(n.world,n.screen,view));
+            t.gate=(std::min)(t.gate,indexed?index->Gate(id,n):
+                (!gates.empty()?gates[id]:protection.Gate(n.world,n.screen,view)));
         }
         if(base.triangles.size()>=active.size()*13u*13u*2u) return false;
         base.triangles.push_back(t);sourceTriangles.push_back(unsigned(i/3));
     }
     return true;
 }
-inline bool HasRefinableDemand(const WaterProjectedMesh::Mesh &mesh,const View &view,const Point corners[4],const Prepared &prepared) {
+inline bool HasRefinableDemand(const WaterProjectedMesh::Mesh &mesh,const View &view,const Point corners[4],const Prepared &prepared,const CollectionIndex *index=nullptr) {
     if(!Finite(prepared.cell)||!std::isfinite(prepared.desiredDepth)||!std::isfinite(prepared.heightGate)||
         prepared.desiredDepth<=0||prepared.heightGate<=0) return false;
     Topology base;std::vector<unsigned> source;
-    if(!Collect(mesh,view,corners,{{prepared,1}},base,source)) return false;
-    struct Edge { unsigned count=0;double gate=1; };
-    std::map<std::pair<unsigned,unsigned>,Edge> edges;
+    if(!Collect(mesh,view,corners,{{prepared,1}},base,source,index)) return false;
+    struct Edge { unsigned a,b,count=1;double gate=1; };
+    std::vector<Edge> occurrences;occurrences.reserve(base.triangles.size()*3);
     for(const Triangle &t:base.triangles) {
         const unsigned p[3]={t.a,t.b,t.c};
         for(unsigned i=0;i<3;++i) {
-            const auto key=std::minmax(p[i],p[(i+1)%3]);auto &edge=edges[{key.first,key.second}];
-            ++edge.count;edge.gate=(std::min)(edge.gate,t.gate);
+            const auto key=std::minmax(p[i],p[(i+1)%3]);
+            occurrences.push_back({key.first,key.second,1,t.gate});
         }
     }
-    for(const auto &entry:edges) {
-        if(entry.second.count!=2||entry.second.gate<=0) continue;
-        const Node &a=base.nodes[entry.first.first],&b=base.nodes[entry.first.second];
+    std::sort(occurrences.begin(),occurrences.end(),[](const Edge &a,const Edge &b) {
+        return a.a<b.a || (a.a==b.a && a.b<b.b);
+    });
+    for(size_t i=0;i<occurrences.size();) {
+        Edge edge=occurrences[i++];
+        while(i<occurrences.size() && occurrences[i].a==edge.a && occurrences[i].b==edge.b) {
+            ++edge.count;edge.gate=(std::min)(edge.gate,occurrences[i++].gate);
+        }
+        if(edge.count!=2||edge.gate<=0) continue;
+        const Node &a=base.nodes[edge.a],&b=base.nodes[edge.b];
         const Point screen={(a.screen.x+b.screen.x)*.5,(a.screen.y+b.screen.y)*.5};Point world;
         if(!view.projection.Transform(screen,world,true)) continue;
         if(Demand(prepared,1,{(a.logical.x+b.logical.x)/2,(a.logical.y+b.logical.y)/2},world)>0) return true;
@@ -324,9 +567,14 @@ inline bool HasRefinableDemand(const WaterProjectedMesh::Mesh &mesh,const View &
     return false;
 }
 struct Stats { size_t regions=0,addedVertices=0,addedTriangles=0,sourceTriangles=0;bool rejected=false; };
+// A successful edit keeps all source vertices, removes these ordered triangles,
+// and appends replacement triangles. No geometric results are cached here.
+struct Edit { std::vector<unsigned> removed; size_t replacementIndex=0; };
 inline bool Refine(WaterProjectedMesh::Mesh &mesh,const View &view,const Point corners[4],
     const std::vector<Active> &active,size_t budget,Stats &stats,
-    size_t addedVertexBudget=MaxAddedVertices,size_t addedTriangleBudget=MaxAddedTriangles) {
+    size_t addedVertexBudget=MaxAddedVertices,size_t addedTriangleBudget=MaxAddedTriangles,
+    const CollectionIndex *index=nullptr, Edit *edit=nullptr, SubdivisionCache *cache=nullptr) {
+    if(edit) *edit={};
     stats={};if(active.empty()) return true;
     if(view.resolution.columns<2||view.resolution.rows<2||!std::isfinite(view.width)||!std::isfinite(view.height)||
         view.width<=0||view.height<=0) { stats.rejected=true;return false; }
@@ -342,16 +590,17 @@ inline bool Refine(WaterProjectedMesh::Mesh &mesh,const View &view,const Point c
             stats.rejected=true;return false;
         }
     }
-    for(uint16_t index:mesh.indices) if(index>=mesh.vertices.size()) { stats.rejected=true;return false; }
+    if(!index || !index->ValidFor(mesh,view))
+        for(uint16_t source:mesh.indices) if(source>=mesh.vertices.size()) { stats.rejected=true;return false; }
     Topology base;std::vector<unsigned> sourceTriangles;
-    if(!Collect(mesh,view,corners,active,base,sourceTriangles)) { stats.rejected=true;return false; }
+    if(!Collect(mesh,view,corners,active,base,sourceTriangles,index)) { stats.rejected=true;return false; }
     if(base.triangles.empty()) return true;
     if(base.triangles.size()>active.size()*13u*13u*2u) { stats.rejected=true;return false; }
     Topology refined;
     const auto demand=[&](unsigned level,Logical logical,Point world) {
         double result=0;for(const Active &a:active) result=(std::max)(result,Demand(a.prepared,level,logical,world,a.amount));return result;
     };
-    if(!Subdivide(base,view.projection,demand,refined,2,true)) { stats.rejected=true;return false; }
+    if(!Subdivide(base,view.projection,demand,refined,2,true,cache)) { stats.rejected=true;return false; }
     std::vector<WaterProjectedMesh::Vertex> added;added.reserve(active.size()*RegionVertices);
     std::vector<uint16_t> mapped(refined.nodes.size());
     for(size_t i=0;i<refined.nodes.size();++i) {
@@ -380,9 +629,13 @@ inline bool Refine(WaterProjectedMesh::Mesh &mesh,const View &view,const Point c
         if(selected<sourceTriangles.size()&&sourceTriangles[selected]==i) { ++selected;continue; }
         indices.insert(indices.end(),mesh.indices.begin()+i*3,mesh.indices.begin()+i*3+3);
     }
+    const size_t replacementIndex=indices.size();
     indices.insert(indices.end(),replacement.begin(),replacement.end());
     mesh.vertices.insert(mesh.vertices.end(),added.begin(),added.end());mesh.indices.swap(indices);
-    stats.regions=active.size();stats.sourceTriangles=sourceTriangles.size();stats.addedVertices=added.size();stats.addedTriangles=addedTriangles;return true;
+    stats.regions=active.size();stats.sourceTriangles=sourceTriangles.size();stats.addedVertices=added.size();stats.addedTriangles=addedTriangles;
+    // The source list is already complete; tracking the edit needs no extra allocation.
+    if(edit) { edit->removed=std::move(sourceTriangles);edit->replacementIndex=replacementIndex; }
+    return true;
 }
 
 }

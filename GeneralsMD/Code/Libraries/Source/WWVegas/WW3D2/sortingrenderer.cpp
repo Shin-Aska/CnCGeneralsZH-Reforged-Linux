@@ -55,6 +55,11 @@
 #include "statistics.h"
 #include <wwprofile.h>
 #include <algorithm>
+#include <climits>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <vector>
 #include "Lib/Clock.h"		// Clock_Ticks: QueryPerformanceCounter on Windows, a monotonic clock elsewhere
 #include "dx11runtime.h"
 
@@ -85,7 +90,7 @@ struct ShortVectorIStruct
 struct TempIndexStruct
 {
 	ShortVectorIStruct tri;
-	unsigned short idx;
+	unsigned idx;
 	float z;
 };
 
@@ -186,6 +191,15 @@ static DLListClass<SortingNodeStruct> sorted_list;
 static DLListClass<SortingNodeStruct> unsorted_list;
 static DLListClass<SortingNodeStruct> clean_list;
 static unsigned total_sorting_vertices;
+static unsigned allocated_sorting_nodes;
+static unsigned pooled_sorting_nodes;
+static unsigned peak_queued_sorting_nodes;
+
+static void Return_To_Clean_List(SortingNodeStruct* state)
+{
+	clean_list.Add_Head(state);
+	++pooled_sorting_nodes;
+}
 
 static SortingNodeStruct* Get_Sorting_Struct()
 {
@@ -193,9 +207,13 @@ static SortingNodeStruct* Get_Sorting_Struct()
 	SortingNodeStruct* state=clean_list.Head();
 	if (state) {
 		state->Remove();
+		--pooled_sorting_nodes;
 		return state;
 	}
+	if (allocated_sorting_nodes == std::numeric_limits<unsigned>::max())
+		throw std::length_error("sorting node count overflow");
 	state=W3DNEW SortingNodeStruct();
+	++allocated_sorting_nodes;
 	return state;
 }
 
@@ -214,10 +232,12 @@ static TempIndexStruct* Get_Temp_Index_Array(unsigned count)
 	if (count < DEFAULT_SORTING_POLY_COUNT)
 		count = DEFAULT_SORTING_POLY_COUNT;
 	if (count>temp_index_array_count) {
+		std::unique_ptr<TempIndexStruct[]> indices(W3DNEWARRAY TempIndexStruct[count]);
+		std::unique_ptr<TempIndexStruct[]> scratch(W3DNEWARRAY TempIndexStruct[count]);
 		delete[] temp_index_array;
 		delete[] temp_sort_scratch_array;
-		temp_index_array=W3DNEWARRAY TempIndexStruct[count];
-		temp_sort_scratch_array=W3DNEWARRAY TempIndexStruct[count];
+		temp_index_array=indices.release();
+		temp_sort_scratch_array=scratch.release();
 		temp_index_array_count=count;
 	}
 	return temp_index_array;
@@ -409,7 +429,7 @@ void Release_Refs(SortingNodeStruct* state)
 	}
 	REF_PTR_RELEASE(state->sorting_state.index_buffer);
 	REF_PTR_RELEASE(state->sorting_state.material);
-	for (i=0;i<DX8Wrapper::Get_Current_Caps()->Get_Max_Textures_Per_Pass();++i) 
+	for (i=0;i<MAX_TEXTURE_STAGES;++i)
 	{
 		REF_PTR_RELEASE(state->sorting_state.Textures[i]);
 	}
@@ -417,17 +437,16 @@ void Release_Refs(SortingNodeStruct* state)
 
 static unsigned overlapping_node_count;
 static unsigned overlapping_entry_count;	// sort entries: a triangle each, or a quad each for a quad node
-static const unsigned MAX_OVERLAPPING_NODES=4096;
 // One batch of the flush: a 16 bit index names 65535 vertices, and the index buffer holds 65535.
 static const unsigned MAX_BATCH_VERTICES=65535;
 static const unsigned MAX_BATCH_INDICES=65535;
 // A sort entry whose third index is this is a quad; its first index is the quad's first vertex.
 static const unsigned short QUAD_ENTRY=0xFFFF;
-static SortingNodeStruct* overlapping_nodes[MAX_OVERLAPPING_NODES];
+static std::vector<SortingNodeStruct*> overlapping_nodes;
 // Where each pooled node's first vertex sits, worked out once in the sort pass for the copy pass.
-static VertexFormatXYZNDUV2* overlapping_node_vertices[MAX_OVERLAPPING_NODES];
+static std::vector<VertexFormatXYZNDUV2*> overlapping_node_vertices;
 // Where each pooled node's sort entries begin, worked out in order before the nodes fill them in parallel.
-static unsigned overlapping_node_entry_offsets[MAX_OVERLAPPING_NODES];
+static std::vector<unsigned> overlapping_node_entry_offsets;
 static unsigned refused_polygon_count;
 
 unsigned SortingRendererClass::Get_Refused_Polygon_Count()
@@ -439,6 +458,9 @@ static unsigned flush_profile_entries;
 static float flush_profile_sort_ms;
 static float flush_profile_copy_ms;
 static float flush_profile_draw_ms;
+static unsigned classify_profile_classes;
+static unsigned long long classify_profile_probes;
+static unsigned classify_profile_max_probe;
 
 static float flushProfileElapsedMS(long long from, long long to)
 {
@@ -456,6 +478,9 @@ void SortingRendererClass::Reset_Flush_Profile()
 	flush_profile_sort_ms = 0.0f;
 	flush_profile_copy_ms = 0.0f;
 	flush_profile_draw_ms = 0.0f;
+	classify_profile_classes = 0;
+	classify_profile_probes = 0;
+	classify_profile_max_probe = 0;
 }
 
 void SortingRendererClass::Get_Flush_Profile(unsigned &entries, float &sort_ms, float &copy_ms, float &draw_ms)
@@ -464,6 +489,21 @@ void SortingRendererClass::Get_Flush_Profile(unsigned &entries, float &sort_ms, 
 	sort_ms = flush_profile_sort_ms;
 	copy_ms = flush_profile_copy_ms;
 	draw_ms = flush_profile_draw_ms;
+}
+
+void SortingRendererClass::Get_Node_Pool_Profile(unsigned &allocated, unsigned &pooled, unsigned &queued, unsigned &peak_queued)
+{
+	allocated = allocated_sorting_nodes;
+	pooled = pooled_sorting_nodes;
+	queued = overlapping_node_count;
+	peak_queued = peak_queued_sorting_nodes;
+}
+
+void SortingRendererClass::Get_Class_Profile(unsigned &classes, unsigned long long &probes, unsigned &max_probe)
+{
+	classes = classify_profile_classes;
+	probes = classify_profile_probes;
+	max_probe = classify_profile_max_probe;
 }
 
 static SortingRendererClass::ParallelForFunc parallel_for_hook=NULL;
@@ -499,16 +539,24 @@ static const unsigned ENTRIES_PER_COPY_CHUNK=2048;
 
 void SortingRendererClass::Insert_To_Sorting_Pool(SortingNodeStruct* state)
 {
-	if (overlapping_node_count>=MAX_OVERLAPPING_NODES) {
-		refused_polygon_count+=state->polygon_count;
+	const unsigned entries = state->quads ? state->polygon_count/2 : state->polygon_count;
+	try {
+		// The job API takes a signed count, and entry offsets use unsigned arithmetic. Never
+		// narrow either count or partially flush: all accepted nodes need one global depth sort.
+		if (overlapping_node_count >= (unsigned)INT_MAX || entries > UINT_MAX - overlapping_entry_count)
+			throw std::length_error("sorting pool size overflow");
+		overlapping_nodes.push_back(state);
+	} catch (...) {
+		// Flush detached this node from its intrusive list before handing it over. In particular,
+		// an allocation failure must not strand its references or lose the reusable node.
 		Release_Refs(state);
-		WWASSERT(0);
-		return;
+		Return_To_Clean_List(state);
+		throw;
 	}
 
-	overlapping_nodes[overlapping_node_count]=state;
-	overlapping_entry_count+=state->quads ? state->polygon_count/2 : state->polygon_count;
+	overlapping_entry_count+=entries;
 	overlapping_node_count++;
+	peak_queued_sorting_nodes = std::max(peak_queued_sorting_nodes, overlapping_node_count);
 }
 
 // ----------------------------------------------------------------------------
@@ -607,10 +655,9 @@ static bool Same_Run_State(const SortingNodeStruct* a,const SortingNodeStruct* b
 // is one compare and not Same_Run_State's matrices and lights.  The hash covers only fields that
 // Same_Run_State compares byte for byte, so equal states always hash alike.
 
-static unsigned short overlapping_node_class[MAX_OVERLAPPING_NODES];
-static const unsigned CLASS_TABLE_SIZE=2*MAX_OVERLAPPING_NODES;
-static unsigned short class_table[CLASS_TABLE_SIZE];	// a class's node plus one; nought is empty
-static unsigned class_table_hash[CLASS_TABLE_SIZE];
+static std::vector<unsigned> overlapping_node_class;
+static std::vector<unsigned> class_table;	// a class's node plus one; nought is empty
+static std::vector<unsigned> class_table_hash;
 
 static unsigned Hash_Words(unsigned hash,const void* bytes,unsigned byte_count)
 {
@@ -650,25 +697,40 @@ static bool Run_Stays_In_Order(const SortingNodeStruct* node,int textures)
 	return false;
 }
 
-static void Classify_Nodes(unsigned node_count,unsigned short* states)
+static void Classify_Nodes(unsigned node_count,unsigned* states)
 {
 	const int textures=DX8Wrapper::Get_Current_Caps()->Get_Max_Textures_Per_Pass();
-	memset(class_table,0,sizeof(class_table));
+	size_t table_size=1;
+	while (table_size < (size_t)node_count * 2) {
+		if (table_size > std::numeric_limits<size_t>::max()/2)
+			throw std::length_error("sorting class table size overflow");
+		table_size*=2;
+	}
+	if (class_table.size() < table_size)
+		class_table.resize(table_size);
+	if (class_table_hash.size() < table_size)
+		class_table_hash.resize(table_size);
+	std::fill(class_table.begin(),class_table.begin()+table_size,0u);
 	for (unsigned node=0;node<node_count;++node) {
 		const SortingNodeStruct* state=overlapping_nodes[node];
 		const unsigned hash=Run_State_Hash(state,textures);
-		unsigned slot=hash&(CLASS_TABLE_SIZE-1);
+		size_t slot=hash&(table_size-1);
+		unsigned probes=1;
 		while (class_table[slot]!=0
 			&& (class_table_hash[slot]!=hash || !Same_Run_State(overlapping_nodes[class_table[slot]-1],state))) {
-			slot=(slot+1)&(CLASS_TABLE_SIZE-1);
+			slot=(slot+1)&(table_size-1);
+			++probes;
 		}
 		if (class_table[slot]==0) {
-			class_table[slot]=(unsigned short)(node+1);
+			class_table[slot]=node+1;
 			class_table_hash[slot]=hash;
+			++classify_profile_classes;
 		}
-		overlapping_node_class[node]=(unsigned short)(class_table[slot]-1);
+		classify_profile_probes+=probes;
+		classify_profile_max_probe=std::max(classify_profile_max_probe,probes);
+		overlapping_node_class[node]=class_table[slot]-1;
 		states[node]=overlapping_node_class[node]
-			| (Run_Stays_In_Order(state,textures) ? (unsigned short)SortingRendererClass::SORT_STATE_FIXED : 0);
+			| (Run_Stays_In_Order(state,textures) ? SortingRendererClass::SORT_WIDE_STATE_FIXED : 0u);
 	}
 }
 
@@ -703,8 +765,9 @@ static unsigned batch_offsets_count;
 static const BatchEntryOffset* Compute_Batch_Offsets(const TempIndexStruct* entries,unsigned entry_count)
 {
 	if (entry_count>batch_offsets_count) {
+		std::unique_ptr<BatchEntryOffset[]> offsets(W3DNEWARRAY BatchEntryOffset[entry_count]);
 		delete[] batch_offsets;
-		batch_offsets=W3DNEWARRAY BatchEntryOffset[entry_count];
+		batch_offsets=offsets.release();
 		batch_offsets_count=entry_count;
 	}
 	unsigned vertex=0;
@@ -731,7 +794,7 @@ static void Copy_Batch_Vertices(int chunk,void* context)
 {
 	const BatchCopyJob* job=(const BatchCopyJob*)context;
 	const unsigned first=(unsigned)chunk*ENTRIES_PER_COPY_CHUNK;
-	const unsigned last=MIN(first+ENTRIES_PER_COPY_CHUNK,job->entry_count);
+	const unsigned last=first+MIN(ENTRIES_PER_COPY_CHUNK,job->entry_count-first);
 	for (unsigned e=first;e<last;++e) {
 		const TempIndexStruct& entry=job->entries[e];
 		const VertexFormatXYZNDUV2* src_verts=overlapping_node_vertices[entry.idx];
@@ -766,7 +829,7 @@ static void Write_Batch_Indices(int chunk,void* context)
 {
 	const BatchCopyJob* job=(const BatchCopyJob*)context;
 	const unsigned first=(unsigned)chunk*ENTRIES_PER_COPY_CHUNK;
-	const unsigned last=MIN(first+ENTRIES_PER_COPY_CHUNK,job->entry_count);
+	const unsigned last=first+MIN(ENTRIES_PER_COPY_CHUNK,job->entry_count-first);
 	for (unsigned e=first;e<last;++e) {
 		const unsigned short vertex=(unsigned short)job->offsets[e].vertex;
 		unsigned short* index_array=job->indices+job->offsets[e].index;
@@ -806,12 +869,12 @@ static const float TILE_MARGIN=0.002f;
 static const float TILE_NEAREST_W=1.0e-3f;
 
 // Each pooled node's world, view and projection in one, for its entries' tiles.
-static D3DXMATRIX overlapping_node_clip[MAX_OVERLAPPING_NODES];
+static std::vector<D3DXMATRIX> overlapping_node_clip;
 static D3DXMATRIX sort_projection;
-static unsigned short overlapping_node_state[MAX_OVERLAPPING_NODES];
+static std::vector<unsigned> overlapping_node_state;
 
 // The arrays only grow, and only on the render thread.
-static unsigned short* entry_states;
+static unsigned* entry_states;
 static SortingRendererClass::SortTiles* entry_tiles;
 static unsigned* entry_order;
 static unsigned entry_arrays_count;
@@ -822,12 +885,15 @@ static unsigned group_arrays_count;
 static void Reserve_Entry_Arrays(unsigned count)
 {
 	if (count<=entry_arrays_count) return;
+	std::unique_ptr<unsigned[]> states(W3DNEWARRAY unsigned[count]);
+	std::unique_ptr<SortingRendererClass::SortTiles[]> tiles(W3DNEWARRAY SortingRendererClass::SortTiles[count]);
+	std::unique_ptr<unsigned[]> order(W3DNEWARRAY unsigned[count]);
 	delete[] entry_states;
 	delete[] entry_tiles;
 	delete[] entry_order;
-	entry_states=W3DNEWARRAY unsigned short[count];
-	entry_tiles=W3DNEWARRAY SortingRendererClass::SortTiles[count];
-	entry_order=W3DNEWARRAY unsigned[count];
+	entry_states=states.release();
+	entry_tiles=tiles.release();
+	entry_order=order.release();
 	entry_arrays_count=count;
 }
 
@@ -909,7 +975,7 @@ static void Find_Entry_Tiles(int chunk,void* context)
 {
 	const EntryTileJob* job=(const EntryTileJob*)context;
 	const unsigned first=(unsigned)chunk*ENTRIES_PER_COPY_CHUNK;
-	const unsigned last=MIN(first+ENTRIES_PER_COPY_CHUNK,job->entry_count);
+	const unsigned last=first+MIN(ENTRIES_PER_COPY_CHUNK,job->entry_count-first);
 	for (unsigned e=first;e<last;++e) {
 		const TempIndexStruct& entry=job->entries[e];
 		const VertexFormatXYZNDUV2* src_verts=overlapping_node_vertices[entry.idx];
@@ -933,25 +999,28 @@ static void Find_Entry_Tiles(int chunk,void* context)
 
 struct OpenRun
 {
-	unsigned short state;
+	unsigned state;
 	unsigned long long rows[TILE_GRID];	// the tiles its entries cover, a bit a column
 };
 
-unsigned SortingRendererClass::_Group_Runs(const unsigned short* states,const SortTiles* tiles,
-	unsigned count,unsigned* order)
+template<class State>
+static unsigned Group_Runs(const State* states,const SortingRendererClass::SortTiles* tiles,
+	unsigned count,unsigned* order,unsigned fixed_flag)
 {
 	if (count>group_arrays_count) {
+		std::unique_ptr<unsigned[]> entry_run(W3DNEWARRAY unsigned[count]);
+		std::unique_ptr<unsigned[]> run_start(W3DNEWARRAY unsigned[count]);
 		delete[] group_entry_run;
 		delete[] group_run_start;
-		group_entry_run=W3DNEWARRAY unsigned[count];
-		group_run_start=W3DNEWARRAY unsigned[count];
+		group_entry_run=entry_run.release();
+		group_run_start=run_start.release();
 		group_arrays_count=count;
 	}
 	static OpenRun open_runs[RUN_LOOK_BACK];
 	unsigned runs=0;
 	for (unsigned e=0;e<count;++e) {
-		const unsigned short state=states[e];
-		const SortTiles& at=tiles[e];
+		const unsigned state=states[e];
+		const SortingRendererClass::SortTiles& at=tiles[e];
 		const unsigned long long columns=(2ull<<at.x1)-(1ull<<at.x0);
 		unsigned run=runs;
 		const unsigned oldest=(runs>RUN_LOOK_BACK) ? runs-RUN_LOOK_BACK : 0;
@@ -961,7 +1030,7 @@ unsigned SortingRendererClass::_Group_Runs(const unsigned short* states,const So
 				run=r;
 				break;
 			}
-			if ((state|open.state)&SORT_STATE_FIXED) break;
+			if ((state|open.state)&fixed_flag) break;
 			bool shared=false;
 			for (unsigned y=at.y0;y<=at.y1 && !shared;++y) {
 				shared=(open.rows[y]&columns)!=0;
@@ -993,6 +1062,18 @@ unsigned SortingRendererClass::_Group_Runs(const unsigned short* states,const So
 		order[group_run_start[group_entry_run[e]]++]=e;
 	}
 	return runs;
+}
+
+unsigned SortingRendererClass::_Group_Runs(const unsigned short* states,const SortTiles* tiles,
+	unsigned count,unsigned* order)
+{
+	return Group_Runs(states,tiles,count,order,SORT_STATE_FIXED);
+}
+
+unsigned SortingRendererClass::_Group_Runs(const unsigned* states,const SortTiles* tiles,
+	unsigned count,unsigned* order)
+{
+	return Group_Runs(states,tiles,count,order,SORT_WIDE_STATE_FIXED);
 }
 
 // The run's state is any of its nodes': they are all one class.
@@ -1029,7 +1110,7 @@ static void Flush_Sorting_Batch(const TempIndexStruct* entries,unsigned entry_co
 	job.entry_count=entry_count;
 	job.vertices=NULL;
 	job.indices=NULL;
-	const int chunks=(int)((entry_count+ENTRIES_PER_COPY_CHUNK-1)/ENTRIES_PER_COPY_CHUNK);
+	const int chunks=(int)(entry_count/ENTRIES_PER_COPY_CHUNK+(entry_count%ENTRIES_PER_COPY_CHUNK!=0));
 
 	long long tCopyStart, tCopyEnd, tDrawEnd;
 	tCopyStart = Clock_Ticks();
@@ -1133,6 +1214,13 @@ void SortingRendererClass::Flush_Sorting_Pool()
 	tSortStart = Clock_Ticks();
 
 	TempIndexStruct* tis=Get_Temp_Index_Array(overlapping_entry_count);
+	// Size every job's independent output before dispatch. Capacity is retained across frames;
+	// no fixed node ceiling, chunk flush, or per-frame clearing changes global entry order.
+	overlapping_node_vertices.resize(overlapping_node_count);
+	overlapping_node_entry_offsets.resize(overlapping_node_count);
+	overlapping_node_class.resize(overlapping_node_count);
+	overlapping_node_clip.resize(overlapping_node_count);
+	overlapping_node_state.resize(overlapping_node_count);
 
 	// Every entry's depth, with its indices kept relative to its own node's first vertex.  Each node
 	// writes only its own entries, so once the offsets are known the nodes fill them in parallel.
@@ -1245,12 +1333,12 @@ void SortingRendererClass::Flush_Sorting_Pool()
 	const TempIndexStruct* sorted=Sort_By_Depth(tis,temp_sort_scratch_array,overlapping_entry_count);
 
 	// The runs, drawn from the radix sort's other buffer.
-	Classify_Nodes(overlapping_node_count,overlapping_node_state);
+	Classify_Nodes(overlapping_node_count,overlapping_node_state.data());
 	Reserve_Entry_Arrays(overlapping_entry_count);
 	EntryTileJob tile_job;
 	tile_job.entries=sorted;
 	tile_job.entry_count=overlapping_entry_count;
-	Run_Parallel((int)((overlapping_entry_count+ENTRIES_PER_COPY_CHUNK-1)/ENTRIES_PER_COPY_CHUNK),1,Find_Entry_Tiles,&tile_job);
+	Run_Parallel((int)(overlapping_entry_count/ENTRIES_PER_COPY_CHUNK+(overlapping_entry_count%ENTRIES_PER_COPY_CHUNK!=0)),1,Find_Entry_Tiles,&tile_job);
 	_Group_Runs(entry_states,entry_tiles,overlapping_entry_count,entry_order);
 	TempIndexStruct* grouped=(sorted==temp_index_array) ? temp_sort_scratch_array : temp_index_array;
 	for (unsigned e=0;e<overlapping_entry_count;++e) {
@@ -1283,8 +1371,9 @@ void SortingRendererClass::Flush_Sorting_Pool()
 	for (unsigned node_id=0;node_id<overlapping_node_count;++node_id) {
 		SortingNodeStruct* state=overlapping_nodes[node_id];
 		Release_Refs(state);
-		clean_list.Add_Head(state);
+		Return_To_Clean_List(state);
 	}
+	overlapping_nodes.clear();
 	overlapping_node_count=0;
 	overlapping_entry_count=0;
 
@@ -1332,7 +1421,7 @@ void SortingRendererClass::Flush()
 			DX8Wrapper::Draw_Triangles(state->start_index,state->polygon_count,state->min_vertex_index,state->vertex_count);
 			DX8Wrapper::Release_Render_State();
 			Release_Refs(state);
-			clean_list.Add_Head(state);
+			Return_To_Clean_List(state);
 		}
 	}
 
@@ -1359,6 +1448,22 @@ void SortingRendererClass::Flush()
 void SortingRendererClass::Deinit()
 {
 	SortingNodeStruct *head = NULL;
+	// A failed preparation may leave already accepted nodes detached from the intrusive lists.
+	// They still own their captured references and are just as much ours as the queued lists.
+	for (SortingNodeStruct* state : overlapping_nodes) {
+		Release_Refs(state);
+		delete state;
+		--allocated_sorting_nodes;
+	}
+	overlapping_node_count=overlapping_entry_count=0;
+	std::vector<SortingNodeStruct*>().swap(overlapping_nodes);
+	std::vector<VertexFormatXYZNDUV2*>().swap(overlapping_node_vertices);
+	std::vector<unsigned>().swap(overlapping_node_entry_offsets);
+	std::vector<unsigned>().swap(overlapping_node_class);
+	std::vector<D3DXMATRIX>().swap(overlapping_node_clip);
+	std::vector<unsigned>().swap(overlapping_node_state);
+	std::vector<unsigned>().swap(class_table);
+	std::vector<unsigned>().swap(class_table_hash);
 
 	//
 	//	Flush the sorted list
@@ -1366,6 +1471,7 @@ void SortingRendererClass::Deinit()
 	while ((head = sorted_list.Head ()) != NULL) {
 		sorted_list.Remove_Head ();
 		delete head;
+		--allocated_sorting_nodes;
 	}
 
 	//
@@ -1374,6 +1480,7 @@ void SortingRendererClass::Deinit()
 	while ((head = unsorted_list.Head ()) != NULL) {
 		unsorted_list.Remove_Head ();
 		delete head;
+		--allocated_sorting_nodes;
 	}
 
 	//
@@ -1382,7 +1489,10 @@ void SortingRendererClass::Deinit()
 	while ((head = clean_list.Head ()) != NULL) {
 		clean_list.Remove_Head ();
 		delete head;
+		--allocated_sorting_nodes;
+		--pooled_sorting_nodes;
 	}
+	peak_queued_sorting_nodes=0;
 
 	delete[] temp_index_array;
 	temp_index_array=NULL;

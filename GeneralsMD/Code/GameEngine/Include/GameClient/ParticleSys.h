@@ -810,6 +810,10 @@ public:
 	ObjectID getAttachedDrawableObjectForDraw( void ) const { return m_attachedDrawableObjectForDraw; }
 	void updateParticlesMark( void );			///< job-safe: integrate every particle and mark the ones that die
 	Bool reapAndFinishUpdate( void );			///< remove the marked particles and finish; return false if the system is done
+	/// Exact survivor bounds gathered by the independent particle update. False after list changes,
+	/// a load, or a serial update: the renderer must then walk the current particles as before.
+	Bool getSmokeLightBounds( Coord3D *minimum, Coord3D *maximum ) const;
+	void invalidateSmokeLightBounds( void ) { m_smokeLightBoundsValid = m_pendingSmokeLightBounds = FALSE; }
 	void updateWindMotion( void );							///< update wind motion
 
 	void setControlParticle( Particle *p );			///< set control particle
@@ -1019,6 +1023,8 @@ protected:
 	ParticleShadowBlob	m_pendingShadowBlob;				///< the survivors' footprint, gathered by updateParticlesMark
 	Bool								m_pendingCastsGroundShadow;	///< decided by updateEmission, where update() always decided it
 	UnsignedInt					m_pendingDeaths;						///< particles updateParticlesMark marked; the reap stops once it has removed them
+	Coord3D m_smokeLightMinimum, m_smokeLightMaximum;	///< derived CPU-particle bounds; never transferred
+	Bool m_smokeLightBoundsValid, m_pendingSmokeLightBounds;
 	UnsignedInt					m_inSunMapStamp;						///< setInSunMap: client-only, never xfered; 0 is never a fill's stamp
 	static UnsignedInt	s_sunMapStamp;							///< the current fill's, from 1
 

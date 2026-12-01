@@ -63,6 +63,14 @@
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/TerrainSubdivide.h"
 #include "Platform/RenderTypes.h"
+#if defined(__linux__)
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
+#include "W3DDevice/GameClient/ProjectedShadowGpu.h"
+#include <chrono>
+#include <vector>
+#include <new>
+#endif
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -146,6 +154,103 @@ int SHADOW_DECAL_INDEX_SIZE=SHADOW_DECAL_INDEX_COUNT;
 	 so what is drawn does not change. */
 static SHADOW_DECAL_VERTEX decalStageVertices[SHADOW_DECAL_VERTEX_COUNT];
 static UnsignedShort decalStageIndices[SHADOW_DECAL_INDEX_COUNT];
+#if defined(__linux__)
+static ProjectedShadowGpu::Descriptor shadowGpuDescriptors[ProjectedShadowGpu::MaxDescriptors];
+static UnsignedInt shadowGpuDescriptorCount = 0;
+static bool shadowGpuBatch = true;
+static ProjectedShadowGpu::TerrainKey shadowGpuFailedTerrain;
+static std::chrono::steady_clock::time_point shadowGpuRetryAfter;
+
+static bool prepareShadowGpuTerrain()
+{
+    if (!TheTerrainRenderObject || Direct3D11_Present_Is_Enabled()) return false;
+    WorldHeightMap *map = TheTerrainRenderObject->getMap();
+    if (!map) return false;
+    auto *device = DX8Wrapper::_Get_D3D_Device();
+    uint64_t generation = 0;
+    if (!ProjectedShadowGpu::Supported(device, &generation)) return false;
+    const UnsignedInt width = map->getXExtent(), height = map->getYExtent();
+    const UnsignedInt revision = TheTerrainRenderObject->drawnRevision();
+    const ProjectedShadowGpu::TerrainKey key = {
+        device, TheTerrainRenderObject, map, generation, revision, width, height};
+    if (ProjectedShadowGpu::TerrainReady(device, TheTerrainRenderObject, map, revision, width, height)) return true;
+    if (key == shadowGpuFailedTerrain && std::chrono::steady_clock::now() < shadowGpuRetryAfter) return false;
+
+    unsigned heightBytes = 0, flipBytes = 0;
+    if (!ProjectedShadowGpu::TerrainByteSizes(width, height, heightBytes, flipBytes)) {
+        shadowGpuFailedTerrain = key;
+        shadowGpuRetryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        return false;
+    }
+    const UnsignedInt halfWidth = 2 * width - 1, halfHeight = 2 * height - 1;
+    if (OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+        std::vector<float> heights(heightBytes / sizeof(float));
+        std::vector<unsigned> flips(flipBytes / sizeof(unsigned));
+        for (UnsignedInt y = 0; y < halfHeight; ++y) {
+            const Real *row = TheTerrainRenderObject->drawnHalfRow(0, y, halfWidth, 1);
+            for (UnsignedInt x = 0; x < halfWidth; ++x)
+                heights[y * halfWidth + x] = row ? row[x] : TheTerrainRenderObject->drawnHalfZ(x, y);
+        }
+        for (UnsignedInt y = 0; y < height - 1; ++y) {
+            const UnsignedByte *row = TheTerrainRenderObject->drawnFlipRow(0, y, width - 1);
+            for (UnsignedInt x = 0; x < width - 1; ++x)
+                flips[y * (width - 1) + x] = row ? row[x] != 0 : TheTerrainRenderObject->drawnFlip(x, y) != FALSE;
+        }
+        if (TheTerrainRenderObject->drawnRevision() != revision) return false;
+        return ProjectedShadowGpu::InstallTerrain(device, TheTerrainRenderObject, map,
+            revision, width, height, heights.data(), flips.data());
+    })) return true;
+    shadowGpuFailedTerrain = key;
+    shadowGpuRetryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    return false;
+}
+
+// Reconstruct the entire batch at its original offsets before appending an
+// ordinary decal or replaying a native refusal. No descriptor is consumed twice.
+static void materializeShadowGpuBatch()
+{
+    for (UnsignedInt n = 0; n < shadowGpuDescriptorCount; ++n) {
+        const auto &d = shadowGpuDescriptors[n];
+        const Int width = d.Grid[2], height = d.Grid[3], step = d.Offsets[0];
+        const Int border = Int(d.LayerScale[2]);
+        Real columnX[2 * 104], columnU[2 * 104], columnV[2 * 104];
+        for (Int x = 0; x < width; ++x) {
+            columnX[x] = float(Int(d.Grid[0]) - 2 * border + x * step) * (0.5f * d.LayerScale[1]);
+            columnU[x] = d.U[0] * (columnX[x] - d.ObjectLift[0]);
+            columnV[x] = d.V[0] * (columnX[x] - d.ObjectLift[0]);
+        }
+        SHADOW_DECAL_VERTEX *out = decalStageVertices + d.Offsets[1];
+        for (Int row = 0; row < height; ++row) {
+            const Int y2 = d.Grid[1] + row * step;
+            const Real y = float(y2 - 2 * border) * (0.5f * d.LayerScale[1]);
+            const Real rowU = d.U[1] * (y - d.ObjectLift[1]);
+            const Real rowV = d.V[1] * (y - d.ObjectLift[1]);
+            const Real *heights = TheTerrainRenderObject->drawnHalfRow(d.Grid[0], y2, width, step);
+            for (Int x = 0; x < width; ++x, ++out) {
+                Real z = heights ? heights[x * step]
+                    : TheTerrainRenderObject->drawnHalfZ(d.Grid[0] + x * step, y2);
+                z = d.LayerScale[0] ? __max(z, d.LayerScale[0]) : z + d.ObjectLift[3];
+                out->x = columnX[x];
+                out->y = y;
+                out->z = z;
+                out->diffuse = d.Offsets[3];
+                out->u = columnU[x] + rowU + d.U[2] * (z - d.ObjectLift[2]) + d.U[3];
+                out->v = columnV[x] + rowV + d.V[2] * (z - d.ObjectLift[2]) + d.V[3];
+            }
+        }
+        UnsignedShort *indices = decalStageIndices + d.Offsets[2];
+        for (Int row = 0, first = d.Offsets[1]; row < height - 1; ++row, first += width) {
+            const Int y = (d.Grid[1] + row * step) >> 1, cellX = d.Grid[0] >> 1;
+            const UnsignedByte *flips = TheTerrainRenderObject->drawnFlipRow(cellX, y, ((width - 2) * step) / 2 + 1);
+            for (Int x = 0, i = first; x < width - 1; ++x, ++i)
+                indices = TerrainSubdivide::quad(indices, i, i + 1, i + 1 + width, i + width,
+                    flips ? flips[(x * step) >> 1] != 0
+                        : TheTerrainRenderObject->drawnFlip((d.Grid[0] + x * step) >> 1, y) != FALSE);
+        }
+    }
+}
+#endif
+
 
 
 class W3DShadowTexture;	//forward reference
@@ -267,6 +372,12 @@ W3DProjectedShadowManager::~W3DProjectedShadowManager(void)
 
 void W3DProjectedShadowManager::reset( void )
 {
+#if defined(__linux__)
+	shadowGpuDescriptorCount = 0;
+	shadowGpuBatch = true;
+	shadowGpuFailedTerrain = ProjectedShadowGpu::TerrainKey();
+	ProjectedShadowGpu::InvalidateTerrain(DX8Wrapper::_Get_D3D_Device());
+#endif
 
 	DEBUG_ASSERTCRASH(m_shadowList == NULL, ("Reset of non-empty projected shadow list"));
 	DEBUG_ASSERTCRASH(m_decalList == NULL, ("Reset of non-empty projected decal list"));
@@ -359,6 +470,12 @@ Bool W3DProjectedShadowManager::ReAcquireResources(void)
 
 void W3DProjectedShadowManager::ReleaseResources(void)
 {
+#if defined(__linux__)
+	shadowGpuDescriptorCount = 0;
+	shadowGpuBatch = true;
+	shadowGpuFailedTerrain = ProjectedShadowGpu::TerrainKey();
+	ProjectedShadowGpu::InvalidateTerrain(DX8Wrapper::_Get_D3D_Device());
+#endif
 	invalidateCachedLightPositions();	//textures need to be updated
 	REF_PTR_RELEASE(m_dynamicRenderTarget);	//need to create a new render target
 	if (shadowDecalIndexBufferD3D)
@@ -744,6 +861,8 @@ void TestBlendRender(RenderInfoClass & rinfo)
 		ground = WW3DAssetManager::Get_Instance()->Get_Texture("TXAsph01a.tga");
 	}
 
+
+
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	DX8Wrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);
@@ -783,6 +902,10 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	LPDIRECT3DDEVICE9 m_pDev=DX8Wrapper::_Get_D3D_Device();
 	if (!m_pDev)	return;	//no D3D Device to render
 
+
+	// Keep the existing upload-before-binding order for every ordinary path.
+	// Only a Linux descriptor batch defers this work until native admission.
+	const auto uploadBatch = [&]() -> Bool {
 	//The staged batch goes after what this frame already drew, or to the front of a fresh buffer when
 	//it does not fit.  renderShadows starts each frame past the end, so its first batch discards.
 	const Int numIndex = nShadowDecalPolysInBatch*3;
@@ -798,7 +921,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	}
 	nShadowDecalStartBatchVertex = nShadowDecalVertsInBuf;
 	nShadowDecalStartBatchIndex = nShadowDecalIndicesInBuf;
-	const Bool uploaded =
+	const Bool result =
 		uploadStreamingRange(shadowDecalVertexBufferD3D, shadowDecalVertexTwin, decalStageVertices,
 			nShadowDecalVertsInBuf*sizeof(SHADOW_DECAL_VERTEX), nShadowDecalVertsInBatch*sizeof(SHADOW_DECAL_VERTEX),
 			vertexFlags)
@@ -806,6 +929,14 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 			nShadowDecalIndicesInBuf*sizeof(UnsignedShort), numIndex*sizeof(UnsignedShort), indexFlags);
 	nShadowDecalVertsInBuf += nShadowDecalVertsInBatch;
 	nShadowDecalIndicesInBuf += numIndex;
+	return result;
+	};
+	bool deferredUpload=false;
+#if defined(__linux__)
+	deferredUpload = shadowGpuBatch && shadowGpuDescriptorCount;
+#endif
+	Bool uploaded=deferredUpload?FALSE:uploadBatch();
+
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	DX8Wrapper::Set_Material(vmat);
@@ -862,6 +993,26 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	Direct3D11_Mirror_Stream_Source(shadowDecalVertexTwin, sizeof(SHADOW_DECAL_VERTEX), 0);
 	DX8Wrapper::Set_Vertex_Format(SHADOW_DECAL_FVF);
 
+#if defined(__linux__)
+    if (shadowGpuBatch && shadowGpuDescriptorCount && !Direct3D11_Present_Is_Enabled()
+        && DX8Wrapper::_Is_Triangle_Draw_Enabled()) {
+        if (ProjectedShadowGpu::Draw(m_pDev, shadowGpuDescriptors, shadowGpuDescriptorCount,
+            nShadowDecalVertsInBatch, nShadowDecalPolysInBatch * 3)) {
+            Debug_Statistics::Record_DX8_Polys_And_Vertices(nShadowDecalPolysInBatch,
+                nShadowDecalVertsInBatch, ShaderClass::_PresetOpaqueShader);
+            nShadowDecalPolysInBatch = 0;
+            nShadowDecalVertsInBatch = 0;
+            shadowGpuDescriptorCount = 0;
+            shadowGpuBatch = true;
+            return;
+        }
+    }
+    // Native refusal recorded no scene draw: restore all original CPU geometry.
+    if (shadowGpuDescriptorCount) materializeShadowGpuBatch();
+#endif
+	if (deferredUpload) uploaded = uploadBatch();
+
+
 //Hard Shadows using stencil
 /*	m_pDev->SetRenderState( D3DRS_SRCBLEND,  D3DBLEND_ZERO);
 	m_pDev->SetRenderState( D3DRS_DESTBLEND, D3DBLEND_ONE );
@@ -905,6 +1056,10 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 */
 	nShadowDecalPolysInBatch=0;	//reset number of polys in texture batch
 	nShadowDecalVertsInBatch=0;
+#if defined(__linux__)
+	shadowGpuDescriptorCount = 0;
+	shadowGpuBatch = true;
+#endif
 }
 
 /*
@@ -1270,6 +1425,37 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow, Bool sunC
 		const Real lift=0.01f * MAP_XY_FACTOR
 			+ ((TheTerrainRenderObject->terrainSubdivided() && step == 2) ? TerrainSubdivide::CAP*MAP_HEIGHT_SCALE : 0.0f);
 
+#if defined(__linux__)
+        if (shadowGpuBatch && shadowGpuDescriptorCount < ProjectedShadowGpu::MaxDescriptors
+            && prepareShadowGpuTerrain()) {
+            auto &d = shadowGpuDescriptors[shadowGpuDescriptorCount++];
+            d.Grid[0] = 2 * startX;
+            d.Grid[1] = 2 * startY;
+            d.Grid[2] = vertsPerRow;
+            d.Grid[3] = vertsPerColumn;
+            d.Offsets[0] = step;
+            d.Offsets[1] = firstVertex;
+            d.Offsets[2] = nShadowDecalPolysInBatch * 3;
+            d.Offsets[3] = diffuse;
+            d.ObjectLift[0] = objPos.X;
+            d.ObjectLift[1] = objPos.Y;
+            d.ObjectLift[2] = objPos.Z;
+            d.ObjectLift[3] = lift;
+            d.U[0] = uVector.X; d.U[1] = uVector.Y; d.U[2] = uVector.Z; d.U[3] = uOffset;
+            d.V[0] = vVector.X; d.V[1] = vVector.Y; d.V[2] = vVector.Z; d.V[3] = vOffset;
+            d.LayerScale[0] = layerHeight;
+            d.LayerScale[1] = MAP_XY_FACTOR;
+            d.LayerScale[2] = borderSize;
+            d.LayerScale[3] = 0;
+            nShadowDecalPolysInBatch += (vertsPerRow - 1) * (vertsPerColumn - 1) * 2;
+            nShadowDecalVertsInBatch += numVerts;
+            return;
+        } else {
+            materializeShadowGpuBatch();
+            shadowGpuDescriptorCount = 0;
+            shadowGpuBatch = false;
+        }
+#endif
 		/* A vertex's texture coordinates are its dot products with the decal's axes.  The column's term
 			 and the row's are taken once each and summed in Vector3::Dot_Product's order, so every bit
 			 comes out as it did per vertex. */
@@ -1290,9 +1476,10 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow, Bool sunC
 			const Real y=(float)(y2-2*borderSize) * (0.5f*MAP_XY_FACTOR);
 			const Real rowU=uVector.Y*(y-objPos.Y);
 			const Real rowV=vVector.Y*(y-objPos.Y);
+			const Real *heightRow = TheTerrainRenderObject->drawnHalfRow(2*startX, y2, vertsPerRow, step);
 			for (i=0; i<vertsPerRow; i++)
 			{
-				Real z=TheTerrainRenderObject->drawnHalfZ(2*startX+i*step, y2);
+				Real z = heightRow ? heightRow[i*step] : TheTerrainRenderObject->drawnHalfZ(2*startX+i*step, y2);
 				z = layerHeight ? __max(z,layerHeight) : z+lift;	//off a bridge, each cell's bottom/left edge vertex lifted off the ground
 				pvVertices->x=columnX[i];
 				pvVertices->y=y;
@@ -1311,10 +1498,12 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow, Bool sunC
 		{
 			//each quad takes its cell's diagonal, as the tiles cut it
 			j=(2*startY+j2*step)>>1;
+			const Int flipCells = ((vertsPerRow - 2)*step)/2 + 1;
+			const UnsignedByte *flipRow = TheTerrainRenderObject->drawnFlipRow(startX, j, flipCells);
 			for (i=rowStart,k=0; k<vertsPerRow-1; i++,k++)
 			{
 				pvIndices = TerrainSubdivide::quad(pvIndices, i, i+1, i+1+vertsPerRow, i+vertsPerRow,
-					TheTerrainRenderObject->drawnFlip((2*startX+k*step)>>1,j) != FALSE);
+					flipRow ? flipRow[(k*step)>>1] != 0 : TheTerrainRenderObject->drawnFlip((2*startX+k*step)>>1,j) != FALSE);
 			}
 		}
 
@@ -1333,6 +1522,11 @@ TODO: Too much clipping.  Need to check terrain heights at all 4 corners and adj
 ///@todo: We should have a pre-made static filled index buffer since we always send down 2 triangles.
 void W3DProjectedShadowManager::queueSimpleDecal(W3DProjectedShadow *shadow)
 {
+#if defined(__linux__)
+    materializeShadowGpuBatch();
+    shadowGpuDescriptorCount = 0;
+    shadowGpuBatch = false;
+#endif
 	Vector3 objPos;
 	Matrix3D   objXform;
 	Vector3 uVector,vVector;
@@ -1623,6 +1817,22 @@ Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 	return projectionCount;
 }
 
+// Keep the original texture-group order: before the first match, or at the head for a new texture.
+void W3DProjectedShadowManager::insertShadow(W3DProjectedShadow *shadow, W3DProjectedShadow *&head)
+{
+	W3DProjectedShadow **link = &head;
+	while (*link && (*link)->m_shadowTexture[0] != shadow->m_shadowTexture[0])
+		link = &(*link)->m_next;
+	if (*link == NULL)
+		link = &head;
+
+	shadow->m_next = *link;
+	shadow->m_previousLink = link;
+	if (shadow->m_next)
+		shadow->m_next->m_previousLink = &shadow->m_next;
+	*link = shadow;
+}
+
 /** Generic function which can be used to create arbitrary decals that don't have to be used for shadows.
 Some examples: Scorch marks, blood, stains, selection/status indicators, etc.*/
 Shadow* W3DProjectedShadowManager::addDecal(Shadow::ShadowTypeInfo *shadowInfo)
@@ -1702,26 +1912,7 @@ Shadow* W3DProjectedShadowManager::addDecal(Shadow::ShadowTypeInfo *shadowInfo)
 
 	// add to our shadow list through the shadow next links, insert next to other shadows using same texture
 
-	W3DProjectedShadow *nextShadow=NULL,*prevShadow=NULL;
-	for( nextShadow = m_decalList; nextShadow; prevShadow=nextShadow,nextShadow = nextShadow->m_next )
-	{
-		if (nextShadow->m_shadowTexture[0]==st)
-		{	//found start of other shadows using same texture, insert new shadow here.
-			shadow->m_next=nextShadow;
-			if (prevShadow)
-			{	prevShadow->m_next=shadow;
-			}
-			else
-				m_decalList=shadow;
-			break;
-		}
-	}
-
-	if (nextShadow==NULL)
-	{	//shadow with new texture. Add to top of list.
-		shadow->m_next = m_decalList;
-		m_decalList = shadow;
-	}
+	insertShadow(shadow, m_decalList);
 
 	switch (shadow->m_type)
 	{
@@ -1838,26 +2029,7 @@ Shadow* W3DProjectedShadowManager::addDecal(RenderObjClass *robj, Shadow::Shadow
 
 	// add to our shadow list through the shadow next links, insert next to other shadows using same texture
 
-	W3DProjectedShadow *nextShadow=NULL,*prevShadow=NULL;
-	for( nextShadow = m_decalList; nextShadow; prevShadow=nextShadow,nextShadow = nextShadow->m_next )
-	{
-		if (nextShadow->m_shadowTexture[0]==st)
-		{	//found start of other shadows using same texture, insert new shadow here.
-			shadow->m_next=nextShadow;
-			if (prevShadow)
-			{	prevShadow->m_next=shadow;
-			}
-			else
-				m_decalList=shadow;
-			break;
-		}
-	}
-
-	if (nextShadow==NULL)
-	{	//shadow with new texture. Add to top of list.
-		shadow->m_next = m_decalList;
-		m_decalList = shadow;
-	}
+	insertShadow(shadow, m_decalList);
 
 	switch (shadow->m_type)
 	{
@@ -2037,26 +2209,7 @@ W3DProjectedShadow* W3DProjectedShadowManager::addShadow(RenderObjClass *robj, S
 
 	// add to our shadow list through the shadow next links, insert next to other shadows using same texture
 
-	W3DProjectedShadow *nextShadow=NULL,*prevShadow=NULL;
-	for( nextShadow = m_shadowList; nextShadow; prevShadow=nextShadow,nextShadow = nextShadow->m_next )
-	{
-		if (nextShadow->m_shadowTexture[0]==st)
-		{	//found start of other shadows using same texture, insert new shadow here.
-			shadow->m_next=nextShadow;
-			if (prevShadow)
-			{	prevShadow->m_next=shadow;
-			}
-			else
-				m_shadowList=shadow;
-			break;
-		}
-	}
-
-	if (nextShadow==NULL)
-	{	//shadow with new texture. Add to top of list.
-		shadow->m_next = m_shadowList;
-		m_shadowList = shadow;
-	}
+	insertShadow(shadow, m_shadowList);
 
 	switch (shadow->m_type)
 	{
@@ -2178,65 +2331,30 @@ W3DProjectedShadow* W3DProjectedShadowManager::createDecalShadow(Shadow::ShadowT
 
 void W3DProjectedShadowManager::removeShadow (W3DProjectedShadow *shadow)
 {
-	W3DProjectedShadow *prev_shadow=NULL;
-	W3DProjectedShadow *next_shadow=NULL;
+	// Standalone tree decals are owned directly by their tree buffer and are never linked.
+	if (shadow->m_previousLink == NULL)
+		return;
 
-	if (shadow->m_type & (SHADOW_ALPHA_DECAL|SHADOW_ADDITIVE_DECAL))
+	DEBUG_ASSERTCRASH(*shadow->m_previousLink == shadow, ("Projected shadow backlink is inconsistent"));
+	*shadow->m_previousLink = shadow->m_next;
+	if (shadow->m_next)
+		shadow->m_next->m_previousLink = shadow->m_previousLink;
+	shadow->m_next = NULL;
+	shadow->m_previousLink = NULL;
+
+	switch (shadow->m_type)
 	{
-		for( next_shadow = m_decalList; next_shadow; prev_shadow=next_shadow, next_shadow = next_shadow->m_next )
-		{
-			if (next_shadow == shadow)
-			{
-				if (prev_shadow)
-					prev_shadow->m_next=shadow->m_next;
-				else
-					m_decalList=shadow->m_next;
-				switch (shadow->m_type)
-				{
-					// addDecal counts all three decal kinds; this only ever counted one of them
-					// back down, and this loop is entered only for the other two - so the decal
-					// count climbed for the whole match and never came back.
-					case SHADOW_DECAL:
-					case SHADOW_ALPHA_DECAL:
-					case SHADOW_ADDITIVE_DECAL:
-						m_numDecalShadows--;
-						break;
-					case SHADOW_PROJECTION:
-						m_numProjectionShadows--;
-					default:
-						break;
-				}
-				delete shadow;
-				return;
-			}
-		}  // end for
+		case SHADOW_DECAL:
+		case SHADOW_ALPHA_DECAL:
+		case SHADOW_ADDITIVE_DECAL:
+			m_numDecalShadows--;
+			break;
+		case SHADOW_PROJECTION:
+			m_numProjectionShadows--;
+		default:
+			break;
 	}
-		
-	//search for this shadow
-	for( next_shadow = m_shadowList; next_shadow; prev_shadow=next_shadow, next_shadow = next_shadow->m_next )
-	{
-		if (next_shadow == shadow)
-		{
-			if (prev_shadow)
-				prev_shadow->m_next=shadow->m_next;
-			else
-				m_shadowList=shadow->m_next;
-			switch (shadow->m_type)
-			{
-				case SHADOW_DECAL:
-				case SHADOW_ALPHA_DECAL:
-				case SHADOW_ADDITIVE_DECAL:
-					m_numDecalShadows--;
-					break;
-				case SHADOW_PROJECTION:
-					m_numProjectionShadows--;
-				default:
-					break;
-			}
-			delete shadow;
-			return;
-		}
-	}  // end for
+	delete shadow;
 }
 
 void W3DProjectedShadowManager::removeAllShadows(void)
@@ -2253,6 +2371,7 @@ void W3DProjectedShadowManager::removeAllShadows(void)
 	{
 		next_shadow = cur_shadow->m_next;
 		cur_shadow->m_next = NULL;
+		cur_shadow->m_previousLink = NULL;
 		delete cur_shadow;
 	}  // end for
 
@@ -2263,6 +2382,7 @@ void W3DProjectedShadowManager::removeAllShadows(void)
 	{
 		next_shadow = cur_shadow->m_next;
 		cur_shadow->m_next = NULL;
+		cur_shadow->m_previousLink = NULL;
 		delete cur_shadow;
 	}  // end for
 }
@@ -2277,6 +2397,8 @@ void W3DProjectedShadow::getRenderCost(RenderCost & rc) const
 
 W3DProjectedShadow::W3DProjectedShadow(void)
 {
+	m_next = NULL;
+	m_previousLink = NULL;
 	m_diffuse=0xffffffff;
 	m_shadowProjector=NULL;
 	m_lastObjPosition.Set(0,0,0);

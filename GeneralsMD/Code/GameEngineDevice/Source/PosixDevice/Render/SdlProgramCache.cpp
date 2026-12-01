@@ -1,3 +1,4 @@
+#include "Platform/RigidOrderedShader.h"
 /*
 **	Copyright 2026 İlyas Akın
 **	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
@@ -228,6 +229,25 @@ const SdlProgram &SdlProgramCache::Vertex_Program(const VertexPipelineDescriptio
 	const SdlProgram &made = Make(VertexPrograms, key, generated, hlsl, true);
 	VertexByBytes.Add(&description, sizeof(description), &VertexPrograms[key]);
 	return made;
+}
+
+const SdlProgram &SdlProgramCache::Ordered_Rigid_Vertex_Program(const VertexPipelineDescription &description)
+{
+    struct { VertexPipelineDescription Description; uint32_t Tag; } lookup = {};
+    memcpy(&lookup.Description,&description,sizeof(description));
+    lookup.Tag=RigidOrderedShader::PipelineFlag;
+    if (SdlProgram *found=VertexByBytes.Find(&lookup,sizeof(lookup))) { ++found->Uses; return *found; }
+    const std::string key="ordered-rigid:"+VertexShader_Key(description);
+    auto existing=VertexPrograms.find(key);
+    if (existing!=VertexPrograms.end()) {
+        ++existing->second.Uses; VertexByBytes.Add(&lookup,sizeof(lookup),&existing->second); return existing->second;
+    }
+    std::string hlsl;
+    const bool generated=VertexShader_Generate(description,VERTEX_SHADER_TARGET_SDL3_GPU,hlsl)
+        && RigidOrderedShader::MakeShader(hlsl);
+    const SdlProgram &made=Make(VertexPrograms,key,generated,hlsl,true);
+    VertexByBytes.Add(&lookup,sizeof(lookup),&VertexPrograms[key]);
+    return made;
 }
 
 const SdlProgram &SdlProgramCache::Water_Vertex_Program(const VertexPipelineDescription &description, bool textureArray, bool cleanMain)

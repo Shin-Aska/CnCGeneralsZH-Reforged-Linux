@@ -21,6 +21,11 @@ struct InstancedCasterRun {
     unsigned DepthFunction;
     bool Strip;
 };
+// A synchronous, fail-closed proof over the CURRENT native buffers. Every secondary
+// triangle must occur with identical winding in fully covered primary geometry.
+// Call immediately before DrawInstancedCasters while model/geometry references are held.
+bool RedundantCasterGeometry(IDirect3DDevice9 *device, const InstancedCasterRun *primary, unsigned primaryCount,
+    const InstancedCasterRun *secondary, unsigned secondaryCount, unsigned *reason = nullptr);
 // Each world is a W3D 3x4 matrix, or null for identity. A refusal records no caster draws.
 bool DrawInstancedCasters(IDirect3DDevice9 *device, const InstancedCasterRun *runs, unsigned runCount,
     const float *const *worlds, unsigned instanceCount);

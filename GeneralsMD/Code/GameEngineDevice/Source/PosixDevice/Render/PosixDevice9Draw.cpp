@@ -1,3 +1,5 @@
+#include "Common/Errors.h"
+#include "Platform/OptionalAllocation.h"
 #include "SdlSceneContext.h"
 /*
 **	Copyright 2026 İlyas Akın
@@ -37,6 +39,8 @@
 #include "SdlGpuFrame.h"
 #include "SdlPipelineCache.h"
 #include "SdlProgramCache.h"
+#include "Platform/RigidOrderedRanges.h"
+#include "Platform/RigidOrderedShader.h"
 #include "SdlResourceMirror.h"
 #include "SdlGpuParticlesContext.h"
 
@@ -61,6 +65,8 @@
 #if defined(__linux__)
 #include <execinfo.h> // bounded opt-in CPU attribution; no GPU queries/readbacks
 #endif
+
+#include "SdlGpuDirectTerrain.inc"
 
 bool PosixDevice9::Clean_Water_Bind(const WaterCleanPrecompute::Image *depth,const WaterCleanPrecompute::Image *rotation,bool mainLevel)
 {
@@ -1010,8 +1016,94 @@ RenderResult PosixDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE type, unsigned int p
 	return result;
 }
 
+bool RigidOrderedRanges::Draw(IDirect3DDevice9 *device, const Range *ranges,
+    const float *worlds, unsigned count)
+{
+    auto *native = dynamic_cast<PosixDevice9 *>(device);
+    return native && native->Draw_Ordered_Rigid(ranges, worlds, count);
+}
+
+bool PosixDevice9::Draw_Ordered_Rigid(const RigidOrderedRanges::Range *ranges,
+    const float *worlds, unsigned count)
+{
+    using namespace RigidOrderedRanges;
+    if (!Enabled() || !ranges || !worlds || count < 2 || count > 256
+        || SdlGpuDirectTerrain::ActiveOwner == this || Fault("prepare")) {
+        return false;
+    }
+    Shared shared;
+    if (!OptionalAllocation::Try<ErrorCode, ERROR_OUT_OF_MEMORY>([&] {
+            return Inspect_Ordered_Rigid(shared);
+        })) return false;
+    BatchObserve(PresentCount);
+    auto &metrics = BatchStats().Frame;
+    metrics.Attempted[shared.Pass] += count;
+    bool accepted = false;
+    try {
+        Range checked[256];
+        unsigned checkedCount = 0;
+        for (unsigned source = 0; source < count; ++source) {
+            for (unsigned component = 0; component < 16; ++component) {
+                if (!std::isfinite(worlds[source * 16 + component])) {
+                    ++metrics.Refused[shared.Pass];
+                    return false;
+                }
+            }
+            bool known = false;
+            for (unsigned i = 0; i < checkedCount; ++i) {
+                if (Same(checked[i], ranges[source])) {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known) {
+                if (!Validate_Ordered_Rigid(shared, ranges[source])) {
+                    ++metrics.Refused[shared.Pass];
+                    return false;
+                }
+                checked[checkedCount++] = ranges[source];
+            }
+        }
+        // The caller applied the first source's complete state. Shared constants
+        // must never come from a different world on direct native API calls.
+        if (std::memcmp(&Transforms[D3DTS_WORLD], worlds, 64) != 0) {
+            ++metrics.Refused[shared.Pass];
+            return false;
+        }
+        DrawCall call = {};
+        call.Type = D3DPT_TRIANGLELIST;
+        call.Indexed = true;
+        call.BaseVertex = ranges[0].BaseVertex;
+        call.MinVertex = ranges[0].MinVertex;
+        call.VertexCount = ranges[0].VertexCount;
+        call.StartIndex = ranges[0].FirstIndex;
+        call.PrimitiveCount = ranges[0].IndexCount / 3;
+        call.OrderedRanges = ranges;
+        call.OrderedWorlds = worlds;
+        call.OrderedShared = &shared;
+        call.OrderedCount = count;
+        call.OrderedAccepted = &accepted;
+        Gpu_Draw(call);
+    } catch (const std::bad_alloc &) {
+        // Every optional recorder reserves before publication. No source was
+        // committed, so the caller can run the complete ordinary path below.
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        // Every optional recorder reserves before publication. No source was
+        // committed, so the caller can run the complete ordinary path below.
+    }
+    if (!accepted) {
+        ++metrics.Refused[shared.Pass];
+    }
+    return accepted;
+}
+
 RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelief)
 {
+	const bool directTerrain = SdlGpuDirectTerrain::ActiveOwner == this;
+    if (directTerrain && call.OrderedCount > 1) {
+        return D3D_OK;
+    }
 	// PERF1: the CPU time spent here, added to the frame's when ZH_GPU_TIMING asks.
 	struct DrawTimer
 	{
@@ -1043,8 +1135,9 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		}
 		~PhaseClock()
 		{
+			if (!On) return;
 			const double now = Sdl_Now_Ms();
-			if (!On || now - Start <= 20.0) return;
+			if (now - Start <= 20.0) return;
 			char line[512];
 			int used = snprintf(line, sizeof(line), "PosixDevice9 create: t %10.1f ms  SLOW DRAW %8.2f ms:", Start, now - Start);
 			for (int i = 0; i < Count && used > 0 && (size_t)used < sizeof(line); ++i) {
@@ -1221,6 +1314,14 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 	const SdlProgram *vertex_program = vertex_engine != ENGINE_SHADER_NONE
 		? &Programs->Engine_Vertex_Program(vertex_engine)
 		: fft_water ? fft_vertex : &Programs->Vertex_Program(vertex,static_lighting);
+    if (directTerrain) {
+        if (vertex_engine != ENGINE_SHADER_NONE || pixel_engine != ENGINE_SHADER_NONE
+            || static_lighting || fft_water || combiner.ShadowReceiving || combiner.SoftParticle
+            || combiner.FireLook || combiner.DrawEffect || combiner.SmokeGlow || combiner.TeamGlow
+            || combiner.PixelPipeline.TerrainRelight) return D3D_OK;
+        vertex_program = SdlGpuDirectTerrain::Program(vertex);
+        if (!vertex_program) return D3D_OK;
+    }
 	const bool clean_main = fft_water && CleanWaterMain && !SunActive && pixel_engine==ENGINE_SHADER_WATER_TRAPEZOID;
 	const bool open_sea = WaterOpenSea && !SunActive && pixel_engine == ENGINE_SHADER_WATER_TRAPEZOID;
     const bool waterReflectionQuery = !SunActive &&
@@ -1420,7 +1521,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
     draw.Pipeline = ((sprite_fault & 4) && (combiner.SoftParticle || combiner.FireLook)) ||
         ((model_fault & 8) && (combiner.DrawEffect || combiner.TeamGlow)) ||
         ((foam_fault & 4) && classic_foam) ? nullptr :
-        Pipelines->Pipeline(key,combiner.ShadowReceiving && pixel_engine == ENGINE_SHADER_NONE);
+        (directTerrain ? SdlGpuDirectTerrain::PipelineFor(key) : Pipelines->Pipeline(key,combiner.ShadowReceiving && pixel_engine == ENGINE_SHADER_NONE));
 	if (!draw.Pipeline && combiner.PixelPipeline.TerrainRelief) return Gpu_Draw(call, false);
     if (!draw.Pipeline && pixel_program->WaterRayFilter) {
         pixel_program = &Programs->Engine_Pixel_Program(pixel_engine, combiner.PixelPipeline, open_sea, clean_main, false, aircraftRipples);
@@ -1790,14 +1891,14 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 			if (!draw.VertexSamplers[3]) { Refuse_Draw("the vertex terrain sampler: "+Samplers->Refusal());return D3D_OK; }
 		}
 		const double buffers_since = phases.Now();
-		if (!stage_vertices) {
+		if (!directTerrain && !stage_vertices) {
 			draw.VertexBuffer = Mirrors->Buffer(vertex_buffer, vertex_buffer->storage(), refusal);
 		}
-		if (call.Indexed && !stage_indices) {
+		if (!directTerrain && call.Indexed && !stage_indices) {
 			draw.IndexBuffer = Mirrors->Buffer(index_buffer, index_buffer->storage(), refusal);
 		}
 		phases.Part(2, buffers_since);
-		if ((!stage_vertices && draw.VertexBuffer == NULL) || (call.Indexed && !stage_indices && draw.IndexBuffer == NULL)) {
+		if (!directTerrain && ((!stage_vertices && draw.VertexBuffer == NULL) || (call.Indexed && !stage_indices && draw.IndexBuffer == NULL))) {
 			Refuse_Draw("the buffer: " + refusal);
 			return D3D_OK;
 		}
@@ -1819,6 +1920,54 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 	}
 
 	phases.Mark("copies");
+    // Preparation is opt-in ONLY for a precollected source run. Ordinary and
+    // singleton/fallback draws keep the exact normal shader/packet path.
+    bool orderedInstanced = false;
+    std::unique_ptr<RigidOrderedRanges::Plan> orderedPlan;
+    unsigned orderedStage = 0;
+    uint64_t orderedBatch = 0, orderedGeneration = 0;
+    const unsigned orderedPass = call.OrderedShared ? call.OrderedShared->Pass : 0;
+    if (call.OrderedCount > 1) {
+        orderedPlan.reset(new (std::nothrow) RigidOrderedRanges::Plan);
+        if (!orderedPlan) return D3D_OK;
+        static const bool diagnostic = std::getenv("ZH_GPU_TRACE") || std::getenv("ZH_GPU_CAPTURE");
+        if (diagnostic || directTerrain || !RigidOrderedRanges::Enabled()
+            || !call.OrderedShared || !orderedPass
+            || target.Colour != call.OrderedShared->Colour || target.Depth != call.OrderedShared->Depth
+            || target.Width != call.OrderedShared->Width || target.Height != call.OrderedShared->Height
+            || vertex_engine != ENGINE_SHADER_NONE || pixel_engine != ENGINE_SHADER_NONE
+            || water_draw || shore_overlay || combiner.DrawEffect || combiner.TeamGlow
+            || combiner.SmokeGlow || combiner.SoftParticle || combiner.FireLook
+            || SunActive || GlowDraw || EmissiveDraw || stage_vertices || stage_indices
+            || !call.Indexed || call.Type != D3DPT_TRIANGLELIST
+            || !draw.VertexBuffer || !draw.IndexBuffer || stride != layout.Stride
+            || vertex_program->SamplerSlots || vertex_program->UniformBuffers != 1
+            || !Validate_Ordered_Rigid(*call.OrderedShared, call.OrderedRanges[0])
+            || !RigidOrderedRanges::MakePlan(call.OrderedRanges, call.OrderedWorlds,
+                call.OrderedCount, *orderedPlan)) {
+            return D3D_OK;
+        }
+        if (RigidOrderedRanges::Fault("shader") || RigidOrderedRanges::Fault("pipeline")
+            || !Pipelines->Rigid_Input_Supported(layout.AttributeCount)) {
+            return D3D_OK;
+        }
+        const auto &instanced = Programs->Ordered_Rigid_Vertex_Program(vertex);
+        if (!instanced.Shader || instanced.SamplerSlots || instanced.UniformBuffers != 1) {
+            return D3D_OK;
+        }
+        SdlPipelineKey instanceKey = key;
+        instanceKey.VertexShader = instanced.Shader;
+        instanceKey.ShadowCasterStride = RigidOrderedShader::PipelineFlag | layout.Stride;
+        auto *pipeline = Pipelines->Pipeline(instanceKey);
+        if (!pipeline) {
+            return D3D_OK;
+        }
+        draw.Pipeline = pipeline;
+        orderedInstanced = true;
+    }
+    if (directTerrain) {
+        if (!SdlGpuDirectTerrain::Stage(Gpu, draw)) return D3D_OK;
+    } else {
 	// The vertices: a static buffer's copy is bound where the stream points, and a dynamic buffer's or
 	// the caller's bytes are staged.  An indexed draw reads vertices MinVertex to MinVertex + VertexCount - 1 past
 	// its base, and only those are staged: the stream is then bound MinVertex vertices before them, so each index
@@ -1968,6 +2117,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		draw.Count = reads;
 	}
 
+	} // ordinary geometry staging
 	Trace_Draw_If_Asked(call, vertex_program->Key + " | " + pixel_program->Key,
 		vertex_buffer, stride);
 	if (Capture_Is_Asked()) {
@@ -2009,6 +2159,41 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 		draw.VertexConstantsSize = size;
 	}
 	else if (vertex_program->UniformBuffers != 0) {
+        if (orderedInstanced) {
+            static_assert(offsetof(SdlVertexConstants, TextureMatrix) == RigidOrderedShader::MatrixBytes,
+                "exact existing matrix prefix");
+            if (RigidOrderedRanges::Fault("stage")) {
+                return D3D_OK;
+            }
+            auto *matrices = Gpu->Stage(orderedPlan->MatrixCount * RigidOrderedShader::MatrixBytes,
+                orderedStage);
+            if (!matrices) {
+                return D3D_OK;
+            }
+            orderedBatch = Gpu->Batch();
+            orderedGeneration = Gpu->Device_Generation();
+            for (unsigned slot = 0; slot < orderedPlan->MatrixCount; ++slot) {
+                const auto &entry = orderedPlan->Matrices[slot];
+                auto *destination = matrices + slot * RigidOrderedShader::MatrixBytes;
+                if (entry.Reuse != ~0u) {
+                    std::memcpy(destination, matrices + entry.Reuse * RigidOrderedShader::MatrixBytes,
+                        RigidOrderedShader::MatrixBytes);
+                } else if (entry.Source == 0) {
+                    std::memcpy(destination, &vertex_constants, RigidOrderedShader::MatrixBytes);
+                } else {
+                    float values[48], worldView[16];
+                    multiply(call.OrderedWorlds + entry.Source * 16, &Transforms[D3DTS_VIEW]._11, worldView);
+                    multiply(worldView, &Transforms[D3DTS_PROJECTION]._11, values);
+                    std::memcpy(values + 16, worldView, 64);
+                    inverse_transpose(worldView, values + 32);
+                    std::memcpy(destination, values, sizeof(values));
+                }
+            }
+            // Lighting/material/texgen remain one common block. Exact matrix
+            // rows are per-instance and singleton submeshes reuse palette slots.
+            std::memset(&vertex_constants, 0, RigidOrderedShader::MatrixBytes);
+        }
+
 		draw.VertexConstants = Gpu->Constants(0, &vertex_constants, sizeof(vertex_constants));
 		draw.VertexConstantsSize = sizeof(vertex_constants);
 	}
@@ -2286,7 +2471,78 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
             }
         }
     }
-    if (!splitAircraft) Gpu->Record_Draw(draw);
+    if (orderedInstanced) {
+        // Only proven ordered subruns enter MDI. Every refusal keeps the same
+        // ordered prepared-packet fallback; a committed MDI run is never replayed.
+        static const bool indirectAsked = [] {
+            const char *value = std::getenv("ZH_RIGID_ORDERED_INDIRECT");
+            return !value || std::strcmp(value, "0") != 0;
+        }();
+        bool indirectRecorded = false;
+        if (indirectAsked && orderedPlan->RunCount > 1 && !RigidOrderedRanges::Fault("record")) {
+            SdlOrderedIndexedSubrun entries[256];
+            for (unsigned i = 0; i < orderedPlan->RunCount; ++i) {
+                const auto &run = orderedPlan->Runs[i];
+                entries[i] = {run.Geometry.FirstIndex, run.Geometry.IndexCount,
+                    run.Geometry.BaseVertex, run.Count, run.FirstMatrixSlot};
+            }
+            SdlRecordedDraw common = draw;
+            common.InstanceStride = RigidOrderedShader::MatrixBytes;
+            indirectRecorded = Gpu->Record_Native_Indexed_Indirect(target, common, nullptr, 0,
+                entries, orderedPlan->RunCount, orderedStage, orderedBatch, orderedGeneration);
+        }
+        if (!indirectRecorded) {
+            std::vector<SdlNativeDrawPacket> packets;
+            packets.reserve(orderedPlan->RunCount);
+            for (unsigned i = 0; i < orderedPlan->RunCount; ++i) {
+                const auto &run = orderedPlan->Runs[i];
+                SdlRecordedDraw part = draw;
+                part.First = run.Geometry.FirstIndex;
+                part.Count = run.Geometry.IndexCount;
+                part.BaseVertex = run.Geometry.BaseVertex;
+                part.InstanceStride = RigidOrderedShader::MatrixBytes;
+                part.InstanceOffset = orderedStage + run.FirstMatrixSlot * RigidOrderedShader::MatrixBytes;
+                part.InstanceCount = run.Count;
+                packets.push_back({target, part, nullptr, 0});
+            }
+            if (RigidOrderedRanges::Fault("record")) {
+                Gpu->Fail_Next_Native_Record_For_Test();
+            }
+            if (!Gpu->Record_Prepared_Native_Draw_Batch(packets.data(), unsigned(packets.size()),
+                    orderedBatch, orderedGeneration)) {
+                return D3D_OK;
+            }
+        }
+        const unsigned kind = RenderStates[D3DRS_ALPHABLENDENABLE] ? RigidOrderedRanges::Alpha
+            : RigidOrderedRanges::ActiveCategory() == RigidOrderedRanges::Environment
+                ? RigidOrderedRanges::Environment : RigidOrderedRanges::Opaque;
+        RigidOrderedRanges::BatchCommit(orderedPass, call.OrderedCount,
+            indirectRecorded ? 1 : orderedPlan->RunCount, orderedPlan->MatrixCount,
+            orderedPlan->UniqueWorlds, kind, indirectRecorded, orderedPlan->RunCount);
+        DrawsRecorded += call.OrderedCount;
+        if (combiner.ShadowReceiving) {
+            SunSolidReceivers += call.OrderedCount;
+            if (Sun_Camera_Space()) {
+                SunCameraReceivers += call.OrderedCount;
+            }
+            if (RenderStates[D3DRS_ALPHABLENDENABLE]) {
+                SunAlphaReceivers += call.OrderedCount;
+            }
+        }
+        if (call.OrderedAccepted) {
+            *call.OrderedAccepted = true;
+        }
+        return D3D_OK;
+    }
+    if (directTerrain) {
+        SdlNativeUniformBlock blocks[2];
+        unsigned count = 0;
+        if (vertex_program->UniformBuffers)
+            blocks[count++] = {0, 0, &vertex_constants, sizeof(vertex_constants)};
+        if (pixel_program->UniformBuffers)
+            blocks[count++] = {1, 0, &pixel_constants, sizeof(pixel_constants)};
+        if (!Gpu->Record_Native_Draw(target, draw, blocks, count)) return D3D_OK;
+    } else if (!splitAircraft) Gpu->Record_Draw(draw);
 	if (water_draw) Post_Water_Surface(target, draw, key);
 #if defined(__linux__)
 	if (water_draw && Water_Bank_Is_Asked())
@@ -2337,3 +2593,121 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 	}
 	return D3D_OK;
 }
+
+// A successful admission consumes exactly one complete legacy batch. All state
+// resolution, program/pipeline creation and staging precede the atomic recorder.
+bool PosixDevice9::Draw_Projected_Shadow_Geometry(
+    const ProjectedShadowGpu::Descriptor *descriptors,
+    unsigned count, unsigned vertices, unsigned indices)
+{
+    using namespace SdlGpuDirectTerrain;
+    if (!Gpu || SunActive || Capture_Is_Asked() || VertexShader || PixelShader
+        || FVF != (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1)
+        || RenderStates[D3DRS_FILLMODE] != D3DFILL_SOLID) return false;
+
+    struct OwnerScope {
+        const PosixDevice9 *Previous;
+        explicit OwnerScope(const PosixDevice9 *owner) : Previous(ActiveOwner) { ActiveOwner = owner; }
+        ~OwnerScope() { ActiveOwner = Previous; }
+    };
+    try {
+        if (!Patches(Gpu, descriptors, count, vertices, indices)) return false;
+        DrawCall call = {};
+        call.Type = D3DPT_TRIANGLELIST;
+        call.Indexed = true;
+        call.PrimitiveCount = indices / 3;
+        call.VertexCount = vertices;
+        const unsigned before = DrawsRecorded;
+        const OwnerScope owner(this);
+        const RenderResult result = Gpu_Draw(call);
+        return result == D3D_OK && DrawsRecorded != before;
+    } catch (const std::bad_alloc &) {
+        return false;
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        return false;
+    }
+}
+
+namespace ProjectedShadowGpu {
+
+// Alternate/mock implementations must retain their own virtual draw dispatch.
+// Even a PosixDevice9 subclass may override that behavior, so native admission
+// belongs only to the concrete device created by PosixDirect3D9::CreateDevice.
+static PosixDevice9 *NativeDevice(IDirect3DDevice9 *device)
+{
+    auto *native = dynamic_cast<PosixDevice9 *>(device);
+    return native && typeid(*native) == typeid(PosixDevice9) ? native : nullptr;
+}
+
+bool Supported(IDirect3DDevice9 *device, uint64_t *generation)
+{
+    if (generation) *generation = 0;
+    PosixDevice9 *native = NativeDevice(device);
+    if (!native) return false;
+    try {
+        SdlGpuFrame *frame = native->Get_Gpu();
+        if (!SdlGpuDirectTerrain::Prepare(frame)) return false;
+        if (generation) *generation = frame->Device_Generation();
+        return true;
+    } catch (const std::bad_alloc &) {
+        return false;
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        return false;
+    }
+}
+
+void InvalidateTerrain(IDirect3DDevice9 *device)
+{
+    PosixDevice9 *native = NativeDevice(device);
+    if (!native || native->Get_Gpu() != SdlGpuDirectTerrain::state.Frame) return;
+    // Retain storage while queued draws read it. The next installation submits
+    // those readers before replacing samples, even if map addresses are reused.
+    SdlGpuDirectTerrain::state.Terrain = SdlGpuDirectTerrain::state.Map = nullptr;
+}
+
+bool TerrainReady(IDirect3DDevice9 *device, const void *terrain, const void *map,
+    unsigned revision, unsigned width, unsigned height)
+{
+    PosixDevice9 *native = NativeDevice(device);
+    if (!native) return false;
+    try {
+        return SdlGpuDirectTerrain::Ready(native->Get_Gpu(), terrain, map, revision, width, height);
+    } catch (const std::bad_alloc &) {
+        return false;
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        return false;
+    }
+}
+
+bool InstallTerrain(IDirect3DDevice9 *device, const void *terrain, const void *map,
+    unsigned revision, unsigned width, unsigned height,
+    const float *heights, const unsigned *flips)
+{
+    PosixDevice9 *native = NativeDevice(device);
+    if (!native) return false;
+    try {
+        return SdlGpuDirectTerrain::Install(native->Get_Gpu(),
+            terrain, map, revision, width, height, heights, flips);
+    } catch (const std::bad_alloc &) {
+        // No old key can become ready after a partial allocation or write.
+        SdlGpuDirectTerrain::state.Terrain = SdlGpuDirectTerrain::state.Map = nullptr;
+        return false;
+    } catch (ErrorCode error) {
+        if (error != ERROR_OUT_OF_MEMORY) throw;
+        // No old key can become ready after a partial allocation or write.
+        SdlGpuDirectTerrain::state.Terrain = SdlGpuDirectTerrain::state.Map = nullptr;
+        return false;
+    }
+}
+
+bool Draw(IDirect3DDevice9 *device, const Descriptor *descriptors,
+    unsigned count, unsigned vertices, unsigned indices)
+{
+    PosixDevice9 *native = NativeDevice(device);
+    return native && native->Draw_Projected_Shadow_Geometry(descriptors, count, vertices, indices);
+}
+
+} // namespace ProjectedShadowGpu
