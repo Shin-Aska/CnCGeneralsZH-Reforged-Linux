@@ -68,12 +68,19 @@ data, so it reports asset-dependent skips and does not replace gameplay or repla
 
 Every run also stages `linux-release-metadata` for review. Branch builds derive the candidate tag
 from the built engine's `VERSION` and use `docs/releases/vX.Y.Z.md` when present. For this candidate,
-that is [v4.5.1.md](releases/v4.5.1.md). Development versions without their own notes use the generic
+that is [v4.5.2.md](releases/v4.5.2.md). Development versions without their own notes use the generic
 engine-package notes. Pushed version tags retain any suffix and must match the engine version.
 
 Only a push of a `v` version tag can enter the publishing job, after the package checks succeed.
 A successful branch run leaves `linux-x86_64-packages` and `linux-release-metadata` as reviewable
 artifacts and does not create a tag or GitHub release.
+
+## Linux 4.5.2 integration
+
+The current source baseline is upstream `v4.5.2` at
+`3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`, merged with the accepted Linux
+rotor/jet foam changes. [Integration decisions](releases/v4.5.2.md) include the
+shared 20–60 airborne cadence, separate cruise-height surface effects and the retained terrain option.
 
 ## Linux 4.5.1 validation
 
@@ -163,7 +170,7 @@ switch has been removed; old `WaterMovementBehavior` preferences are ignored and
 when you next Accept the options menu.
 
 **Options → Water → Reflections → Water reflection** selects **Legacy**, **SSR**,
-**Hybrid** or **Path Tracing (Experimental)**. **Accept** applies the choice during
+**Hybrid** or **Path Tracing**. **Accept** applies the choice during
 the current game and saves it for later sessions.
 
 Hybrid is the default and combines the improved 1024×1024 planar capture with
@@ -175,7 +182,7 @@ See the [reflection guide](water-preview.md#reflections) for details and preview
 
 ## Aircraft wash and crash effects
 
-**Options → Effects → Particles → Aircraft Wash and Crash Effects** is one switch for aircraft
+**Options → Effects → Particles → Air Wash/Crash** is one switch for aircraft
 wash over ground and water and aircraft crash visuals. It starts enabled, including for profiles
 created before the switch was added. It is available with **Classic graphics** enabled and with
 either water style. Press **Accept** to apply the choice to the current match and save
@@ -196,7 +203,7 @@ player can choose their own visual setting.
 
 ## Hardware ray tracing and lighting
 
-On Linux with SDL Vulkan, **Options → Graphics → Image → Hardware Ray Tracing**
+On Linux with SDL Vulkan, **Options → Graphics → Image → Hardware RT**
 starts off. Checking it tests the current graphics device. **Accept** saves a
 successful choice. A failed test clears the checkbox and shows a message. The
 game checks saved enables again when it starts.
@@ -205,7 +212,7 @@ game checks saved enables again when it starts.
   mapped shadows are active. Other casters use the shadow map. With hardware ray
   tracing off or unavailable, the full pass uses mapped shadows.
 - **Modern water** uses hardware queries to speed up the screen-space search
-  in SSR and Hybrid. Hybrid also draws its planar reflection. **Path Tracing (Experimental)**
+  in SSR and Hybrid. Hybrid also draws its planar reflection. **Path Tracing**
   uses hardware ray queries when available and otherwise traces with software
   shaders. See the [water reflection guide](water-preview.md#reflections).
 
@@ -446,7 +453,7 @@ inside the package and prints that recovery path after publishing.
 
 ## Modern water options
 
-The Water page separates **Shore wave turning** (waves turn toward shores) and
+The Water page separates **Shore Turning** (waves turn toward shores) and
 **Wave filtering** (smooths distant waves and sun glints). Both start enabled.
 Each can be switched off independently; accepting changes applies them to the current map.
 **Wave detail** offers Low (64×64), Medium (128×128), and High (256×256), with High
@@ -672,7 +679,7 @@ and map audio overrides are resolved before caching. Streams receive independent
 the cache is released between missions. Sound-effect decompression still uses the existing sample
 cache; this change removes disk reads for cached sounds rather than pre-decoding every effect.
 
-Options > Interface > Asset Preloading controls this cache and is enabled by default, including
+Options > Interface > Preload Assets controls this cache and is enabled by default, including
 for existing Options.ini files without the new key. Changes apply to the next map. The setting
 also warms common SDL renderer shaders and graphics pipelines after the existing model/texture
 preload. Warmup creates reusable GPU objects from local state descriptions; it does not bind a

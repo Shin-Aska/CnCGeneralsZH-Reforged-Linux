@@ -163,6 +163,7 @@ static int GetSystemMetrics( int which )
 #include "GameNetwork/NAT.h"
 #include "GameClient/MapUtil.h"
 #include "GameNetwork/NetPacket.h"
+#include "GameClient/AllyViews.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/GameSpy/StagingRoomGameInfo.h"
@@ -8389,6 +8390,35 @@ TEST(options_build_without_worker_row_defaults_off_and_round_trips)
 	TheWritableGlobalData = savedData;
 }
 
+/* Skip Intro and Skip Cutscenes, two Interface boxes, start off and read a "yes" from Options.ini. */
+TEST(options_skip_intro_and_cutscenes_rows_default_off)
+{
+	const OptionDef *intro = findOptionDef( "SkipIntro" );
+	const OptionDef *cutscenes = findOptionDef( "SkipCutscenes" );
+	CHECK( intro != NULL );
+	CHECK( cutscenes != NULL );
+	if( intro == NULL || cutscenes == NULL )
+		return;
+	CHECK_EQ( (Int)intro->kind, (Int)OPTION_BOOL );
+	CHECK_STR( intro->widgetName, "OptionsMenu.wnd:CheckSkipIntro" );
+	CHECK_STR( cutscenes->widgetName, "OptionsMenu.wnd:CheckSkipCutscenes" );
+
+	GlobalData *savedData = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	CHECK( !TheGlobalData->m_skipIntro );
+	CHECK( !TheGlobalData->m_skipCutscenes );
+
+	UserPreferences pref;
+	pref[ AsciiString( "SkipIntro" ) ] = AsciiString( "yes" );
+	pref[ AsciiString( "SkipCutscenes" ) ] = AsciiString( "yes" );
+	loadOptionsFromPreferences( pref );
+	CHECK( TheGlobalData->m_skipIntro );
+	CHECK( TheGlobalData->m_skipCutscenes );
+
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = savedData;
+}
+
 /* Loading a save has to put each system back under the id it was saved with.  It used to build the
 	 system through createParticleSystem, which hands out the next id in sequence and files the system
 	 under it, and only then read the saved id over the top - so the manager's index pointed at the
@@ -9970,6 +10000,95 @@ TEST(run_ahead_metrics_carry_the_jitter_across_the_wire)
 	list->deleteInstance();
 	packet->deleteInstance();
 	ref->deleteInstance();
+}
+
+/* An ally's cursor and camera corners are ten shorts on a command of their own, and the packet writer,
+	 the single-command buffer writer and the reader are three hand-written walks over the same bytes.
+	 What goes in comes out, on the right slot, and the buffer writer stays inside its advertised size. */
+TEST(an_ally_view_survives_the_round_trip_through_a_packet)
+{
+	const Short sent[ NetAllyViewCommandMsg::COORD_COUNT ] = { 1234, -678, 10, 20, 3000, 25, 3100, 2900, -40, 2950 };
+
+	NetAllyViewCommandMsg *view = newInstance( NetAllyViewCommandMsg );
+	for( Int c = 0; c < NetAllyViewCommandMsg::COORD_COUNT; ++c )
+		view->setCoord( c, sent[ c ] );
+	NetCommandRef *ref = wrapForSend( view, NETCOMMANDTYPE_ALLYVIEW );
+
+	Int advertised;
+	CHECK( bytesActuallyWritten( ref, &advertised ) <= advertised );
+
+	NetPacket *packet = newInstance( NetPacket );
+	packet->init();
+	CHECK( packet->addCommand( ref ) );
+
+	NetCommandList *list = packet->getCommandList();
+	NetCommandRef *first = list->getFirstMessage();
+	CHECK( first != NULL );
+	if( first != NULL )
+	{
+		CHECK_EQ( (Int)first->getCommand()->getNetCommandType(), (Int)NETCOMMANDTYPE_ALLYVIEW );
+		CHECK_EQ( (Int)first->getCommand()->getPlayerID(), 3 );
+		NetAllyViewCommandMsg *read = (NetAllyViewCommandMsg *)first->getCommand();
+		for( Int c = 0; c < NetAllyViewCommandMsg::COORD_COUNT; ++c )
+			CHECK_EQ( (Int)read->getCoord( c ), (Int)sent[ c ] );
+	}
+
+	list->deleteInstance();
+	packet->deleteInstance();
+	ref->deleteInstance();
+}
+
+/* Nothing about an ally view may reach the simulation: not acked, not resent, not held for a frame,
+	 so never in a replay.  The three predicates the network layer sorts commands by decide that. */
+TEST(an_ally_view_is_never_acked_resent_or_frame_synchronised)
+{
+	NetAllyViewCommandMsg *view = newInstance( NetAllyViewCommandMsg );
+	CHECK( !DoesCommandRequireACommandID( NETCOMMANDTYPE_ALLYVIEW ) );
+	CHECK( !IsCommandSynchronized( NETCOMMANDTYPE_ALLYVIEW ) );
+	CHECK( !CommandRequiresAck( view ) );
+	view->detach();
+}
+
+/* The packing: whole units (truncated), a far camera corner clamped to sixteen bits and never landing on the
+	 no-cursor mark, a cursor over no ground sent as that mark. */
+TEST(an_ally_view_packs_corners_clamped_and_a_missing_cursor_as_its_mark)
+{
+	Coord3D corners[ 4 ];
+	corners[ 0 ].set( 100.4f, 200.6f, 0.0f );
+	corners[ 1 ].set( 90000.0f, -5.0f, 0.0f );
+	corners[ 2 ].set( -90000.0f, 40000.0f, 0.0f );
+	corners[ 3 ].set( 0.0f, -32768.0f, 0.0f );
+	Coord3D cursor;
+	cursor.set( 512.0f, 768.0f, 33.0f );
+
+	Short coords[ NetAllyViewCommandMsg::COORD_COUNT ];
+	AllyViews_pack( &cursor, corners, coords );
+	CHECK_EQ( (Int)coords[ 0 ], 512 );
+	CHECK_EQ( (Int)coords[ 1 ], 768 );
+	CHECK_EQ( (Int)coords[ 2 ], 100 );
+	CHECK_EQ( (Int)coords[ 3 ], 200 );
+	CHECK_EQ( (Int)coords[ 4 ], 32767 );
+	CHECK_EQ( (Int)coords[ 6 ], -32767 );
+	CHECK_EQ( (Int)coords[ 7 ], 32767 );
+	CHECK_EQ( (Int)coords[ 9 ], -32767 );
+
+	AllyViews_pack( NULL, corners, coords );
+	CHECK_EQ( (Int)coords[ 0 ], (Int)NetAllyViewCommandMsg::NO_CURSOR );
+	CHECK_EQ( (Int)coords[ 2 ], 100 );
+}
+
+/* The receiver decides, never the sender's mask: only another seat, allied both ways.  An enemy, a
+	 neutral, a one-sided alliance, the local seat itself and a slot off the end are all refused. */
+TEST(an_ally_view_is_drawn_only_for_a_mutual_ally)
+{
+	CHECK( AllyViews_accepts( 1, 0, ALLIES, ALLIES ) );
+	CHECK( !AllyViews_accepts( 1, 0, ENEMIES, ENEMIES ) );
+	CHECK( !AllyViews_accepts( 1, 0, ALLIES, ENEMIES ) );
+	CHECK( !AllyViews_accepts( 1, 0, ENEMIES, ALLIES ) );
+	CHECK( !AllyViews_accepts( 1, 0, NEUTRAL, ALLIES ) );
+	CHECK( !AllyViews_accepts( 0, 0, ALLIES, ALLIES ) );
+	CHECK( !AllyViews_accepts( -1, 0, ALLIES, ALLIES ) );
+	CHECK( !AllyViews_accepts( MAX_SLOTS, 0, ALLIES, ALLIES ) );
 }
 
 /* The size of nothing is nothing.  This one hands back a byte count, but its guard against a null
@@ -13816,6 +13935,21 @@ TEST(direct_strike_late_income_leaves_the_opening_alone_then_grows_to_its_cap)
 		CHECK( DirectStrike_lateIncome( tick ) >= DirectStrike_lateIncome( tick - 1 ) );
 }
 
+TEST(direct_strike_late_income_goes_to_every_seat_and_the_middle_is_worth_a_quarter_more_at_most)
+{
+	// the late income is everyone's; holding the middle adds its quarter on the whole pay, never more
+	CHECK_EQ( DirectStrike_payAt( 0, FALSE, 0 ), DirectStrike_incomeAt( 0, FALSE ) );
+	CHECK_EQ( DirectStrike_payAt( 2, TRUE, 0 ), DirectStrike_incomeAt( 2, TRUE ) );
+	CHECK_EQ( DirectStrike_payAt( 1, FALSE, 1000 ), (UnsignedInt)( 400 + 100 + DIRECTSTRIKE_LATE_INCOME_MOST ) );
+	CHECK_EQ( DirectStrike_payAt( 1, TRUE, 1000 ), (UnsignedInt)( ( 400 + 100 + DIRECTSTRIKE_LATE_INCOME_MOST ) * 125 / 100 ) );
+	for( UnsignedInt tick = 0; tick < 60; ++tick )
+		for( Int level = 0; level <= DIRECTSTRIKE_INCOME_TIERS; ++level )
+		{
+			CHECK( DirectStrike_payAt( level, FALSE, tick ) >= DirectStrike_incomeAt( level, FALSE ) + DirectStrike_lateIncome( tick ) );
+			CHECK( DirectStrike_payAt( level, TRUE, tick ) * 100 <= DirectStrike_payAt( level, FALSE, tick ) * 125 );
+		}
+}
+
 TEST(direct_strike_tiers_cost_what_the_plan_says_and_a_sale_pays_back_half_once_sent)
 {
 	// four income levels at 1000, 1000, 1500 and 2000, every one paying 100 more a tick, the middle a quarter on top
@@ -14145,14 +14279,14 @@ TEST(a_generated_map_reads_back_through_the_engines_own_chunk_reader)
 	CHECK_EQ( theRMGParse.m_blendDataSize, theRMGParse.m_dataSize );
 
 	// Each class as big as its image, as the shipped maps declare it: SandLargeType1 is six tiles by
-	// six, the other three two by two, one after another.
+	// six, the cliff face CliffMediumType12 four by four, the other two two by two, one after another.
 	CHECK_EQ( theRMGParse.m_numTextureClasses, 4 );
 	CHECK_EQ( theRMGParse.m_firstTile, 0 );
 	CHECK_EQ( theRMGParse.m_classTiles[1], 36 );
 	CHECK_EQ( theRMGParse.m_classWidths[1], 6 );
-	CHECK_EQ( theRMGParse.m_numTiles, 4 );
-	CHECK_EQ( theRMGParse.m_tileWidth, 2 );
-	CHECK_EQ( theRMGParse.m_numBitmapTiles, 4 + 36 + 4 + 4 );
+	CHECK_EQ( theRMGParse.m_numTiles, 16 );			// the last class read, the cliff
+	CHECK_EQ( theRMGParse.m_tileWidth, 4 );
+	CHECK_EQ( theRMGParse.m_numBitmapTiles, 4 + 36 + 4 + 16 );
 	CHECK( theRMGParse.m_numBlendedTiles > 1 );			// entry 0 is the default; the rest are real
 	CHECK( theRMGParse.m_numCliffInfo >= 1 );			// entry 0 is the default
 	CHECK( theRMGParse.m_numCliffInfo <= 32384 );		// NUM_CLIFF_INFO, or the reader throws
@@ -14160,7 +14294,7 @@ TEST(a_generated_map_reads_back_through_the_engines_own_chunk_reader)
 	CHECK_STR( theRMGParse.m_textureName.str(), "GrassType1" );
 	CHECK_STR( theRMGParse.m_textureNames[1].str(), "SandLargeType1" );
 	CHECK_STR( theRMGParse.m_textureNames[2].str(), "DirtType1" );
-	CHECK_STR( theRMGParse.m_textureNames[3].str(), "RocksType1" );
+	CHECK_STR( theRMGParse.m_textureNames[3].str(), "CliffMediumType12" );
 	CHECK_EQ( theRMGParse.m_firstTiles[3], 44 );
 
 	// Every cliff index names an entry, of its cell's class, inside that class's block.
@@ -16531,15 +16665,16 @@ TEST(the_generator_still_turns_a_seed_into_the_bytes_it_used_to)
 {
 	CHECK( bootOnce() );
 
-	CHECK_EQ( RANDOM_MAP_GENERATOR_VERSION, 24 );
+	CHECK_EQ( RANDOM_MAP_GENERATOR_VERSION, 25 );
 
 	struct RMGFingerprint { Int m_seed, m_players, m_cells, m_style; UnsignedInt m_crc; };
 	static const RMGFingerprint theFingerprints[] =
 	{
-		{ 0, 2, 64, 0, 0xE9E74DA7 },
-		{ 12345, 4, 96, 0, 0xCF06ECA4 },
-		{ 7, 8, 128, 0, 0x7F95CF89 },
-		{ 7, 4, 200, 1, 0xBFE612C4 },
+		{ 0, 2, 64, 0, 0xF9A8AC48 },
+		{ 12345, 4, 96, 0, 0xFE481C75 },
+		{ 7, 8, 128, 0, 0xC824B466 },
+		{ 7, 4, 200, 1, 0xEC445009 },
+		{ 7, 6, 0, 6, 0xD5707AA1 },		// sym3, the symmetric team map for three teams of two
 	};
 	const Int numFingerprints = sizeof(theFingerprints) / sizeof(theFingerprints[0]);
 
@@ -16581,6 +16716,323 @@ TEST(the_generator_still_turns_a_seed_into_the_bytes_it_used_to)
 
 	// and the caller's mode is handed back rather than left at the simulation's
 	CHECK_EQ( _controlfp( 0, 0 ), entry );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Steep ground is drawn as the theme's cliff face, never as sand, dirt or grass stretched down it: on
+	plain maps of every theme, a style map, an Art of Defense map and a symmetric one, every cell spanning
+	10 height bytes or more lies in the fourth class, which is a shipped Cliff texture. And the plain maps'
+	cliffs have their skirt: slope trees stand within four cells of a cliff cell, none on one. */
+//-------------------------------------------------------------------------------------------------
+TEST(steep_ground_is_drawn_as_cliff_and_cliffs_wear_a_skirt)
+{
+	CHECK( bootOnce() );
+	struct Case { Int seed, players, cells, style; };
+	static const Case theCases[] =
+	{
+		{ 1, 2, 0, 0 }, { 3, 2, 0, 0 }, { 4, 2, 0, 0 }, { 5, 2, 0, 0 }, { 6, 4, 0, 0 }, { 7, 4, 0, 0 },
+		{ 3, 2, 0, 1 }, { 6, 2, 0, RandomMapGenerator::styleNamed( "aod" ) }, { 7, 4, 0, RandomMapGenerator::styleNamed( "sym2" ) },
+	};
+	static const char *const theSlopeTrees[] = { "TreePine", "TreePine2", "TreeSpruce", "TreePineSnow", "TreePine3snow",
+		"TreeFir07Snow", "TreeBirch03", "TreePalm1short" };
+	Int skirtTrees = 0;
+	for( Int c = 0; c < (Int)( sizeof( theCases ) / sizeof( theCases[0] ) ); c++ )
+	{
+		RandomMapSettings settings;
+		settings.m_seed = theCases[c].seed;
+		settings.m_numPlayers = theCases[c].players;
+		settings.m_playableCells = theCases[c].cells;
+		settings.m_style = theCases[c].style;
+		std::vector<char> bytes;
+		RandomMapGenerator::generate( settings, bytes );
+		parseGeneratedMap( bytes );
+		const Int W = theRMGParse.m_width, H = theRMGParse.m_height;
+		const Int first = theRMGParse.m_firstTiles[3], last = first + theRMGParse.m_classTiles[3];
+		CHECK( theRMGParse.m_textureNames[3].startsWith( "Cliff" ) );
+		Int soft = 0, steep = 0;
+		for( Int y = 0; y + 1 < H; y++ )
+			for( Int x = 0; x + 1 < W; x++ )
+			{
+				const Int i = y * W + x;
+				const Int h[4] = { theRMGParse.m_heights[i], theRMGParse.m_heights[i + 1], theRMGParse.m_heights[i + W], theRMGParse.m_heights[i + W + 1] };
+				const Int span = std::max( std::max( h[0], h[1] ), std::max( h[2], h[3] ) ) - std::min( std::min( h[0], h[1] ), std::min( h[2], h[3] ) );
+				if( span < 10 )
+					continue;
+				steep++;
+				const Int tile = theRMGParse.m_tiles[i] >> 2;
+				soft += tile < first || tile >= last ? 1 : 0;
+			}
+		if( soft != 0 )
+			printf( "  seed %d style %d: %d of %d steep cells not cliff\n", settings.m_seed, settings.m_style, soft, steep );
+		CHECK_EQ( soft, 0 );
+
+		if( settings.m_style != 0 )
+			continue;
+		for( Int o = 0; o < (Int)theRMGParse.m_objectNames.size(); o++ )
+		{
+			Bool slopeTree = FALSE;
+			for( Int k = 0; k < (Int)( sizeof( theSlopeTrees ) / sizeof( theSlopeTrees[0] ) ); k++ )
+				slopeTree = slopeTree || theRMGParse.m_objectNames[o] == theSlopeTrees[k];
+			if( !slopeTree )
+				continue;
+			const Int cx = (Int)( theRMGParse.m_objectPositions[o].x / MAP_XY_FACTOR ) + theRMGParse.m_border;
+			const Int cy = (Int)( theRMGParse.m_objectPositions[o].y / MAP_XY_FACTOR ) + theRMGParse.m_border;
+			Bool nearCliff = FALSE;
+			for( Int dy = -4; dy <= 4; dy++ )
+				for( Int dx = -4; dx <= 4; dx++ )
+					if( cx + dx >= 0 && cy + dy >= 0 && cx + dx + 1 < W && cy + dy + 1 < H && RMGCellSpan( cx + dx, cy + dy ) > 9.8f )
+						nearCliff = TRUE;
+			skirtTrees += nearCliff ? 1 : 0;
+		}
+	}
+	printf( "  %d slope trees by a cliff on the plain maps\n", skirtTrees );
+	CHECK( skirtTrees > 20 );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The symmetric team map ("sym<teams>"): every team's slice is the same ground turned round the middle.
+	Read back through the engine's chunk reader, each team's starts and every dock, derrick and pile turn
+	onto the next slice's within a cell and a half; the heights match the turned ground (exactly where the
+	turn lands on the grid, two and four teams, within 3 bytes on 97 percent of it elsewhere); every slice
+	has as much cliff and as many trees as the others; teammates stand nearer each other than any enemy,
+	every start well inside its own slice, and the map is playable. */
+//-------------------------------------------------------------------------------------------------
+TEST(a_symmetric_map_gives_every_team_the_same_slice)
+{
+	CHECK( bootOnce() );
+	struct Case { Int m_teams, m_perTeam, m_seed; RandomMapSize m_size; };
+	static const Case theCases[] =
+	{
+		{ 2, 1, 3, RANDOM_MAP_SIZE_NORMAL }, { 2, 2, 11, RANDOM_MAP_SIZE_SMALL }, { 2, 4, 5, RANDOM_MAP_SIZE_NORMAL },
+		{ 3, 2, 7, RANDOM_MAP_SIZE_TINY }, { 3, 3, 21, RANDOM_MAP_SIZE_NORMAL }, { 3, 4, 7, RANDOM_MAP_SIZE_LARGE },
+		{ 4, 2, 9, RANDOM_MAP_SIZE_NORMAL }, { 4, 4, 13, RANDOM_MAP_SIZE_TINY }, { 5, 1, 2, RANDOM_MAP_SIZE_NORMAL },
+		{ 5, 3, 4, RANDOM_MAP_SIZE_SMALL }, { 6, 1, 8, RANDOM_MAP_SIZE_TINY }, { 6, 4, 17, RANDOM_MAP_SIZE_NORMAL },
+		{ 8, 4, 1, RANDOM_MAP_SIZE_TINY },
+	};
+	for( Int c = 0; c < (Int)( sizeof( theCases ) / sizeof( theCases[0] ) ); c++ )
+	{
+		const Int T = theCases[c].m_teams, k = theCases[c].m_perTeam;
+		AsciiString style;
+		style.format( "sym%d", T );
+		RandomMapSettings settings;
+		settings.m_seed = theCases[c].m_seed;
+		settings.m_numPlayers = T * k;
+		settings.m_style = RandomMapGenerator::styleNamed( style.str() );
+		CHECK( settings.m_style != 0 );
+		settings.m_playableCells = RandomMapGenerator::cellsForTeams( theCases[c].m_size, T, k );
+		RandomMapSettings clamped = settings;
+		RandomMapGenerator::clampSettings( clamped );
+		CHECK_EQ( clamped.m_numPlayers, T * k );
+		CHECK_EQ( clamped.m_playableCells, settings.m_playableCells );
+		CHECK( clamped.m_playableCells <= RandomMapGenerator::maxCellsFor( T * k ) );
+		CHECK( RandomMapGenerator::isPlayable( settings ) );
+
+		std::vector<char> bytes, again;
+		RandomMapGenerator::generate( settings, bytes );
+		RandomMapGenerator::generate( settings, again );
+		CHECK( bytes == again );
+		if( bytes.empty() )
+			continue;
+		parseGeneratedMap( bytes );
+		const Int W = theRMGParse.m_width, b = theRMGParse.m_border, cells = clamped.m_playableCells;
+		const Real half = 0.5f * (Real)cells, sector = 2.0f * PI / (Real)T;
+
+		// the starts, in cells, team-major
+		std::vector<Coord2D> starts( T * k );
+		Int found = 0;
+		for( Int s = 0; s < T * k; s++ )
+		{
+			AsciiString wanted;
+			wanted.format( "Player_%d_Start", s + 1 );
+			for( size_t w = 0; w < theRMGParse.m_waypointNames.size(); w++ )
+				if( theRMGParse.m_waypointNames[w] == wanted )
+				{
+					starts[s].x = theRMGParse.m_waypointPositions[w].x / MAP_XY_FACTOR;
+					starts[s].y = theRMGParse.m_waypointPositions[w].y / MAP_XY_FACTOR;
+					found++;
+				}
+		}
+		CHECK_EQ( found, T * k );
+		if( found != T * k )
+			continue;
+		auto turned = [&]( Coord2D p, Int by ) -> Coord2D
+		{
+			const Real a = sector * (Real)by, dx = p.x - half, dy = p.y - half;
+			Coord2D q;
+			q.x = half + dx * cosf( a ) - dy * sinf( a );
+			q.y = half + dx * sinf( a ) + dy * cosf( a );
+			return q;
+		};
+		auto apart = []( Coord2D p, Coord2D q ) { return sqrtf( ( p.x - q.x ) * ( p.x - q.x ) + ( p.y - q.y ) * ( p.y - q.y ) ); };
+
+		// team 0's starts turned onto every other team's, and every start deep in its own slice
+		Coord2D centre0 = { 0.0f, 0.0f };
+		for( Int j = 0; j < k; j++ )
+		{
+			centre0.x += starts[j].x / (Real)k;
+			centre0.y += starts[j].y / (Real)k;
+		}
+		const Real axis0 = atan2f( centre0.y - half, centre0.x - half );
+		for( Int t = 0; t < T; t++ )
+		{
+			for( Int j = 0; j < k; j++ )
+			{
+				const Coord2D want = turned( starts[j], t );
+				Real nearest = 1.0e9f;
+				for( Int m = 0; m < k; m++ )
+					nearest = std::min( nearest, apart( want, starts[t * k + m] ) );
+				CHECK( nearest < 1.0f );
+				const Coord2D s = starts[t * k + j];
+				Real off = atan2f( s.y - half, s.x - half ) - ( axis0 + sector * (Real)t );
+				off = fabsf( off - 2.0f * PI * floorf( off / ( 2.0f * PI ) + 0.5f ) );
+				const Real toSeam = apart( s, Coord2D{ half, half } ) * sinf( 0.5f * sector - off );
+				if( toSeam < 50.0f )
+					printf( "  sym%d x%d seed %d: start %d only %.1f cells from its slice's edge\n", T, k, settings.m_seed, t * k + j + 1, toSeam );
+				CHECK( toSeam >= 50.0f );
+				// a teammate nearer than any enemy, and every enemy a gap away
+				Real mate = 1.0e9f, enemy = 1.0e9f;
+				for( Int o = 0; o < T * k; o++ )
+				{
+					if( o == t * k + j )
+						continue;
+					( o / k == t ? mate : enemy ) = std::min( o / k == t ? mate : enemy, apart( s, starts[o] ) );
+				}
+				CHECK( enemy >= 100.0f );
+				CHECK( k < 2 || mate * 1.5f < enemy );
+			}
+		}
+
+		// the money: every dock, derrick and pile turns onto another of its kind, and every slice has the same count
+		static const char *const theMoney[3] = { "SupplyDock", "TechOilDerrick", "SupplyPileSmall" };
+		const Int theCounts[3] = { T * ( k + 1 ) + 1, T * ( 2 * k + 1 ), T * ( k + 2 ) };
+		for( Int kind = 0; kind < 3; kind++ )
+		{
+			std::vector<Coord2D> at;
+			for( size_t o = 0; o < theRMGParse.m_objectNames.size(); o++ )
+				if( theRMGParse.m_objectNames[o] == theMoney[kind] )
+				{
+					Coord2D p = { theRMGParse.m_objectPositions[o].x / MAP_XY_FACTOR, theRMGParse.m_objectPositions[o].y / MAP_XY_FACTOR };
+					at.push_back( p );
+				}
+			CHECK_EQ( (Int)at.size(), theCounts[kind] );
+			Int unmatched = 0;
+			for( size_t m = 0; m < at.size(); m++ )
+			{
+				const Coord2D want = turned( at[m], 1 );
+				Real nearest = 1.0e9f;
+				for( size_t n = 0; n < at.size(); n++ )
+					nearest = std::min( nearest, apart( want, at[n] ) );
+				unmatched += nearest < 1.5f ? 0 : 1;
+				// nothing stands on anything else
+				for( size_t n = 0; n < m; n++ )
+					CHECK( apart( at[m], at[n] ) > 10.0f );
+			}
+			CHECK_EQ( unmatched, 0 );
+		}
+
+		// the heights against the ground turned one slice on
+		auto heightAt = [&]( Real px, Real py ) -> Real
+		{
+			const Int x0 = (Int)floorf( px ), y0 = (Int)floorf( py );
+			const Real fx = px - (Real)x0, fy = py - (Real)y0;
+			auto h = [&]( Int x, Int y ) { return (Real)theRMGParse.m_heights[( y + b ) * W + x + b]; };
+			return ( h( x0, y0 ) * ( 1 - fx ) + h( x0 + 1, y0 ) * fx ) * ( 1 - fy ) + ( h( x0, y0 + 1 ) * ( 1 - fx ) + h( x0 + 1, y0 + 1 ) * fx ) * fy;
+		};
+		const Bool onGrid = T == 2 || T == 4;
+		Int compared = 0, close = 0, exact = 0;
+		for( Int y = 0; y <= cells; y++ )
+		{
+			for( Int x = 0; x <= cells; x++ )
+			{
+				const Coord2D p = { (Real)x, (Real)y };
+				if( apart( p, Coord2D{ half, half } ) > half - 2.0f )
+					continue;
+				const Coord2D q = turned( p, 1 );
+				const Real here = (Real)theRMGParse.m_heights[( y + b ) * W + x + b];
+				compared++;
+				if( onGrid )
+				{
+					const Int qx = (Int)floorf( q.x + 0.5f ), qy = (Int)floorf( q.y + 0.5f );
+					exact += theRMGParse.m_heights[( qy + b ) * W + qx + b] == theRMGParse.m_heights[( y + b ) * W + x + b] ? 1 : 0;
+				}
+				close += fabsf( heightAt( q.x, q.y ) - here ) <= 3.0f ? 1 : 0;
+			}
+		}
+		if( close < compared * 97 / 100 || ( onGrid && exact < compared * 995 / 1000 ) )
+			printf( "  sym%d x%d seed %d: %d of %d heights within 3 bytes of the turned ground, %d exact\n", T, k, settings.m_seed, close, compared, exact );
+		CHECK( close >= compared * 97 / 100 );
+		CHECK( !onGrid || exact >= compared * 995 / 1000 );
+
+		/* cliff cells and trees, wedge by wedge; each wedge is centred on a seam, so the ridge down the seam
+			is wholly in one wedge rather than split between two by a line through its middle */
+		std::vector<Int> cliffs( T, 0 ), trees( T, 0 ), ridge( T, 0 );
+		auto sliceOf = [&]( Real px, Real py ) -> Int
+		{
+			Real a = atan2f( py - half, px - half ) - axis0 - 0.5f * sector;
+			a -= 2.0f * PI * floorf( a / ( 2.0f * PI ) );
+			return (Int)floorf( a / sector + 0.5f ) % T;
+		};
+		for( Int y = 0; y < cells; y++ )
+			for( Int x = 0; x < cells; x++ )
+				if( apart( Coord2D{ x + 0.5f, y + 0.5f }, Coord2D{ half, half } ) < half - 2.0f )
+				{
+					cliffs[sliceOf( x + 0.5f, y + 0.5f )] += RMGCellSpan( x + b, y + b ) > 9.8f ? 1 : 0;
+					// the ridge's ground: higher than any open ground or base climbs
+					ridge[sliceOf( x + 0.5f, y + 0.5f )] += theRMGParse.m_heights[( y + b ) * W + x + b] > 90 ? 1 : 0;
+				}
+		for( size_t o = 0; o < theRMGParse.m_objectNames.size(); o++ )
+		{
+			const Coord2D p = { theRMGParse.m_objectPositions[o].x / MAP_XY_FACTOR, theRMGParse.m_objectPositions[o].y / MAP_XY_FACTOR };
+			if( theRMGParse.m_objectNames[o].startsWith( "Tree" ) && apart( p, Coord2D{ half, half } ) < half - 2.0f )
+				trees[sliceOf( p.x, p.y )]++;
+		}
+		Int cliffMost = 0, cliffLeast = 1 << 30, treeMost = 0, treeLeast = 1 << 30, ridgeMost = 0, ridgeLeast = 1 << 30;
+		for( Int t = 0; t < T; t++ )
+		{
+			ridgeMost = std::max( ridgeMost, ridge[t] );
+			ridgeLeast = std::min( ridgeLeast, ridge[t] );
+			cliffMost = std::max( cliffMost, cliffs[t] );
+			cliffLeast = std::min( cliffLeast, cliffs[t] );
+			treeMost = std::max( treeMost, trees[t] );
+			treeLeast = std::min( treeLeast, trees[t] );
+		}
+		/* A turn off the grid moves a cliff face's edge or a tree by up to a cell. The ridge's ground is a broad
+			area and comes out within 5 percent; a face is a line one or two cells wide, and whether a cell
+			straddling its foot spans the cliff limit depends on how the line crosses the grid, so its count is
+			within a sixth. */
+		if( ridgeMost - ridgeLeast > ridgeMost / 20 + 20 || cliffMost - cliffLeast > cliffMost / 6 + 20 || treeMost - treeLeast > treeMost / 8 + 8 )
+			printf( "  sym%d x%d seed %d: ridge cells a slice %d to %d, cliff cells %d to %d, trees %d to %d\n", T, k, settings.m_seed,
+				ridgeLeast, ridgeMost, cliffLeast, cliffMost, treeLeast, treeMost );
+		CHECK( cliffLeast > 0 && ridgeLeast > 0 );
+		CHECK( ridgeMost - ridgeLeast <= ridgeMost / 20 + 20 );
+		CHECK( cliffMost - cliffLeast <= cliffMost / 6 + 20 );
+		CHECK( treeMost - treeLeast <= treeMost / 8 + 8 );
+	}
+
+	// the name carries the team count; a room whose teams change makes it again under another
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	RandomMapSettings settings;
+	settings.m_seed = 77;
+	settings.m_numPlayers = 6;
+	settings.m_style = RandomMapGenerator::styleNamed( "sym3" );
+	AsciiString path, again, wire, back;
+	CHECK( stageRandomMap( settings, path ) );
+	CHECK_EQ( generatedMapTeams( path ), 3 );
+	CHECK( strstr( path.str(), "_sym3" ) != NULL );
+	CHECK( restageRandomMap( path, 8, again, 4 ) );
+	CHECK_EQ( generatedMapTeams( again ), 4 );
+	CHECK( strstr( again.str(), "_8p_" ) != NULL );
+	const char *leaf = again.reverseFind( '\\' );
+	AsciiString folder = leaf ? leaf + 1 : again.str();
+	for( Int i = 0; i < 4; i++ )
+		folder.removeLastChar();
+	CHECK( generatedMapWireName( folder, wire ) );
+	CHECK( generatedMapFromWireName( wire, back ) );
+	CHECK( back == folder );
+	CHECK_EQ( generatedMapTeams( AsciiString( "maps\\rmg_v24_7_4p_300c\\rmg_v24_7_4p_300c.map" ) ), 0 );
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -16843,7 +17295,7 @@ TEST(a_template_map_comes_out_the_same_twice_and_every_start_walks_to_every_othe
 	RandomMapGenerator::generate( exemplarSettings, exemplar );
 
 	// the bytes themselves, pinned like the generator's: a change here is a change to every template map's name
-	static const UnsignedInt theTemplateFingerprints[2] = { 0xCB55DF26u, 0x64B83260u };
+	static const UnsignedInt theTemplateFingerprints[2] = { 0xA6C2F320u, 0xA6356E2Fu };
 	for( Int players = 2; players <= 8; players += 6 )
 	{
 		RandomMapSettings settings;
@@ -19131,6 +19583,24 @@ TEST(two_copies_on_one_machine_each_get_their_own_lobby_address_and_name)
 	parseCommandLine( 2, argvSkirmishLobby );
 	CHECK( TheGlobalData->m_skirmishLobbyOnStart );
 	CHECK( !TheGlobalData->m_shellMapOn );
+
+	// -nomultiplayer (the launcher's Play past a waiting update) beats every way into a network game,
+	// whichever side of it they stand on the line
+	TheWritableGlobalData->m_lanLobbyOnStart = FALSE;
+	char noMultiplayer[] = "-nomultiplayer";
+	char netGame[] = "-netgame";
+	char hosts[] = "127.0.0.1,127.0.0.2";
+	char online[] = "-online";
+	char server[] = "eu1.example:7000";
+	char onlineLogin[] = "-onlinelogin";
+	char *argvNoMultiplayer[] = { exe, online, server, noMultiplayer, netGame, hosts, lanLobby, onlineLogin };
+	parseCommandLine( 8, argvNoMultiplayer );
+	CHECK( TheGlobalData->m_noMultiplayer );
+	CHECK( TheGlobalData->m_onlineHost.isEmpty() );
+	CHECK_EQ( 0, (Int)TheGlobalData->m_onlinePort );
+	CHECK( TheGlobalData->m_netGameHosts.isEmpty() );
+	CHECK( !TheGlobalData->m_lanLobbyOnStart );
+	CHECK( !TheGlobalData->m_onlineLoginOnStart );
 
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
@@ -27476,6 +27946,35 @@ TEST(the_superweapon_rule_is_a_mode_with_one_exception)
 	TheWritableGlobalData = saved;
 }
 
+/* The Art of Defense room has no team or handicap box (the owner, 2026-11-29: everyone is one team).  A saved
+	 slot list or a joiner's old pick still carries both in, so the host's fit puts every seated player on the one
+	 team at full health, an empty seat left as it was. */
+TEST(aod_room_fit_puts_every_seat_on_one_team_at_full_health)
+{
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+
+	SkirmishGameInfo game;
+	game.init();
+	game.getSlot( 0 )->setState( SLOT_PLAYER, UnicodeString( u"Host" ) );
+	game.getSlot( 0 )->setTeamNumber( 2 );
+	game.getSlot( 0 )->setHandicap( 50 );
+	game.getSlot( 1 )->setState( SLOT_PLAYER, UnicodeString( u"Guest" ) );
+	game.getSlot( 1 )->setTeamNumber( -1 );
+	game.getSlot( 2 )->setTeamNumber( 3 );		// an empty seat (SLOT_OPEN's name needs TheGameText, which no test has)
+	CHECK( FitAodRoom( &game ) );
+	for( Int i = 0; i < 2; ++i )
+	{
+		CHECK_EQ( game.getConstSlot( i )->getTeamNumber(), (Int)AOD_ROOM_TEAM );
+		CHECK_EQ( game.getConstSlot( i )->getHandicap(), (Int)HANDICAP_FULL );
+	}
+	CHECK_EQ( game.getConstSlot( 2 )->getTeamNumber(), 3 );
+	CHECK( !FitAodRoom( &game ) );	// a fitted room reports no change, so the host sends nothing again
+
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
 #include "GameNetwork/LANAPI.h"
 
 /* The shortest name each human seat keeps in an options string built for the LAN budget. */
@@ -29470,6 +29969,8 @@ TEST(ai_persona_rides_the_slot_entry_and_normal_leaves_it_unchanged)
 	 reads as full health.  An AI seat at Normal has to write its persona as 0 for the handicap to land
 	 in the right field.  The host's copy of a guest's request refuses what the lobby does not offer and
 	 what the 400 bytes of a LAN packet have no room for. */
+#include "GameLogic/AodDirector.h"	// the difficulty's AL below
+
 TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 {
 	CHECK( bootOnce() );
@@ -29627,6 +30128,41 @@ TEST(handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
 	CHECK( !guest.getSupplyRegrow() );
 	CHECK( ParseAsciiStringToGameInfo( &guest, picked ) );
 	CHECK( guest.getSupplyRegrow() );
+
+	/* Art of Defense's difficulty rides as AL=<level>, on an AOD map alone and only off Easy, so a string without
+		 it (every room, replay and save before the setting) parses Easy, the game it was; a level off the ladder
+		 reads Easy too. */
+	CHECK_EQ( host.getAodLevel(), (Int)AOD_LEVEL_EASY );
+	host.setAodLevel( AOD_LEVEL_HARD );
+	CHECK( strstr( GameInfoOptionsString( &host, mapPath, 0 ).str(), "AL=" ) == NULL );	// a classic map carries none
+	/* and plays none: a LAN or online host's own game holds the room's level on every map, so on a map with AOD
+		 content but no AOD name the director took Hard while joiners and the replay parsed Easy */
+	CHECK_EQ( Aod_levelOfGame( &host ), (Int)AOD_LEVEL_EASY );
+	CHECK( ParseAsciiStringToGameInfo( &guest, GameInfoOptionsString( &host, mapPath, 0 ) ) );
+	CHECK_EQ( Aod_levelOfGame( &guest ), Aod_levelOfGame( &host ) );
+	AsciiString aodInSaves = TheGameState->getSaveDirectory();
+	aodInSaves.concat( "rmg_v24_3_2p_456c_aod.map" );
+	host.setMap( aodInSaves );
+	CHECK_EQ( Aod_levelOfGame( &host ), (Int)AOD_LEVEL_HARD );	// an AOD map plays its level, and the guest the same
+	CHECK( ParseAsciiStringToGameInfo( &guest, GameInfoOptionsString( &host, AsciiString( "Save\\rmg_v24_3_2p_456c_aod\\rmg_v24_3_2p_456c_aod.map" ), 0 ) ) );
+	CHECK_EQ( Aod_levelOfGame( &guest ), (Int)AOD_LEVEL_HARD );
+	const AsciiString aodPath( "Save\\test\\rmg_v24_3_2p_456c_aod.map" );
+	const AsciiString aodHard = GameInfoOptionsString( &host, aodPath, 0 );
+	host.setAodLevel( AOD_LEVEL_EASY );
+	const AsciiString aodEasy = GameInfoOptionsString( &host, aodPath, 0 );
+	host.setMap( mapInSaves );
+	CHECK( strstr( aodHard.str(), "AL=2;" ) != NULL );
+	CHECK( strstr( aodEasy.str(), "AL=" ) == NULL );
+	CHECK( ParseAsciiStringToGameInfo( &guest, aodHard ) );
+	CHECK_EQ( guest.getAodLevel(), (Int)AOD_LEVEL_HARD );
+	CHECK( ParseAsciiStringToGameInfo( &guest, aodEasy ) );
+	CHECK_EQ( guest.getAodLevel(), (Int)AOD_LEVEL_EASY );
+	std::string ladder( aodHard.str() );
+	ladder.replace( ladder.find( "AL=2;" ), 5, "AL=9;" );
+	const AsciiString offLadder( ladder.c_str() );
+	guest.setAodLevel( AOD_LEVEL_INSANE );
+	CHECK( ParseAsciiStringToGameInfo( &guest, offLadder ) );
+	CHECK_EQ( guest.getAodLevel(), (Int)AOD_LEVEL_EASY );
 
 	// Direct Strike's Mixed box rides as MX=1, off writing nothing, so a joiner and a replay roll the same rosters
 	CHECK( strstr( picked.str(), "MX=" ) == NULL );
@@ -31183,8 +31719,9 @@ static Int checkTurkiyeEventWavs( const std::set<std::string> &named, const std:
 	 field in TurkiyeReforged.ini and each FireSound in TurkiyeWeaponReforged.ini that names a Turkiye
 	 event finds it in VoiceReforged.ini through the game's own parser, every wav those events name is
 	 in Data/Audio/Sounds (voices in EA's speech format, 22050 Hz mono 16-bit PCM; weapons at EA's
-	 weapon rate, 44100 Hz mono 16-bit), and no wav there is left unnamed. 98 voice events over 20
-	 units, 291 lines; 2 weapon events, 8 shots. A unit that lost its voice or its gun, an event
+	 weapon rate, 44100 Hz mono 16-bit), and no wav there is left unnamed. 94 voice events over 19
+	 units, 280 lines; 2 weapon events, 8 shots; then the Kargu base's select sound (2 takes) and the
+	 Firtina's shot (3), named here until the object INIs name them. A unit that lost its voice or its gun, an event
 	 renamed on one side only or a file left out of the folder all fail here. */
 TEST(turkiye_unit_voices_resolve_to_events_and_wavs)
 {
@@ -31196,29 +31733,71 @@ TEST(turkiye_unit_voices_resolve_to_events_and_wavs)
 
 	CHECK( loadIni( ZH_CODE_DIR "/Data/INI/VoiceReforged.ini" ) );
 
-	const std::set<std::string> voices = turkiyeEventsNamed( "/Data/INI/TurkiyeReforged.ini", "Voice" );
-	CHECK_EQ( (Int)voices.size(), 98 );
-	const std::set<std::string> weapons = turkiyeEventsNamed( "/Data/INI/TurkiyeWeaponReforged.ini", "FireSound" );
+	// The Kargu base's select sound and the Firtina's shot are counted whether or not the object INIs
+	// name them yet: 2 + 3 wavs.
+	std::set<std::string> voices = turkiyeEventsNamed( "/Data/INI/TurkiyeReforged.ini", "Voice" );
+	voices.insert( "TurkiyeKarguBaseSelect" );
+	CHECK_EQ( (Int)voices.size(), 95 );
+	std::set<std::string> weapons = turkiyeEventsNamed( "/Data/INI/TurkiyeWeaponReforged.ini", "FireSound" );
 	CHECK( weapons.count( "TurkiyeMehmetcikWeapon" ) == 1 );
 	CHECK( weapons.count( "TurkiyeMehmetcikWeaponMpt" ) == 1 );
-	CHECK_EQ( (Int)weapons.size(), 2 );
+	weapons.insert( "TurkiyeFirtinaSalvo" );
+	CHECK_EQ( (Int)weapons.size(), 3 );
 
 	const std::string sounds = std::string( ZH_CODE_DIR ) + "/Data/Audio/Sounds/";
 	std::set<std::string> heard;
-	CHECK_EQ( checkTurkiyeEventWavs( voices, sounds, 22050, heard ), 291 );
-	CHECK_EQ( checkTurkiyeEventWavs( weapons, sounds, 44100, heard ), 8 );
-	CHECK_EQ( (Int)heard.size(), 299 );
+	CHECK_EQ( checkTurkiyeEventWavs( voices, sounds, 22050, heard ), 282 );
+	CHECK_EQ( checkTurkiyeEventWavs( weapons, sounds, 44100, heard ), 11 );
+	CHECK_EQ( (Int)heard.size(), 293 );
 
 	Int onDisk = 0;
 	for( const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator( sounds ) )
 	{
-		if( entry.path().extension() != ".wav" )
+		// the mode announcers' z* lines are AnnouncerReforged.ini's (mode_announcer_lines_resolve_to_wavs)
+		if( entry.path().extension() != ".wav" || entry.path().stem().string()[ 0 ] == 'z' )
 			continue;
 		++onDisk;
 		if( heard.count( entry.path().stem().string() ) == 0 )
 			printf( "  %s is in the folder and named by no event\n", entry.path().filename().string().c_str() );
 	}
-	CHECK_EQ( onDisk, 299 );
+	CHECK_EQ( onDisk, 293 );
+
+	if( savedAudio == NULL )
+	{
+		delete TheAudio;
+		TheAudio = NULL;
+	}
+}
+
+/** The mode announcers speak. Every event the directors name through ModeAnnouncer is an AudioEvent in
+	 AnnouncerReforged.ini, read by the game's own parser, and every take it names is a wav in
+	 Data/Audio/Sounds in EA's speech format (22050 Hz mono 16-bit PCM). A moment renamed on one side
+	 only or a take left out of the folder fails here. */
+TEST(mode_announcer_lines_resolve_to_wavs)
+{
+	CHECK( bootOnce() );
+
+	AudioManager *savedAudio = TheAudio;
+	if( savedAudio == NULL )
+		TheAudio = NEW NullAudioManager;
+
+	CHECK( loadIni( ZH_CODE_DIR "/Data/INI/AnnouncerReforged.ini" ) );
+
+	static const char *const MOMENTS[] =
+	{
+		"ApocalypseAnnouncerStart", "ApocalypseAnnouncerDusk", "ApocalypseAnnouncerNight", "ApocalypseAnnouncerDawn",
+		"ApocalypseAnnouncerBloodMoon", "ApocalypseAnnouncerGate", "ApocalypseAnnouncerBoss", "ApocalypseAnnouncerColossus",
+		"ApocalypseAnnouncerWyrm", "ApocalypseAnnouncerPlagueKing", "ApocalypseAnnouncerAllyFallen", "ApocalypseAnnouncerGameOver",
+		"DirectStrikeAnnouncerStart", "DirectStrikeAnnouncerWave", "DirectStrikeAnnouncerMiddleHeld", "DirectStrikeAnnouncerMiddleLost",
+		"DirectStrikeAnnouncerIncomeUp", "DirectStrikeAnnouncerTechTier", "DirectStrikeAnnouncerHero", "DirectStrikeAnnouncerEnemyTowerDown",
+		"DirectStrikeAnnouncerOurTowerDown", "DirectStrikeAnnouncerEnemyFortressHit", "DirectStrikeAnnouncerTeamLeft",
+		"AodAnnouncerStart", "AodAnnouncerWave", "AodAnnouncerNextWave", "AodAnnouncerAirWave", "AodAnnouncerDangerWave",
+		"AodAnnouncerBossWave", "AodAnnouncerLeak", "AodAnnouncerLivesLow", "AodAnnouncerLastLife", "AodAnnouncerClean",
+		"AodAnnouncerGameOver",
+	};
+	std::set<std::string> named( MOMENTS, MOMENTS + sizeof( MOMENTS ) / sizeof( MOMENTS[ 0 ] ) );
+	std::set<std::string> heard;
+	CHECK_EQ( checkTurkiyeEventWavs( named, std::string( ZH_CODE_DIR ) + "/Data/Audio/Sounds/", 22050, heard ), 29 + 23 + 27 );
 
 	if( savedAudio == NULL )
 	{
@@ -31312,16 +31891,49 @@ TEST(turkiye_announcer_speaks_every_event_america_does)
 	CHECK_EQ( events, 36 );
 	CHECK_EQ( (Int)heard.size(), 36 );
 
+	// The announcer's own lines, for events Eva.ini does not have (the Kargu swarm as itself, the
+	// artillery line's feedback, the kill confirm's four takes): each a speech stream in the same format,
+	// whichever EvaEvent hands it out.
+	static const char *const OWN_LINES[] =
+	{
+		"TurkiyeEvaKarguReady", "TurkiyeEvaKarguLaunched", "TurkiyeEvaKarguLaunchedEnemy", "TurkiyeEvaKarguDetected",
+		"TurkiyeEvaSpotterLost", "TurkiyeEvaBlindFire", "TurkiyeEvaTargetDestroyed", "TurkiyeEvaTargetDestroyedB",
+		"TurkiyeEvaTargetDestroyedC", "TurkiyeEvaTargetDestroyedD",
+	};
+	std::set<std::string> own;
+	for( size_t i = 0; i < sizeof( OWN_LINES ) / sizeof( OWN_LINES[ 0 ] ); ++i )
+	{
+		const AudioEventInfo *info = TheAudio->findAudioEventInfo( AsciiString( OWN_LINES[ i ] ) );
+		if( info == NULL )
+			printf( "  no DialogEvent %s in VoiceReforged.ini\n", OWN_LINES[ i ] );
+		CHECK( info != NULL );
+		if( info == NULL )
+			continue;
+		CHECK( info->m_soundType == AT_Streaming );
+		const std::string file = info->m_filename.str();
+		CHECK( own.insert( file ).second );
+		Int channels = 0, rate = 0, bits = 0;
+		const Bool read = readWavFormat( speech + file, channels, rate, bits );
+		if( !read || channels != 1 || rate != 22050 || bits != 16 )
+			printf( "  %s: %s, %d ch, %d Hz, %d bit\n", file.c_str(), read ? "read" : "missing", channels, rate, bits );
+		CHECK( read );
+		CHECK_EQ( channels, 1 );
+		CHECK_EQ( rate, 22050 );
+		CHECK_EQ( bits, 16 );
+	}
+	CHECK_EQ( (Int)own.size(), 10 );
+
 	Int onDisk = 0;
 	for( const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator( speech ) )
 	{
 		if( entry.path().extension() != ".wav" )
 			continue;
 		++onDisk;
-		if( heard.count( entry.path().filename().string() ) == 0 )
-			printf( "  %s is in the folder and named by no event\n", entry.path().filename().string().c_str() );
+		const std::string file = entry.path().filename().string();
+		if( heard.count( file ) == 0 && own.count( file ) == 0 )
+			printf( "  %s is in the folder and named by no event\n", file.c_str() );
 	}
-	CHECK_EQ( onDisk, 36 );
+	CHECK_EQ( onDisk, 36 + 10 );
 
 	delete TheEva;
 	TheEva = savedEva;
@@ -33342,10 +33954,10 @@ TEST(an_aod_map_lays_grounds_the_foliage_reads_by_class)
 	struct Case { Int seed, seats; const char *grounds[4]; };
 	static const Case theCases[] =
 	{
-		{ 5, 1, { "GrassMediumType14", "SandLargeType1", "DirtType2", "RocksType1" } },
-		{ 3, 2, { "SandLargeType2", "SandType3wet", "SandLargeType1", "RocksType3" } },
+		{ 5, 1, { "GrassMediumType14", "SandLargeType1", "DirtType2", "CliffMediumType12" } },
+		{ 3, 2, { "SandLargeType2", "SandType3wet", "SandLargeType1", "CliffLargeType12" } },
 		{ 17, 4, { "SnowType1", "GrassMediumType19", "SnowLargeType1", "CliffMediumType6snow" } },
-		{ 12, 1, { "DirtMediumType11", "GrassMediumType2", "DirtType2", "RocksType1" } },
+		{ 12, 1, { "DirtMediumType11", "GrassMediumType2", "DirtType2", "CliffLargeType8" } },
 	};
 	static const char *const theRetired[] = { "GrassType1", "DirtType1", "DirtMediumType3", "RocksMediumType1Snow" };
 	for( Int c = 0; c < (Int)( sizeof( theCases ) / sizeof( theCases[0] ) ); c++ )
@@ -33362,6 +33974,109 @@ TEST(an_aod_map_lays_grounds_the_foliage_reads_by_class)
 		for( Int k = 0; k < 4; k++ )
 			CHECK( map.find( theRetired[k] ) == std::string::npos );
 	}
+}
+
+/** The no-build zone round every lane's entry (AOD_NO_BUILD_RADIUS, a player's suggestion of 2026-11-29): a structure
+	whose footprint reaches inside it is refused, one whose footprint ends just outside is not, whatever its size and
+	from whatever side, on every lane of every family at one, two, four and six seats, forced and ten seeds alone at
+	each; no seat's Command Center (America's, 92 round) stands in a zone; the zone is the whole 450 alone, and at six
+	seats, where a start stands 399 from the next lane's entry, it keeps 290 at the least; and right outside every zone
+	there is plateau to build on. ZH_AOD_ZONE_PRINT prints each map's radius, its nearest start and the plateau. */
+TEST(aod_no_structure_goes_up_round_a_lane_entry)
+{
+	CHECK( bootOnce() );
+	static const Int theSeats[] = { 1, 2, 4, 6 };
+	static const Real theFootprints[] = { 0.0f, 12.0f, 36.8f, 43.0f };	// a point, a Patriot, a Fire Base, a China power plant, round
+	const Bool print = getenv( "ZH_AOD_ZONE_PRINT" ) != NULL;
+	Real least[4] = { 1.0e9f, 1.0e9f, 1.0e9f, 1.0e9f }, nearestHome = 1.0e9f;
+	Int entries = 0;
+	// the starts' clamp holds by construction (Aod_noBuildRadius); ten seeds a seat count look for a ring that shrinks it under 290
+	const Int forcedCases = RandomMapGenerator::aodFamilyCount() * 4;
+	for( Int c = 0; c < forcedCases + 10 * 4; c++ )
+	{
+		const Int family = c < forcedCases ? c / 4 : -1, s = c % 4;
+		RandomMapGenerator::setAodFamilyForTests( family );
+		RandomMapSettings settings;
+		settings.m_numPlayers = theSeats[s];
+		settings.m_style = RandomMapGenerator::styleNamed( "aod" );
+		settings.m_seed = family >= 0 ? 11 + c : 2000 + c;
+		for( Int tries = 0; family >= 0 && tries < 5 && RandomMapGenerator::aodFamilyOf( settings ) != family; tries++ )
+			settings.m_seed += 1000;
+		std::vector<char> bytes;
+		RandomMapGenerator::generate( settings, bytes );
+		CHECK( bytes.size() > 0 );
+		if( bytes.empty() )
+			continue;
+		parseGeneratedMap( bytes );
+		const Int W = theRMGParse.m_width, H = theRMGParse.m_height, b = theRMGParse.m_border;
+		std::vector<Coord3D> starts, ins;
+		for( Int i = 0, named = 0; i < (Int)theRMGParse.m_waypointIDs.size(); i++ )
+			if( theRMGParse.m_waypointIDs[i] != 0 && theRMGParse.m_waypointLabels[i].isEmpty() )
+			{
+				const AsciiString &name = theRMGParse.m_waypointNames[named];
+				if( name.startsWith( "Player_" ) && name.endsWith( "_Start" ) )
+					starts.push_back( theRMGParse.m_waypointPositions[named] );
+				if( name.startsWith( "AOD_Entry_" ) )
+					ins.push_back( theRMGParse.m_waypointPositions[named] );
+				named++;
+			}
+		CHECK_EQ( (Int)ins.size(), theSeats[s] );
+		CHECK( (Int)starts.size() >= theSeats[s] );
+		const Real R = Aod_noBuildRadius( ins, starts );
+		least[s] = std::min( least[s], R );
+		CHECK( R <= (Real)AOD_NO_BUILD_RADIUS );
+		CHECK( theSeats[s] > 1 || R == (Real)AOD_NO_BUILD_RADIUS );
+		CHECK( R >= 290.0f );
+		if( print )
+			printf( "  aod %s at %d seats seed %d: zones of %.0f\n", RandomMapGenerator::aodFamilyName( RandomMapGenerator::aodFamilyOf( settings ) ),
+				theSeats[s], settings.m_seed, R );
+		for( size_t e = 0; e < ins.size(); e++ )
+		{
+			++entries;
+			// refused inside by a unit, allowed a unit outside, all round and at every size
+			for( Int a = 0; a < 16; a++ )
+				for( Int f = 0; f < 4; f++ )
+				{
+					const Real fp = theFootprints[f];
+					Coord3D in = ins[e], out = ins[e];
+					in.x += ( R + fp - 1.0f ) * Cos( (Real)a * PI / 8.0f );
+					in.y += ( R + fp - 1.0f ) * Sin( (Real)a * PI / 8.0f );
+					out.x += ( R + fp + 1.0f ) * Cos( (Real)a * PI / 8.0f );
+					out.y += ( R + fp + 1.0f ) * Sin( (Real)a * PI / 8.0f );
+					CHECK( Aod_noBuildAt( ins[e], R, in, fp ) );
+					CHECK( !Aod_noBuildAt( ins[e], R, out, fp ) );
+					CHECK( Aod_noBuildAt( ins[e], R, ins[e], fp ) );
+				}
+			// plateau to build on just outside it: a walkable high cell between R + 1 and R + 3 cells out
+			Int plateau = 0;
+			for( Int a = 0; a < 72; a++ )
+				for( Real r = R + MAP_XY_FACTOR; r <= R + 3.0f * MAP_XY_FACTOR; r += MAP_XY_FACTOR )
+				{
+					const Real x = ins[e].x + r * Cos( (Real)a * PI / 36.0f ), y = ins[e].y + r * Sin( (Real)a * PI / 36.0f );
+					const Int cx = (Int)( x / MAP_XY_FACTOR ) + b, cy = (Int)( y / MAP_XY_FACTOR ) + b;
+					if( cx < b || cy < b || cx >= W - b - 1 || cy >= H - b - 1 )
+						continue;
+					const Int cell = cy * W + cx;
+					plateau += theRMGParse.m_heights[cell] >= 50 && theRMGParse.m_heights[cell] < 90 && RMGCellSpan( cx, cy ) <= 9.8f ? 1 : 0;
+				}
+			CHECK( plateau > 0 );
+			// no seat's Command Center in any zone
+			for( Int k = 0; k < theSeats[s] && k < (Int)starts.size(); k++ )
+			{
+				const Real dx = starts[k].x - ins[e].x, dy = starts[k].y - ins[e].y;
+				const Real clear = sqrtf( dx * dx + dy * dy ) - R;
+				nearestHome = std::min( nearestHome, clear );
+				if( clear < 92.0f )
+					printf( "  aod %s at %d seats seed %d: entry %d (%.0f,%.0f), start %d only %.0f past the zone's edge\n",
+						RandomMapGenerator::aodFamilyName( RandomMapGenerator::aodFamilyOf( settings ) ), theSeats[s], settings.m_seed,
+						(Int)e + 1, ins[e].x, ins[e].y, k + 1, clear );
+				CHECK( clear >= 92.0f );
+			}
+		}
+	}
+	RandomMapGenerator::setAodFamilyForTests( -1 );
+	printf( "  aod no-build zones: %d entries; the least radius %.0f alone, %.0f at two seats, %.0f at four, %.0f at six; the nearest start %.0f past a zone's edge\n",
+		entries, least[0], least[1], least[2], least[3], nearestHome );
 }
 
 /** Not a check: with ZH_AOD_MIXRATE set, how often a lane stays the family it was drawn, at one to six seats over
@@ -33462,12 +34177,13 @@ TEST(aod_waves_grow_mix_their_kinds_and_bring_a_boss_every_fifth)
 	// every boss sturdier than the last: 275% of an Overlord on wave 5, 500% on wave 20
 	CHECK_EQ( Aod_bossHealthPercent( 5 ), 275 );
 	CHECK_EQ( Aod_bossHealthPercent( 20 ), 500 );
-	// a kill pays more where fewer lanes share the map, never less than the plain pay
-	CHECK_EQ( Aod_killPayPercent( 1 ), 180 );
-	CHECK_EQ( Aod_killPayPercent( 2 ), 190 );
-	CHECK_EQ( Aod_killPayPercent( 4 ), 100 );
+	// a kill pays more where fewer lanes share the map, never less than the plain pay (Easy's share of it)
+	const Int easyPay = Aod_levelRules( AOD_LEVEL_EASY ).killPay;
+	CHECK_EQ( Aod_killPayPercent( 1 ), 180 * easyPay / 100 );
+	CHECK_EQ( Aod_killPayPercent( 2 ), 190 * easyPay / 100 );
+	CHECK_EQ( Aod_killPayPercent( 4 ), easyPay );
 	for( Int lanes = 1; lanes <= AOD_LANES_MOST; lanes++ )
-		CHECK( Aod_killPayPercent( lanes ) >= 100 && ( lanes < 3 || Aod_killPayPercent( lanes ) <= Aod_killPayPercent( lanes - 1 ) ) );
+		CHECK( Aod_killPayPercent( lanes ) >= easyPay && ( lanes < 3 || Aod_killPayPercent( lanes ) <= Aod_killPayPercent( lanes - 1 ) ) );
 	CHECK( Aod_bossHealthPercent( 10 ) > Aod_bossHealthPercent( 5 ) && Aod_bossHealthPercent( 15 ) > Aod_bossHealthPercent( 10 ) );
 	// the money: a kill pays about what the unit costs to build (a Paladin, 9 points, 900), and the start covers waves 1 to 3
 	CHECK_EQ( AOD_KILL_PAY_PER_POINT * 9, 900 );
@@ -33477,36 +34193,40 @@ TEST(aod_waves_grow_mix_their_kinds_and_bring_a_boss_every_fifth)
 
 TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 {
-	// waves 1 to 20 as they were before the waves became endless
+	// waves 1 to 20: the points and the boss as they were before the waves became endless, the health up Easy's ramp
+	const Int ramp = Aod_levelRules( AOD_LEVEL_EASY ).ramp;
+	CHECK( ramp > 0 );
 	for( Int wave = 1; wave <= AOD_GROWTH_WAVES; wave++ )
 	{
 		CHECK_EQ( Aod_wavePoints( wave ), 6 + 3 * wave + wave * wave / 4 );
 		CHECK_EQ( Aod_bossHealthPercent( wave ), AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * wave );
-		CHECK_EQ( Aod_waveStrengthPercent( wave ), 100 );
-		CHECK_EQ( Aod_unitHealthPercent( wave, FALSE ), 100 );
+		CHECK_EQ( Aod_waveStrengthPercent( wave ), 100 + ramp * ( wave - 1 ) );
+		CHECK_EQ( Aod_unitHealthPercent( wave, FALSE ), 100 + ramp * ( wave - 1 ) );
 		CHECK_EQ( Aod_wavePayPercent( wave ), 100 );
 		CHECK_EQ( Aod_wavePay( wave, 900 ), 900 );
 	}
 	/* past it the pay grows clearly slower than the health, by a steady step against a growing one, so the gap widens
-		 every wave and no defence keeps pace for good; the health grows by AOD_STRENGTH_GROWTH percent a wave on the last
-		 (within the rounding down of each step) until it reaches AOD_STRENGTH_MOST and holds */
-	Int capped = 0;
+		 every wave and no defence keeps pace for good; the growth goes on by AOD_STRENGTH_GROWTH percent a wave on the
+		 last (rounded down each step) over wave 20's ramp until it reaches AOD_STRENGTH_MOST and holds */
+	const Int top = 100 + ramp * ( AOD_GROWTH_WAVES - 1 );
+	Int growth = 100, capped = 0;
 	for( Int wave = AOD_GROWTH_WAVES + 1; wave < 500; wave++ )
 	{
 		CHECK( Aod_wavePayPercent( wave ) > 100 && Aod_wavePayPercent( wave ) < Aod_waveStrengthPercent( wave ) );
 		CHECK( Aod_wavePayPercent( wave + 1 ) - Aod_wavePayPercent( wave ) == AOD_PAY_PER_WAVE );
 		CHECK_EQ( Aod_wavePay( wave, 1000 ), 10 * Aod_wavePayPercent( wave ) );
-		if( Aod_waveStrengthPercent( wave - 1 ) >= AOD_STRENGTH_MOST )
+		if( growth >= AOD_STRENGTH_MOST )
 		{
 			CHECK_EQ( Aod_waveStrengthPercent( wave ), Aod_waveStrengthPercent( wave - 1 ) );
 			capped = capped == 0 ? wave : capped;
 			continue;
 		}
-		CHECK_EQ( Aod_waveStrengthPercent( wave ), Aod_waveStrengthPercent( wave - 1 ) * AOD_STRENGTH_GROWTH / 100 );
-		if( Aod_waveStrengthPercent( wave ) < AOD_STRENGTH_MOST )
-			CHECK( ( Aod_waveStrengthPercent( wave + 1 ) - 100 ) * ( Aod_wavePayPercent( wave ) - 100 ) >= ( Aod_waveStrengthPercent( wave ) - 100 ) * ( Aod_wavePayPercent( wave + 1 ) - 100 ) );
+		growth = min( growth * (Int)AOD_STRENGTH_GROWTH / 100, (Int)AOD_STRENGTH_MOST );
+		CHECK_EQ( Aod_waveStrengthPercent( wave ), (Int)( (long long)growth * top / 100 ) );
+		if( growth < AOD_STRENGTH_MOST )
+			CHECK( (long long)( Aod_waveStrengthPercent( wave + 1 ) - top ) * ( Aod_wavePayPercent( wave ) - 100 ) >= (long long)( Aod_waveStrengthPercent( wave ) - top ) * ( Aod_wavePayPercent( wave + 1 ) - 100 ) );
 	}
-	CHECK( capped > 100 && capped < 120 );
+	CHECK( capped > 30 && capped < 45 );
 	CHECK( 2 * ( Aod_wavePayPercent( 40 ) - 100 ) < Aod_waveStrengthPercent( 40 ) - 100 );
 	// past it every formula grows or holds, never shrinks, and stays in range; the points level off under the cap
 	for( Int wave = 1; wave < 500; wave++ )
@@ -33526,16 +34246,17 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	CHECK_EQ( Aod_wavePoints( 30 ), 216 );
 	CHECK_EQ( Aod_wavePoints( 50 ), 241 );
 	CHECK_EQ( Aod_wavePoints( 100 ), 254 );
-	CHECK_EQ( Aod_waveStrengthPercent( 25 ), 166 );
-	CHECK_EQ( Aod_waveStrengthPercent( 30 ), 277 );
-	CHECK_EQ( Aod_waveStrengthPercent( 40 ), 777 );
-	CHECK_EQ( Aod_waveStrengthPercent( 50 ), 2197 );
-	CHECK_EQ( Aod_waveStrengthPercent( 100 ), 404719 );
+	CHECK_EQ( Aod_waveStrengthPercent( 10 ), 163 );
+	CHECK_EQ( Aod_waveStrengthPercent( 20 ), 233 );
+	CHECK_EQ( Aod_waveStrengthPercent( 25 ), 3816 );
+	CHECK_EQ( Aod_waveStrengthPercent( 30 ), 62621 );
+	CHECK_EQ( Aod_waveStrengthPercent( 40 ), 2330000 );
+	CHECK_EQ( Aod_waveStrengthPercent( 100 ), 2330000 );
 	CHECK_EQ( Aod_wavePayPercent( 30 ), 140 );
 	CHECK_EQ( Aod_wavePayPercent( 50 ), 220 );
 	CHECK_EQ( Aod_wavePayPercent( 100 ), 420 );
-	CHECK_EQ( Aod_bossHealthPercent( 30 ), 1385 );
-	CHECK_EQ( Aod_bossHealthPercent( 100 ), 2023595 );
+	CHECK_EQ( Aod_bossHealthPercent( 30 ), 134380 );
+	CHECK_EQ( Aod_bossHealthPercent( 100 ), 5000000 );
 	// at the formulas' last wave nothing a wave pays or a boss's health overflows: the dearest pay a wave carries
 	// is the boss kill, a catch-up stipend and a clean bonus, each at AOD_POINTS_MOST; every wave from there to 9999
 	// and past it reads the same
@@ -33543,7 +34264,8 @@ TEST(aod_wave_formulas_keep_growing_in_range_past_wave_twenty)
 	CHECK( Aod_wavePay( most, AOD_KILL_PAY_PER_POINT * ( 4 * AOD_POINTS_MOST / 10 ) ) > 0 );
 	CHECK( Aod_wavePay( most, AOD_STIPEND + AOD_CATCHUP_PER_POINT * AOD_POINTS_MOST ) > 0 );
 	CHECK( Aod_bossHealthPercent( most ) >= Aod_bossHealthPercent( most - 1 ) );
-	CHECK( Aod_bossHealthPercent( most ) > 0 && Aod_bossHealthPercent( most ) / ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * AOD_GROWTH_WAVES ) == Aod_waveStrengthPercent( most ) / 100 );
+	CHECK( Aod_bossHealthPercent( most ) > 0 && Aod_bossHealthPercent( most ) / ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * AOD_GROWTH_WAVES ) == AOD_STRENGTH_MOST / 100 );
+	CHECK_EQ( Aod_waveStrengthPercent( most ), (Int)( (long long)AOD_STRENGTH_MOST * top / 100 ) );
 	CHECK_EQ( Aod_wavePoints( 9999 ), Aod_wavePoints( most ) );
 	CHECK_EQ( Aod_bossHealthPercent( 9999 ), Aod_bossHealthPercent( most ) );
 	CHECK_EQ( Aod_wavePay( 9999, 900 ), Aod_wavePay( most, 900 ) );
@@ -33708,6 +34430,133 @@ TEST(aircraft_crash_material_uses_water_surface_in_both_reforged_styles)
 #endif
 	TheTerrainLogic = savedTerrain;
 	TheWritableGlobalData = savedGlobals;
+}
+
+/* The difficulty (the owner, 2026-11-29): Easy is what every string without AL plays and what the plain formulas
+	 read (the default level); every rung above it is harder than the one under it at every wave, in every knob, and
+	 nothing overflows up to AOD_WAVE_MOST.  Easy's own numbers are the retune's of #958. */
+TEST(aod_difficulty_easy_is_the_default_and_every_rung_is_harder)
+{
+	CHECK_EQ( Aod_clampLevel( -1 ), (Int)AOD_LEVEL_EASY );
+	CHECK_EQ( Aod_clampLevel( AOD_LEVEL_COUNT ), (Int)AOD_LEVEL_EASY );
+	CHECK_EQ( Aod_clampLevel( AOD_LEVEL_SAVAGE ), (Int)AOD_LEVEL_SAVAGE );
+	CHECK( AOD_LEVEL_ROOM > AOD_LEVEL_EASY && AOD_LEVEL_ROOM < AOD_LEVEL_COUNT );
+	const AodLevelRules &easy = Aod_levelRules( AOD_LEVEL_EASY );
+	CHECK_EQ( easy.points, 100 );
+	CHECK_EQ( easy.health, 100 );
+	CHECK_EQ( easy.growth, (Int)AOD_STRENGTH_GROWTH );
+	CHECK_EQ( easy.boss, 100 );
+	CHECK_EQ( easy.rankEarlier, 0 );
+	CHECK_EQ( easy.startCash, (Int)AOD_START_CASH );
+	CHECK_EQ( easy.killPay, 66 );
+	CHECK_EQ( easy.ramp, 7 );
+	CHECK_EQ( easy.waveGapSeconds, (Int)AOD_WAVE_GAP_SECONDS );
+	// the default level is Easy (aod_wave_formulas_* pins its numbers through it)
+	for( Int wave = 1; wave <= AOD_WAVE_MOST; wave++ )
+	{
+		CHECK_EQ( Aod_wavePoints( wave, AOD_LEVEL_EASY ), Aod_wavePoints( wave ) );
+		CHECK_EQ( Aod_waveStrengthPercent( wave, AOD_LEVEL_EASY ), Aod_waveStrengthPercent( wave ) );
+		CHECK_EQ( Aod_bossHealthPercent( wave, AOD_LEVEL_EASY ), Aod_bossHealthPercent( wave ) );
+		CHECK_EQ( Aod_waveRank( wave, AOD_LEVEL_EASY ), Aod_waveRank( wave ) );
+	}
+	CHECK_EQ( Aod_wavePoints( 20, AOD_LEVEL_EASY ), 166 );
+	CHECK_EQ( Aod_waveStrengthPercent( 30, AOD_LEVEL_EASY ), 62621 );
+	CHECK_EQ( Aod_bossHealthPercent( 20, AOD_LEVEL_EASY ), 500 );
+	CHECK_EQ( Aod_killPayPercent( 1, AOD_LEVEL_EASY ), 118 );
+	for( Int level = AOD_LEVEL_EASY + 1; level < AOD_LEVEL_COUNT; level++ )
+	{
+		const AodLevelRules &r = Aod_levelRules( level ), &under = Aod_levelRules( level - 1 );
+		CHECK( r.points >= under.points && r.health > under.health && r.growth >= under.growth && r.boss > under.boss );
+		CHECK( r.ramp >= under.ramp );
+		CHECK( r.rankEarlier >= under.rankEarlier && r.startCash <= under.startCash && r.killPay <= under.killPay );
+		CHECK( r.waveGapSeconds <= under.waveGapSeconds && r.waveGapSeconds > 0 && r.startCash > 0 && r.killPay > 0 );
+		for( Int lanes = 1; lanes <= AOD_LANES_MOST; lanes++ )
+			CHECK( Aod_killPayPercent( lanes, level ) <= Aod_killPayPercent( lanes, level - 1 ) && Aod_killPayPercent( lanes, level ) > 0 );
+		for( Int wave = 1; wave <= AOD_WAVE_MOST; wave++ )
+		{
+			CHECK( Aod_wavePoints( wave, level ) >= Aod_wavePoints( wave, level - 1 ) );
+			CHECK( Aod_waveStrengthPercent( wave, level ) > Aod_waveStrengthPercent( wave, level - 1 ) );
+			CHECK( Aod_bossHealthPercent( wave, level ) > Aod_bossHealthPercent( wave, level - 1 ) );
+			CHECK( Aod_waveRank( wave, level ) >= Aod_waveRank( wave, level - 1 ) );
+			// and within a level the waves still only grow
+			if( wave > 1 )
+			{
+				CHECK( Aod_wavePoints( wave, level ) >= Aod_wavePoints( wave - 1, level ) );
+				CHECK( Aod_waveStrengthPercent( wave, level ) >= Aod_waveStrengthPercent( wave - 1, level ) );
+				CHECK( Aod_bossHealthPercent( wave, level ) >= Aod_bossHealthPercent( wave - 1, level ) );
+			}
+		}
+		CHECK( Aod_bossHealthPercent( AOD_WAVE_MOST, level ) > 0 && Aod_waveStrengthPercent( AOD_WAVE_MOST, level ) > 0 );
+	}
+}
+
+/* AOD resistances (the owner, 2026-11-29: EMP, toxin, flame, rocket resistances for some waves and the bosses): the draw
+	 off one seed is the same every time, a boss always has one or two and a plain wave none or one, no unit ever has every
+	 kind, the chances and the cut grow with the level and the wave, and what a level draws matches its chance. */
+TEST(aod_resistances_draw_alike_leave_a_weakness_and_grow_with_the_level)
+{
+	CHECK( AOD_BUFF_MOST < AOD_BUFF_COUNT );
+	const Int all = ( 1 << AOD_BUFF_COUNT ) - 1;
+	for( Int level = AOD_LEVEL_EASY; level < AOD_LEVEL_COUNT; level++ )
+	{
+		for( Int pass = 0; pass < 2; pass++ )
+		{
+			const Bool boss = pass == 1;
+			std::vector<Int> first;
+			InitRandom( 4242 + level );
+			for( Int wave = 1; wave <= 200; wave++ )
+				first.push_back( Aod_drawBuffs( wave, level, boss ) );
+			InitRandom( 4242 + level );
+			for( Int wave = 1; wave <= 200; wave++ )
+			{
+				const Int buffs = Aod_drawBuffs( wave, level, boss );
+				CHECK_EQ( buffs, first[ wave - 1 ] );
+				CHECK( ( buffs & ~all ) == 0 && buffs != all );
+				Int count = 0;
+				for( Int k = 0; k < AOD_BUFF_COUNT; k++ )
+					count += ( buffs >> k ) & 1;
+				if( boss )
+					CHECK( count >= 1 && count <= AOD_BUFF_MOST );
+				else
+					CHECK( count <= 1 && ( wave >= AOD_BUFF_FIRST_WAVE || count == 0 ) );
+			}
+		}
+		for( Int wave = 1; wave <= AOD_WAVE_MOST; wave++ )
+		{
+			CHECK( Aod_buffChance( wave, level ) >= 0 && Aod_buffChance( wave, level ) <= 100 );
+			CHECK( Aod_bossSecondChance( wave, level ) >= 0 && Aod_bossSecondChance( wave, level ) <= 100 );
+			if( wave > 1 )
+			{
+				CHECK( Aod_buffChance( wave, level ) >= Aod_buffChance( wave - 1, level ) );
+				CHECK( Aod_bossSecondChance( wave, level ) >= Aod_bossSecondChance( wave - 1, level ) );
+			}
+			if( level > AOD_LEVEL_EASY )
+			{
+				CHECK( Aod_buffChance( wave, level ) >= Aod_buffChance( wave, level - 1 ) );
+				CHECK( Aod_bossSecondChance( wave, level ) >= Aod_bossSecondChance( wave, level - 1 ) );
+			}
+		}
+		const Real factor = Aod_resistFactor( 0.5f, level );
+		CHECK( factor > 0.0f && factor < 1.0f );
+		CHECK( Aod_resistFactor( 1.0f, level ) == 1.0f );
+		if( level > AOD_LEVEL_EASY )
+		{
+			CHECK( factor < Aod_resistFactor( 0.5f, level - 1 ) );
+			CHECK( Aod_buffChance( 20, level ) > Aod_buffChance( 20, level - 1 ) );
+		}
+		// what is drawn follows the chance: 4000 plain waves at wave 12, within 4 points
+		InitRandom( 99 + level );
+		Int buffed = 0;
+		for( Int i = 0; i < 4000; i++ )
+			buffed += Aod_drawBuffs( 12, level, FALSE ) != 0 ? 1 : 0;
+		const Int percent = buffed * 100 / 4000;
+		CHECK( percent >= Aod_buffChance( 12, level ) - 4 && percent <= Aod_buffChance( 12, level ) + 4 );
+	}
+	// rare on Easy, the rule on Insane
+	CHECK( Aod_buffChance( AOD_BUFF_FIRST_WAVE - 1, AOD_LEVEL_INSANE ) == 0 );
+	CHECK( Aod_buffChance( 10, AOD_LEVEL_EASY ) <= 10 && Aod_buffChance( 10, AOD_LEVEL_INSANE ) >= 50 );
+	CHECK( Aod_bossSecondChance( 5, AOD_LEVEL_EASY ) <= 10 && Aod_bossSecondChance( 5, AOD_LEVEL_INSANE ) >= 75 );
+	CHECK( Aod_buffArmorName( AOD_BUFF_ROCKET )[0] != 0 && Aod_buffLabel( AOD_BUFF_RADIATION )[0] != 0 && Aod_buffLabel( AOD_BUFF_COUNT )[0] == 0 );
 }
 
 /* Skirmish AI changes teams (Jach, v4.5.0): on a twelve-player map 4v4v4 and 3v3v3v3 put a base of

@@ -31,6 +31,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
+#include "Lib/Clock.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/LogicThread.h"
 #include "Common/Debug.h"
@@ -49,8 +50,10 @@
 
 #include <algorithm>
 
+#include "GameClient/AllyViews.h"
 #include "GameClient/Color.h"
 #include "GameClient/Drawable.h"
+#include "GameNetwork/NetworkDefs.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
@@ -498,7 +501,7 @@ static void fillClipped( const IRegion2D &clip, Int x, Int y, Int size, Unsigned
 	* nothing reaches past the clip.  Each row is a drawFillRect; draw() opens a 2D batch so they
 	* share one draw call. */
 //-------------------------------------------------------------------------------------------------
-static void fillQuadClipped( const IRegion2D &clip, const Real *cx, const Real *cy, UnsignedInt colour )
+static void fillQuadClipped( const IRegion2D &clip, const Real *cx, const Real *cy, UnsignedInt colour, Bool halfOpen = FALSE )
 {
 	Real top = cy[ 0 ], bottom = cy[ 0 ];
 	for( Int i = 1; i < 4; ++i )
@@ -527,8 +530,10 @@ static void fillQuadClipped( const IRegion2D &clip, const Real *cx, const Real *
 		if( left > right )
 			continue;
 
+		// halfOpen: open on the right as the rows are on the bottom (top-left rule), so two quads sharing an
+		// edge through pixel centres fill those pixels once; the blips and the heat blocks keep the old span
 		const Int x0 = max( (Int)clip.lo.x, REAL_TO_INT_CEIL( left - 0.5f ) );
-		const Int x1 = min( (Int)clip.hi.x - 1, REAL_TO_INT_FLOOR( right - 0.5f ) );
+		const Int x1 = min( (Int)clip.hi.x - 1, halfOpen ? REAL_TO_INT_CEIL( right - 0.5f ) - 1 : REAL_TO_INT_FLOOR( right - 0.5f ) );
 		if( x1 >= x0 )
 			TheDisplay->drawFillRect( x0, row, x1 - x0 + 1, 1, colour );
 	}
@@ -709,6 +714,159 @@ static Int clipPolygonToRect( Real *x, Real *y, Int count, Real loX, Real loY, R
 		count = out;
 	}
 	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The band between offsets dIn and dOut (pixels, outward positive) round a convex polygon, as one
+	* mitred quad an edge.  The quads meet edge to edge and never overlap, so a translucent band covers
+	* every pixel once: lines with square caps blended twice at every corner. */
+//-------------------------------------------------------------------------------------------------
+static void fillPolygonBand( const IRegion2D &clip, const Real *px, const Real *py, Int count,
+														 Real dIn, Real dOut, UnsignedInt colour )
+{
+	// a clipped polygon can repeat a point; a band needs every edge to have a direction
+	Real x[ BOX_CLIP_MAX ], y[ BOX_CLIP_MAX ];
+	Int n = 0;
+	for( Int i = 0; i < count; ++i )
+	{
+		if( n > 0 && fabsf( px[ i ] - x[ n - 1 ] ) + fabsf( py[ i ] - y[ n - 1 ] ) < 0.01f )
+			continue;
+		x[ n ] = px[ i ];
+		y[ n ] = py[ i ];
+		n++;
+	}
+	if( n > 1 && fabsf( x[ 0 ] - x[ n - 1 ] ) + fabsf( y[ 0 ] - y[ n - 1 ] ) < 0.01f )
+		n--;
+	if( n < 3 )
+		return;
+
+	Real cx = 0.0f, cy = 0.0f;
+	for( Int i = 0; i < n; ++i )
+	{
+		cx += x[ i ];
+		cy += y[ i ];
+	}
+	cx /= n;
+	cy /= n;
+
+	// each edge's outward unit normal: the one pointing away from the middle
+	Real nx[ BOX_CLIP_MAX ], ny[ BOX_CLIP_MAX ];
+	for( Int i = 0; i < n; ++i )
+	{
+		const Int j = ( i + 1 ) % n;
+		const Real dx = x[ j ] - x[ i ], dy = y[ j ] - y[ i ];
+		const Real length = sqrtf( dx * dx + dy * dy );
+		nx[ i ] = dy / length;
+		ny[ i ] = -dx / length;
+		if( nx[ i ] * ( x[ i ] - cx ) + ny[ i ] * ( y[ i ] - cy ) < 0.0f )
+		{
+			nx[ i ] = -nx[ i ];
+			ny[ i ] = -ny[ i ];
+		}
+	}
+
+	// the mitre at each corner, the point both edges' offset lines pass through at a distance of one
+	Real mx[ BOX_CLIP_MAX ], my[ BOX_CLIP_MAX ];
+	for( Int i = 0; i < n; ++i )
+	{
+		const Int k = ( i + n - 1 ) % n;
+		const Real denominator = max( 0.2f, 1.0f + nx[ k ] * nx[ i ] + ny[ k ] * ny[ i ] );
+		mx[ i ] = ( nx[ k ] + nx[ i ] ) / denominator;
+		my[ i ] = ( ny[ k ] + ny[ i ] ) / denominator;
+	}
+
+	for( Int i = 0; i < n; ++i )
+	{
+		const Int j = ( i + 1 ) % n;
+		const Real qx[ 4 ] = { x[ i ] + mx[ i ] * dOut, x[ j ] + mx[ j ] * dOut, x[ j ] + mx[ j ] * dIn, x[ i ] + mx[ i ] * dIn };
+		const Real qy[ 4 ] = { y[ i ] + my[ i ] * dOut, y[ j ] + my[ j ] * dOut, y[ j ] + my[ j ] * dIn, y[ i ] + my[ i ] * dIn };
+		fillQuadClipped( clip, qx, qy, colour, TRUE );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Each ally's camera as a thin outline of their colour, the ground their screen shows, and their
+	* mouse as a dot of it with a dark rim.  Half see-through (the owner, 2026-11-29), so they never
+	* compete with this player's own gold box or hide the map under them.  Every pixel is covered once:
+	* the keyline is two bands either side of the colour's, never under it.  Reads only AllyViews'
+	* copies, made at the client update outside this window. */
+//-------------------------------------------------------------------------------------------------
+void W3DRadar::drawAllyViews( Int pixelX, Int pixelY, Int width, Int height )
+{
+	IRegion2D clip;
+	clip.lo.x = pixelX;
+	clip.lo.y = pixelY;
+	clip.hi.x = pixelX + width;
+	clip.hi.y = pixelY + height;
+
+	const Real ALPHA = 128.0f;		// half, faded out with the report
+	const Real CORE = 0.5f, KEYLINE = 1.5f;		// half widths: a pixel of colour inside three of keyline
+	const Int dot = max( 3, REAL_TO_INT_FLOOR( max( width, height ) / 70.0f ) );
+
+	for( Int slot = 0; slot < MAX_SLOTS; ++slot )
+	{
+		const AllyViewForDraw &view = AllyViews_forDraw( slot );
+		if( !view.drawn || view.fade <= 0.0f )
+			continue;
+		const UnsignedInt alpha = (UnsignedInt)REAL_TO_INT( ALPHA * view.fade ) << 24;
+		const UnsignedInt color = ( (UnsignedInt)view.color & 0x00FFFFFF ) | alpha;
+		const UnsignedInt keylineColor = ( GameMakeColor( 10, 10, 6, 0 ) & 0x00FFFFFF ) | alpha;
+
+		// pixel centres, so a band of one pixel about a corner covers that pixel
+		Real x[ BOX_CLIP_MAX ], y[ BOX_CLIP_MAX ];
+		for( Int corner = 0; corner < 4; ++corner )
+		{
+			Coord3D world;
+			world.set( view.corners[ corner ].x, view.corners[ corner ].y, 0.0f );
+			ICoord2D pixel;
+			worldToPixel( &world, &pixel );
+			x[ corner ] = INT_TO_REAL( pixel.x ) + 0.5f;
+			y[ corner ] = INT_TO_REAL( pixel.y ) + 0.5f;
+		}
+		// cut to the picture brought in by the keyline, so a side past the edge runs along it and nothing
+		// spills onto the frame
+		const Int count = clipPolygonToRect( x, y, 4, clip.lo.x + KEYLINE, clip.lo.y + KEYLINE,
+																				 clip.hi.x - KEYLINE, clip.hi.y - KEYLINE );
+		// a sliver of a box sliding off a zoomed picture is narrower than its own bands, which would turn
+		// inside out over each other: it is left out until more of it is in view
+		Real loX = 1e30f, hiX = -1e30f, loY = 1e30f, hiY = -1e30f;
+		for( Int i = 0; i < count; ++i )
+		{
+			loX = min( loX, x[ i ] );
+			hiX = max( hiX, x[ i ] );
+			loY = min( loY, y[ i ] );
+			hiY = max( hiY, y[ i ] );
+		}
+		if( count >= 3 && hiX - loX >= 2.0f * KEYLINE && hiY - loY >= 2.0f * KEYLINE )
+		{
+			fillPolygonBand( clip, x, y, count, CORE, KEYLINE, keylineColor );
+			fillPolygonBand( clip, x, y, count, -CORE, CORE, color );
+			fillPolygonBand( clip, x, y, count, -KEYLINE, -CORE, keylineColor );
+		}
+
+		if( view.hasCursor )
+		{
+			Coord3D world;
+			world.set( view.cursor.x, view.cursor.y, 0.0f );
+			ICoord2D pixel;
+			worldToPixel( &world, &pixel );
+			const Int left = pixel.x - dot / 2, top = pixel.y - dot / 2;
+			fillClipped( clip, left, top, dot, color );
+			// the rim as four strips round the dot, never under it
+			IRegion2D rimClip = clip;
+			for( Int side = 0; side < 4; ++side )
+			{
+				const Int rx = side == 0 ? left - 1 : side == 1 ? left + dot : left - 1;
+				const Int ry = side < 2 ? top : side == 2 ? top - 1 : top + dot;
+				const Int rw = side < 2 ? 1 : dot + 2;
+				const Int rh = side < 2 ? dot : 1;
+				const Int x0 = max( rx, rimClip.lo.x ), y0 = max( ry, rimClip.lo.y );
+				const Int x1 = min( rx + rw, rimClip.hi.x ), y1 = min( ry + rh, rimClip.hi.y );
+				if( x1 > x0 && y1 > y0 )
+					TheDisplay->drawFillRect( x0, y0, x1 - x0, y1 - y0, keylineColor );
+			}
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -913,7 +1071,8 @@ void W3DRadar::drawSingleBeaconEvent( Int pixelX, Int pixelY, Int width, Int hei
 	*   structure lost   a cross where the building stood
 	*   built, upgraded  a tick
 	*   stealth          a diamond; one of yours revealed has a dot in it
-	*   ally signal      a square with a dot, whatever type it borrowed
+	*   ally signal      the ground mark small, by the type it borrowed: crossed blades and chevrons
+	*                    driving in, a shield and chevrons beating outward, an eye and closing brackets
 	*   anything else    EA's triangle, small and still
 	* Every stroke lies on a dark keyline a pixel wider all round, as the reinforcement lines do, so
 	* it reads on snow and on dark ground alike.  A new mark pops in at twice its size over a fifth
@@ -924,7 +1083,7 @@ void W3DRadar::drawSingleGenericEvent( Int pixelX, Int pixelY, Int width, Int he
 	const RadarEvent *event = &m_event[ index ];
 
 	// half sizes at the 220 pixel radar of a 1080p HUD, by RadarEventMark: unit, harvester, structure, signal
-	static const Real HALF_SIZE[ RADAR_MARK_COUNT ] = { 4.0f, 5.0f, 7.0f, 6.0f };
+	static const Real HALF_SIZE[ RADAR_MARK_COUNT ] = { 4.0f, 5.0f, 7.0f, 4.5f };
 	const Real POP_FRAMES = LOGICFRAMES_PER_SECOND * 0.2f;
 	const Real PULSE_FRAMES = LOGICFRAMES_PER_SECOND * 1.0f;
 	const Real strokeWidth = 2.0f;
@@ -957,7 +1116,7 @@ void W3DRadar::drawSingleGenericEvent( Int pixelX, Int pixelY, Int width, Int he
 
 	const Color stroke = GameMakeColor( (UnsignedByte)event->color1.red, (UnsignedByte)event->color1.green,
 																			(UnsignedByte)event->color1.blue, REAL_TO_UNSIGNEDBYTE( event->color1.alpha * fade ) );
-	const Color keyline = GameMakeColor( 8, 10, 8, REAL_TO_UNSIGNEDBYTE( 200.0f * fade ) );
+	Color keyline = GameMakeColor( 8, 10, 8, REAL_TO_UNSIGNEDBYTE( 200.0f * fade ) );	// the signal lightens it for a dark colour
 
 	// A polyline through points given as offsets from the centre, keyline first, then the stroke.
 	// ClipLine2D clips the centre line only, so each pass clips to the picture shrunk by half its
@@ -1020,9 +1179,92 @@ void W3DRadar::drawSingleGenericEvent( Int pixelX, Int pixelY, Int width, Int he
 
 	if( mark == RADAR_MARK_SIGNAL )
 	{
-		const Real square[] = { -s, -s, s, -s, s, s, -s, s };
-		polyline( square, 4, TRUE, stroke, strokeWidth, TRUE );
-		dot( max( 2, REAL_TO_INT( 2.0f * scale ) ), stroke );
+		// The ground mark's V3 small, in the sender's colour, told apart by the type the signal borrowed
+		// (GameLogicDispatch's SIGNAL_LOOKS): attack crossed blades with four chevrons driving in over
+		// two seconds, defend a shield with four chevrons beating outward once a second, look an eye
+		// with camera brackets closing in once a second.  A dark colour takes a light keyline.
+		// The moving parts fade in and out, keyline and stroke together, as the ground's decals do.
+		const Real luma = 0.30f * event->color1.red + 0.59f * event->color1.green + 0.11f * event->color1.blue;
+		const UnsignedByte keyGrey = luma < 80.0f ? 220 : 8;
+		auto strength = [&]( Real share )
+		{
+			keyline = GameMakeColor( keyGrey, keyGrey, keyGrey, REAL_TO_UNSIGNEDBYTE( 200.0f * fade * share ) );
+			return GameMakeColor( (UnsignedByte)event->color1.red, (UnsignedByte)event->color1.green,
+														(UnsignedByte)event->color1.blue,
+														REAL_TO_UNSIGNEDBYTE( event->color1.alpha * fade * share ) );
+		};
+		auto easeOut = []( Real x )
+		{
+			x = clamp( 0.0f, x, 1.0f );
+			return 1.0f - ( 1.0f - x ) * ( 1.0f - x ) * ( 1.0f - x );
+		};
+		// a chevron's open V at dist from the centre along angle, its point toward the centre or away
+		auto chevron = [&]( Real dist, Real angle, Real size, Bool inward, Color colour )
+		{
+			const Real tip = inward ? -1.0f : 1.0f;
+			const Real local[] = { -tip * 0.45f * size, -0.7f * size, tip * 0.55f * size, 0.0f, -tip * 0.45f * size, 0.7f * size };
+			const Real c = Cos( angle ), sn = Sin( angle );
+			Real xy[ 6 ];
+			for( Int k = 0; k < 3; ++k )
+			{
+				const Real x = local[ 2 * k ] + dist, y = local[ 2 * k + 1 ];
+				xy[ 2 * k ] = x * c - y * sn;
+				xy[ 2 * k + 1 ] = x * sn + y * c;
+			}
+			polyline( xy, 3, FALSE, colour, strokeWidth, TRUE );
+		};
+		// the wall clock modulo 2 s, as InGameUI::updateSignalMarks moves the ground's mark, so the two
+		// move in step, paused or not, at any game speed
+		const Real seconds = (Real)( Clock_Milliseconds() % 2000u ) * 0.001f;
+		// kept within about 2.6 s of the centre (12 pixels at 1080) so three signals close together stay apart
+		const Real chevronSize = 0.75f * s;
+
+		if( event->type == RADAR_EVENT_BATTLE_PLAN )
+		{
+			const Real p = fmodf( seconds * 0.5f, 1.0f );
+			const Real share = min( 1.0f, 4.0f * p ) * ( 1.0f - max( 0.0f, p - 0.75f ) * 4.0f );
+			if( share > 0.0f )
+				for( Int k = 0; k < 4; ++k )
+					chevron( s * ( 2.3f - 0.8f * easeOut( p ) ), PI * 0.25f + k * PI * 0.5f, chevronSize, TRUE, strength( share ) );
+			const Real a[] = { -0.75f * s, -0.75f * s, 0.75f * s, 0.75f * s };
+			const Real b[] = { -0.75f * s, 0.75f * s, 0.75f * s, -0.75f * s };
+			strength( 1.0f );		// the glyph's keyline
+			polyline( a, 2, FALSE, stroke, strokeWidth, TRUE );
+			polyline( b, 2, FALSE, stroke, strokeWidth, TRUE );
+		}
+		else if( event->type == RADAR_EVENT_CONSTRUCTION )
+		{
+			const Real beat = 1.0f - fabsf( 2.0f * fmodf( seconds, 1.0f ) - 1.0f );
+			for( Int k = 0; k < 4; ++k )
+				chevron( s * ( 1.75f + 0.3f * beat ), k * PI * 0.5f, chevronSize, FALSE, strength( 0.6f + 0.4f * beat ) );
+			const Real shield[] = { -0.8f * s, -0.9f * s, 0.8f * s, -0.9f * s, 0.8f * s, 0.05f * s, 0.45f * s, 0.65f * s,
+															0.0f, 0.95f * s, -0.45f * s, 0.65f * s, -0.8f * s, 0.05f * s };
+			strength( 1.0f );
+			polyline( shield, 7, TRUE, stroke, strokeWidth, TRUE );
+		}
+		else
+		{
+			const Real p = easeOut( fmodf( seconds, 1.0f ) / 0.7f );
+			const Real half = s * ( 2.2f - 0.6f * p );
+			const Real arm = 0.7f * s;
+			const Color bracket = strength( 0.5f + 0.5f * p );
+			for( Int sx = -1; sx <= 1; sx += 2 )
+				for( Int sy = -1; sy <= 1; sy += 2 )
+				{
+					const Real corner[] = { sx * ( half - arm ), sy * half, sx * half, sy * half, sx * half, sy * ( half - arm ) };
+					polyline( corner, 3, FALSE, bracket, strokeWidth, TRUE );
+				}
+			enum { LENS = 12 };
+			Real lens[ 2 * LENS ];
+			for( Int k = 0; k < LENS; ++k )
+			{
+				lens[ 2 * k ] = Cos( TWO_PI * k / LENS ) * 1.1f * s;
+				lens[ 2 * k + 1 ] = Sin( TWO_PI * k / LENS ) * 0.6f * s;
+			}
+			strength( 1.0f );
+			polyline( lens, LENS, TRUE, stroke, strokeWidth, TRUE );
+			dot( max( 2, REAL_TO_INT( 2.0f * scale ) ), stroke );
+		}
 		return;
 	}
 
@@ -2392,6 +2634,9 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 
 	// draw any radar events
 	drawEvents( ul.x, ul.y, scaledWidth, scaledHeight );
+
+	// the allies' cameras and cursors, under this player's own box
+	drawAllyViews( ul.x, ul.y, scaledWidth, scaledHeight );
 
 	// The box used to be rebuilt only when the zoom or the angle had changed, so panning the
 	// camera left it where it was until you happened to zoom or turn.  The view tells us now,

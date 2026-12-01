@@ -142,6 +142,7 @@ public:
 
 	virtual void addScorch(const Coord3D *pos, Real radius, Scorches type) = 0;
 	virtual void addGroundMark(const Coord3D *pos, Real radius, Int type) {}	///< the Battle Marks option: a burn that fades, nothing logic reads
+	virtual void addCrater(const Coord3D *pos, Real radius) {}	///< the same option's dent under a big blast, one a spot
 	virtual void structureFell(const Coord3D *pos, Real radius) {}							///< a building is down: what the client alone does about it
 	/// Renderer capability and map brightness for directional aircraft splashes in either water style.
 	virtual Bool getAircraftWaterSplashLighting(const Coord3D *, Real &) const { return FALSE; }

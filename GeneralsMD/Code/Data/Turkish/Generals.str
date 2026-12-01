@@ -15595,6 +15595,22 @@ GUI:IncomeSound
 "Gelir Sesi"
 END
 
+GUI:SkipIntro
+"Girişi Atla"
+END
+
+TOOLTIP:SkipIntro
+"Oyun logo ve giriş videosu olmadan doğrudan ana menüde açılır. Bir sonraki açılışta geçerli olur."
+END
+
+GUI:SkipCutscenes
+"Ara Sahne Atla"
+END
+
+TOOLTIP:SkipCutscenes
+"Kampanya ve Generals' Challenge'da video oynamaz: brifing videosu, görev videosu, bitiş videosu yok."
+END
+
 GUI:LegacySound
 "Eski Ses"
 END
@@ -15705,6 +15721,14 @@ END
 
 TOOLTIP:NetBox
 "Sağ üst köşedeki kutu: maç saati, kare hızları ve bağlantı. Kapalıyken süper silah sayaçları köşeye çıkar."
+END
+
+GUI:AllyViews
+"Müttefik Kamera"
+END
+
+TOOLTIP:AllyViews
+"Müttefiklerin kamerası ve faresi mini haritada kendi renginde. Kapalıyken seninki gönderilmez."
 END
 
 GUI:IncomeReadout
@@ -18647,18 +18671,6 @@ CONTROLBAR:ToolTipTurkiyeScienceMobileRadar
 "Her Siper'in radar çemberi yarısı kadar daha uzağa erişir, 400'den 600'e."
 END
 
-OBJECT:TurkiyeVehicleMobileRadar
-"Mobil Radar"
-END
-
-CONTROLBAR:ConstructTurkiyeVehicleMobileRadar
-"&Mobil Radar"
-END
-
-CONTROLBAR:ToolTipTurkiyeVehicleMobileRadar
-"Tekerlekli radar: park halinde çevresinde 900'ü kapsar, yürürken hiçbir şeyi. Silahı yok. \n \n Gerekenler: Mobil Radar (3. rütbe)"
-END
-
 SCIENCE:TurkiyeAkinciAesa
 "Akıncı AESA"
 END
@@ -19111,12 +19123,52 @@ GUI:RandomMapAnyTemplate
 "Sürpriz yap"
 END
 
-GUI:RandomMapAod
-"Art of Defense (Geliştiriliyor)"
+GUI:RandomMapSymmetric
+"Simetrik"
 END
 
-GUI:RandomMapAodShort
-"Art of Defense (Yapımda)"
+GUI:RandomMapTeamLayout
+"%d takım, %d kişilik"
+END
+
+GUI:RandomMapAod
+"Art of Defense"
+END
+
+GUI:AodLevelLabel
+"Zorluk"
+END
+
+TOOLTIP:AodLevel
+"Dalgaların zorluğu: daha dayanıklı birimler, erken rütbe, öldürme başına daha az para."
+END
+
+GUI:AodLevelEasy
+"Kolay"
+END
+
+GUI:AodLevelMedium
+"Orta"
+END
+
+GUI:AodLevelHard
+"Zor"
+END
+
+GUI:AodLevelBrutal
+"Acımasız"
+END
+
+GUI:AodLevelVicious
+"Gaddar"
+END
+
+GUI:AodLevelSavage
+"Vahşi"
+END
+
+GUI:AodLevelInsane
+"Çılgın"
 END
 
 GUI:AodLives
@@ -19137,6 +19189,34 @@ END
 
 GUI:AodAir
 "HAVA"
+END
+
+GUI:AodDanger
+"TEHLİKE"
+END
+
+GUI:AodBuffEmp
+"EMP"
+END
+
+GUI:AodBuffToxin
+"ZHR"
+END
+
+GUI:AodBuffFlame
+"ATEŞ"
+END
+
+GUI:AodBuffRocket
+"RKT"
+END
+
+GUI:AodBuffAP
+"MRM"
+END
+
+GUI:AodBuffRadiation
+"RAD"
 END
 
 GUI:AodSurvived
@@ -22187,6 +22267,10 @@ TOOLTIP:MainMenuMulti
 "Yerel ağda oyun kur ya da katıl."
 END
 
+TOOLTIP:MainMenuMultiLocked
+"Çok oyunculu için güncelleyin."
+END
+
 TOOLTIP:MainMenuOnline
 "Hızlı Maç, özel odalar ve sıralama."
 END
@@ -22347,6 +22431,10 @@ END
 
 GUI:RoomNoTeamYet
 "TAKIM SEÇİLMEDİ"
+END
+
+GUI:RoomAodTeam
+"TEK TAKIM"
 END
 
 GUI:RoomSeatsAbove
@@ -22514,7 +22602,7 @@ GUI:GameModeAod
 END
 
 GUI:AodVersion
-"YAPIMDA"
+"v1.0"
 END
 
 GUI:GameModeAodFact
@@ -23745,6 +23833,14 @@ OPTIONTIP:IncomeSound
 "İkmal, petrol kuyusu ya da hacker para getirdiğinde çalan kasa sesi."
 END
 
+OPTIONTIP:SkipIntro
+"Oyun logo ve giriş videosu olmadan ana menüde açılır. Bir sonraki açılıştan itibaren."
+END
+
+OPTIONTIP:SkipCutscenes
+"Kampanya ve challenge videoları atlanır; brifing sesi yine çalar."
+END
+
 OPTIONTIP:LegacySound
 "2003'teki özgün ses karışımı; yeni mesafe, yankı ve savaş karışımı olmadan."
 END
@@ -23851,6 +23947,10 @@ END
 
 OPTIONTIP:NetBox
 "Sağ üstte maç saati ve kare hızını gösteren kutu. Kapalıyken süper silah sayaçları köşeye çıkar."
+END
+
+OPTIONTIP:AllyViews
+"Müttefiklerinin kameraları mini haritada kendi renklerinde ince çerçeveler, fareleri noktalar olarak görünür. Kapalıyken seninki de gönderilmez."
 END
 
 OPTIONTIP:IncomeReadout

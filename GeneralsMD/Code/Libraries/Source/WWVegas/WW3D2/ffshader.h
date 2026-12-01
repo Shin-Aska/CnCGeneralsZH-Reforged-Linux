@@ -181,7 +181,9 @@ enum
 	DRAW_EFFECT_CLOAK = 3,		///< own stealthed unit: what is behind it, gently bent, through its muted paint
 	DRAW_EFFECT_REVEALED = 4,	///< enemy stealthed unit a detector found: seen as heat
 	DRAW_EFFECT_CLOAK_SHADOW = 5,	///< own stealthed unit in the sun's map: casts a share of its shadow
-	DRAW_EFFECT_COUNT = 6
+	DRAW_EFFECT_DISSOLVE = 6,	///< a wreck or a corpse at the end of its death: chars and burns away instead of sinking
+	DRAW_EFFECT_DISSOLVE_CLIP = 7,	///< the same object's adding or multiplying draws: eaten by the same front, no ember
+	DRAW_EFFECT_COUNT = 8
 };
 
 // The constant block still carries this many normal mapped light slots, unread, so the shadow and
@@ -1055,14 +1057,18 @@ inline float CombinerShader_Pack_Stealth(int height, int front, bool paint, floa
 	"   has almost no edge facing away from the eye, and with the beat on the rim alone it only turned tan.\n" \
 	"   An enemy's cloak (four more in y) has no glass: the paint leaves along the front, a shimmer runs\n" \
 	"   on its band, and behind it the pixel is clipped, so fade 1 is nothing at all; coming out of\n" \
-	"   hiding it grows back in from nothing the same way. */\n" \
+	"   hiding it grows back in from nothing the same way.  An own or allied building (eight more in\n" \
+	"   y, taken off first) keeps a stronger ghost: at a unit's third a base under Camo Netting read\n" \
+	"   as empty sand to its own player, and read as four more it was an enemy's, clipped to nothing. */\n" \
 	"float4 effect_cloak(float4 current, float4 position)\n" \
 	"{\n" \
 	"    float3 world; float3 surface; float facing;\n" \
 	"    effect_surface(position, world, surface, facing);\n" \
 	"    float t = DrawEffectParameters.x;\n" \
-	"    float enemy = step(3.5, DrawEffectParameters.y);\n" \
-	"    float strength = DrawEffectParameters.y - 4.0 * enemy;\n" \
+	"    float building = step(7.5, DrawEffectParameters.y);\n" \
+	"    float strength = DrawEffectParameters.y - 8.0 * building;\n" \
+	"    float enemy = step(3.5, strength);\n" \
+	"    strength -= 4.0 * enemy;\n" \
 	"    float own_alpha = step(1.5, strength);\n" \
 	"    float detected = strength - 2.0 * own_alpha;\n" \
 	"    float fade; float paint; float look; float height;\n" \
@@ -1104,7 +1110,7 @@ inline float CombinerShader_Pack_Stealth(int height, int front, bool paint, floa
 	"    float ghost = paint * saturate(glass_on);\n" \
 	"    float shimmer = 0.5 + 0.5 * sin(world.z * 0.35 - t * 2.4);\n" \
 	"    float3 ghost_rgb = lerp(grey.xxx, current.rgb, 0.45) * float3(0.86, 0.95, 1.08);\n" \
-	"    glass = lerp(glass, ghost_rgb, ghost * (0.34 + 0.08 * shimmer));\n" \
+	"    glass = lerp(glass, ghost_rgb, ghost * (lerp(0.34, 0.6, building) + 0.08 * shimmer));\n" \
 	"    glass += ghost * (rim * 0.55 + 0.05 * shimmer) * float3(0.70, 0.84, 0.95);\n" \
 	"    float found = saturate(detected);\n" \
 	"    float beat = 0.55 + 0.45 * sin(t * 6.0);\n" \
@@ -1157,6 +1163,37 @@ inline float CombinerShader_Pack_Stealth(int height, int front, bool paint, floa
 	"}\n" \
 	"\n" \
 	CLOAK_SHADOW_SAMPLING
+
+// The burn-away of a wreck, a corpse or a fallen piece of a building at the end of its death
+// (chooseDrawEffect in W3DScene.cpp, the fracture debris).  Appended only to the two dissolve
+// programs, after DRAW_EFFECT_SAMPLING, so no other look's text or cache key moves.  y is how far
+// the burn has gone, 0 to 1; z the foot in world z and w the height, whole world units.  Two sizes
+// of world-space noise, stretched about its middle (unstretched, the sum sits near a half and the
+// whole body went in the middle fifth of the burn), with a fifth of the height in them, so the fire climbs: the surface chars
+// first, then a thin ember line past the bloom's threshold eats it, and at 1 nothing is left.
+// glow is 0 for an adding or multiplying draw (a glow card, the shroud's pass), clipped by the same
+// front with no ember on its quad.
+#define DISSOLVE_SAMPLING \
+	"float4 effect_dissolve(float4 current, float4 position, float glow)\n" \
+	"{\n" \
+	"    float3 world; float3 surface; float facing;\n" \
+	"    effect_surface(position, world, surface, facing);\n" \
+	"    float t = DrawEffectParameters.x;\n" \
+	"    float burned = DrawEffectParameters.y;\n" \
+	"    float rise = saturate((world.z - DrawEffectParameters.z) / max(DrawEffectParameters.w, 1.0));\n" \
+	"    float n = effect_noise(world * 0.11) * 0.7 + effect_noise(world * 0.37 + 11.0) * 0.3;\n" \
+	"    float order = saturate((n - 0.5) * 2.2 + 0.5);\n" \
+	"    float edge = order * 0.8 + rise * 0.2 - (burned * 1.3 - 0.15);\n" \
+	"    clip(edge);\n" \
+	"    float ember = 1.0 - saturate(edge / 0.06);\n" \
+	"    float scorch = 1.0 - saturate(edge / 0.22);\n" \
+	"    float3 soot = current.rgb * lerp(1.0, 0.32, saturate(burned * 2.5)) * (1.0 - 0.75 * scorch);\n" \
+	"    float flicker = 0.75 + 0.25 * sin(t * 13.0 + n * 40.0);\n" \
+	"    float3 hot = lerp(float3(0.9, 0.22, 0.03), float3(1.7, 0.95, 0.4), ember * ember);\n" \
+	"    current.rgb = lerp(current.rgb, soot + hot * (ember * ember * 2.2 * flicker), glow);\n" \
+	"    return current;\n" \
+	"}\n" \
+	"\n"
 
 // SHADOW_APPLY with the smoke in it.  A particle takes the shade whatever its own brightness: the
 // threshold is there for ground under the shroud, and on smoke it tied the shade to the colour, so

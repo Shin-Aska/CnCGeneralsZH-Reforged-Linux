@@ -273,12 +273,14 @@ Bool IsApocalypseMap(const AsciiString &map);
 // A generated Art of Defense map (its name's "_aod" tail). Humans only (the owner, 2026-11-28): a room on
 // one has no computer seats, FitRandomMapToRoom opens any it finds, and the map is built for the humans.
 Bool IsAodMap(const AsciiString &map);
+// the string key of an Art of Defense difficulty's name, the AI ladder's word (AOD_LEVEL_*, AodDirector.h)
+const char *AodLevelNameKey(Int level);
 // The Art of Defense mode (the owner, 2026-11-28: a mode button and a room of its own, like Direct Strike):
 // up to six humans, the player alone in the skirmish room.  SetAodMap stages a fresh generated map for the
 // room's humans, or for six starts with allSeats so a network room opens six seats (FitRandomMapToRoom makes
 // it again for the humans seated).  FitAodRoom opens computer seats and closes the seats past `seats`, as
-// FitApocalypseRoom does; TRUE when it changed anything
-enum { AOD_SEATS = 6, AOD_SKIRMISH_SEATS = 1 };
+// FitApocalypseRoom does, and puts every seated player on AOD_ROOM_TEAM at full health; TRUE when it changed anything
+enum { AOD_SEATS = 6, AOD_SKIRMISH_SEATS = 1, AOD_ROOM_TEAM = 0 };
 Bool SetAodMap(GameInfo *game, Bool allSeats = FALSE);
 Bool FitAodRoom(GameInfo *game, Int seats = AOD_SEATS);
 // An Apocalypse room shows its four seats only: every window of the layout's seat rows from this row on
@@ -343,8 +345,9 @@ void LobbyOrderSeats( const LobbySeatState seats[], Int count, Int order[], Int 
 /// either edge
 void LobbyPlanRoom( const LobbySeatState seats[], Int count, Int scroll, Int height, Int mostShown, LobbyRoomPlan &plan );
 /// the Apocalypse room's window instead: the survivors' head, then `count` seats in seat order, every
-/// row a seated row's height (an open seat says what it adds), at most mostShown, no scroll
-void ApocalypsePlanRoom( Int count, Int mostShown, LobbyRoomPlan &plan );
+/// row a seated row's height (an open seat says what it adds), at most mostShown and `seats`, no scroll.
+/// The Art of Defense room takes it too with its six seats: one team, no groups to sort by
+void ApocalypsePlanRoom( Int count, Int mostShown, LobbyRoomPlan &plan, Int seats = APOCALYPSE_SEATS );
 /// The skirmish room has fewer rows than seats: the plan hands it the seats the window shows (seat 0
 /// first when shown), and it points its rows at them and repaints them.  The network rooms have a row
 /// a seat and set none.

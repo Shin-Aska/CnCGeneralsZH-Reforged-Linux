@@ -38,6 +38,7 @@
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/ModeAnnouncer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIPlayer.h"
@@ -1096,6 +1097,21 @@ Int DirectStrikeDirector::getMixedRoster( Int team, Int seat, DirectStrikeRoster
 }
 
 //-------------------------------------------------------------------------------------------------
+/// the announcer to both teams (ModeAnnouncer.h): that team's seats hear ours, the other team's theirs; nothing comes back
+static void announceTeams( const Int seats[ DIRECTSTRIKE_SEATS ], const char *ours, const char *theirs, Int cooldownSeconds = 15 )
+{
+	for( Int s = 0; s < DIRECTSTRIKE_SEATS; ++s )
+		if( seats[ s ] >= 0 )
+		{
+			ModeAnnouncer_sayTo( seats[ s ], TRUE, ours, theirs, cooldownSeconds );
+			return;
+		}
+}
+
+/// the wave's line goes with the first tick and every this many after it, not every 45 seconds
+enum { ANNOUNCE_WAVE_EVERY_TICKS = 4 };
+
+//-------------------------------------------------------------------------------------------------
 /// the tech level on the way opens; from update when its time is up, and from the scenario drill at once
 static void openTech( Int *level, UnsignedInt *ready, Int playerIndex, UnsignedInt now, const char *why )
 {
@@ -1104,6 +1120,7 @@ static void openTech( Int *level, UnsignedInt *ready, Int playerIndex, UnsignedI
 	++*level;
 	*ready = 0;
 	DEBUG_LOG(( "DIRECTSTRIKE TIER: frame %u player %d tech level %d open%s\n", now, playerIndex, *level, why ));
+	ModeAnnouncer_sayTo( playerIndex, FALSE, "DirectStrikeAnnouncerTechTier", NULL );
 }
 
 void DirectStrikeDirector::openTechNow( Player *player )
@@ -1366,6 +1383,19 @@ static void holdOnPlot( Object *obj, Bool held = TRUE )
 		obj->getBodyModule()->setIndestructible( TRUE );
 }
 
+/** Nobody picks it or orders it: a wave copy, everything riding in or made by one, and what rides with a
+	  plot unit.  The status alone was not enough.  Every way out of a container clears it
+	  (Object::onRemovedFrom), and so does a slave losing its master (SlavedUpdate::stopSlavedEffects).  So
+	  the men who lived through their Troop Crawler or Overlord bunker being destroyed could be clicked and
+	  ordered about (rein's report of 2026-11-29, v4.5.1).  The object's own flag is set as well, which only a
+	  map script sets back, and it is what Object::isSelectable reads for every click, box, double click,
+	  hotkey group and select-all. */
+static void keepUnselectable( Object *obj )
+{
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+	obj->setSelectable( FALSE );
+}
+
 /** The unit has made what it comes with, which it does on its own updates and a held object gets none: a
 	  transport's InitialPayload (a Troop Crawler's men, a Combat Cycle's rider) and a spawner's men (the Angry
 	  Mob's), read off its template's modules.  The players' reports of 2026-11-28: a Crawler stood empty on
@@ -1529,7 +1559,10 @@ Bool DirectStrikeDirector::buyTier( Player *player, Int track, Int level )
 
 	player->getMoney()->withdraw( (UnsignedInt)price, FALSE );
 	if( track == DIRECTSTRIKE_TRACK_INCOME )
+	{
 		m_incomeLevel[ team ][ seat ] = level;
+		ModeAnnouncer_sayTo( player->getPlayerIndex(), FALSE, "DirectStrikeAnnouncerIncomeUp", NULL );
+	}
 	else
 	{
 		m_techReady[ team ][ seat ] = now + DIRECTSTRIKE_TECH_RESEARCH_FRAMES;
@@ -2435,6 +2468,20 @@ void DirectStrikeDirector::update( void )
 
 	const UnsignedInt now = TheGameLogic->getFrame();
 
+	// the announcer, client side: the opening line a little into the match, and each wall second a
+	// fortress hit in the last one tells its enemies (their own hits are EVA's).  Nothing comes back
+	if( now == 3 * LOGICFRAMES_PER_SECOND )
+		ModeAnnouncer_say( "DirectStrikeAnnouncerStart" );
+	if( now % LOGICFRAMES_PER_SECOND == 0 )
+		for( Int t = 0; t < DIRECTSTRIKE_TEAMS; ++t )
+		{
+			const Object *fortress = TheGameLogic->findObjectByID( m_fortress[ t ] );
+			const BodyModuleInterface *body = fortress != NULL && !fortress->isEffectivelyDead() ? fortress->getBodyModule() : NULL;
+			const UnsignedInt hit = body != NULL ? body->getLastDamageTimestamp() : 0xffffffff;
+			if( hit <= now && now - hit < LOGICFRAMES_PER_SECOND )
+				announceTeams( m_seatPlayer[ t ], NULL, "DirectStrikeAnnouncerEnemyFortressHit", 45 );
+		}
+
 	// the lifespans first, then what came out of wave units (their dead still listed, so a pilot finds
 	// the vehicle he left), then the dead off the list
 	expireCopies( now );
@@ -2536,17 +2583,15 @@ Bool DirectStrikeDirector::waveDieFrame( ObjectID parent, UnsignedInt *dieFrame 
 	  else a wave unit makes that a player could order about.  Each becomes a copy: not selectable, dying
 	  when its parent's lifespan ends, marching from useAbilities once it stands idle outside.  Only the
 	  ObjectIDs made since the last pass are looked at, in ID order, so a parent is always listed before
-	  its child is.  A slaved unit (an Angry Mob's men, a drone) follows its master and is left to it; an
-	  add-on rides along as spawnCargo leaves it. */
+	  its child is.  A slaved unit (an Angry Mob's men, a drone) follows its master and is left to it, kept
+	  unselectable and not listed; an add-on rides along as spawnCargo leaves it. */
 void DirectStrikeDirector::adoptStrays( UnsignedInt now )
 {
 	const Int next = (Int)TheGameLogic->getObjectIDCounter();
 	for( Int id = max( (Int)m_strayWatch, 1 ); id < next; ++id )
 	{
 		Object *obj = TheGameLogic->findObjectByID( (ObjectID)id );
-		if( obj == NULL || obj->isEffectivelyDead() || obj->getSlavedUpdateInterface() != NULL
-				|| !( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) )
-				|| obj->isKindOf( KINDOF_DRONE ) || obj->isKindOf( KINDOF_PORTABLE_STRUCTURE ) )
+		if( obj == NULL || obj->isEffectivelyDead() || !( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) ) )
 			continue;
 		Int team, seat;
 		if( !seatOf( obj->getControllingPlayer(), &team, &seat ) )
@@ -2561,13 +2606,18 @@ void DirectStrikeDirector::adoptStrays( UnsignedInt now )
 		}
 		if( !ofWave )
 			continue;
+		if( obj->getSlavedUpdateInterface() != NULL || obj->isKindOf( KINDOF_DRONE ) || obj->isKindOf( KINDOF_PORTABLE_STRUCTURE ) )
+		{
+			keepUnselectable( obj );		// a wave Mob's men were SELECTABLE by their template and could be ordered
+			continue;
+		}
 		Bool listed = FALSE;
 		for( size_t i = 0; i < m_copies.size() && !listed; ++i )
 			listed = m_copies[ i ].id == obj->getID();
 		if( listed )
 			continue;		// a passenger copy spawnCargo loaded
 
-		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		keepUnselectable( obj );
 		Copy entry;
 		entry.id = obj->getID();
 		entry.dieFrame = dieFrame;
@@ -2597,7 +2647,7 @@ void DirectStrikeDirector::holdSettled( UnsignedInt now )
 		for( size_t k = 0; k < cargo.size(); ++k )
 		{
 			holdOnPlot( cargo[ k ] );
-			cargo[ k ]->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+			keepUnselectable( cargo[ k ] );
 		}
 		DEBUG_LOG(( "DIRECTSTRIKE PLACE: frame %u '%s' %d held on its plot with %d riding along or made by it\n", now,
 								obj->getTemplate()->getName().str(), (Int)obj->getID(), (Int)cargo.size() ));
@@ -2644,7 +2694,7 @@ void DirectStrikeDirector::spawnCargo( Object *copy, const PlotUnit &u, Team *ow
 	std::vector<Object *> cargo;
 	cargoOf( copy, &cargo );
 	for( size_t i = 0; i < cargo.size(); ++i )
-		cargo[ i ]->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		keepUnselectable( cargo[ i ] );
 
 	ContainModuleInterface *contain = copy->getContain();
 	Int loaded = 0;
@@ -2662,7 +2712,7 @@ void DirectStrikeDirector::spawnCargo( Object *copy, const PlotUnit &u, Team *ow
 			if( create )
 				create->onBuildComplete();
 		}
-		man->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		keepUnselectable( man );
 		if( p.veterancy > LEVEL_REGULAR && man->getExperienceTracker() != NULL )
 			man->getExperienceTracker()->setVeterancyLevel( (VeterancyLevel)p.veterancy, FALSE );
 		if( contain == NULL || !contain->isValidContainerFor( man, TRUE ) )
@@ -2831,7 +2881,7 @@ void DirectStrikeDirector::launchJets( Int team, Int seat, UnsignedInt now )
 			if( create )
 				create->onBuildComplete();
 		}
-		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		keepUnselectable( obj );
 		owner->setActive();
 		for( size_t k = 0; k < jet.upgrades.size(); ++k )
 			obj->giveUpgrade( jet.upgrades[ k ] );
@@ -3048,13 +3098,14 @@ void DirectStrikeDirector::tick( UnsignedInt now )
 		{
 			if( m_seatPlayer[ t ][ s ] < 0 )
 				continue;
-			// the level's pay with the middle's bonus, and for the middle's holder what the match's length adds
-			const UnsignedInt pay = DirectStrike_incomeAt( m_incomeLevel[ t ][ s ], holder == t ) + ( holder == t ? DirectStrike_lateIncome( m_tickCount ) : 0 );
+			// the level's pay and what the match's length adds, the middle's bonus on both
+			const UnsignedInt pay = DirectStrike_payAt( m_incomeLevel[ t ][ s ], holder == t, m_tickCount );
 			paid[ t ] = max( paid[ t ], pay );
 			ThePlayerList->getNthPlayer( m_seatPlayer[ t ][ s ] )->getMoney()->deposit( pay, FALSE );
-			TheDirectStrikeStats->onIncome( m_seatPlayer[ t ][ s ], pay,
-				DirectStrike_incomeAt( m_incomeLevel[ t ][ s ], holder == t ) - DirectStrike_incomeAt( m_incomeLevel[ t ][ s ], FALSE ) );
+			TheDirectStrikeStats->onIncome( m_seatPlayer[ t ][ s ], pay, pay - DirectStrike_payAt( m_incomeLevel[ t ][ s ], FALSE, m_tickCount ) );
 		}
+	if( holder >= 0 && holder != m_middleHolder )
+		announceTeams( m_seatPlayer[ holder ], "DirectStrikeAnnouncerMiddleHeld", "DirectStrikeAnnouncerMiddleLost" );
 	m_middleHolder = holder;
 
 	// a plot's units never leave their slots: the furthest any stands from its own, for the log alone
@@ -3083,6 +3134,8 @@ void DirectStrikeDirector::tick( UnsignedInt now )
 		if( seat >= 0 )
 			spawnWave( t, seat, now );
 	}
+	if( m_tickCount % ANNOUNCE_WAVE_EVERY_TICKS == 0 )
+		ModeAnnouncer_say( "DirectStrikeAnnouncerWave", 0 );
 	++m_tickCount;
 }
 
@@ -3121,6 +3174,7 @@ void DirectStrikeDirector::payTowerBounties( UnsignedInt now )
 			}
 			DEBUG_LOG(( "HEADLESS DIRECTSTRIKE: frame %u tower %s%d down: %d to each seat of team %s, now [%s ]; team %s keeps [%s ]\n", now,
 									TEAM_NAME[ t ], k + 1, (Int)DIRECTSTRIKE_TOWER_BOUNTY, TEAM_NAME[ paid ], to.str(), TEAM_NAME[ t ], kept.str() ));
+			announceTeams( m_seatPlayer[ t ], "DirectStrikeAnnouncerOurTowerDown", "DirectStrikeAnnouncerEnemyTowerDown", 0 );
 		}
 }
 
@@ -3249,7 +3303,7 @@ void DirectStrikeDirector::spawnWave( Int team, Int seat, UnsignedInt now )
 			if( create )
 				create->onBuildComplete();
 		}
-		copy->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
+		keepUnselectable( copy );
 		if( u.veterancy > LEVEL_REGULAR && copy->getExperienceTracker() != NULL )
 		{
 			copy->getExperienceTracker()->setVeterancyLevel( (VeterancyLevel)u.veterancy, FALSE );
@@ -3294,6 +3348,8 @@ void DirectStrikeDirector::spawnWave( Int team, Int seat, UnsignedInt now )
 		entry.dieFrame = now + DIRECTSTRIKE_LIFESPAN_FRAMES;
 		entry.owner = player->getPlayerIndex();
 		m_copies.push_back( entry );
+		if( DirectStrike_isHero( player, original->getTemplate() ) )
+			ModeAnnouncer_sayTo( player->getPlayerIndex(), TRUE, "DirectStrikeAnnouncerHero", NULL, 30 );
 	}
 
 	/* As far as the enemy fortress: the wave's middle walks onto its line, so the rows in front of the

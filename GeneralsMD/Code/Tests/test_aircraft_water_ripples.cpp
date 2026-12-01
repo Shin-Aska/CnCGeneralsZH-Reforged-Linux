@@ -1,6 +1,7 @@
 #include "GameClient/AircraftWaterRipples.h"
 #include "GameClient/AircraftWaterImpact.h"
 #include "GameClient/AircraftWaterSurface.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -665,6 +666,20 @@ static void checkPhysicalWaterAdmission()
 
 int main()
 {
+    using namespace AircraftSurfacePolicy;
+    expect(RotorSurfaceHeight==140 && JetSurfaceHeight==140 && FastJetSurfaceHeight==220,
+        "surface forcing retains its 140/140-220 envelopes independently of airborne cadence");
+    for(float height:{20.0f,40.0f,55.0f,60.0f,100.0f}) {
+        unsigned calls=0,puffs=0;
+        for(unsigned sample=0;sample<100;++sample)
+            puffs+=EmitGroundEffect(height,[&]() {++calls;return (sample+.5f)/100;});
+        const unsigned expected=height==20?100:height==40?50:height==55?12:0;
+        expect(puffs==expected,"airborne cadence is full at 20, half at 40, still thinned at 55 and absent from 60");
+        expect(calls==(height>20 && height<60?100u:0u),"full/absent airborne effects consume no random samples");
+    }
+    expect(GroundEffectShare(-3)==0 && GroundEffectShare(60)==0 && GroundEffectShare(100)==0,
+        "rotor wash and jet spray cannot appear at cruise height or below the valid surface range");
+
 	// Crash spray follows the measured path, including lateral flight, with no eastward bias
 	// for a vertical impact. The velocity passed to the runtime is units per game second.
 	const float headings[][2] = {{175, 0}, {0, 175}, {-175, 0}, {0, -175}, {120, -160}};

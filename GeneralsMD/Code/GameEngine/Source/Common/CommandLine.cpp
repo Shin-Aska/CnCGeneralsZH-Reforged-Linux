@@ -773,6 +773,18 @@ Int parseFile(char *args[], int num)
 	return 2;
 }
 
+/// -campaign <campaign> <mission>: -file with the campaign behind it, so the mission's own load screen,
+/// briefing and movies run (GameEngine::init turns it into -file once TheCampaignManager exists)
+Int parseCampaign(char *args[], int num)
+{
+	if (TheWritableGlobalData && num > 2)
+	{
+		TheWritableGlobalData->m_initialCampaign = args[1];
+		TheWritableGlobalData->m_initialMission = args[2];
+	}
+	return 3;
+}
+
 
 #if defined(_DEBUG) || defined(_INTERNAL)
 Int parseDisplayDebug(char *args[], int)
@@ -1410,7 +1422,7 @@ Int parseNoTactics(char *args[], int num)
 	return 2;
 }
 
-/** -aiknobsoff even|odd|all engagegate,answerarmy,massunit,basewatch,strikedodge,defensequeue,costmap,abilities,maplayers,foreigntech,secondbase,killzones,pressure,teamplay,dearpull,homestretch,identity,menders,bibgap,dearstay,routehome,rockvee,scouting,powerhold,harass,garrison,attention,flank,siegelead,plans,ambush,brokecenter: those slots keep their rung with these knobs
+/** -aiknobsoff even|odd|all engagegate,answerarmy,massunit,basewatch,strikedodge,defensequeue,costmap,abilities,maplayers,foreigntech,secondbase,killzones,pressure,teamplay,dearpull,homestretch,identity,menders,bibgap,dearstay,routehome,rockvee,scouting,powerhold,harass,garrison,attention,flank,siegelead,plans,ambush,brokecenter,builders: those slots keep their rung with these knobs
 	* of its profile off, so a batch can play Hard against Hard without them, or a scenario against the AI
 	* as it was.  A measuring aid like -notactics: read only in a single-player skirmish, never in a
 	* network game, and a replay made with it is played back with it given again. */
@@ -1457,6 +1469,7 @@ Int parseAIKnobsOff(char *args[], int num)
 		TheWritableGlobalData->m_aiKnobsOffMask = mask;
 		Int mask2 = 0;
 		if (strstr(names.str(), "brokecenter")) mask2 |= AIKNOB2_BROKE_CENTER;
+		if (strstr(names.str(), "builders")) mask2 |= AIKNOB2_BUILDERS;
 		TheWritableGlobalData->m_aiKnobsOffMask2 = mask2;
 	}
 	return 3;
@@ -2827,6 +2840,33 @@ Int parseQuickMatch(char *args[], int num)
 	return 1;
 }
 
+/* -nomultiplayer: the launcher's Play past a waiting update.  The main menu greys Multiplayer, and
+	 parseCommandLine drops every way into a network game once the whole line is read (refuseMultiplayer),
+	 so a switch before or after it on the line makes no difference. */
+Int parseNoMultiplayer(char *args[], int num)
+{
+	if (TheWritableGlobalData)
+		TheWritableGlobalData->m_noMultiplayer = TRUE;
+	return 1;
+}
+
+static void refuseMultiplayer( void )
+{
+	if (!TheWritableGlobalData || !TheWritableGlobalData->m_noMultiplayer)
+		return;
+	const Bool asked = !TheWritableGlobalData->m_onlineHost.isEmpty() || !TheWritableGlobalData->m_netGameHosts.isEmpty()
+		|| TheWritableGlobalData->m_lanLobbyOnStart || TheWritableGlobalData->m_onlineLoginOnStart || TheWritableGlobalData->m_quickMatchOnStart;
+	TheWritableGlobalData->m_onlineHost.clear();
+	TheWritableGlobalData->m_onlinePort = 0;
+	TheWritableGlobalData->m_onlineUser.clear();
+	TheWritableGlobalData->m_netGameHosts.clear();
+	TheWritableGlobalData->m_relayHost.clear();
+	TheWritableGlobalData->m_lanLobbyOnStart = FALSE;
+	TheWritableGlobalData->m_onlineLoginOnStart = FALSE;
+	TheWritableGlobalData->m_quickMatchOnStart = FALSE;
+	DEBUG_LOG(("NOMULTIPLAYER: multiplayer off for this run%s\n", asked ? ", the network switches on the line dropped" : ""));
+}
+
 /* -lanlobby starts on the LAN screen rather than the main menu.  Two copies on one machine are
    started by a script and the first thing both of them do is the same four clicks; this is those
    clicks.  It turns the shell map off with it: Shell::showShell only puts the main menu on the
@@ -3202,6 +3242,7 @@ static CommandLineParam params[] =
 	// EA kept -file to Debug and Internal, so a Release run had no way into a campaign mission
 	// without clicking through the shell
 	{ "-file", parseFile },
+	{ "-campaign", parseCampaign },
 	{ "-netgame", parseNetGame },
 	{ "-netslot", parseNetSlot },
 	{ "-netai", parseNetAI },
@@ -3227,6 +3268,7 @@ static CommandLineParam params[] =
 	{ "-testNotice", parseTestNotice },
 	{ "-quickmatch", parseQuickMatch },
 	{ "-lanlobby", parseLanLobby },
+	{ "-nomultiplayer", parseNoMultiplayer },
 	{ "-skirmishlobby", parseSkirmishLobby },
 	{ "-factionpicker", parseFactionPicker },
 	{ "-optionsmenu", parseOptionsMenu },
@@ -3285,6 +3327,7 @@ void parseCommandLine(int argc, char *argv[])
 			arg++;
 		}
 	}
+	refuseMultiplayer();
 }
 
 

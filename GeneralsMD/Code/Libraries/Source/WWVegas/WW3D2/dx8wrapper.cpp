@@ -6553,6 +6553,13 @@ unsigned RequestedDrawEffect(float parameters[4]) {
     return RequestedDrawEffect(DX8Wrapper::_Get_D3D_Device(),parameters);
 #endif
 }
+bool DissolveAvailable() {
+#if defined(_WIN32)
+	return Direct3D11_Draw_Effects();
+#else
+	return false;
+#endif
+}
 }
 
 namespace RenderTeamGlow {

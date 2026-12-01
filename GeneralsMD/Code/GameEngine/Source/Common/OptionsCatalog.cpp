@@ -104,6 +104,8 @@ OPTION_BOOL_ACCESSORS( m_legacySound )
 OPTION_BOOL_ACCESSORS( m_muteInBackground )
 OPTION_BOOL_ACCESSORS( m_assetPreloading )
 OPTION_BOOL_ACCESSORS( m_incomeSound )
+OPTION_BOOL_ACCESSORS( m_skipIntro )
+OPTION_BOOL_ACCESSORS( m_skipCutscenes )
 // The missions' game speed, in percent of retail; Options.ini and the combo hold the index.  The
 // catalog loads before there is a game.  It is the game time a tick advances, fixed when a mission
 // starts, so the menu's Accept during a mission takes effect from the next one.
@@ -173,6 +175,7 @@ OPTION_BOOL_ACCESSORS( m_showNetBox )
 OPTION_INT_ACCESSORS( m_incomeReadout )
 OPTION_INT_ACCESSORS( m_minimapSize )
 OPTION_BOOL_ACCESSORS( m_showEmptyBuildingPips )
+OPTION_BOOL_ACCESSORS( m_showAllyViews )
 OPTION_BOOL_ACCESSORS( m_hitFlash )
 OPTION_BOOL_ACCESSORS( m_damageNumbers )
 OPTION_BOOL_ACCESSORS( m_idleWorkerCamera )
@@ -471,6 +474,21 @@ const OptionDef TheOptionCatalog[] =
 	{ "MissionGameSpeed",					OPT_WND( "ComboGameSpeedMissions" ), "GUI:GameSpeedMissions",
 		OPTION_ENUM, APPLY_LIVE, 0, MISSION_GAME_SPEED_COUNT - 1,
 		get_missionGameSpeed, set_missionGameSpeed },
+
+	// Start at the main menu: no EA logo, no sizzle reel (a player's suggestion of 2026-11-29).  Read
+	// once at the end of GameEngine::init, so a change counts from the next launch.  Off by default.
+	// On Options > Interface.
+	{ "SkipIntro",								OPT_WND( "CheckSkipIntro" ), "GUI:SkipIntro",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_skipIntro, set_m_skipIntro },
+
+	// No movie files in the campaign and the challenge: the mission's briefing movie on the load screen
+	// (its voice still plays), the campaign's final victory movie and a script's full-screen movie.
+	// Scripted camera scenes in the world still play.  Client only: no movie ever told the logic it
+	// ended (Display::stopMovie).  Off by default.  On Options > Interface.
+	{ "SkipCutscenes",						OPT_WND( "CheckSkipCutscenes" ), "GUI:SkipCutscenes",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_skipCutscenes, set_m_skipCutscenes },
 
 	// Pixels the pointer may travel with a button held before the press stops being a click and
 	// starts a selection box, a camera drag or a formation line.  Mouse.ini says 25, which is the
@@ -818,6 +836,13 @@ const OptionDef TheOptionCatalog[] =
 	{ "EmptyBuildingPips",				OPT_WND( "CheckEmptyBuildingPips" ), "GUI:EmptyBuildingPips",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_showEmptyBuildingPips, set_m_showEmptyBuildingPips },
+
+	// In a network game each ally's camera is a thin box of their colour on the minimap and their mouse
+	// a dot.  Off, neither end happens: nothing is sent and nothing is drawn, so a player who does not
+	// want to be watched turns it off on their own machine.  On by default at the owner's word.
+	{ "AllyViews",								OPT_WND( "CheckAllyViews" ), "GUI:AllyViews",
+		OPTION_BOOL, APPLY_LIVE, 0, 1,
+		get_m_showAllyViews, set_m_showAllyViews },
 
 	// A unit or building that takes damage lights up red for a blink, through the selection flash's
 	// envelope (Drawable::updateDrawable watches the body's last damage frame).  Off by default, as
@@ -1172,8 +1197,8 @@ const GraphicsQualityRow TheGraphicsQualityTable[] =
 	// lines on against off; Low above High, High at Ultra, and nothing without the sun's map from step 5
 	{ "ComboBoxSunShafts",			0.4f,  {    0,    0,    0,    0,    0,    0,    0,    0,    1,    1,    2 } },
 	{ "CheckFirelight",					0.4f,  {    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    1 } },
-	// 0.79 and 0.33 ms in the two pairs on 2026-11-01, the widest spread in the table
-	{ "CheckGroundMarks",				0.55f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
+	// 0.10 ms: four pairs on trailer chaos 2026-11-29, +0.05 to +0.19 (the 0.79 and 0.33 of 2026-11-01 were load)
+	{ "CheckGroundMarks",				0.10f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
 	{ "CheckWeather",						0.65f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
 	{ "ComboBoxSmoke",					0.75f, {    0,    0,    0,    0,    0,    0,    0,    0,    0,    1,    1 } },
 	// measured 5000 against the slider's floor of 100 (1.6 ms) and against 1000 (0.5 ms)

@@ -18525,18 +18525,6 @@ CONTROLBAR:ToolTipTurkiyeScienceMobileRadar
 "Радарный круг каждого Siper становится в полтора раза шире: с 400 до 600."
 END
 
-OBJECT:TurkiyeVehicleMobileRadar
-"Мобильный радар"
-END
-
-CONTROLBAR:ConstructTurkiyeVehicleMobileRadar
-"&Мобильный радар"
-END
-
-CONTROLBAR:ToolTipTurkiyeVehicleMobileRadar
-"Радар на колёсах: стоя, охватывает 900 вокруг себя, в движении - ничего. Без оружия. \n \n Требуется: Мобильный радар (звание 3)"
-END
-
 SCIENCE:TurkiyeAkinciAesa
 "АФАР Akinci"
 END
@@ -22203,11 +22191,43 @@ GUI:RandomMapAnyTemplate
 END
 
 GUI:RandomMapAod
-"Art of Defense (в разработке)"
+"Art of Defense"
 END
 
-GUI:RandomMapAodShort
-"Art of Defense (в разр.)"
+GUI:AodLevelLabel
+"Сложность"
+END
+
+TOOLTIP:AodLevel
+"Насколько тяжелы волны: крепче отряды, раньше звания, меньше денег за убийство."
+END
+
+GUI:AodLevelEasy
+"Лёгкий"
+END
+
+GUI:AodLevelMedium
+"Средний"
+END
+
+GUI:AodLevelHard
+"Сложный"
+END
+
+GUI:AodLevelBrutal
+"Жестокий"
+END
+
+GUI:AodLevelVicious
+"Свирепый"
+END
+
+GUI:AodLevelSavage
+"Дикий"
+END
+
+GUI:AodLevelInsane
+"Безумный"
 END
 
 GUI:RandomMapSize

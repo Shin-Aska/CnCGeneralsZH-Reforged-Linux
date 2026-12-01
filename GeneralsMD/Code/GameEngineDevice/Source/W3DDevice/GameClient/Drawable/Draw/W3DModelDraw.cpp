@@ -2687,7 +2687,7 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void W3DModelDraw::reactToImpact( const Coord3D &pos, Real radius, const Coord3D *source )
+void W3DModelDraw::reactToImpact( const Coord3D &pos, Real radius, const Coord3D *source, DamageType damageType )
 {
 	if (!m_ragdollWanted || radius < 0.0f)
 		return;		// below zero: a kill with no point of impact (poison, a nuke's blast), which pushes no body

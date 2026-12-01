@@ -65,6 +65,7 @@
 #include "Common/SpecialPower.h"
 #include "Common/OptionsCatalog.h"
 
+#include "GameClient/AllyViews.h"
 #include "GameClient/Anim2D.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
@@ -3527,6 +3528,11 @@ void InGameUI::update( void )
 
 	updateReplaySeek();
 
+	// this machine's cursor and camera to the allies, and theirs made ready for the minimap
+	AllyViews_update();
+
+	updateAodZones();
+
 	// the wheeled radius belongs to the guard it was wheeled for; a shift-kept key keeps it
 	if( !m_guardArmed )
 		m_guardRadiusScale = 1.0f;
@@ -3928,6 +3934,8 @@ void InGameUI::reset( void )
 	// the watcher's console leaves the bar's windows down; the next match's seat may play
 	restoreConsoleWindows();
 
+	AllyViews_reset();
+
 	for( Int i = 0; i < MAX_MOVE_HINTS; i++ )
 	{
 		m_moveHint[ i ].pos.zero();
@@ -3943,6 +3951,8 @@ void InGameUI::reset( void )
 	m_pendingRallies.clear();
 
 	m_isQuitMenuVisible = FALSE;
+	for( Int n = 0; n < (Int)( sizeof( m_aodZones ) / sizeof( m_aodZones[0] ) ); n++ )
+		m_aodZones[ n ].clear();
 	TheObserverCamera.reset();
 	CinemaDirector_forgetHudHidden();
 	clearSignalMarks();
@@ -4949,6 +4959,35 @@ void InGameUI::armOrderRings( OrderHintKind kind )
 		ring.armedMs = Clock_Milliseconds();
 		ring.bornMs = 0;
 		m_orderRings.push_back( ring );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Art of Defense: the ground round every lane's entry where nothing may be built (AOD_NO_BUILD_RADIUS, refused in
+	* BuildAssistant::isLocationLegalToBuild) wears the game's own danger mark, an offensive power's red target, so a
+	* player sees it before his ghost turns red at its edge.  Still at 60 percent, throbbing while a structure is being
+	* placed (the superweapon's softer dark red, tried first, was lost on an evening map).  Made once the director is on, cleared by reset; it reads the entries the map gave and writes nothing back. */
+//-------------------------------------------------------------------------------------------------
+void InGameUI::updateAodZones( void )
+{
+	Player *local = ThePlayerList->getLocalPlayer();
+	if( TheAodDirector == NULL || !TheAodDirector->isActive() || local == NULL )
+		return;
+	const Bool shown = TheGameLogic->getDrawIconUI() && !CinemaDirector_hidesHud();
+	const RadiusDecalTemplate &look = m_radiusCursors[ RADIUSCURSOR_OFFENSIVE_SPECIALPOWER ];
+	for( Int n = 0; n < (Int)( sizeof( m_aodZones ) / sizeof( m_aodZones[0] ) ); n++ )
+	{
+		const Coord3D *entry = TheAodDirector->getEntry( n );
+		if( entry == NULL )
+			break;
+		if( m_aodZones[ n ].isEmpty() )
+			look.createRadiusDecal( *entry, TheAodDirector->getNoBuildRadius(), local, m_aodZones[ n ] );
+		if( !shown )
+			m_aodZones[ n ].setOpacity( 0.0f );
+		else if( m_pendingPlaceType != NULL )
+			m_aodZones[ n ].update();
+		else
+			m_aodZones[ n ].setOpacity( 0.6f );
 	}
 }
 
@@ -8956,7 +8995,17 @@ void InGameUI::postDraw( void )
                   
                     Player *localPlayer = ThePlayerList->getLocalPlayer();
                   
-                    if( type == SPECIAL_PARTICLE_UPLINK_CANNON || type == SUPW_SPECIAL_PARTICLE_UPLINK_CANNON || type == LAZR_SPECIAL_PARTICLE_UPLINK_CANNON )
+                    // Turkiye's Kargu swarm, once announced as a Scud Storm, whose enum it rode
+                    if( type == SPECIAL_TURKIYE_KARGU_SWARM )
+                    {
+                      if ( localPlayer == owningObject->getControllingPlayer() )
+                        TheEva->setShouldPlay(EVA_SuperweaponReady_Own_KarguSwarm);
+                      else if ( localPlayer->getRelationship(owningObject->getTeam()) != ENEMIES )
+                        TheEva->setShouldPlay(EVA_SuperweaponReady_Ally_KarguSwarm);
+                      else
+                        TheEva->setShouldPlay(EVA_SuperweaponReady_Enemy_KarguSwarm);
+                    }
+                    else if( type == SPECIAL_PARTICLE_UPLINK_CANNON || type == SUPW_SPECIAL_PARTICLE_UPLINK_CANNON || type == LAZR_SPECIAL_PARTICLE_UPLINK_CANNON )
                     {
                       if ( localPlayer == owningObject->getControllingPlayer() )
                       {
@@ -10831,82 +10880,156 @@ void InGameUI::addMoneyText( Int amount, const Coord3D *pos, const Player *owner
 	addFloatingText( text, pos, color );
 }
 
-/** Each signal's mark on the ground, by SignalKind: Art/Textures/<name>.tga, drawn by
-	* Tools/signal_marks.py, white where the sender's colour goes. */
-static const char *const SIGNAL_MARK_TEXTURES[ SIGNAL_KIND_COUNT ] =
+/** Each signal's mark on the ground, by SignalKind (the owner's V3, "Chevrons"): the glyph on a dark
+	* disc, and round it one shape that moves.  Every shape is Art/Textures/<name>.tga, white where the
+	* sender's colour goes, and <name>Edge.tga, a light keyline in a dark halo laid untinted so a dark
+	* colour still reads; Tools/signal_marks.py draws both, and its EXTENT sets the sizes here (2 x
+	* extent x 80 world units).  A moving layer's size is at scale 1; updateSignalMarks scales it. */
+struct SignalLayers
 {
-	"ReforgedSignalAttack", "ReforgedSignalDefend", "ReforgedSignalLook"
+	const char *glyph;
+	const char *moving;
+	Real movingSize;
+	Int copies;			///< attack runs two sets of chevrons half a cycle apart
+};
+static const SignalLayers SIGNAL_LAYERS[ SIGNAL_KIND_COUNT ] =
+{
+	{ "ReforgedSignalAttack",	"ReforgedSignalAttackChevrons",	108.0f,	2 },
+	{ "ReforgedSignalDefend",	"ReforgedSignalDefendChevrons",	144.0f,	1 },
+	{ "ReforgedSignalLook",		"ReforgedSignalLookBrackets",		108.0f,	1 },
 };
 
 enum
 {
-	SIGNAL_MARK_SIZE						= 160,	///< across, in world units: 90 read as a coin from the default camera
+	SIGNAL_MARK_SIZE						= 116,	///< the glyph layer across, in world units: the glyph itself is 50, its wall 106 (the owner had the first, twice this, as far too big)
 	SIGNAL_MARK_OPACITY					= 230	///< out of 255, so the ground under it still shows a little
 };
-#define SIGNAL_MARK_FADE_OUT_FRAMES ((Int)(LOGICFRAMES_PER_GAME_SECOND * 2))	///< the smoke's last steps, over which the mark fades
+#define SIGNAL_MARK_FADE_OUT_FRAMES ((UnsignedInt)( LOGICFRAMES_PER_SECOND * 2 ))	///< the signal's last two seconds, over which the mark fades
+
+static Real signalEaseOut( Real x )
+{
+	x = clamp( 0.0f, x, 1.0f );
+	return 1.0f - ( 1.0f - x ) * ( 1.0f - x ) * ( 1.0f - x );
+}
+
+/** A moving layer at `seconds`, the wall clock modulo 2 s (every motion repeats in 2 s, and the
+	* minimap's mark in W3DRadar takes the same clock, so the two move in step): its scale and how
+	* much of the mark's opacity it gets.  Attack: chevrons drive in from twice out to the glyph over 2 s, appearing and
+	* going.  Defend: the outward chevrons beat once a second.  Look: the brackets close in over 0.7 s
+	* of every second, like a camera finding focus. */
+static void signalMotion( SignalKind kind, Real seconds, Int copy, Real &scale, Real &strength )
+{
+	if( kind == SIGNAL_ATTACK )
+	{
+		const Real p = fmodf( seconds * 0.5f + copy * 0.5f, 1.0f );
+		scale = 2.0f - signalEaseOut( p );
+		strength = min( 1.0f, 4.0f * p ) * ( 1.0f - max( 0.0f, p - 0.75f ) * 4.0f );
+	}
+	else if( kind == SIGNAL_DEFEND )
+	{
+		const Real beat = 1.0f - fabsf( 2.0f * fmodf( seconds, 1.0f ) - 1.0f );
+		scale = ( 1.45f + 0.12f * beat ) / 1.45f;
+		strength = 0.6f + 0.4f * beat;
+	}
+	else
+	{
+		const Real p = signalEaseOut( fmodf( seconds, 1.0f ) / 0.7f );
+		scale = ( 1.9f - 0.7f * p ) / 1.2f;
+		strength = 0.5f + 0.5f * p;
+	}
+}
 
 //-------------------------------------------------------------------------------------------------
-/** The mark a signal lays on the ground: crossed swords, a shield or an eye in a ring, in `color`,
-	* turned to this viewer's camera as it stands now so it reads upright. */
+/** The mark a signal lays on the ground: crossed swords, a shield or an eye and its moving shape, in
+	* `color`, turned to this viewer's camera as it stands now so it reads upright. */
 //-------------------------------------------------------------------------------------------------
-void InGameUI::addSignalMark( SignalKind kind, const Coord3D &pos, Color color, ParticleSystemID smoke )
+void InGameUI::addSignalMark( SignalKind kind, const Coord3D &pos, Color color, UnsignedInt dieFrame )
 {
-	LOGIC_AFTER_TICK( [=]() { addSignalMark( kind, pos, color, smoke ); } );
+	LOGIC_AFTER_TICK( [=]() { addSignalMark( kind, pos, color, dieFrame ); } );
 	LOGIC_CENSUS( CENSUS_INGAMEUI );
 	// No decal manager without a renderer (headless, or off Windows until the D track): no mark.
 	// GameLogicDispatch calls this for every signal a player sends, replays included.
 	if( TheProjectedShadowManager == NULL )
 		return;
 
-	Shadow::ShadowTypeInfo decalInfo;
-	decalInfo.allowUpdates = FALSE;
-	decalInfo.allowWorldAlign = TRUE;		// wrapped over the terrain it lands on
-	// SHADOW_ALPHA_DECAL is the kind setColor and setOpacity reach, and removeShadow takes off
-	decalInfo.m_type = SHADOW_ALPHA_DECAL;
-	strcpy( decalInfo.m_ShadowName, SIGNAL_MARK_TEXTURES[ kind ] );
-	decalInfo.m_sizeX = SIGNAL_MARK_SIZE;
-	decalInfo.m_sizeY = SIGNAL_MARK_SIZE;
-	decalInfo.m_offsetX = 0.0f;
-	decalInfo.m_offsetY = 0.0f;
-
+	const SignalLayers &layers = SIGNAL_LAYERS[ kind ];
 	SignalMark mark;
-	mark.decal = TheProjectedShadowManager->addDecal( &decalInfo );
-	mark.decal->setAngle( TheTacticalView->getAngle() );
-	mark.decal->setColor( color );
-	mark.decal->setOpacity( 0 );
-	mark.decal->setPosition( pos.x, pos.y, pos.z );
-	mark.smoke = smoke;
+	for( Int slot = 0; slot < SIGNAL_MARK_DECALS; ++slot )
+	{
+		mark.decal[ slot ] = NULL;
+		const Int layer = slot / 2;		// 0 the glyph, then each moving copy
+		if( layer > layers.copies )
+			continue;
+		const Bool edge = ( slot & 1 ) != 0;
+		const Real size = layer == 0 ? (Real)SIGNAL_MARK_SIZE : layers.movingSize;
+
+		Shadow::ShadowTypeInfo decalInfo;
+		decalInfo.allowUpdates = FALSE;
+		decalInfo.allowWorldAlign = TRUE;		// wrapped over the terrain it lands on
+		// SHADOW_ALPHA_DECAL is the kind setColor and setOpacity reach, and removeShadow takes off
+		decalInfo.m_type = SHADOW_ALPHA_DECAL;
+		snprintf( decalInfo.m_ShadowName, sizeof( decalInfo.m_ShadowName ), "%s%s",
+			layer == 0 ? layers.glyph : layers.moving, edge ? "Edge" : "" );
+		decalInfo.m_sizeX = size;
+		decalInfo.m_sizeY = size;
+		decalInfo.m_offsetX = 0.0f;
+		decalInfo.m_offsetY = 0.0f;
+
+		Shadow *decal = TheProjectedShadowManager->addDecal( &decalInfo );
+		if( decal == NULL )
+			continue;
+		decal->setAngle( TheTacticalView->getAngle() );
+		decal->setColor( edge ? GameMakeColor( 255, 255, 255, 255 ) : color );	// the edge keeps its own greys
+		decal->setOpacity( 0 );
+		decal->setPosition( pos.x, pos.y, pos.z );
+		mark.decal[ slot ] = decal;
+	}
+	mark.kind = kind;
+	mark.dieFrame = dieFrame;
 	m_signalMarks.push_back( mark );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Each mark lasts as long as its smoke and fades out over the smoke's last steps.  Both can't
-	* simply count logic frames: ParticleSystemManager::update steps once per pass that sees a new
-	* logic frame, so a network game catching up several frames in one pass keeps its smoke longer
-	* than the frame count says, and a mark on its own clock went a second early or late.  The smoke
-	* has left in it what it still has to emit plus the life of its youngest puff.  Hidden while
-	* scripts or -cinema hide the icons, like a radius decal. */
+/** Each mark lasts until its logic frame, the frame the radar's mark dies on too, and fades out
+	* over the last two seconds of it.  The moving layers run on the wall clock, so they stay smooth
+	* at any frame rate.  Hidden while scripts or -cinema hide the icons, like a radius decal. */
 //-------------------------------------------------------------------------------------------------
 void InGameUI::updateSignalMarks( void )
 {
 	const Bool shown = TheGameLogic->getDrawIconUI() && !CinemaDirector_hidesHud();
+	const Real seconds = (Real)( Clock_Milliseconds() % 2000u ) * 0.001f;	// W3DRadar's signal mark takes the same
+	const UnsignedInt frame = TheGameLogic->getFrame();
 	for( size_t index = 0; index < m_signalMarks.size(); )
 	{
 		SignalMark &mark = m_signalMarks[ index ];
-		const ParticleSystem *smoke = TheParticleSystemManager->findParticleSystem( mark.smoke );
-		if( smoke == NULL )
+		if( frame >= mark.dieFrame )
 		{
-			mark.decal->release();
+			for( Int slot = 0; slot < SIGNAL_MARK_DECALS; ++slot )
+				if( mark.decal[ slot ] )
+					mark.decal[ slot ]->release();
 			m_signalMarks.erase( m_signalMarks.begin() + index );
 			continue;
 		}
 
-		// puffs the GPU took have no Particle, and their system says how long the last of them lives
-		const Particle *youngest = smoke->getLastParticle();
-		const UnsignedInt puffLeft = max( youngest ? youngest->getLifetimeLeft() : 0, smoke->getGpuLifetimeLeft() );
-		const UnsignedInt left = smoke->getSystemLifetimeLeft() + puffLeft;
-		const UnsignedInt opacity = min( (UnsignedInt)SIGNAL_MARK_OPACITY, left * SIGNAL_MARK_OPACITY / SIGNAL_MARK_FADE_OUT_FRAMES );
-		mark.decal->setOpacity( shown ? (Int)opacity : 0 );
+		const UnsignedInt left = mark.dieFrame - frame;
+		const UnsignedInt opacity = shown ? min( (UnsignedInt)SIGNAL_MARK_OPACITY, left * SIGNAL_MARK_OPACITY / SIGNAL_MARK_FADE_OUT_FRAMES ) : 0;
+		const Real movingSize = SIGNAL_LAYERS[ mark.kind ].movingSize;
+		for( Int slot = 0; slot < SIGNAL_MARK_DECALS; ++slot )
+		{
+			Shadow *decal = mark.decal[ slot ];
+			if( decal == NULL )
+				continue;
+			const Int layer = slot / 2;
+			if( layer == 0 )
+			{
+				decal->setOpacity( (Int)opacity );
+				continue;
+			}
+			Real scale, strength;
+			signalMotion( mark.kind, seconds, layer - 1, scale, strength );
+			decal->setSize( movingSize * scale, movingSize * scale );
+			decal->setOpacity( REAL_TO_INT( opacity * strength ) );
+		}
 		index++;
 	}
 }
@@ -10914,7 +11037,9 @@ void InGameUI::updateSignalMarks( void )
 void InGameUI::clearSignalMarks( void )
 {
 	for( size_t index = 0; index < m_signalMarks.size(); index++ )
-		m_signalMarks[ index ].decal->release();
+		for( Int slot = 0; slot < SIGNAL_MARK_DECALS; ++slot )
+			if( m_signalMarks[ index ].decal[ slot ] )
+				m_signalMarks[ index ].decal[ slot ]->release();
 	m_signalMarks.clear();
 }
 
@@ -12167,12 +12292,13 @@ static DisplayString *aodString( const AsciiString &fontName, Int pixels, const 
 	return string;
 }
 
-/// a run of text in one colour and size
+/// a run of text in one colour and size; a badge is a resistance's tag, framed in its colour
 struct AodRun
 {
 	UnicodeString text;
 	Color color;
 	Int points;
+	Bool badge;
 };
 
 /// one cell of a line: a head of words and numbers, or a kind's chip
@@ -12190,7 +12316,25 @@ static void aodRun( AodCell &cell, const UnicodeString &text, Color color, Int p
 	run.text = text;
 	run.color = color;
 	run.points = points;
+	run.badge = FALSE;
 	cell.runs.push_back( run );
+}
+
+/* A wave's resistances (AodDirector.h, AodBuff) as tags after a head or the boss's count, each framed in its kind's
+	 colour: EMP blue, toxin green, flame orange, rockets violet, armour-piercing steel, radiation yellow. */
+static void aodBuffRuns( AodCell &cell, Int buffs )
+{
+	static const Color COLORS[ AOD_BUFF_COUNT ] =
+	{
+		GameMakeColor( 90, 200, 255, 255 ), GameMakeColor( 120, 220, 70, 255 ), GameMakeColor( 255, 140, 40, 255 ),
+		GameMakeColor( 200, 150, 255, 255 ), GameMakeColor( 205, 210, 220, 255 ), GameMakeColor( 240, 225, 60, 255 )
+	};
+	for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+		if( buffs & ( 1 << k ) )
+		{
+			aodRun( cell, TheGameText->fetch( Aod_buffLabel( k ) ), COLORS[ k ], AOD_SMALL_POINTS );
+			cell.runs.back().badge = TRUE;
+		}
 }
 
 /// the side's tray hanging from a line, open on the right and closed on the left, its foot along the top, its
@@ -12230,7 +12374,9 @@ static void aodKindCells( std::vector<AodCell> &cells, Int wave, const std::vect
 	const Color white = GameMakeColor( 245, 245, 245, 255 );
 	const Color red = GameMakeColor( 240, 70, 50, 255 );
 	const Color air = GameMakeColor( 110, 200, 255, 255 );
-	const Int rank = Aod_waveRank( wave );
+	const Color danger = GameMakeColor( 255, 150, 40, 255 );
+	const Int level = TheAodDirector->getLevel();
+	const Int rank = Aod_waveRank( wave, level );
 	for( Int kind = -1; kind < Aod_kindCount(); ++kind )
 	{
 		Int count = 0;
@@ -12266,15 +12412,20 @@ static void aodKindCells( std::vector<AodCell> &cells, Int wave, const std::vect
 			aodRun( cell, text, white, AOD_SMALL_POINTS );
 		if( thing->isKindOf( KINDOF_AIRCRAFT ) )
 			aodRun( cell, TheGameText->fetch( "GUI:AodAir" ), air, AOD_SMALL_POINTS );
+		else if( Aod_firesOnTheMove( thing ) )		// a turret: it shoots the guns as it walks past them
+			aodRun( cell, TheGameText->fetch( "GUI:AodDanger" ), danger, AOD_SMALL_POINTS );
 
 		// its health as it comes, its rank and the boss's share in
 		Real hp = thing->calcMaxHealth( TRUE ) * TheGlobalData->m_healthBonus[ rank >= 0 && rank < LEVEL_COUNT ? rank : 0 ];
-		hp = hp * (Real)Aod_unitHealthPercent( wave, cell.alarm ) / 100.0f;
+		hp = hp * (Real)Aod_unitHealthPercent( wave, cell.alarm, level ) / 100.0f;
 		if( hp > 0.0f )
 		{
 			text.format( u"%d", REAL_TO_INT( hp + 0.5f ) );
 			aodRun( cell, text, GameMakeColor( 120, 230, 110, 255 ), AOD_SMALL_POINTS );
 		}
+		// the boss's own resistances after its health
+		if( cell.alarm )
+			aodBuffRuns( cell, TheAodDirector->getBuffs( wave, TRUE ) );
 		cells.push_back( cell );
 	}
 }
@@ -12316,7 +12467,7 @@ static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, I
 				strings.push_back( string );
 				Int w = 0, h = 0;
 				string->getSize( &w, &h );
-				runsW += w;
+				runsW += w + ( c.runs[ r ].badge ? 2 * ( pad + 1 ) : 0 );
 				if( c.thing != NULL )
 					chipTextH = max( chipTextH, h );
 			}
@@ -12361,6 +12512,22 @@ static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, I
 	const Color red = GameMakeColor( 240, 70, 50, 255 );
 	const Color drop = GameMakeColor( 0, 0, 0, 255 );
 	static const char *const CHEVRONS[ LEVEL_COUNT ] = { NULL, "SCVeter1", "SCVeter2", "SCVeter3" };
+	// a run at x with its top at y; a badge on a dark plate framed in its colour, the text inside; the x after it
+	auto drawRun = [ & ]( DisplayString *string, const AodRun &run, Int x, Int y ) -> Int
+	{
+		Int runW = 0, runH = 0;
+		string->getSize( &runW, &runH );
+		if( !run.badge )
+		{
+			string->draw( x, y, run.color, drop );
+			return x + runW + headPad;
+		}
+		const Int inset = pad + 1;
+		TheDisplay->drawFillRect( x, y, runW + 2 * inset, runH, GameMakeColor( 8, 12, 16, 235 ) );
+		TheDisplay->drawOpenRect( x, y, runW + 2 * inset, runH, 1.0f, run.color );
+		string->draw( x + inset, y, run.color, drop );
+		return x + runW + 2 * inset + headPad;
+	};
 	size_t nextString = 0;
 	for( Int i = 0; i < count; ++i )
 	{
@@ -12387,10 +12554,9 @@ static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, I
 			for( size_t r = 0; r < c.runs.size(); ++r )
 			{
 				DisplayString *string = strings[ nextString++ ];
-				Int runW = 0, runH = 0;
-				string->getSize( &runW, &runH );
-				string->draw( x, baseline - runH * 4 / 5, c.runs[ r ].color, drop );
-				x += runW + headPad;
+				Int runH = 0;
+				string->getSize( NULL, &runH );
+				x = drawRun( string, c.runs[ r ], x, baseline - runH * 4 / 5 );
 			}
 			continue;
 		}
@@ -12404,7 +12570,7 @@ static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, I
 		if( c.thing->getButtonImage() != NULL )
 			TheDisplay->drawImage( c.thing->getButtonImage(), cameo.lo.x, cameo.lo.y, cameo.hi.x, cameo.hi.y );
 		drawHudCellBorder( cameo, c.alarm ? red : hudCellBorder( COMMAND_BUTTON_BORDER_BUILD ) );
-		const Int rank = Aod_waveRank( c.wave );
+		const Int rank = Aod_waveRank( c.wave, TheAodDirector->getLevel() );
 		const Image *chevron = rank > LEVEL_REGULAR && rank < LEVEL_COUNT ? TheMappedImageCollection->findImageByName( CHEVRONS[ rank ] ) : NULL;
 		if( chevron != NULL )
 		{
@@ -12415,10 +12581,9 @@ static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, I
 		for( size_t r = 0; r < c.runs.size(); ++r )
 		{
 			DisplayString *string = strings[ nextString++ ];
-			Int runW = 0, runH = 0;
-			string->getSize( &runW, &runH );
-			string->draw( x, ( b.lo.y + b.hi.y - runH ) / 2, c.runs[ r ].color, drop );
-			x += runW + headPad;
+			Int runH = 0;
+			string->getSize( NULL, &runH );
+			x = drawRun( string, c.runs[ r ], x, ( b.lo.y + b.hi.y - runH ) / 2 );
 		}
 	}
 
@@ -12466,6 +12631,7 @@ static Int drawAodPanel( Int top, const AsciiString &fontName )
 		number.format( u"%d", wave );
 		aodRun( head, TheGameText->fetch( "GUI:AodWave" ), word, AOD_SMALL_POINTS );
 		aodRun( head, number, head.alarm ? alarmNumber : white, AOD_NUMBER_POINTS );
+		aodBuffRuns( head, TheAodDirector->getBuffs( wave, FALSE ) );
 		now.push_back( head );
 		aodKindCells( now, wave, NULL, lane );
 	}
@@ -12487,6 +12653,7 @@ static Int drawAodPanel( Int top, const AsciiString &fontName )
 			number.format( u"%ds", (Int)( ( at - frame + LOGICFRAMES_PER_SECOND - 1 ) / LOGICFRAMES_PER_SECOND ) );
 			aodRun( head, number, white, AOD_COUNTDOWN_POINTS );
 		}
+		aodBuffRuns( head, TheAodDirector->getBuffs( coming, FALSE ) );
 		next.push_back( head );
 		aodKindCells( next, coming, &TheAodDirector->getNextKinds(), lane );
 	}

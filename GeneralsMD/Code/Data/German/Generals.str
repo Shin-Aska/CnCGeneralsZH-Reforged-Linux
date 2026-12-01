@@ -16509,18 +16509,6 @@ CONTROLBAR:TooltipTurkiyeUavRecon
 "Drohnenaufklärung \n Aufladezeit: 2:00"
 END
 
-OBJECT:TurkiyeVehicleMobileRadar
-"Mobiles Radar"
-END
-
-CONTROLBAR:ConstructTurkiyeVehicleMobileRadar
-"&Mobiles Radar"
-END
-
-CONTROLBAR:ToolTipTurkiyeVehicleMobileRadar
-"Ein Radar auf Rädern: Stehend deckt es 900 im Umkreis ab, fahrend nichts. Keine Waffe. \n \n Benötigt: Mobiles Radar (Rang 3)"
-END
-
 SCIENCE:TurkiyeAkinciAesa
 "Akinci-AESA"
 END
@@ -20275,11 +20263,43 @@ GUI:RandomMapAnyTemplate
 END
 
 GUI:RandomMapAod
-"Art of Defense (in Arbeit)"
+"Art of Defense"
 END
 
-GUI:RandomMapAodShort
-"Art of Defense (in Arbeit)"
+GUI:AodLevelLabel
+"Schwierigkeit"
+END
+
+TOOLTIP:AodLevel
+"Wie hart die Wellen kommen: zähere Einheiten, früher Ränge, weniger Geld pro Abschuss."
+END
+
+GUI:AodLevelEasy
+"Leicht"
+END
+
+GUI:AodLevelMedium
+"Mittel"
+END
+
+GUI:AodLevelHard
+"Schwer"
+END
+
+GUI:AodLevelBrutal
+"Brutal"
+END
+
+GUI:AodLevelVicious
+"Gnadenlos"
+END
+
+GUI:AodLevelSavage
+"Wild"
+END
+
+GUI:AodLevelInsane
+"Wahnsinnig"
 END
 
 GUI:RandomMapSize

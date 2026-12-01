@@ -17,6 +17,7 @@
 #include "GameClient/AircraftWaterRipples.h"
 #include "GameClient/AircraftWaterImpact.h"
 #include "GameClient/AircraftWaterSurface.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 
 #include <map>
 #include <cstdio>
@@ -51,15 +52,14 @@ namespace
 	const Real VORTEX_TURN = 1.0f;					///< a turn this hard draws the wingtip ribbons (TurnRate 120 to 180 degrees is 2.1 to 3.1)
 	const Real VORTEX_MIN_SPEED = 90.0f;
 	const UnsignedInt VORTEX_HOLD = 6;			///< logic frames the ribbons stay after the turn eases
-	const Real SPRAY_HEIGHT = 140.0f;				///< a pass over water lower than this throws spray; jets cruise at 100
+	const Real JET_SURFACE_HEIGHT = AircraftSurfacePolicy::JetSurfaceHeight;
 	const Real SPRAY_MIN_SPEED = 120.0f;
-	const Real FAST_JET_RIPPLE_HEIGHT = 220.0f;
+	const Real FAST_JET_SURFACE_HEIGHT = AircraftSurfacePolicy::FastJetSurfaceHeight;
 	const Real GROUND_HEIGHT = 4.0f;				///< on the ground, rolling
 	const Real AIRBORNE_HEIGHT = 8.0f;
 	const Real ROLL_MIN_SPEED = 45.0f;			///< a takeoff roll fast enough to blow the tarmac's dust
 	const Real CONTRAIL_HEIGHT = 40.0f;
-	const Real WASH_HEIGHT = 140.0f;				///< a helicopter lower than this over its ground blows it about; they cruise at 100
-	const Real WASH_DOUBLE_HEIGHT = 40.0f;	///< and higher than this its rings read thin, so two a frame
+	const Real ROTOR_SURFACE_HEIGHT = AircraftSurfacePolicy::RotorSurfaceHeight;
 	const Real BARREL_HOT_SECONDS = 2.0f;		///< a burst this long heats the barrels
 	const Real BARREL_COOL_SECONDS = 2.5f;	///< and they shimmer this long after it
 	const UnsignedInt BURST_GAP = 12;				///< logic frames between shots that still count as one burst
@@ -90,6 +90,8 @@ namespace
 	AircraftWaterSurface::Field s_waterSurface;
 	Bool s_waterEnabled = FALSE;
 	Bool s_surfaceEffectsEnabled = TRUE;
+    Bool s_traceAirborne=FALSE;
+    unsigned long long s_rotorAirborneSystems=0,s_jetAirborneSystems=0;
 
 	Bool modernWaterEnabled()
 	{
@@ -124,7 +126,7 @@ namespace
 	}
 
 	/// a one-off system placed in the world
-	void spawn( const char *name, const Coord3D &pos, Bool surfaceEffect = FALSE )
+	bool spawn( const char *name, const Coord3D &pos, Bool surfaceEffect = FALSE )
 	{
 		ParticleSystem *sys = create( name );
 		if( sys )
@@ -132,7 +134,9 @@ namespace
 			if( surfaceEffect ) sys->setAircraftSurfaceEffect();
 			sys->setPosition( &pos );
 			sys->setSaveable( FALSE );
+            return true;
 		}
+        return false;
 	}
 
 	void splashLighting(ParticleSystem *sys, Real brightness)
@@ -251,6 +255,13 @@ namespace
 		return buffer;
 	}
 
+    // Only airborne particles use this client-random gate. Water displacement
+    // and foam use the separate deterministic 140/140–220 surface envelopes.
+    Bool groundEffectNow(Real height)
+    {
+        return AircraftSurfacePolicy::EmitGroundEffect(height,[]() {return GameClientRandomValueReal(0.0f,1.0f);});
+    }
+
 	Real wrapAngle( Real a )
 	{
 		while( a > PI ) a -= 2.0f * PI;
@@ -339,13 +350,13 @@ namespace
 
 		// a low pass over water throws spray behind it
 		const Bool modern = modernWaterEnabled();
-		if( AircraftEffects_surfaceEffectsEnabled() && water && !dead && height >= 0 && height < (modern ? 55.0f : SPRAY_HEIGHT) && speed > SPRAY_MIN_SPEED
-			&& (!modern || (fixedWingPass && TheGlobalData->m_waterSplashes)) )
+        if( AircraftEffects_surfaceEffectsEnabled() && water && !dead && height>=0 && speed>SPRAY_MIN_SPEED
+            && (!modern || (fixedWingPass && TheGlobalData->m_waterSplashes)) && groundEffectNow(height) )
 		{
 			Coord3D behind = toWorld( obj, local( -r, 0.0f, 0.0f ) );
 			Bool behindWet = TRUE;
 			behind.z = (modern ? surfaceUnder(behind.x, behind.y, behindWet) : surface) + 0.5f;
-			if( behindWet ) spawn( "ReforgedJetSprayWater", behind, TRUE );
+			if( behindWet && spawn("ReforgedJetSprayWater",behind,TRUE) && s_traceAirborne ) ++s_jetAirborneSystems;
 		}
 
 		// the runway: tyre smoke on touchdown, the tarmac's dust blown back on the takeoff roll
@@ -429,19 +440,21 @@ namespace
 
 	void updateHelicopter( Object *obj, Real height, Bool water, Real surface )
 	{
-		if( obj->isEffectivelyDead() || height >= WASH_HEIGHT || height < -2.0f )
-			return;
-		// a puff ring every frame under WASH_HEIGHT, two above WASH_DOUBLE_HEIGHT: thinned by height, a
-		// Comanche at its cruise height of 100 left a faint haze the cloud shadows hid, its rings strung
-		// out along its track (2026-11-27)
+        if(obj->isEffectivelyDead() || !groundEffectNow(height)) return;
+        // Exactly one unchanged-template puff per admitted update.
 		const Coord3D *pos = obj->getPosition();
 		Coord3D under = *pos;
 		under.z = surface + 1.0f;
 		char name[ 64 ];
 		byGround( name, sizeof( name ), "ReforgedRotorWash", pos->x, pos->y, water );
-		spawn( name, under, TRUE );
-		if( height > WASH_DOUBLE_HEIGHT )
-			spawn( name, under, TRUE );
+        if(spawn(name,under,TRUE) && s_traceAirborne) ++s_rotorAirborneSystems;
+#if !defined(__linux__)
+        if(water && TheGameLogic->getFrame()%4==0) {
+            Coord3D rotor=*pos;
+            rotor.z+=.8f*obj->getGeometryInfo().getMaxHeightAbovePosition();
+            spawn("ReforgedRotorTipRing",rotor,TRUE);
+        }
+#endif
 	}
 
 	/// a Comanche's or a Spectre's gun after a long burst: an invisible heat source at the muzzle
@@ -478,6 +491,7 @@ void AircraftEffects_reset( void )
 	s_waterSurface.Reset();
 	s_waterEnabled = FALSE;
 	s_surfaceEffectsEnabled = TRUE;
+    s_traceAirborne=FALSE;s_rotorAirborneSystems=s_jetAirborneSystems=0;
 	s_lastFrame = 0;
 }
 
@@ -601,6 +615,7 @@ void AircraftEffects_update( void )
 {
 	if( LogicThread::isInsideWindow() ) return;
 	const Bool surfaceEffectsEnabled = AircraftEffects_surfaceEffectsEnabled();
+    s_traceAirborne=std::getenv("ZH_AIRCRAFT_WATER_FOAM_TRACE")!=NULL;
 	if( !surfaceEffectsEnabled && s_surfaceEffectsEnabled && TheParticleSystemManager )
 	{
 		// A live preference can change while the logic frame is paused/unchanged.
@@ -620,8 +635,10 @@ void AircraftEffects_update( void )
 			|| TheGameLogic == NULL || TheGameClient == NULL || TheParticleSystemManager == NULL || TheTerrainLogic == NULL )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if( now < s_lastFrame )
+	if( now < s_lastFrame ) {
 		s_air.clear();	// a new match: the ids start over
+        s_rotorAirborneSystems=s_jetAirborneSystems=0;
+    }
 	if( now == s_lastFrame )
 		return;
 	s_lastFrame = now;
@@ -747,9 +764,9 @@ void AircraftEffects_update( void )
 		if( enabled && water && height >= 0.0f && !obj->isEffectivelyDead()
 			&& !draw->getModelConditionFlags().test(MODELCONDITION_DYING) )
 		{
-			if( rotor && height < WASH_HEIGHT )
+			if( rotor && height < ROTOR_SURFACE_HEIGHT )
 			{
-				const Real strength = 0.2f + 0.65f * (1.0f-height/WASH_HEIGHT);
+				const Real strength = 0.2f + 0.65f * (1.0f-height/ROTOR_SURFACE_HEIGHT);
 				const Real radius = max(58.0f, obj->getGeometryInfo().getMajorRadius()*3.5f);
 				// Downwash drives the physical surface and its foam. Expanding ring overlays belong to impacts.
 				s_waterSurface.AddSource(draw->getID(), pos->x, pos->y, surface, radius, strength, now,
@@ -758,7 +775,7 @@ void AircraftEffects_update( void )
 			else if( fixedWingPass && s.overWater && elapsed > 0 && elapsed <= .20f && height > GROUND_HEIGHT && horizontalSpeed > 45.0f )
 			{
 				const Real boom = AircraftWaterSurface::Smooth((horizontalSpeed-220.0f)/145.0f);
-				const Real ceiling = SPRAY_HEIGHT + (FAST_JET_RIPPLE_HEIGHT-SPRAY_HEIGHT)*boom;
+				const Real ceiling = JET_SURFACE_HEIGHT + (FAST_JET_SURFACE_HEIGHT-JET_SURFACE_HEIGHT)*boom;
 				const Real strength = AircraftWaterSurface::Smooth((horizontalSpeed-45.0f)/105.0f)
 					* AircraftWaterSurface::Smooth((ceiling-height)/(.55f*ceiling));
 				if( strength > 0 )
@@ -832,6 +849,8 @@ void AircraftEffects_update( void )
             for(unsigned i=0;i<surface.foamSurface.jetDepositCount;++i)
                 std::fprintf(stderr,"%s%u",i || surface.physicalJetDepositCount?",":"",surface.foamSurface.jetDepositOwners[i]);
             std::fprintf(stderr,"]\n");
+            std::fprintf(stderr,"aircraft-airborne: frame=%u rotor_systems=%llu jet_systems=%llu\n",
+                now,s_rotorAirborneSystems,s_jetAirborneSystems);
             surface.foamSurface.ForEachJetWave([&](const AircraftWaterSurface::JetWave &wave) {
                 if(std::fabs(wave.end-double(now)/LOGICFRAMES_PER_GAME_SECOND)>.001) return;
                 std::fprintf(stderr,"aircraft-water-jet-pass: frame=%u owner=%u end=(%.3f,%.3f) level=%.3f axis=(%.6f,%.6f) length=%.3f speed=%.3f boom=%.3f\n",

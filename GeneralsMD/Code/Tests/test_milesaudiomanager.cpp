@@ -116,7 +116,7 @@ void linkArchives( const std::string &from, const std::string &to )
 		symlink( (from + "/" + names[i]).c_str(), (to + "/" + names[i]).c_str() );
 }
 
-// Loose Reforged sounds accompany VoiceReforged.ini. Only links to files are placed in
+// Loose Reforged sounds accompany the voice and announcer INIs. Only links to files are placed in
 // real private directories, so fixture setup and cleanup never traverse the source tree.
 void linkAudioFiles( const std::string &from, const std::string &to )
 {
@@ -169,11 +169,13 @@ void mountTheInstall( void )
 	linkArchives( std::string( data ) + "/zerohour", farm );
 	mkdir( (farm + "/Data").c_str(), 0777 );
 	linkArchives( std::string( data ) + "/zerohour/Data/INI", farm + "/Data/INI" );
-	// AudioManager also requires the campaign speech and unit voice definitions, absent from retail archives.
+	// AudioManager also requires the campaign speech, unit voices and mode announcers, absent from retail archives.
 	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/SpeechReforged.ini").c_str(),
 		(farm + "/Data/INI/SpeechReforged.ini").c_str() );
 	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/VoiceReforged.ini").c_str(),
 		(farm + "/Data/INI/VoiceReforged.ini").c_str() );
+	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/AnnouncerReforged.ini").c_str(),
+		(farm + "/Data/INI/AnnouncerReforged.ini").c_str() );
 	mkdir( (farm + "/Data/Audio").c_str(), 0777 );
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Sounds", farm + "/Data/Audio/Sounds" );
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Speech", farm + "/Data/Audio/Speech" );
@@ -466,6 +468,41 @@ TEST(the_manager_opens_the_device_and_is_silent_with_nothing_playing)
 	CHECK( rms( h.left ) + rms( h.right ) < 0.0005 );
 }
 
+TEST(mode_announcers_load_and_preload_their_loose_audio_from_the_private_install)
+{
+	TestAudio *audio = theAudio();
+	const std::vector<AsciiString> names = {
+		"ApocalypseAnnouncerStart", "DirectStrikeAnnouncerStart", "AodAnnouncerStart"
+	};
+	const Bool savedPreloading = TheWritableGlobalData->m_assetPreloading;
+	TheWritableGlobalData->m_assetPreloading = TRUE;
+	audio->preloadAudioEvents(names);
+	for (const AsciiString& name : names)
+	{
+		const AudioEventInfo *info = audio->findAudioEventInfo(name);
+		CHECK( info != NULL );
+		if (!info) continue;
+		CHECK_EQ( info->m_soundType, AT_SoundEffect );
+		CHECK_EQ( info->m_type, (UnsignedInt)(ST_UI | ST_EVERYONE) );
+		AudioEventRTS event(name);
+		audio->getInfoForAudioEvent(&event);
+		std::vector<AsciiString> files;
+		event.getPreloadFilenames(files);
+		CHECK( !files.empty() );
+		for (const AsciiString& filename : files)
+		{
+			File *cached = audio->openPreloadedAudioFile(filename.str());
+			CHECK( cached != NULL );
+			if (!cached) continue;
+			char header[12] = {};
+			CHECK_EQ( cached->read(header, sizeof(header)), (Int)sizeof(header) );
+			CHECK( memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "WAVE", 4) == 0 );
+			cached->close();
+		}
+	}
+	TheWritableGlobalData->m_assetPreloading = savedPreloading;
+}
+
 TEST(a_2d_sound_plays_ends_and_is_freed_on_the_main_threads_sweep)
 {
 	TestAudio *audio = theAudio();
@@ -545,8 +582,14 @@ TEST(music_plays_and_a_stop_brings_silence)
 	CHECK( !pick.name.isEmpty() );
 	if (pick.name.isEmpty())
 		return;
-	CHECK( AIL_ex_start_capture( capturePath( "music" ).c_str() ) != 0 );
+	CHECK_EQ( audio->musicPlaying(), 0 );
 	const AudioHandle handle = play( pick );
+	// A cold archived stream can take longer to warm/open than the first capture window.
+	// Synchronize with playback, then measure the same audible and stopped windows below.
+	for (Int attempt = 0; attempt < 200 && audio->musicPlaying() == 0; ++attempt)
+		audio->runFor( 10 );
+	CHECK_EQ( audio->musicPlaying(), 1 );
+	CHECK( AIL_ex_start_capture( capturePath( "music" ).c_str() ) != 0 );
 	audio->runFor( 1500 );
 	TheAudio->removeAudioEvent( handle );
 	audio->runFor( 700 );

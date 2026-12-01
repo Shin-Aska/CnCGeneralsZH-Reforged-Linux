@@ -9,17 +9,24 @@ worktree branch names and acceptance checks for that submission.
 
 ## Current feature status
 
-The Linux 4.5.1 candidate integrates upstream tag `v4.5.1` (`dace023f8`), following the
-previous import of `v4.5.0` in `d462bc8cb`. The feature comparison below uses the November 29
-release source. [Upstream source](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/dace023f80cd0de865cc94a7316bff2d293f704c) ·
-[Linux release notes](releases/v4.5.1.md)
+The current baseline is [upstream v4.5.2](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/releases/tag/v4.5.2),
+pinned to [`3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/3248db55c8edbf7a3dc4b9ff9e497d9944f0f451).
+[Linux 4.5.2 notes](releases/v4.5.2.md)
 
-| Feature | Status | In upstream v4.5.1 | Still carried by the fork |
+Linux now shares upstream's airborne wash cadence: full through 20, half at 40
+and none from 60, with one rotor puff per eligible update and unchanged particle
+sizes/templates. Modern jet airborne spray also uses 60. The separate surface
+limits remain 140 for rotors and 140–220 for qualifying jets, so Comanches at 100
+still produce water displacement and foam. The aircraft option, independent foam
+and sixteen-driver displacement cap remain in the fork. Wrecks dissolve on
+Direct3D 11; Linux retains the existing sinking animation.
+
+| Feature | Status | In upstream v4.5.2 | Still carried by the fork |
 |---|---|---|---|
 | Airborne infantry ragdoll fix | **Fixed independently upstream** | Upstream uses the actual `DYING` model-condition flag to keep living paratroopers and rappelling infantry out of ragdolls. [Upstream fix `2b8373f87`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/2b8373f8760c5903af7a56ec22b5a252622e2534) | Linux now uses the upstream runtime fix. The original Linux fix used a death snapshot from the render sync point. Its paradrop regression scenario and test script remain in the fork. [Fork fix and tests `f785c75a8`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/f785c75a860b42b118d7246cf626f52fab90a1a3) |
 | Modern-water optimization | **Partially upstream** | Static mesh and shoreline caching and load-time preparation landed in [#173](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/173). The optional Clean FFT water mode landed in [#283](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/283). | Linux skips redundant CPU vertex work in open areas of Clean FFT water. It also skips inactive shoreline and hull-contact shading and selects compute FFT on supported Vulkan GPUs with automatic raster fallback. [CPU optimization `9ab3b716a`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/9ab3b716a96c6e234c2fb521f6ded52d8a6d1991) · [Vulkan changes `dbe9021e5`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) · [Benchmarks](#vulkan-water-update-2026-11-28) |
 | Ground Relief on SDL3/Vulkan | **Linux port still fork-only** | Ground Relief runs on Direct3D 11. [Upstream implementation `27da5a42b`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/27da5a42b549fa1e7b83b0af99d209e9fead3a93) | The Linux renderer exposes the option, uploads the relief atlas and samples it in the native terrain shader. [Fork port `29434fe94`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/29434fe9476e877673897e717f50b4fb421739a5) |
-| Aircraft waves and impacts on Modern water | **Fork-only** | Upstream has jet spray, helicopter spray and rotor-tip condensation over water. Classic-water splashes landed in [#247](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/247). [Upstream aircraft effects](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.1/GeneralsMD/Code/GameEngine/Source/GameClient/AircraftEffects.cpp#L245) | Downwash from hovering helicopters displaces the water surface on Modern ponds and seas. Rotors share a wave field, so waves overlap, reflect off shorelines and linger with foam. Rivers and water grids use the existing ripple effect. Low jets leave trails and crashes send out rings. Water Splashes adds directional spray and foam on both water styles. [Aircraft ripple and crash effects](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/2c22791479054df081edaf4bc763bf960fa6fec4) · [Downwash simulation](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/7b859593872ec73b8a64898115f46d9b7ebe3cca) |
+| Aircraft waves and impacts on Modern water | **Fork-only** | Upstream has jet spray, helicopter spray and rotor-tip condensation over water. Classic-water splashes landed in [#247](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/247). [Upstream aircraft effects](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.2/GeneralsMD/Code/GameEngine/Source/GameClient/AircraftEffects.cpp) | Downwash from hovering helicopters displaces the water surface on Modern ponds and seas. Rotors share a wave field, so waves overlap, reflect off shorelines and linger with foam. Physical displacement retains its sixteen-source cap while eligible helicopters and qualifying jets contribute independent bounded foam beyond it. Directed jet foam also reaches valid river and fixed-grid receivers. Low jets leave trails and crashes send out rings. Water Splashes adds directional spray and foam on both water styles. [Aircraft ripple and crash effects](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/2c22791479054df081edaf4bc763bf960fa6fec4) · [Downwash simulation](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/7b859593872ec73b8a64898115f46d9b7ebe3cca) |
 
 ## Earlier integrations
 
@@ -114,7 +121,7 @@ relied on this fork's testing.
 |---|---|
 | Expanded weather | Gusts, intermittent rain, snow and sand layers, land/water contacts, ambience and haze/sky coupling extend the baseline SDL weather port. [Weather guide](linux.md#weather) |
 | Live water material preview | The standalone Linux preview uses the game renderer to edit material rules and includes a Toxic Look preset. [Material guide](water-preview.md) |
-| Path-traced water reflections | The fork offers an experimental path-traced mode. Upstream v4.5.1 lists Mirror, ScreenSpace, Hybrid and SkyOnly. [Upstream reflection modes](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.1/GeneralsMD/Code/Libraries/Include/Platform/WaterScreenReflection.h#L8) |
+| Path-traced water reflections | The fork offers an experimental path-traced mode. Upstream v4.5.2 lists Mirror, ScreenSpace, Hybrid and SkyOnly. [Upstream reflection modes](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.2/GeneralsMD/Code/Libraries/Include/Platform/WaterScreenReflection.h#L8) |
 | Volumetric Contaminate, toxin impacts and attached puddles | #171 closed without merging. The shared volume for toxin and radiation fields landed in #170. [Upstream recognition policy](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/2fc8ef983d73049549c6064a02d221e84cccfdb2/GeneralsMD/Code/Libraries/Include/Platform/HazardCloudPolicy.h) |
 | Asset Preloading | #169 closed without merging. It covered the encoded-audio cache, which supports ready-to-play briefings, and renderer pipeline warmup. |
 | Submerged trees, fire, smoke and steam | The fork dampens tree sway and combustion effects below the waterline, with steam on a dry-to-wet crossing. See the local validation below. |

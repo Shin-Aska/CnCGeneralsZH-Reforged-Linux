@@ -102,6 +102,7 @@
 #include "GameLogic/Armor.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"		// the headless run summary reports the match's pathfinder totals
+#include "GameLogic/AodDirector.h"		// -aodlevel
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/Damage.h"
@@ -116,6 +117,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 
+#include "GameClient/CampaignManager.h"		// -campaign
 #include "GameClient/ChromaKeyboard.h"
 #include "GameClient/CinemaDirector.h"
 #include "GameClient/Display.h"
@@ -976,6 +978,9 @@ static void startAutoSkirmish( Int numPlayersWanted )
 	TheSkirmishGameInfo->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );
 	// -dsmixed: Direct Strike's Mixed box for an -autoskirmish run; the replay's header carries it as MX
 	TheSkirmishGameInfo->setDirectStrikeMixed( findEarlyCommandLineOption( L"-dsmixed" ) != NULL );
+	// -aodlevel <0..6>: Art of Defense's difficulty for an -autoskirmish run, Easy without it; the replay's header carries it as AL
+	char aodLevel[ 16 ];
+	TheSkirmishGameInfo->setAodLevel( findEarlyCommandLineValue( L"-aodlevel", aodLevel, sizeof( aodLevel ) ) ? Aod_clampLevel( atoi( aodLevel ) ) : AOD_LEVEL_EASY );
 	TheSkirmishGameInfo->setSuperweaponRestriction( (UnsignedShort)TheGlobalData->m_superweapons );
 	TheSkirmishGameInfo->setGameSpeedPercent( TheGlobalData->m_autoSkirmishGameSpeedPercent );
 	if (TheGlobalData->m_startingCash > 0)
@@ -1487,6 +1492,9 @@ void GameEngine::init( int argc, char *argv[] )
 		/* The Apocalypse mode's zombies, their locomotors and weapons: every name new, so OVERWRITE,
 			 which MULTIFILE would refuse for an object that is not a reskin. */
 		ini.load( AsciiString( "Data\\INI\\ApocalypseReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
+		/* Art of Defense's resistances, armours only its director lays over a wave unit's own (AodDirector::resistShare):
+			 new names, so OVERWRITE, which MULTIFILE would drop as patches of armours never defined. */
+		ini.load( AsciiString( "Data\\INI\\AodReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////
@@ -1662,6 +1670,20 @@ void GameEngine::init( int argc, char *argv[] )
 		// load the initial shell screen
 		//TheShell->push( AsciiString("Menus/MainMenu.wnd") );
 		
+		// -campaign <campaign> <mission>: the menu's campaign start (setCampaignAndMission), then -file's path
+		// with the mission's map, so its load screen, briefing and movies are the campaign's own
+		if (TheGlobalData->m_initialCampaign.isNotEmpty() && TheCampaignManager)
+		{
+			AsciiString mission = TheGlobalData->m_initialMission;
+			mission.toLower();	// the INI's names are kept lower case, and getMission compares as is
+			TheCampaignManager->setCampaignAndMission( TheGlobalData->m_initialCampaign, mission );
+			TheCampaignManager->setGameDifficulty( DIFFICULTY_NORMAL );
+			if (TheCampaignManager->getCurrentMission())
+				TheWritableGlobalData->m_initialFile = TheCampaignManager->getCurrentMap();
+			DEBUG_LOG(("-campaign: %s %s -> '%s'\n", TheGlobalData->m_initialCampaign.str(),
+				TheGlobalData->m_initialMission.str(), TheGlobalData->m_initialFile.str()));
+		}
+
 		// This allows us to run a map/reply from the command line
 		if (TheGlobalData->m_initialFile.isEmpty() == FALSE)
 		{
@@ -1767,6 +1789,14 @@ void GameEngine::init( int argc, char *argv[] )
 	catch (...)
 	{
 		RELEASE_CRASH(("Uncaught Exception during initialization."));
+	}
+
+	// Options > Skip Intro: -nologo's path, straight to the main menu with no EA logo and no sizzle.
+	if(TheGlobalData->m_skipIntro && TheGlobalData->m_playIntro)
+	{
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+		DEBUG_LOG(("GameEngine::init - Skip Intro: no EA logo, no sizzle\n"));
 	}
 
 	if(!TheGlobalData->m_playIntro)

@@ -45,6 +45,7 @@
 #include "Common/LogicThread.h"
 #include "WorldHeightMap.h"
 #include "W3DDevice/GameClient/GroundMarks.h"
+#include "W3DDevice/GameClient/TerrainSkirt.h"
 
 // The lights one terrain relight takes in, the rest dropped.  Only the vertex path reads it: the
 // Direct3D 11 frame lights the ground per pixel and takes BLAST_LIGHT_SLOTS (32) instead.  Was 20.
@@ -105,6 +106,7 @@ typedef struct {
 
 class LightMapTerrainTextureClass; 
 class CloudMapTerrainTextureClass;
+class CraterTextureClass;
 class W3DDynamicLight;
 
 #define DO_SCORCH 1
@@ -206,6 +208,8 @@ public:
 	void addScorch(Vector3 location, Real radius, Scorches type);
 	/// The Battle Marks option: a burn that fades, on the ring's fixed cap.  Nothing without the option.
 	void addGroundMark(const Vector3 &location, Real radius, Int type);
+	/// The same option's crater under a big blast: nothing where one already is (GroundMarks::Craters).
+	void addCrater(const Vector3 &location, Real radius);
 	/// The option, a supported renderer (Linux SDL GPU / Windows DX11), and not Classic.
 	static Bool groundMarksOn(void);
 	/// Everything added so far came with the map and is not to be thrown away to make room.
@@ -287,6 +291,7 @@ public:
 	Real getMaxHeight(void) const {return m_maxHeight;}	///<return maximum height of entire terrain
 	void getDrawnExtent(Region3D *extent);	///<everything the terrain draws, the border ring past the playable map included, lowest to highest ground
 	Real getMaxCellHeight(Real x, Real y) const;	///< returns maximum height of the 4 cell corners.
+	Real getRoadHeight(Real x, Real y);	///< what a road lies on: getMaxCellHeight, and past the heightmap the highest corner of the skirt's quad
 	WorldHeightMap *getMap(void) {return m_map;}	///< returns object holding the heightmap samples - need this for fast access.
 	Bool isClearLineOfSight(const Coord3D& pos, const Coord3D& posOther) const;
 
@@ -352,6 +357,21 @@ protected:
 	UnsignedInt m_groundMarksBuilt;		///< logic frame they last went into the buffers
 	Bool m_groundMarksPending;				///< one was added since
 
+	GroundMarks::Craters m_craters;		///< Battle Marks' craters, one buffer pair of their own, rebuilt only when one is added
+	CraterTextureClass *m_craterTexture;
+	DX8VertexBufferClass *m_vertexCrater;
+	DX8IndexBufferClass *m_indexCrater;
+	Int m_craterVertices;
+	Int m_craterIndices;
+	Bool m_cratersBuilt;
+	UnsignedInt m_cratersRevision;	///< m_drawnRevision they were laid on
+
+	/// One mark's grid on the drawn ground, the scorches' and the craters' alike, whole or not at all:
+	/// 1 written, 0 off the map, -1 no room left.  turnCos, turnSin turn the picture about its middle.
+	Int writeGroundDisc(VertexFormatXYZDUV1 *&vb, UnsignedShort *&ib, Int &vertices, Int &indices,
+		const Vector3 &loc, Real radius, Real uOffset, Real vOffset, Real uvDivisor, Int diffuse,
+		Real turnCos = 1.0f, Real turnSin = 0.0f);
+	void drawCraters(void);
 	void updateGroundMarks(void);	 ///<Decide whether this frame rebuilds the buffers for the marks.
 	void updateScorches(void);	 ///<Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
 	void allocateScorchBuffers(void);	 ///<allocate static buffers for drawing scorch marks.
@@ -595,12 +615,20 @@ protected:
 		std::vector<Real> seaShare;
 		std::vector<Real> shore;	///< the water at the playable point nearest each sample, where no sea is drawn past the edge
 		std::vector<Real> mirror;	///< every map sample's world z, up to the water over it within TerrainSkirt::CARRY_CELLS of the edge, for the relief carried past it
+		std::vector<TerrainSkirt::Trail> trails;	///< the rivers and roads carried on past the edge, rivers first
 		Real landMean;
 		Real seaZ;
 	};
 	void buildSkirt(void);
 	void freeSkirt(void);
 	Real skirtHeight(Int x, Int y, const SkirtEdge &edge, Bool sink);	///< world z at sample (x, y) of the whole map, which may lie past its edge
+	/// The skirt's shroud pass drawSkirt left for after the roads carried past the edge, so it darkens them with it.
+	void drawSkirtRoadShroud(void);
+	void drawSkirtShroudPass(Bool mirrored);	///< the border shroud over the chunks drawSkirt drew
+	Bool m_skirtShroudPending;	///< drawSkirt left its shroud pass to drawSkirtRoadShroud
+	/// The texture of a trail's end on the map laid over the skirt quad at (qx, qy) beside it: the layer count after.
+	Int addSkirtTrailLayer(Int qx, Int qy, const SkirtEdge &edge, const std::vector<Int> *keys,
+		WorldHeightMap::SkirtLayer *layers, float (*alpha)[4], Int layerCount);
 	SkirtEdge m_skirtEdge;	///< the edge the last buildSkirt read, for the scenery
 	Bool m_skirtEdgeValid;
 	/// The scenery is placed again, at stepTrees, once the skirt has been built after a new map or heights,

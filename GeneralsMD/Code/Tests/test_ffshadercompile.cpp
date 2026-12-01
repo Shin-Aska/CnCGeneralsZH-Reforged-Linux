@@ -361,9 +361,21 @@ TEST(ffshadercompile_each_draw_effect_compiles_on_d3d11_and_sdl)
 			CHECK(call != std::string::npos);
 			CHECK(fog < call);
 			CHECK((eleven.find("current = effect_cloak(") != std::string::npos) == (effect == DRAW_EFFECT_CLOAK));
+			// the burn-away's text rides on its own two programs only, so no other look's cache key moved
+			const bool dissolve = effect == DRAW_EFFECT_DISSOLVE || effect == DRAW_EFFECT_DISSOLVE_CLIP;
+			CHECK((eleven.find("float4 effect_dissolve(") != std::string::npos) == dissolve);
+			if (dissolve) {
+				CHECK(eleven.find(effect == DRAW_EFFECT_DISSOLVE ? "effect_dissolve(current, input.Position, 1.0)"
+					: "effect_dissolve(current, input.Position, 0.0)") != std::string::npos);
+			}
 			if (effect == DRAW_EFFECT_CLOAK) {
 				// fade 0 must be the unit's own paint, or cloak-in pops to glass: both mixes start at it
 				CHECK(eleven.find("glass = lerp(lerp(current.rgb, veil, going * saturate(2.0 * glass_on)), glass,") != std::string::npos);
+				// an own building's eight (chooseDrawEffect) comes off before the enemy's four is read,
+				// or Camo Netting clips the owner's own base to nothing
+				const size_t building = eleven.find("float building = step(7.5, DrawEffectParameters.y);");
+				CHECK(building != std::string::npos);
+				CHECK(building < eleven.find("float enemy = step(3.5, strength);"));
 			}
 			if (effect == DRAW_EFFECT_CLOAK || effect == DRAW_EFFECT_REVEALED) {
 				// both stealth looks fade by the shared front, not by a mix

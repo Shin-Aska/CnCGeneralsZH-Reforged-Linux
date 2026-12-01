@@ -42,6 +42,7 @@
 #include "Common/PlayerList.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/AircraftEffects.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/AIPathfind.h"
@@ -1228,36 +1229,28 @@ UpdateSleepTime ChinookAIUpdate::update()
 
 
   // Just a handy spot to handle that groovy client effect of the rotor wash
-  if ( AircraftEffects_surfaceEffectsEnabled() &&
+  if ( AircraftEffects_surfaceEffectsEnabled() && TheGlobalData->m_classicGraphics &&
        getObject()->getShroudedStatus( ThePlayerList->getLocalPlayer()->getPlayerIndex()) == OBJECTSHROUD_CLEAR )
   {
     if ( m_flightStatus == CHINOOK_LANDING || m_flightStatus == CHINOOK_TAKING_OFF || m_flightStatus == CHINOOK_LANDED )
     {
       Coord3D pos = *getObject()->getPosition();
-      Real chopperElevation = pos.z;
-      pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y ) + 3.0f;
-      chopperElevation -= pos.z;
-
-      // one roll per retail frame of game time (1 or 2 a tick at 150, 1 at 100), so the wash is as dense
-      // against its particles' game-time life as at retail's 30 Hz.  Client stream and client particles only.
-      const UnsignedInt now = TheGameLogic->getFrame();
-      for ( UnsignedInt roll = ConvertFramesToRetail( now + 1 ) - ConvertFramesToRetail( now ); roll > 0; --roll )
+      Real ground=0.0f,water=0.0f;
+      const Bool wet=TheTerrainLogic->isUnderwater(pos.x,pos.y,&water,&ground) && water>ground;
+      const Real surface=wet?water:ground;
+      const Real height=pos.z-surface; // altitude never includes the visual spawn offset
+      pos.z=surface+3.0f;
+      // Classic keeps its landing/takeoff condition and template, with the same
+      // client-only cadence. Reforged's single puff comes from AircraftEffects.
+      if(AircraftSurfacePolicy::EmitGroundEffect(height,[]() {return GameClientRandomValueReal(0.0f,1.0f);}))
       {
-        if ( GameClientRandomValueReal( 0.0f, chopperElevation ) >= 5.0f )
-          continue;
-	      const ParticleSystemTemplate *tmp = TheParticleSystemManager->findTemplate( getChinookAIUpdateModuleData()->m_rotorWashParticleSystem );
-	      ParticleSystem *system;
-	      if( tmp )
-	      {
-		      system = TheParticleSystemManager->createParticleSystem( tmp );
-		      if( system )
-		      {
-			      system->setAircraftSurfaceEffect();
-			      system->setPosition( &pos );
-		      }
-	      }
+        const ParticleSystemTemplate *tmp=TheParticleSystemManager->findTemplate(getChinookAIUpdateModuleData()->m_rotorWashParticleSystem);
+        if(tmp) if(ParticleSystem *system=TheParticleSystemManager->createParticleSystem(tmp))
+        {
+          system->setAircraftSurfaceEffect();
+          system->setPosition(&pos);
+        }
       }
-
     }
   }
 

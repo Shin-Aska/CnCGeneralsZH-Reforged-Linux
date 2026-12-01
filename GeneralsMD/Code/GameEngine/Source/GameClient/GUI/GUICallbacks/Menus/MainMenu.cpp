@@ -73,6 +73,7 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/UIStyle.h"
+#include "GameClient/Image.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/WindowVideoManager.h"
@@ -547,6 +548,13 @@ static const MenuButton *menuButton( GameWindow *window )
 	return NULL;
 }
 
+/// -nomultiplayer, the launcher's Play past a waiting update: Multiplayer stands greyed with its own
+/// tooltip and answers nothing.  It stays enabled as a window so the pointer still lights the tooltip.
+static Bool multiplayerLocked( GameWindow *window )
+{
+	return window != NULL && window == buttonMultiPlayer && TheGlobalData && TheGlobalData->m_noMultiplayer;
+}
+
 /// the rail's buttons in the open list, the leaving one last
 static Int railButtons( GameWindow *list[ 8 ] )
 {
@@ -593,7 +601,7 @@ static Rect railRect( void )
 static GameWindow *railPrimary( void )
 {
 	if( railList == RAIL_MAIN )
-		return buttonMultiPlayer;
+		return multiplayerLocked( buttonMultiPlayer ) ? buttonSinglePlayer : buttonMultiPlayer;
 	if( railList == RAIL_LOAD )
 		return buttonLoad;
 	return NULL;
@@ -961,7 +969,8 @@ static void drawTooltip( void )
 	}
 	if( hovered == NULL || !UIStyle::hasText( hovered->tip ) )
 		return;
-	DisplayString *words = menuText( textTip, TheGameText->fetch( hovered->tip ), railFont( UIStyle::MENU_TEXT_BODY, FALSE ) );
+	const char *tip = multiplayerLocked( window ) ? "TOOLTIP:MainMenuMultiLocked" : hovered->tip;
+	DisplayString *words = menuText( textTip, TheGameText->fetch( tip ), railFont( UIStyle::MENU_TEXT_BODY, FALSE ) );
 	Int tw, th;
 	words->getSize( &tw, &th );
 	const IRegion2D button = windowRegion( window );
@@ -1063,7 +1072,7 @@ static void drawRailButton( GameWindow *window, WinInstanceData *instData )
 {
 	const IRegion2D r = windowRegion( window );
 	const MenuButton *entry = menuButton( window );
-	const Bool enabled = BitTest( window->winGetStatus(), WIN_STATUS_ENABLED );
+	const Bool enabled = BitTest( window->winGetStatus(), WIN_STATUS_ENABLED ) && !multiplayerLocked( window );
 	const Bool hover = BitTest( instData->getState(), WIN_STATE_HILITED );
 	const Bool pressed = BitTest( instData->getState(), WIN_STATE_SELECTED );
 	const Bool primary = window == railPrimary();
@@ -1233,7 +1242,7 @@ static void drawModeCard( GameWindow *window, WinInstanceData *instData )
 	const Bool aod = window != NULL && window == buttonModeAod;
 	const Int card = strike ? 0 : aod ? 2 : 1;
 	const Int mode = strike ? HOST_MODE_DIRECT_STRIKE : aod ? HOST_MODE_AOD : HOST_MODE_APOCALYPSE;
-	// the card's words: Art of Defense's tag says Work in Progress where the others say their version
+	// the card's words: the name, its version tag, the fact line
 	static const char *const keys[ 3 ][ 3 ] = {
 		{ "GUI:GameModeDirectStrike", "GUI:DirectStrikeVersion", "GUI:GameModeDirectStrikeFact" },
 		{ "GUI:GameModeApocalypse", "GUI:ApocalypseVersion", "GUI:GameModeApocalypseFact" },
@@ -1265,7 +1274,12 @@ static void drawModeCard( GameWindow *window, WinInstanceData *instData )
 	picture.lo.y = r.lo.y + len( 10.0f );
 	picture.hi.x = r.hi.x - len( 10.0f );
 	picture.hi.y = r.lo.y + len( 184.0f );
-	drawModePicture( mode, picture );
+	// the mode's painting, the picker's (ReforgedModeArt.ini); the flat picture when it is missing
+	static const char *const paintings[ 3 ] = { "ReforgedModeDirectStrike", "ReforgedModeApocalypse", "ReforgedModeAod" };
+	if( const Image *painting = TheMappedImageCollection ? TheMappedImageCollection->findImageByName( paintings[ card ] ) : NULL )
+		UIStyle::coverImage( painting, picture.lo.x, picture.lo.y, picture.hi.x - picture.lo.x, picture.hi.y - picture.lo.y );
+	else
+		drawModePicture( mode, picture );
 
 	Bool tagged = FALSE;
 	const UnicodeString tag = TheGameText->fetch( keys[ card ][ 1 ], &tagged );
@@ -1320,6 +1334,8 @@ static void drawVersion( GameWindow *window, WinInstanceData *instData )
 static void dressMenu( void )
 {
 	parentMainMenu->winSetDrawFunc( drawMenu );
+	if( multiplayerLocked( buttonMultiPlayer ) )
+		DEBUG_LOG(( "NOMULTIPLAYER: main menu Multiplayer greyed, Enter lights Single Player\n" ));
 	for( Int f = 0; f < FRAME_COUNT; ++f )
 		for( Int i = 0; i < 2; ++i )
 			if( frames[ f ][ i ] )
@@ -1867,6 +1883,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				showList( RAIL_LOAD );
 			else if( control == buttonSingleBack || control == buttonLoadReplayBack )
 				menuBack();
+			else if( multiplayerLocked( control ) )
+				DEBUG_LOG(( "NOMULTIPLAYER: Multiplayer pressed, refused\n" ));
 			else if( control == buttonMultiPlayer )
 			{
 				// straight to the LAN lobby (owner, 2026-11-25); Direct Connect is a key in there

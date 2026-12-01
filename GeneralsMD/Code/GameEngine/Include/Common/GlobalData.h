@@ -148,6 +148,7 @@ enum
 enum AIKnobsOff2
 {
 	AIKNOB2_BROKE_CENTER	= 1,	///< a broke seat with a supply center asked for rebuilds its other buildings first, as before 2026-11-27
+	AIKNOB2_BUILDERS			= 2,	///< no builder escort or flight, no builder floor, no repairs, no Command Center rebuild or backup, as before 2026-11-29
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -537,6 +538,7 @@ public:
 	Int m_incomeReadout;				///< "IncomeReadout": INCOME_READOUT_OFF, _PER_SECOND or _PER_MINUTE beside the bar's money (InGameUI::update); client only
 	Int m_minimapSize;					///< percent of its own size the radar is drawn at, growing up from the bar's corner (ControlBar::fitRadarToMap); 100 = as the bar has it
 	Bool m_showEmptyBuildingPips;		///< the row of empty slots over a building nobody is in
+	Bool m_showAllyViews;					///< network games: send this cursor and camera to allies and draw theirs on the minimap (AllyViews.cpp); client only
 	Bool m_hitFlash;					///< a struck unit or building lights up for a blink (Drawable::updateDrawable); client only, logic never reads it
 	Bool m_damageNumbers;			///< the damage a hit did rises over the unit as a red figure (Drawable::updateDrawable); client only, logic never reads it
 	Bool m_idleWorkerCamera;		///< the idle worker key and buttons centre the camera on the worker on every layout (InGameUI::selectNextIdleWorker); client only
@@ -545,6 +547,8 @@ public:
 	Int m_bloomIntensity;				///< Glow strength in percent, 0 = off; the renderer derives the rest
 	Bool m_buildMapCache;
 	AsciiString m_initialFile;				///< If this is specified, load a specific map/replay from the command-line
+	AsciiString m_initialCampaign;		///< -campaign <campaign> <mission>: start that campaign mission as the menu would (GameEngine::init)
+	AsciiString m_initialMission;
 	AsciiString m_pendingFile;				///< If this is specified, use this map at the next game start
 	Int m_autoSkirmishPlayers;				///< -autoskirmish <n>: start an n player skirmish straight from the command line (0 = off)
 	Int m_autoSkirmishAIState;				///< SlotState the AI slots of an auto-started skirmish get (-aidiff)
@@ -642,6 +646,7 @@ public:
 	Bool m_onlineLoginOnStart;				///< -onlinelogin: open the online login screen at startup, nothing filled in
 	AsciiString m_testNotice;					///< -testNotice maintenance|info: the online notice banner with no server, for proof shots
 	Bool m_lanLobbyOnStart;						///< -lanlobby: open the LAN lobby instead of stopping at the main menu
+	Bool m_noMultiplayer;							///< -nomultiplayer: the launcher's Play past a waiting update; Multiplayer greyed, no -online/-netgame/-lanlobby
 	Bool m_skirmishLobbyOnStart;			///< -skirmishlobby: open the skirmish staging room instead of stopping at the main menu
 	Bool m_optionsMenuOnStart;				///< -optionsmenu: open the options screen over the main menu at startup
 	Bool m_mapLight;								///< "MapLight": low sun (gold only under Classic lighting) and a still ground haze (Direct3D 11, client only)
@@ -677,6 +682,8 @@ public:
 	Bool m_playSizzle;								///< Flag to say whether we play the sizzle movie after the logo movie.
 	Bool m_afterIntro;								///< we need to tell the game our intro is done
 	Bool m_allowExitOutOfMovies;			///< flag to allow exit out of movies only after the Intro has played
+	Bool m_skipIntro;									///< "SkipIntro" in Options.ini: start at the main menu, no EA logo, no sizzle (GameEngine::init, client only)
+	Bool m_skipCutscenes;							///< "SkipCutscenes" in Options.ini: no mission briefing movie, campaign end movie or script full-screen movie; client only
 
 	Bool m_loadScreenRender;						///< flag to disallow rendering of almost everything during a loadscreen
 

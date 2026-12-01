@@ -34,7 +34,9 @@
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
+#include "GameClient/ModeAnnouncer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Armor.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AodDirector.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -43,11 +45,14 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameNetwork/GUIUtil.h"
 
 static AodDirector theAodDirector;
 AodDirector *TheAodDirector = &theAodDirector;
@@ -76,25 +81,90 @@ static const AodKind theKinds[] =
 Int Aod_kindCount( void ) { return (Int)( sizeof( theKinds ) / sizeof( theKinds[0] ) ); }
 const AodKind &Aod_kind( Int kind ) { return theKinds[kind]; }
 const char *Aod_bossName( void ) { return "ChinaTankOverlord"; }
+
+Bool Aod_firesOnTheMove( const ThingTemplate *thing )
+{
+	if( thing != NULL && !thing->getBuildVariations().empty() && TheThingFactory != NULL )
+		thing = TheThingFactory->findTemplate( thing->getBuildVariations()[0] );
+	if( thing == NULL || thing->isKindOf( KINDOF_AIRCRAFT ) )
+		return FALSE;
+	const ModuleInfo &modules = thing->getBehaviorModuleInfo();
+	for( Int m = 0; m < modules.getCount(); ++m )
+	{
+		const ModuleData *data = modules.getNthData( m );
+		if( data != NULL && data->isAiModuleData() )
+			return static_cast< const AIUpdateModuleData * >( data )->m_turretData[0] != NULL;
+	}
+	return FALSE;
+}
 /// the wave the formulas read: 1 at the least, AOD_WAVE_MOST at the most
 static Int formulaWave( Int wave )
 {
 	return max( 1, min( wave, (Int)AOD_WAVE_MOST ) );
 }
 
-/* Past AOD_GROWTH_WAVES the waves keep their points near AOD_POINTS_MOST and grow stronger instead, by AOD_STRENGTH_GROWTH
-	 percent a wave on the last, to AOD_STRENGTH_MOST: 166% at wave 25, 277% at 30, 777% at 40, 2197% at 50.  The square
-	 curve before it (100 + 8d + d*d/8, 452% at 50) never ended a strong defence: with the guns free to shoot from anywhere
-	 (#878) America's and the GLA's four-seat references were still on every life at waves 51 and 46 (batch b0), and a
-	 reference fills every spot it has and banks the rest, so what it holds grows no further while the waves still do.
-	 A defence twice as strong as another lasts about 6 waves longer against this one, which keeps every side's end close. */
-Int Aod_waveStrengthPercent( Int wave )
+/* The ladder, the skirmish AI's seven rungs (AodDirector.h).  Retuned for shorter matches once the waves stopped
+	 standing to fight (#958, the owner, 2026-11-29: "çok uzamış oyunlar, lütfen daha kısa olsun zorda 7. wave zor
+	 gelsinler"): every unit's health climbs a ramp from wave 2 to 20, past 20 it grows by 75% a wave, which ends any
+	 defence within a few waves, the kill pay is cut on every rung and the gaps are shorter.  Waves survived by the
+	 reference defence (America, the whole budget, map 3, logic seeds 1 and 2) alone / two seats / four: Easy 25 / 25
+	 / 22-23, Medium 18 / 13-15 / 15-17, Hard 14-15 / 11-15 / 14-15, Brutal 10 / 7-9 / 10-11, Vicious 9 / 8-9 / 7,
+	 Savage 9 / 6-7 / 5-9, Insane 8 / 6 / 5; before it Easy, Medium and Hard all held past wave 35.  At half the
+	 budget every rung falls by wave 15.  The money is what parts the rungs below Brutal: a defence that keeps up
+	 earns enough to snowball to wave 20's wall, one that slips falls within a few waves, so a rung's start cash and
+	 kill pay move it more than its health does. */
+static const AodLevelRules theLevels[ AOD_LEVEL_COUNT ] =
+{
+	/* The last four columns are the resistances (AodBuff): a plain wave's chance a wave from AOD_BUFF_FIRST_WAVE and the
+		 most it grows to, the boss's chance of a second one before the wave's point, and how deep a resistance cuts. */
+	//	points	health	ramp	growth	boss	ranks	cash	kill pay	gap		buff/wave	buff most	boss 2nd	resist
+	{	100,		100,		7,		175,		100,	0,			6000,	66,				34,		1,				15,				0,				60 },		// Easy
+	{	115,		120,		7,		175,		125,	1,			5500,	63,				32,		2,				25,				10,				70 },		// Medium
+	{	120,		130,		7,		175,		140,	1,			5500,	60,				30,		3,				35,				20,				80 },		// Hard
+	{	130,		145,		8,		175,		165,	2,			5000,	55,				28,		4,				45,				30,				90 },		// Brutal
+	{	140,		160,		10,		175,		185,	3,			4500,	50,				26,		5,				55,				45,				100 },	// Vicious
+	{	150,		175,		12,		175,		205,	4,			4250,	46,				24,		6,				70,				60,				110 },	// Savage
+	{	160,		190,		14,		175,		225,	5,			4000,	42,				22,		8,				85,				75,				120 },	// Insane
+};
+
+Int Aod_clampLevel( Int level )
+{
+	return level >= 0 && level < AOD_LEVEL_COUNT ? level : AOD_LEVEL_EASY;
+}
+
+Int Aod_levelOfGame( const GameInfo *game )
+{
+	return game != NULL && IsAodMap( game->getMap() ) ? Aod_clampLevel( game->getAodLevel() ) : AOD_LEVEL_EASY;
+}
+
+const AodLevelRules &Aod_levelRules( Int level )
+{
+	return theLevels[ Aod_clampLevel( level ) ];
+}
+
+/// the level's growth past AOD_GROWTH_WAVES alone, percent: 100 up to it, held at AOD_STRENGTH_MOST once there, so
+/// every rung tops out at the same growth and its health and ramp keep it above the rung under it
+static Int growthPercent( Int wave, Int level )
 {
 	const Int d = formulaWave( wave ) - AOD_GROWTH_WAVES;
+	const Int growth = Aod_levelRules( level ).growth;
 	Int strength = 100;
 	for( Int i = 0; i < d && strength < AOD_STRENGTH_MOST; ++i )
-		strength = strength * AOD_STRENGTH_GROWTH / 100;
-	return strength;
+		strength = strength * growth / 100;
+	return min( strength, (Int)AOD_STRENGTH_MOST );
+}
+
+/* A unit's health: the level's health, up its ramp by so many points a wave from wave 2 to AOD_GROWTH_WAVES (Easy 7:
+	 128% at wave 5, 163% at 10, 233% at 20), then grown by the level's growth a wave on the last, to AOD_STRENGTH_MOST
+	 (Easy's 175%: 712% at wave 22, 3816% at 25).  Past wave 20 the points level off near AOD_POINTS_MOST and the health
+	 is the wall: a defence that carried a rung that far falls within about five waves.  The square curve once there
+	 (100 + 8d + d*d/8, 452% at 50) never ended a strong defence, and 11% a wave let the America four-seat reference
+	 hold past wave 47 once the waves stopped standing to fight (#957). */
+Int Aod_waveStrengthPercent( Int wave, Int level )
+{
+	const AodLevelRules &r = Aod_levelRules( level );
+	const long long ramp = 100 + r.ramp * ( min( formulaWave( wave ), (Int)AOD_GROWTH_WAVES ) - 1 );
+	return (Int)( (long long)growthPercent( wave, level ) * ramp / 100 * r.health / 100 );
 }
 
 /* The pay grows at AOD_PAY_PER_WAVE percent a wave past it, linear: 140% at wave 30, 220% at 50, 420% at 100.  When it
@@ -109,27 +179,28 @@ Int Aod_wavePayPercent( Int wave )
 }
 
 /* The boss, AOD_BOSS_BASE + AOD_BOSS_PER_WAVE w percent of an Overlord to wave 20 (275% at wave 5, 350% at 10, 500% at
-	 20); past it wave 20's 500% grows with the waves' strength: 1385% at 30, 10985% at 50.  It was 50 + 20w (150% at 5,
+	 20); past it wave 20's 500% grows with the waves' growth (not their ramp): 1530% at 22, 8190% at 25 on Easy.  It was 50 + 20w (150% at 5,
 	 450% at 20): with kills paying more on one and two lanes (Aod_killPayPercent) half the budget held a 150% Overlord
 	 at wave 5, and at one and a half times that throughout China's whole budget let the wave 15 one through (525%). */
-Int Aod_bossHealthPercent( Int wave )
+Int Aod_bossHealthPercent( Int wave, Int level )
 {
 	const Int w = formulaWave( wave );
-	return ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * min( w, (Int)AOD_GROWTH_WAVES ) ) * Aod_waveStrengthPercent( w ) / 100;
+	const Int easy = ( AOD_BOSS_BASE + AOD_BOSS_PER_WAVE * min( w, (Int)AOD_GROWTH_WAVES ) ) * growthPercent( w, level ) / 100;
+	return (Int)( (long long)easy * Aod_levelRules( level ).boss / 100 );
 }
 
 /* A kill pays more where fewer lanes share the map: on a ring every seat's guns at the pit shoot every lane's waves as
 	 they run in, so four seats held without a leak to wave 51 on the plain pay while one seat fell at 15 and two at 11
 	 to 17 (batch b0, the whole budget); paying one lane 180% and two 190% took America and the GLA alone to waves 34-49
 	 (probes q and r). Three lanes are between, unmeasured; five and six pay as four. */
-Int Aod_killPayPercent( Int lanes )
+Int Aod_killPayPercent( Int lanes, Int level )
 {
-	return lanes <= 1 ? 180 : lanes == 2 ? 190 : lanes == 3 ? 145 : 100;
+	return ( lanes <= 1 ? 180 : lanes == 2 ? 190 : lanes == 3 ? 145 : 100 ) * Aod_levelRules( level ).killPay / 100;
 }
 
-Int Aod_unitHealthPercent( Int wave, Bool boss )
+Int Aod_unitHealthPercent( Int wave, Bool boss, Int level )
 {
-	return boss ? Aod_bossHealthPercent( wave ) : Aod_waveStrengthPercent( wave );
+	return boss ? Aod_bossHealthPercent( wave, level ) : Aod_waveStrengthPercent( wave, level );
 }
 
 Int Aod_wavePay( Int wave, Int amount )
@@ -139,17 +210,93 @@ Int Aod_wavePay( Int wave, Int amount )
 
 Bool Aod_isBossWave( Int wave ) { return wave > 0 && wave % AOD_BOSS_EVERY == 0; }
 
+//-------------------------------------------------------------------------------------------------
+/* The resistances (AodDirector.h, AodBuff).  The armours are AodReforged.ini's; the labels the panel's tags. */
+static const char *const theBuffArmors[ AOD_BUFF_COUNT ] =
+	{ "AodResistEmp", "AodResistToxin", "AodResistFlame", "AodResistRocket", "AodResistAP", "AodResistRadiation" };
+static const char *const theBuffLabels[ AOD_BUFF_COUNT ] =
+	{ "GUI:AodBuffEmp", "GUI:AodBuffToxin", "GUI:AodBuffFlame", "GUI:AodBuffRocket", "GUI:AodBuffAP", "GUI:AodBuffRadiation" };
+
+const char *Aod_buffArmorName( Int buff ) { return buff >= 0 && buff < AOD_BUFF_COUNT ? theBuffArmors[buff] : ""; }
+const char *Aod_buffLabel( Int buff ) { return buff >= 0 && buff < AOD_BUFF_COUNT ? theBuffLabels[buff] : ""; }
+
+/* A plain wave: none before AOD_BUFF_FIRST_WAVE, then the level's points a wave up to its most: Easy 1% at wave 3 and
+	 15% from wave 17, Medium 2% to 25%, Insane 8% to 85% from wave 13. */
+Int Aod_buffChance( Int wave, Int level )
+{
+	const AodLevelRules &r = Aod_levelRules( level );
+	const Int w = formulaWave( wave );
+	return w < AOD_BUFF_FIRST_WAVE ? 0 : min( r.buffMost, r.buffPerWave * ( w - AOD_BUFF_FIRST_WAVE + 1 ) );
+}
+
+/// the boss: always one, and a second at the level's chance and a point more a wave (Easy 5% at wave 5, Insane 80%)
+Int Aod_bossSecondChance( Int wave, Int level )
+{
+	return min( 100, Aod_levelRules( level ).bossSecond + formulaWave( wave ) );
+}
+
+Int Aod_drawBuffs( Int wave, Int level, Bool boss )
+{
+	Int count = 0;
+	if( boss )
+		count = 1 + ( GameLogicRandomValue( 0, 99 ) < Aod_bossSecondChance( wave, level ) ? 1 : 0 );
+	else
+	{
+		const Int chance = Aod_buffChance( wave, level );
+		if( chance > 0 && GameLogicRandomValue( 0, 99 ) < chance )
+			count = 1;
+	}
+	// each one a kind not already drawn, evenly; AOD_BUFF_MOST of the six leaves the rest as weaknesses
+	Int buffs = 0;
+	for( Int n = 0; n < count && n < AOD_BUFF_MOST; ++n )
+	{
+		Int free[ AOD_BUFF_COUNT ], left = 0;
+		for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+			if( ( buffs & ( 1 << k ) ) == 0 )
+				free[ left++ ] = k;
+		buffs |= 1 << free[ GameLogicRandomValue( 0, left - 1 ) ];
+	}
+	return buffs;
+}
+
+/* The armour's cut (50% in AodReforged.ini) at the level's share: Easy's 60 lets 70% of a resisted hit through, Brutal's
+	 90 55%, Insane's 120 40%.  Never under nothing, never over the whole hit. */
+Real Aod_resistFactor( Real coefficient, Int level )
+{
+	const Real factor = 1.0f - ( 1.0f - coefficient ) * (Real)Aod_levelRules( level ).resist / 100.0f;
+	return factor < 0.0f ? 0.0f : factor > 1.0f ? 1.0f : factor;
+}
+
+Real Aod_noBuildRadius( const std::vector<Coord3D> &entries, const std::vector<Coord3D> &starts )
+{
+	Real radius = (Real)AOD_NO_BUILD_RADIUS;
+	for( UnsignedInt e = 0; e < entries.size(); ++e )
+		for( UnsignedInt s = 0; s < starts.size(); ++s )
+		{
+			const Real dx = starts[s].x - entries[e].x, dy = starts[s].y - entries[e].y;
+			radius = min( radius, sqrtf( dx * dx + dy * dy ) - (Real)AOD_NO_BUILD_HOME );
+		}
+	return max( radius, 0.0f );
+}
+
+Bool Aod_noBuildAt( const Coord3D &entry, Real radius, const Coord3D &at, Real footprint )
+{
+	const Real reach = radius + footprint;
+	const Real dx = at.x - entry.x, dy = at.y - entry.y;
+	return radius > 0.0f && dx * dx + dy * dy < reach * reach;
+}
+
 /* 6 + 4w + w*w/3 on the first batches let China's and the GLA's whole-budget reference defences fall between
 	 waves 7 and 12 (America's held to 16); this curve is a quarter lighter by wave 10.  Past wave 20 (166 points,
 	 about 24 units a lane) it levels off towards AOD_POINTS_MOST, so a wave stays within the walking cap:
 	 175 at 21, 216 at 30, 241 at 50, 254 at 100, 263 at 500. */
-Int Aod_wavePoints( Int wave )
+Int Aod_wavePoints( Int wave, Int level )
 {
 	const Int w = formulaWave( wave );
-	if( w <= AOD_GROWTH_WAVES )
-		return 6 + 3 * w + w * w / 4;
 	const Int at20 = 6 + 3 * AOD_GROWTH_WAVES + AOD_GROWTH_WAVES * AOD_GROWTH_WAVES / 4;
-	return at20 + ( AOD_POINTS_MOST - at20 ) * ( w - AOD_GROWTH_WAVES ) / ( w - AOD_GROWTH_WAVES + 10 );
+	const Int easy = w <= AOD_GROWTH_WAVES ? 6 + 3 * w + w * w / 4
+		: at20 + ( AOD_POINTS_MOST - at20 ) * ( w - AOD_GROWTH_WAVES ) / ( w - AOD_GROWTH_WAVES + 10 );
+	return easy * Aod_levelRules( level ).points / 100;
 }
 
 /* A kind's weight in a wave's draw: even to wave 3, then leaning a point's worth more every wave towards the dear
@@ -160,8 +307,9 @@ Int Aod_kindWeight( Int kind, Int wave )
 	return 10 + 2 * Aod_kind( kind ).points * max( 0, min( wave, 100 ) - 3 );
 }
 
-Int Aod_waveRank( Int wave )
+Int Aod_waveRank( Int wave, Int level )
 {
+	wave += Aod_levelRules( level ).rankEarlier;
 	if( wave >= 18 ) return LEVEL_HEROIC;
 	if( wave >= 14 ) return LEVEL_ELITE;
 	if( wave >= 8 ) return LEVEL_VETERAN;
@@ -216,12 +364,18 @@ void AodDirector::reset( void )
 	m_kinds.clear();
 	m_boss = NULL;
 	m_exitFX = NULL;
+	for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+		m_resist[k] = NULL;
+	m_resistLogged = 0;
+	m_shotsLogged = m_standingShotsLogged = 0;
+	m_noBuildRadius = 0.0f;
 	m_wave = 0;
 	m_nextWaveFrame = 0;
 	m_nextSpawnFrame = 0;
 	m_pending.clear();
 	m_nextWave = 0;
 	m_next.clear();
+	m_nextBuffs = m_nextBossBuffs = 0;
 	m_units.clear();
 	m_lives = AOD_LIVES;
 	m_over = OVER_NOT;
@@ -232,6 +386,7 @@ void AodDirector::reset( void )
 	for( Int n = 0; n < AOD_LANES_MOST; ++n )
 		m_catchUp[n] = FALSE;
 	m_cashSet = FALSE;
+	m_level = AOD_LEVEL_EASY;
 	m_refPercent = 0;
 	m_refStarted = FALSE;
 	m_refSpots.clear();
@@ -281,6 +436,21 @@ void AodDirector::newMap( Bool loadingSaveGame )
 	m_active = TRUE;
 	m_exit = exit;
 	m_enemyPlayer = civilian->getPlayerIndex();
+	// the no-build zones round the entries, short of every start the map has (AOD_NO_BUILD_HOME), from the map alone
+	{
+		std::vector<Coord3D> entries, starts;
+		for( UnsignedInt n = 0; n < m_paths.size(); ++n )
+			entries.push_back( m_paths[n].front() );
+		for( Int n = 1; n <= MAX_SLOTS; ++n )
+		{
+			AsciiString name;
+			name.format( "Player_%d_Start", n );
+			const Waypoint *start = TheTerrainLogic->getWaypointByName( name );
+			if( start != NULL )
+				starts.push_back( *start->getLocation() );
+		}
+		m_noBuildRadius = Aod_noBuildRadius( entries, starts );
+	}
 	for( Int k = 0; k < Aod_kindCount(); ++k )
 	{
 		m_kinds.push_back( TheThingFactory->findTemplate( Aod_kind( k ).name, FALSE ) );
@@ -292,6 +462,13 @@ void AodDirector::newMap( Bool loadingSaveGame )
 	m_exitFX = TheFXListStore != NULL ? TheFXListStore->findFXList( "FX_AodExit" ) : NULL;
 	if( m_exitFX == NULL && TheFXListStore != NULL )
 		m_exitFX = TheFXListStore->findFXList( "FX_ParticleUplinkDeathInitial" );
+	// the resistances' armours; data without one draws it still and lets its hits through whole
+	for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+	{
+		m_resist[k] = TheArmorStore != NULL ? TheArmorStore->findArmorTemplate( Aod_buffArmorName( k ) ) : NULL;
+		if( m_resist[k] == NULL )
+			DEBUG_LOG(( "HEADLESS AOD: no armour '%s' in the data, that resistance stops nothing\n", Aod_buffArmorName( k ) ));
+	}
 
 	for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
 		if( isSeat( ThePlayerList->getNthPlayer( i ) ) )
@@ -313,6 +490,10 @@ void AodDirector::newMap( Bool loadingSaveGame )
 			}
 			player->setPlayerRelationship( civilian, ENEMIES );
 			civilian->setPlayerRelationship( player, ENEMIES );
+			/* no shroud and no fog for a seat (the owner, 2026-11-29: "aod mapler açık olsun foga gerek yok"): a looker on
+				 every cell for good, as the reveal-map-permanently script action does.  The cells' lookers are in the save,
+				 so a load keeps it without this; the waves' player is left as it was. */
+			ThePartitionManager->revealMapForPlayerPermanently( player->getPlayerIndex() );
 		}
 	}
 
@@ -326,13 +507,21 @@ void AodDirector::newMap( Bool loadingSaveGame )
 	if( m_refPercent > 0 )
 		DEBUG_LOG(( "HEADLESS AOD: the reference defence plays every seat with %d%% of what it is paid\n", m_refPercent ));
 
+	/* The difficulty: the room's AL, from the options every machine agreed on (a replay's from its header), Easy
+		 without it or off an AOD-named map, the writer's own gate (Aod_levelOfGame); a load takes the save's (xfer)
+		 over this. */
+	if( !loadingSaveGame && TheGameInfo != NULL )
+		m_level = Aod_levelOfGame( TheGameInfo );
+	DEBUG_LOG(( "HEADLESS AOD LEVEL: %d\n", m_level ));
+
 	m_nextWaveFrame = TheGameLogic->getFrame() + AOD_FIRST_WAVE_SECONDS * gameSecond();
 	m_lives = AOD_LIVES * (Int)m_paths.size();		// twenty a seat; a save's own count comes back over it
 	DEBUG_LOG(( "HEADLESS AOD: on; %d seats, %d lanes, %d lives, waves of player %d, first wave at frame %u\n",
 							m_seats, (Int)m_paths.size(), m_lives, m_enemyPlayer, m_nextWaveFrame ));
 	for( UnsignedInt n = 0; n < m_paths.size(); ++n )
-		DEBUG_LOG(( "HEADLESS AOD: lane %d from (%.0f,%.0f) to (%.0f,%.0f), %d stops\n", (Int)n + 1, m_paths[n].front().x, m_paths[n].front().y,
-								m_paths[n].back().x, m_paths[n].back().y, (Int)m_paths[n].size() - 1 ));
+		DEBUG_LOG(( "HEADLESS AOD: lane %d from (%.0f,%.0f) to (%.0f,%.0f), %d stops, no structure within %.0f of its entry\n", (Int)n + 1,
+								m_paths[n].front().x, m_paths[n].front().y, m_paths[n].back().x, m_paths[n].back().y, (Int)m_paths[n].size() - 1,
+								m_noBuildRadius ));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -399,12 +588,57 @@ static AsciiString kindsText( const std::vector<Int> &kinds )
 	return text;
 }
 
+/// a wave's resistances for a log line: "; resists FLAME, its boss EMP AP"
+static AsciiString buffsText( Int buffs, Int bossBuffs )
+{
+	static const char *const NAMES[ AOD_BUFF_COUNT ] = { "EMP", "TOXIN", "FLAME", "ROCKET", "AP", "RADIATION" };
+	AsciiString text;
+	for( Int pass = 0; pass < 2; ++pass )
+	{
+		const Int mask = pass == 0 ? buffs : bossBuffs;
+		if( mask == 0 )
+			continue;
+		text.concat( pass == 0 ? "; resists" : "; its boss resists" );
+		for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+			if( mask & ( 1 << k ) )
+			{
+				text.concat( " " );
+				text.concat( NAMES[k] );
+			}
+	}
+	return text;
+}
+
+//-------------------------------------------------------------------------------------------------
+/* The announcer (the owner, 2026-11-29: Alice, a British command voice), as Apocalypse's and Direct Strike's: the
+	 director names a moment of AnnouncerReforged.ini and ModeAnnouncer plays it after the tick for the local player,
+	 one line at a time, a take drawn by the client.  Nothing comes back, so no logic value and no logic draw changes. */
+enum { AOD_VOICE_NEXT_SECONDS = 10 };		///< game seconds before a wave that the announcer says the next one comes soon
+
+/// what the announcer calls a wave as it comes out: a boss wave, an air wave, a DANGER wave (most of its units shoot on
+/// the move, the panel's DANGER tag), or a plain one
+static const char *aodWaveLine( const std::vector<Int> &kinds, const std::vector<const ThingTemplate *> &templates )
+{
+	if( !kinds.empty() && kinds.front() < 0 )
+		return "AodAnnouncerBossWave";
+	Int shooters = 0;
+	for( UnsignedInt i = 0; i < kinds.size(); ++i )
+	{
+		const ThingTemplate *thing = kinds[i] >= 0 && kinds[i] < (Int)templates.size() ? templates[ kinds[i] ] : NULL;
+		if( thing != NULL && thing->isKindOf( KINDOF_AIRCRAFT ) )
+			return "AodAnnouncerAirWave";
+		if( Aod_firesOnTheMove( thing ) )
+			++shooters;
+	}
+	return 2 * shooters > (Int)kinds.size() ? "AodAnnouncerDangerWave" : "AodAnnouncerWave";
+}
+
 //-------------------------------------------------------------------------------------------------
 /** A wave's units, drawn by points out of the kinds it has reached, the boss first on its wave.  One draw
 	  serves every lane: each seat meets the same units in the same order (the map is a mirror too). */
-void AodDirector::drawWave( Int wave, std::vector<Int> &kinds ) const
+void AodDirector::drawWave( Int wave, std::vector<Int> &kinds, Int &buffs, Int &bossBuffs ) const
 {
-	Int points = Aod_wavePoints( wave );
+	Int points = Aod_wavePoints( wave, m_level );
 	kinds.clear();
 	if( Aod_isBossWave( wave ) && m_boss != NULL )
 		kinds.push_back( -1 );
@@ -429,6 +663,9 @@ void AodDirector::drawWave( Int wave, std::vector<Int> &kinds ) const
 		kinds.push_back( k );
 		points -= Aod_kind( k ).points;
 	}
+	// then its resistances, the plain units' and the boss's (Aod_drawBuffs), on the same stream
+	buffs = Aod_drawBuffs( wave, m_level, FALSE );
+	bossBuffs = !kinds.empty() && kinds.front() < 0 ? Aod_drawBuffs( wave, m_level, TRUE ) : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -438,12 +675,17 @@ void AodDirector::startWave( UnsignedInt now )
 {
 	++m_wave;
 	if( m_nextWave != m_wave )
-		drawWave( m_wave, m_next );
+		drawWave( m_wave, m_next, m_nextBuffs, m_nextBossBuffs );
 	m_pending = m_next;
 	m_next.clear();
 	m_nextWave = 0;
 	// the stipend, with the catch-up for a seat whose lane leaked the last wave it finished, both at the wave's pay (Aod_wavePay)
 	WaveBook &started = book( m_wave );
+	started.buffs = m_nextBuffs;
+	started.bossBuffs = m_nextBossBuffs;
+	m_nextBuffs = m_nextBossBuffs = 0;
+	m_resistLogged = 0;
+	m_shotsLogged = m_standingShotsLogged = 0;
 	Int lowest = 0, highest = 0;
 	for( Int n = 0; n < (Int)m_paths.size(); ++n )
 	{
@@ -461,9 +703,70 @@ void AodDirector::startWave( UnsignedInt now )
 	}
 	m_nextSpawnFrame = now;
 	DEBUG_LOG(( "HEADLESS AOD: frame %u wave %d starts, %d units a lane for %d points%s, strength %d%%, stipend %d to %d, lives %d\n", now, m_wave,
-							(Int)m_pending.size(), Aod_wavePoints( m_wave ), Aod_isBossWave( m_wave ) && m_boss != NULL ? " with a boss" : "",
-							Aod_waveStrengthPercent( m_wave ), lowest, highest, m_lives ));
-	DEBUG_LOG(( "HEADLESS AOD KINDS: wave %d comes as %s\n", m_wave, kindsText( m_pending ).str() ));
+							(Int)m_pending.size(), Aod_wavePoints( m_wave, m_level ), Aod_isBossWave( m_wave ) && m_boss != NULL ? " with a boss" : "",
+							Aod_waveStrengthPercent( m_wave, m_level ), lowest, highest, m_lives ));
+	DEBUG_LOG(( "HEADLESS AOD KINDS: wave %d comes as %s%s\n", m_wave, kindsText( m_pending ).str(), buffsText( started.buffs, started.bossBuffs ).str() ));
+	ModeAnnouncer_say( aodWaveLine( m_pending, m_kinds ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+Int AodDirector::getBuffs( Int wave, Bool boss ) const
+{
+	if( wave > 0 && wave == m_nextWave )
+		return boss ? m_nextBossBuffs : m_nextBuffs;
+	if( wave > 0 && wave <= m_wave && wave < (Int)m_books.size() )
+		return boss ? m_books[wave].bossBuffs : m_books[wave].buffs;
+	return 0;
+}
+
+/** A wave unit's resistances against a hit of that type: each one it has cuts the share its armour in AodReforged.ini
+	  lets through, as deep as the level says (Aod_resistFactor).  Off the waves, or with none, the whole hit. */
+Real AodDirector::resistShare( const Object *obj, DamageType type ) const
+{
+	if( !isWaveUnit( obj ) )
+		return 1.0f;
+	const ObjectID id = obj->getID();
+	for( UnsignedInt i = 0; i < m_units.size(); ++i )
+	{
+		if( m_units[i].id != id )
+			continue;
+		const Int buffs = getBuffs( m_units[i].wave, m_units[i].kind < 0 );
+		Real share = 1.0f;
+		for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
+			if( ( buffs & ( 1 << k ) ) && m_resist[k] != NULL )
+				share *= Aod_resistFactor( m_resist[k]->adjustDamage( type, 1.0f ), m_level );
+		return share;
+	}
+	return 1.0f;
+}
+
+Real AodDirector::resistDamage( const Object *obj, DamageType type, Bool missile, Real amount ) const
+{
+	if( !m_active || amount <= 0.0f )
+		return amount;
+	// EA's Patriot, Stinger, Tomahawk and rocket buggy missiles hit as plain explosions; their blast is a missile's here
+	if( missile && type == DAMAGE_EXPLOSION )
+		type = DAMAGE_INFANTRY_MISSILE;
+	const Real share = resistShare( obj, type );
+	if( share >= 1.0f )
+		return amount;
+	// the first few cut hits of each wave, for the proof scenarios and the batches' logs
+	if( m_resistLogged < 6 )
+	{
+		++m_resistLogged;
+		DEBUG_LOG(( "HEADLESS AOD RESIST: frame %u '%s' %d of wave %d takes %.1f of %.1f (type %d%s)\n", TheGameLogic->getFrame(),
+								obj->getTemplate()->getName().str(), (Int)obj->getID(), m_wave, amount * share, amount, (Int)type, missile ? ", a missile's blast" : "" ));
+	}
+	return amount * share;
+}
+
+/// the EMP armour's cut of subdual damage (SUBDUAL_VEHICLE) is the cut of the disabled time
+UnsignedInt AodDirector::resistEmpFrames( const Object *obj, UnsignedInt frames ) const
+{
+	if( !m_active )
+		return frames;
+	const Real share = resistShare( obj, DAMAGE_SUBDUAL_VEHICLE );
+	return share < 1.0f ? (UnsignedInt)REAL_TO_INT( (Real)frames * share ) : frames;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -475,6 +778,22 @@ Int AodDirector::countLeft( Int lane, Int kind ) const
 	for( UnsignedInt i = 0; i < m_units.size(); ++i )
 		left += m_units[i].wave == m_wave && m_units[i].lane == lane && m_units[i].kind == kind ? 1 : 0;
 	return left;
+}
+
+Bool AodDirector::isWaveUnit( const Object *obj ) const
+{
+	return m_active && obj != NULL && obj->getControllingPlayer() != NULL && obj->getControllingPlayer()->getPlayerIndex() == m_enemyPlayer;
+}
+
+/// every lane's entry from the map (newMap), so every machine and every replay refuses the same spots
+Bool AodDirector::forbidsBuildingAt( const Coord3D &at, Real footprint ) const
+{
+	if( !m_active )
+		return FALSE;
+	for( UnsignedInt n = 0; n < m_paths.size(); ++n )
+		if( Aod_noBuildAt( m_paths[n].front(), m_noBuildRadius, at, footprint ) )
+			return TRUE;
+	return FALSE;
 }
 
 const ThingTemplate *AodDirector::kindTemplate( Int kind ) const
@@ -508,6 +827,9 @@ void AodDirector::settleWaves( UnsignedInt now, const std::vector<Int> &alive )
 			m_catchUp[n] = !clean;
 			DEBUG_LOG(( "HEADLESS AOD PAY: frame %u wave %d lane %d settled, %d leaked; kills %d stipend %d bonus %d\n", now, w, n + 1,
 									b.leaked[n], b.paidKills[n], b.paidStipend[n], bonus ));
+			// a clean wave is the lane's own news: the announcer tells only the seat that held it
+			if( clean && seatOfLane( n ) != NULL )
+				ModeAnnouncer_sayTo( seatOfLane( n )->getPlayerIndex(), FALSE, "AodAnnouncerClean", NULL );
 		}
 	}
 }
@@ -549,17 +871,20 @@ Object *AodDirector::spawn( Int kind, Int lane )
 		if( create )
 			create->onBuildComplete();
 	}
-	const Int rank = Aod_waveRank( m_wave );
+	const Int rank = Aod_waveRank( m_wave, m_level );
 	if( rank > LEVEL_REGULAR && obj->getExperienceTracker() != NULL )
 		obj->getExperienceTracker()->setVeterancyLevel( (VeterancyLevel)rank, FALSE );
-	// the boss's share, or past wave 20 the wave's strength (Aod_unitHealthPercent; 100 for a plain unit to wave 20)
-	const Int health = Aod_unitHealthPercent( m_wave, kind < 0 );
+	// the boss's share, or the wave's strength (Aod_unitHealthPercent; 100 for a plain unit on Easy's wave 1)
+	const Int health = Aod_unitHealthPercent( m_wave, kind < 0, m_level );
 	if( health != 100 && obj->getBodyModule() != NULL )
 		obj->getBodyModule()->setMaxHealth( obj->getBodyModule()->getMaxHealth() * (Real)health / 100.0f, FULLY_HEAL );
 	team->setActive();
 	TheAI->pathfinder()->addObjectToPathfindMap( obj );
+	/* A plain walk down the lane, never an attack move (the owner, 2026-11-29): nothing stops to fight.  A turret's own
+		 idle scan (TurretAI) still aims and fires at what comes in reach while the hull drives on; infantry and every unit
+		 without a turret walk past the guns to the exit. */
 	if( obj->getAI() != NULL )
-		obj->getAI()->aiAttackFollowWaypointPath( start, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+		obj->getAI()->aiFollowWaypointPath( start, CMD_FROM_AI );
 
 	Unit unit;
 	unit.id = obj->getID();
@@ -588,7 +913,10 @@ void AodDirector::lose( UnsignedInt now )
 	if( stopped )
 		DEBUG_LOG(( "HEADLESS AOD: frame %u won, the reference run stops after wave %d, lives %d, %u leaks, %u kills\n", now, m_wave, m_lives, m_leaks, m_kills ));
 	else
+	{
 		DEBUG_LOG(( "HEADLESS AOD: frame %u lost at wave %d, %u leaks, %u kills\n", now, m_wave, m_leaks, m_kills ));
+		ModeAnnouncer_say( "AodAnnouncerGameOver", 0 );
+	}
 	DEBUG_LOG(( "HEADLESS AOD SURVIVED: frame %u %d waves\n", now, m_survived ));
 	logWaves( now );
 	for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
@@ -622,6 +950,10 @@ void AodDirector::update( void )
 	const UnsignedInt second = gameSecond();
 	const Int lanes = (Int)m_paths.size();
 
+	// the announcer's opening line a little into the match (ModeAnnouncer.h); nothing comes back
+	if( now == 3 * LOGICFRAMES_PER_SECOND )
+		ModeAnnouncer_say( "AodAnnouncerStart" );
+
 	// every seat starts on the mode's money, whatever the room set (no harvesting here: AodDirector.h)
 	if( !m_cashSet )
 	{
@@ -632,7 +964,7 @@ void AodDirector::update( void )
 			if( !isSeat( player ) )
 				continue;
 			player->getMoney()->withdraw( player->getMoney()->countMoney(), FALSE );
-			player->getMoney()->deposit( AOD_START_CASH, FALSE );
+			player->getMoney()->deposit( (UnsignedInt)Aod_levelRules( m_level ).startCash, FALSE );
 		}
 	}
 
@@ -652,7 +984,7 @@ void AodDirector::update( void )
 			++m_kills;
 			// as strong as its wave: past wave 20 a kill pays the wave's strength share of the points
 			const Int points = unit.kind < 0 ? 4 * Aod_wavePoints( max( 1, unit.wave ) ) / 10 : Aod_kind( unit.kind ).points;
-			const Int earned = Aod_wavePay( unit.wave, AOD_KILL_PAY_PER_POINT * points * Aod_killPayPercent( lanes ) / 100 );
+			const Int earned = Aod_wavePay( unit.wave, AOD_KILL_PAY_PER_POINT * points * Aod_killPayPercent( lanes, m_level ) / 100 );
 			pay( seatOfLane( unit.lane ), unit.lane, earned );
 			if( unit.wave >= 0 && unit.lane < AOD_LANES_MOST )
 				book( unit.wave ).paidKills[unit.lane] += earned;
@@ -670,6 +1002,15 @@ void AodDirector::update( void )
 				if( unit.lane < AOD_LANES_MOST )
 					++b.leaked[unit.lane];
 			}
+			/* The lives are every seat's, so every seat hears it: the last life, the lives falling to a quarter of the
+				 start's, or a leak; nothing on the leak that ends the match, which has the game over line. */
+			const Int lowLives = AOD_LIVES * lanes / 4;
+			if( m_lives == 1 )
+				ModeAnnouncer_say( "AodAnnouncerLastLife", 0 );
+			else if( m_lives > 1 && m_lives <= lowLives && m_lives + cost > lowLives )
+				ModeAnnouncer_say( "AodAnnouncerLivesLow", 0 );
+			else if( m_lives > 0 )
+				ModeAnnouncer_say( "AodAnnouncerLeak", 20 );
 			if( m_leaks <= 3 || m_leaks % 10 == 0 || unit.kind < 0 )
 				DEBUG_LOG(( "HEADLESS AOD: frame %u '%s' %d of wave %d got out of lane %d at (%.0f,%.0f), lives %d\n", now,
 										obj->getTemplate()->getName().str(), (Int)unit.id, unit.wave, unit.lane + 1, obj->getPosition()->x, obj->getPosition()->y, m_lives ));
@@ -678,8 +1019,8 @@ void AodDirector::update( void )
 			TheGameLogic->destroyObject( obj );
 			continue;
 		}
-		/* One that has stopped (a fight it was in is over, or a target it chased is gone) picks its lane up at
-			the stop after the nearest one; the trench walls keep it from going anywhere else. */
+		/* One that has stopped (pushed off its path, a walk the pathfinder gave up on) picks its lane up at the stop
+			after the nearest one; the trench walls keep it from going anywhere else. */
 		AIUpdateInterface *ai = obj->getAI();
 		if( ai != NULL && ( now + (UnsignedInt)unit.id ) % retarget == 0 )
 		{
@@ -705,7 +1046,24 @@ void AodDirector::update( void )
 				const Int last = (Int)m_stops[unit.lane].size() - 1;
 				const Waypoint *next = TheTerrainLogic->getWaypointByName( m_stops[unit.lane][ min( at + 1, last ) ] );
 				if( next != NULL )
-					ai->aiAttackFollowWaypointPath( next, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+					ai->aiFollowWaypointPath( next, CMD_FROM_AI );
+			}
+		}
+		/* The first four shots of each wave on the move and the first eight of a shooter off its walk (the director runs
+			 before the object walk, so a shot of the last frame): a turret fires on the move, nothing stops to fight
+			 (aodmove scenario). */
+		if( obj->getLastShotFiredFrame() + 1 == now )
+		{
+			const Bool onTheMove = ai != NULL && ai->isMoving();
+			Int &logged = onTheMove ? m_shotsLogged : m_standingShotsLogged;
+			if( logged < ( onTheMove ? 4 : 8 ) )
+			{
+				++logged;
+				const PhysicsBehavior *physics = obj->getPhysics();
+				DEBUG_LOG(( "HEADLESS AOD SHOT: frame %u '%s' %d of wave %d fires near stop %d of lane %d at (%.0f,%.0f), speed %.1f, %s\n", now,
+										obj->getTemplate()->getName().str(), (Int)unit.id, unit.wave, nearestStop( obj, unit.lane ), unit.lane + 1,
+										obj->getPosition()->x, obj->getPosition()->y, physics != NULL ? physics->getVelocityMagnitude() : 0.0f,
+										onTheMove ? "walking" : "standing" ));
 			}
 		}
 		++walking[unit.lane];
@@ -733,14 +1091,17 @@ void AodDirector::update( void )
 		}
 		if( !referenceDone && now >= m_nextWaveFrame )
 			startWave( now );
+		else if( !referenceDone && now + AOD_VOICE_NEXT_SECONDS * second == m_nextWaveFrame )
+			ModeAnnouncer_say( "AodAnnouncerNextWave" );
 	}
 	/* The next wave drawn a wave ahead, on the first frame and as each wave starts, so the HUD shows what comes; the
 		 same draw startWave made before 2026-11-28, one wave sooner on the stream. */
 	if( m_nextWave != m_wave + 1 )
 	{
 		m_nextWave = m_wave + 1;
-		drawWave( m_nextWave, m_next );
-		DEBUG_LOG(( "HEADLESS AOD KINDS: frame %u wave %d drawn as %s\n", now, m_nextWave, kindsText( m_next ).str() ));
+		drawWave( m_nextWave, m_next, m_nextBuffs, m_nextBossBuffs );
+		DEBUG_LOG(( "HEADLESS AOD KINDS: frame %u wave %d drawn as %s%s\n", now, m_nextWave, kindsText( m_next ).str(),
+								buffsText( m_nextBuffs, m_nextBossBuffs ).str() ));
 	}
 	/* The next unit out of every entry at once, while every lane is under its share of the cap: no lane gets
 		 its units sooner because another lane's are slow to die. */
@@ -755,7 +1116,7 @@ void AodDirector::update( void )
 			spawn( kind, n );
 		m_nextSpawnFrame = now + AOD_SPAWN_GAP_FRAMES;
 		if( m_pending.empty() )
-			m_nextWaveFrame = now + AOD_WAVE_GAP_SECONDS * second;
+			m_nextWaveFrame = now + Aod_levelRules( m_level ).waveGapSeconds * second;
 	}
 
 	if( m_refPercent > 0 && now % second == 0 )
@@ -789,6 +1150,9 @@ void AodDirector::update( void )
 // the side runs short.  The rest of the seat's money stays in the bank.
 //-------------------------------------------------------------------------------------------------
 
+/// the widest footprint the reference puts down, a China power plant's box (27 by 34) round: its spots keep out of the no-build zones by it
+static const Real AOD_REF_FOOTPRINT = 45.0f;
+
 /// spots on the high ground beside each lane, either side of every stop, the ones that cover the most lane first
 void AodDirector::findReferenceSpots( void )
 {
@@ -812,7 +1176,8 @@ void AodDirector::findReferenceSpots( void )
 					spot.x = stops[k].x - dy / length * out * (Real)side;
 					spot.y = stops[k].y + dx / length * out * (Real)side;
 					spot.z = TheTerrainLogic->getGroundHeight( spot.x, spot.y );
-					if( spot.z >= stops[k].z + 15.0f )
+					// and none where a player may not build, round any lane's entry (AOD_NO_BUILD_RADIUS)
+					if( spot.z >= stops[k].z + 15.0f && !forbidsBuildingAt( spot, AOD_REF_FOOTPRINT ) )
 						candidates.push_back( spot );
 				}
 			}
@@ -1016,10 +1381,18 @@ void AodDirector::referenceDefence( UnsignedInt now )
 				if( start == NULL )
 					break;
 				// a row of five, rows going on: any spread will do, the plants only have to stand apart and clear of the start
-				const Int plants = m_refPlants[n]++;
-				pos = *start->getLocation();
-				pos.x += 70.0f * (Real)( ( plants % 5 ) - 2 );
-				pos.y -= 160.0f + 70.0f * (Real)( plants / 5 );
+				// and out of the no-build zones (a slot inside one is passed over for good; ten rows of them in one go, no plant)
+				Bool placed = FALSE;
+				for( Int tries = 0; tries < 50 && !placed; ++tries )
+				{
+					const Int plants = m_refPlants[n]++;
+					pos = *start->getLocation();
+					pos.x += 70.0f * (Real)( ( plants % 5 ) - 2 );
+					pos.y -= 160.0f + 70.0f * (Real)( plants / 5 );
+					placed = !forbidsBuildingAt( pos, AOD_REF_FOOTPRINT );
+				}
+				if( !placed )
+					break;
 			}
 			else
 			{
@@ -1071,9 +1444,12 @@ void AodDirector::referenceDefence( UnsignedInt now )
 }
 
 //-------------------------------------------------------------------------------------------------
+/* The CRC is the save's bytes.  An Easy match wrote version 6 until the resistances, so that a replay from before the
+	 difficulty checked against the CRCs it recorded; the resistances' draw moved every wave after wave 2 on the logic
+	 stream, so no older AOD replay plays on and the CRC writes the version a save does. */
 void AodDirector::crc( Xfer *xfer )
 {
-	AodDirector::xfer( xfer );
+	xferAs( xfer, 8 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1092,10 +1468,16 @@ void AodDirector::crc( Xfer *xfer )
 	  Version 5 adds the next wave, drawn a wave ahead for the HUD; an older save draws it on its first frame.
 	  Version 6: the waves never end, so every wave's book (lives lost, leaks and settling per lane) goes at the end
 	  as long as the waves have run, with the waves held; an older save's fixed books for waves 0..20 are read
-	  where they lay, and its waves held reckoned from its wave. */
+	  where they lay, and its waves held reckoned from its wave.
+	  Version 7 adds the difficulty at the end; an older save plays Easy, the game it was made in.
+	  Version 8 adds the resistances at the end: the next wave's, then every book's; an older save's waves have none. */
 void AodDirector::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 6;
+	xferAs( xfer, 8 );
+}
+
+void AodDirector::xferAs( Xfer *xfer, UnsignedByte currentVersion )
+{
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1254,6 +1636,28 @@ void AodDirector::xfer( Xfer *xfer )
 		// the old fixed slots past the wave under way were never booked: as many books as a match that was never saved has
 		m_books.resize( m_wave > 0 ? m_wave + 1 : 0 );
 	}
+
+	if( version >= 7 )
+	{
+		xfer->xferInt( &m_level );
+		m_level = Aod_clampLevel( m_level );
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+		m_level = AOD_LEVEL_EASY;
+
+	if( version >= 8 )
+	{
+		xfer->xferInt( &m_nextBuffs );
+		xfer->xferInt( &m_nextBossBuffs );
+		// as many as the books version 6 sized above (book() zeroes a new one, so an older save's read none)
+		for( UnsignedInt w = 0; w < m_books.size(); ++w )
+		{
+			xfer->xferInt( &m_books[w].buffs );
+			xfer->xferInt( &m_books[w].bossBuffs );
+		}
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+		m_nextBuffs = m_nextBossBuffs = 0;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -328,6 +328,8 @@ static Bool parseActionType( const AsciiString &token, ScenarioActionType *actio
 		*action = SCENARIO_ACTION_SCIENCE;
 	else if (token == "statues")
 		*action = SCENARIO_ACTION_STATUES;
+	else if (token == "signal")
+		*action = SCENARIO_ACTION_SIGNAL;
 	else
 		return FALSE;
 
@@ -459,6 +461,7 @@ static Int tokensNeededFor( ScenarioActionType action )
 		case SCENARIO_ACTION_SELL:				return SCENARIO_TOKENS_STOP;
 		case SCENARIO_ACTION_SCIENCE:			return SCENARIO_TOKENS_STOP;
 		case SCENARIO_ACTION_STATUES:			return SCENARIO_TOKENS_STOP;
+		case SCENARIO_ACTION_SIGNAL:			return SCENARIO_TOKENS_MOVE;
 	}
 	return SCENARIO_TOKENS_STOP;
 }
@@ -781,6 +784,17 @@ ScenarioParseResult ScenarioDrill_parseLine( const char *line, ScenarioAction *a
 		case SCENARIO_ACTION_SCIENCE:
 		case SCENARIO_ACTION_STATUES:
 			break;
+
+		case SCENARIO_ACTION_SIGNAL:
+		{
+			if (action->selector != "attack" && action->selector != "defend" && action->selector != "look")
+				return SCENARIO_PARSE_BAD_ACTION;
+			Int next = SCENARIO_ORDER_POSITION_TOKEN;
+			const ScenarioParseResult position = parseScenarioPosition( tokens, count, &next, action );
+			if (position != SCENARIO_PARSE_OK)
+				return position;
+			break;
+		}
 	}
 
 	if (capturePlayerName.isNotEmpty())
@@ -1825,6 +1839,7 @@ static Bool executeTally( const ScenarioAction &action, Player *player )
 {
 	Int alive = 0;
 	Int inside = 0;
+	Int selectable = 0;		// what a player could click, box or group (Object::isSelectable): Direct Strike's wave units none
 	Real health = 0.0f;
 	Real maxHealth = 0.0f;
 	Int worth = 0;
@@ -1856,14 +1871,16 @@ static Bool executeTally( const ScenarioAction &action, Player *player )
 		++alive;
 		if (obj->getContainedBy() != NULL)
 			++inside;
+		if (obj->isSelectable())
+			++selectable;
 		health += obj->getBodyModule()->getHealth();
 		maxHealth += obj->getBodyModule()->getMaxHealth();
 		worth += obj->getTemplate()->friend_getBuildCost();
 	}
 
-	DEBUG_LOG(("HEADLESS TALLY: frame %d slot %d '%s': %d alive, health %.0f of %.0f, worth %d, %d inside, money %d\n",
+	DEBUG_LOG(("HEADLESS TALLY: frame %d slot %d '%s': %d alive, health %.0f of %.0f, worth %d, %d inside, money %d, %d selectable\n",
 						 action.frame, action.slot, action.selector.str(), alive, health, maxHealth, worth, inside,
-						 player->getMoney()->countMoney()));
+						 player->getMoney()->countMoney(), selectable));
 	DEBUG_LOG(("HEADLESS RANKS: frame %d slot %d '%s': regular %d veteran %d elite %d heroic %d, experience %d\n",
 						 action.frame, action.slot, action.selector.str(), ranks[ LEVEL_REGULAR ], ranks[ LEVEL_VETERAN ],
 						 ranks[ LEVEL_ELITE ], ranks[ LEVEL_HEROIC ], experience));
@@ -2809,6 +2826,23 @@ static Bool executeGroupQueue( const ScenarioAction &action, Player *player )
 	return TRUE;
 }
 
+/** An Alt+Z/X/C ally signal: MSG_PLACE_SIGNAL handed to the dispatcher as that seat's, the kind in
+	  InGameUI.h's SignalKind order.  The dispatcher's one a second per seat still holds. */
+static Bool executeSignal( const ScenarioAction &action, Player *player, const Coord3D &point )
+{
+	const Int kind = action.selector == "attack" ? 0 : action.selector == "defend" ? 1 : 2;
+	GameMessage *msg = newInstance( GameMessage )( GameMessage::MSG_PLACE_SIGNAL );
+	msg->friend_setPlayerIndex( player->getPlayerIndex() );
+	msg->appendLocationArgument( point );
+	msg->appendIntegerArgument( kind );
+	TheGameLogic->logicMessageDispatcher( msg, NULL );
+	msg->deleteInstance();
+
+	DEBUG_LOG(("SCENARIO: frame %d signal slot %d %s at (%.0f, %.0f)\n", action.frame, action.slot,
+						 action.selector.str(), point.x, point.y));
+	return TRUE;
+}
+
 /** The Tab screen's Send: one MSG_TRANSFER_MONEY onto the message stream, recorded and checked in
 	  GameLogic like a click on the button, so only the local player can send it.  The target is a seat;
 	  the screen never offers an enemy, and this is how a request to pay one gets made anyway. */
@@ -3088,6 +3122,9 @@ Bool ScenarioDrill_execute( const ScenarioAction &action )
 
 	if (action.action == SCENARIO_ACTION_SPAWN)
 		return executeSpawn( action, player, position );
+
+	if (action.action == SCENARIO_ACTION_SIGNAL)
+		return executeSignal( action, player, position );
 
 	if (action.action == SCENARIO_ACTION_PARTICLES)
 		return executeParticles( action, position );

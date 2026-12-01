@@ -62,6 +62,7 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "Common/MultiplayerSettings.h"
 #include "GameClient/GameText.h"
+#include "GameLogic/AodDirector.h"
 #include "GameNetwork/GUIUtil.h"
 
 #ifdef _INTERNAL
@@ -967,7 +968,7 @@ static void setLanRoomTitle( void )
 	GameWindow *title = TheWindowManager->winGetWindowFromId( parentLanGameOptions, NAMEKEY( "LanGameOptionsMenu.wnd:StaticTextTitle" ) );
 	if ( title )
 		GadgetStaticTextSetText( title, s_apocalypse ? ModeNameWithVersion( "GUI:Apocalypse", "GUI:ApocalypseVersion" )
-			: s_aod ? TheGameText->fetch( "GUI:RandomMapAod" ) : TheGameText->fetch( "GUI:RoomLanGame" ) );
+			: s_aod ? ModeNameWithVersion( "GUI:RandomMapAod", "GUI:AodVersion" ) : TheGameText->fetch( "GUI:RoomLanGame" ) );
 }
 
 void lanUpdateSlotList( void )
@@ -1287,6 +1288,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
     game->setStartShrouded( FALSE );	// no room offers Hidden Map; an old StartShrouded line stays unread
     game->setDayNight( pref.getInt( "DayNight", 0 ) != 0 );
     game->setSupplyRegrow( pref.getInt( "SupplyRegrow", 1 ) != 0 );
+    game->setAodLevel( Aod_clampLevel( pref.getInt( "AodLevel", AOD_LEVEL_ROOM ) ) );	// written onto an AOD map's string alone
     game->setIncomeSharing( pref.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
     game->setTechRespawn( pref.getInt( "TechRespawn", 0 ) );
     game->setSupplyPileLimit( pref.getInt( "SupplyPileLimit", 0 ) );
@@ -1411,7 +1413,7 @@ void updateGameOptions( void )
 		else if (IsAodMap(TheLAN->GetMyGame()->getMap()))
 		{
 			// nor for an Art of Defense one
-			mapDisplayName = TheGameText->fetch("GUI:RandomMapAodShort");
+			mapDisplayName = ModeNameWithVersion("GUI:RandomMapAod", "GUI:AodVersion");
 		}
 		else if (mapData && localSlot && localSlot->hasMap())
 		{

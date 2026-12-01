@@ -49,6 +49,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RadarCoverageBehavior.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AIPathfind.h"
@@ -1208,6 +1209,46 @@ static Bool AI_filtersAllow( PartitionFilter **filters, Object *candidate )
 }
 
 //-----------------------------------------------------------------------------
+/** Turkiye's long guns (AcquiresBeyondVision: the Firtina, the Sakarya, the Alpagu) take what a
+	* Bayraktar or a spotter paints with his laser (RadarCoverageBehavior PaintsTargetOnly) before
+	* anything they would pick for themselves, so a mark gathers the guns' fire: the nearest painted
+	* enemy within range of center (of me when NULL) that both filter lists pass, the lower ObjectID on
+	* a tie.  NULL with none, for any other shooter, and inside a logic job, which it gives up: the list
+	* it reads is built on the heap, which a job may not touch.  A priority set's 0 is never attacked. */
+Object *aiPickPaintedTarget( const Object *me, const Coord3D *center, Real range, PartitionFilter **filters,
+														 PartitionFilter **moreFilters, const AttackPriorityInfo *info )
+{
+	if( !me->getTemplate()->acquiresBeyondVision() )
+		return NULL;
+	if( t_scanJob )
+	{
+		t_scanJob->aborted = TRUE;
+		return NULL;
+	}
+
+	std::vector<Object *> painted;
+	RadarCoverageBehavior::paintedTargets( me->getControllingPlayer(), painted );
+
+	Object *best = NULL;
+	Real bestDistSqr = range * range;
+	for( std::vector<Object *>::const_iterator it = painted.begin(); it != painted.end(); ++it )
+	{
+		// ObjectID ascending, so a strict test keeps the lower id of two at the same distance
+		const Real distSqr = center ? ThePartitionManager->getDistanceSquared( *it, center, FROM_CENTER_2D )
+															  : ThePartitionManager->getDistanceSquared( me, *it, FROM_BOUNDINGSPHERE_2D );
+		if( best ? distSqr >= bestDistSqr : distSqr > bestDistSqr )
+			continue;
+		if( info && info->getPriority( (*it)->getTemplate() ) == 0 )
+			continue;
+		if( !AI_filtersAllow( filters, *it ) || ( moreFilters && !AI_filtersAllow( moreFilters, *it ) ) )
+			continue;
+		best = *it;
+		bestDistSqr = distSqr;
+	}
+	return best;
+}
+
+//-----------------------------------------------------------------------------
 /** theEnemy's priority in the set, raised to that of the best thing inside it. FALSE for its own 0: never attacked. */
 static Bool AI_attackPriorityOf( const AttackPriorityInfo *info, Object *theEnemy, Int &curPriority )
 {
@@ -1590,6 +1631,15 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 		// list; the plain nearest search walks rings out from the unit (PartitionManager::getAnyObject)
 		const Bool gathers = scripted || (qualifiers & PREFER_BEST_TARGET) != 0;
 		return ThePartitionManager->getAnyObject(me, range, FROM_BOUNDINGSPHERE_2D, anyFilters, enemyPlayers, gathers);
+	}
+
+	// a long gun takes a laser's mark first (aiPickPaintedTarget); a logic job leaves it to the logic thread
+	{
+		Object *painted = aiPickPaintedTarget(me, NULL, range, filters, NULL, scripted ? info : NULL);
+		if (job && job->aborted)
+			return NULL;
+		if (painted)
+			return painted;
 	}
 
 	if (!scripted)

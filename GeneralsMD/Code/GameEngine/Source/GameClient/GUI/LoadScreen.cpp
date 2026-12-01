@@ -849,6 +849,8 @@ GameWindow *LoadScreenBoard::create( GameInfo *game, const char *modeLabel, Bool
 	// the rules: a mode's own, else the lobby's with the lobby's words
 	m_rulesHead = UIStyle::capitals( TheGameText->fetch( "GUI:LoadRules" ) );
 	addFact( m_facts, TheGameText->fetch( "GUI:GameSpeed" ), boardSpeed() );
+	if( IsAodMap( game->getMap() ) )
+		addFact( m_facts, TheGameText->fetch( "GUI:AodLevelLabel" ), TheGameText->fetch( AodLevelNameKey( game->getAodLevel() ) ) );
 	if( directStrike )
 	{
 		addFact( m_facts, TheGameText->fetch( "GUI:LoadWaveEvery" ), boardClock( boardDirectStrikeSeconds( DIRECTSTRIKE_TICK_FRAMES ) ) );
@@ -2434,8 +2436,10 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 	}
 	// else leave the default background screen
 
-	// create the new stream
-	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
+	// create the new stream; Options > Skip Cutscenes takes the no-movie path, the briefing voice and all
+	if ( TheGlobalData->m_skipCutscenes )
+		DEBUG_LOG(("SinglePlayerLoadScreen - Skip Cutscenes: no briefing movie %s\n", mission->m_movieLabel.str()));
+	m_videoStream = TheGlobalData->m_skipCutscenes ? NULL : TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
 	if ( m_videoStream == NULL )
 	{
 		startBriefingAudio(*mission, 0, TRUE);
@@ -3011,8 +3015,10 @@ void ChallengeLoadScreen::init( GameInfo *game )
 
 	m_ambientLoop.setEventName("LoadScreenAmbient");
 
-	// create the new background video stream
-	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
+	// create the new background video stream; none under Options > Skip Cutscenes
+	if ( TheGlobalData->m_skipCutscenes )
+		DEBUG_LOG(("ChallengeLoadScreen - Skip Cutscenes: no mission movie %s\n", TheCampaignManager->getCurrentMission()->m_movieLabel.str()));
+	m_videoStream = TheGlobalData->m_skipCutscenes ? NULL : TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
 	// as SinglePlayerLoadScreen::init does: a movie that does not open (none headless, or a missing file) has
 	// no stream, and the buffer below read its size through NULL
 	if ( m_videoStream == NULL )

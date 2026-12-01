@@ -130,6 +130,23 @@ public:
 		// just use default destructor. ~ScorchTextureClass(void);
 };
 
+/// Battle Marks' crater: a bowl lit from the map's sun, made in code (GroundMarks::craterTexel) and drawn
+/// as twice its grey times the ground, so 128 changes nothing.
+class CraterTextureClass : public TextureClass
+{
+	W3DMPO_GLUE(CraterTextureClass)
+protected:
+		virtual void Apply(unsigned int stage);
+
+public:
+		CraterTextureClass(void);
+		/// Draws the bowl again if the sun moved since; sun is the unit vector toward it.
+		void bake(const Vector3 &sun);
+
+private:
+		Vector3 m_sun;
+};
+
 class CloudMapTerrainTextureClass : public TextureClass
 {
 	W3DMPO_GLUE(CloudMapTerrainTextureClass)
@@ -145,8 +162,8 @@ protected:
 
 
 public:
-		// Built from TSCloudMed (CloudShadowBake.h): REPEAT retail tiles wide, scattered so the
-		// tile does not show from the highest camera; under Classic one retail tile, as EA had it.
+		// Large cloud bodies made by CloudShadowBake::bodies over TILES retail tiles, tinted by
+		// TSCloudMed; under Classic one retail tile, as EA had it.
 		CloudMapTerrainTextureClass( MipCountType mipLevelCount = MIP_LEVELS_ALL );
 
 		// just use default destructor. ~TerrainTextureClass(void);

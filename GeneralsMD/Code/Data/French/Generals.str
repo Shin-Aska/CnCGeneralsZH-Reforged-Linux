@@ -18541,18 +18541,6 @@ CONTROLBAR:ToolTipTurkiyeScienceMobileRadar
 "Le cercle radar de chaque Siper porte moitié plus loin, de 400 à 600."
 END
 
-OBJECT:TurkiyeVehicleMobileRadar
-"Radar mobile"
-END
-
-CONTROLBAR:ConstructTurkiyeVehicleMobileRadar
-"Radar &mobile"
-END
-
-CONTROLBAR:ToolTipTurkiyeVehicleMobileRadar
-"Un radar sur roues : à l'arrêt, il couvre 900 autour de lui ; en route, rien. Sans arme. \n \n Requiert : Radar mobile (rang 3)"
-END
-
 SCIENCE:TurkiyeAkinciAesa
 "AESA de l'Akinci"
 END
@@ -18918,11 +18906,43 @@ GUI:RandomMapAnyTemplate
 END
 
 GUI:RandomMapAod
-"Art of Defense (en développement)"
+"Art of Defense"
 END
 
-GUI:RandomMapAodShort
-"Art of Defense (en dév.)"
+GUI:AodLevelLabel
+"Difficulté"
+END
+
+TOOLTIP:AodLevel
+"La dureté des vagues : unités plus solides, grades plus tôt, moins d'argent par victime."
+END
+
+GUI:AodLevelEasy
+"Facile"
+END
+
+GUI:AodLevelMedium
+"Moyenne"
+END
+
+GUI:AodLevelHard
+"Difficile"
+END
+
+GUI:AodLevelBrutal
+"Brutale"
+END
+
+GUI:AodLevelVicious
+"Impitoyable"
+END
+
+GUI:AodLevelSavage
+"Sauvage"
+END
+
+GUI:AodLevelInsane
+"Démente"
 END
 
 GUI:RandomMapSize

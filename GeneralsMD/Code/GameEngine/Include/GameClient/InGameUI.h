@@ -1274,8 +1274,8 @@ public:  // ********************************************************************
 		* money figure goes through here, which decides who sees it: the owner and his allies, and an
 		* observer or replay viewer, never an enemy.  Client only; logic may call it mid-tick. */
 	void addMoneyText( Int amount, const Coord3D *pos, const Player *owner );
-	/// a smoke signal's mark laid on the ground in the sender's colour, there until its smoke is gone
-	void addSignalMark( SignalKind kind, const Coord3D &pos, Color color, ParticleSystemID smoke );
+	/// an ally signal's mark laid on the ground in the sender's colour, there until logic frame dieFrame
+	void addSignalMark( SignalKind kind, const Coord3D &pos, Color color, UnsignedInt dieFrame );
 	/// a signal button pressed: the next left click on the ground or the radar drops that signal there
 	void armSignal( SignalKind kind ) { m_armedSignal = kind; }
 	void disarmSignal( void ) { m_armedSignal = SIGNAL_KIND_COUNT; }
@@ -1563,6 +1563,7 @@ protected:
 	void expirePendingOrders( void );														///< drop what logic has run by now
 	Bool addPendingOrderHint( const Object *obj, const std::vector<OrderHint>& previous );	///< the unit's line from an order logic has not run, FALSE for none
 	void updateOrderRings( void );															///< place armed rings once logic ran the order, drop faded ones
+	void updateAodZones( void );																///< the Art of Defense no-build zones on the ground
 	Bool placeOrderRing( OrderRing& ring );											///< read where logic sends the unit, FALSE to drop the ring
 	std::vector<StructureOutline>	m_structureOutlines;												///< buildings selected or under a selected unit's attack
 	std::vector<StructureOutline>	m_previousStructureOutlines;								///< last frame's, swapped with the above so neither reallocates
@@ -1641,10 +1642,12 @@ protected:
 	void drawCellSeconds( DisplayString *&string, Int seconds, const IRegion2D &cameo, const Image *plate );	///< "45s" in a cameo's corner
 
 	SignalKind									m_armedSignal;						///< the signal the next click drops; SIGNAL_KIND_COUNT for none
+	enum { SIGNAL_MARK_DECALS = 6 };		///< the glyph and up to two moving layers, each a fill and its edge
 	struct SignalMark
 	{
-		Shadow *decal;
-		ParticleSystemID smoke;			///< the signal's smoke, which the mark lasts exactly as long as
+		Shadow *decal[ SIGNAL_MARK_DECALS ];	///< fill, edge of the glyph, then of each moving layer; NULL past the kind's own
+		SignalKind kind;
+		UnsignedInt dieFrame;				///< the logic frame it goes, the radar's mark with it
 	};
 	std::vector< SignalMark >		m_signalMarks;
 	void updateSignalMarks( void );
@@ -1823,6 +1826,7 @@ protected:
 	RadiusDecalTemplate					m_radiusCursors[RADIUSCURSOR_COUNT];
 	RadiusDecal									m_curRadiusCursor;
 	RadiusDecal									m_curRadiusCursorCentre;	///< the guard marker's shield, apart from its ring so it never stretches
+	RadiusDecal									m_aodZones[ 6 ];					///< Art of Defense: the no-build zone round each lane's entry, AOD_LANES_MOST of them (updateAodZones)
 	RadiusCursorType						m_curRcType;
 	GroundMarkerAim							m_markerAim;							///< the same cursor for the ground markers, which keep its press across a refresh
 	std::vector<GroundMarkerShot>	m_markerShots;					///< clicks not yet taken (takeGroundMarkerShots)

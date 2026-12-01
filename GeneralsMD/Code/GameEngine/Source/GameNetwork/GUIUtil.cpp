@@ -71,6 +71,7 @@
 #include "Common/UserPreferences.h"
 #include "GameClient/GadgetRadioButton.h"
 #include "GameLogic/ApocalypseDirector.h"	// the Apocalypse room's nights and roster, read only
+#include "GameLogic/AodDirector.h"	// the Art of Defense room's difficulty ladder
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include <algorithm>
@@ -1379,6 +1380,51 @@ static Int roomRandomMapPlayers(const GameInfo *game)
 	return max((Int)RandomMapGenerator::MIN_PLAYERS, min((Int)RandomMapGenerator::MAX_PLAYERS, players));
 }
 
+// the type list's row for the symmetric team map; not a path, so no shipped map answers to it
+static const char *const theSymmetricRow = "*symmetric";
+enum { SYMMETRIC_TEAMS_MOST = 8, SYMMETRIC_PER_TEAM_MOST = 4 };
+
+/** The room's teams for a symmetric map: every team seated, a player on no team a team of his own, each as
+	big as the biggest. A room of one team or none is everybody apart. */
+static void roomTeamLayout(const GameInfo *game, Int *teams, Int *perTeam)
+{
+	Int count[MAX_SLOTS] = { 0 };
+	Int alone = 0, players = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		if (slot == NULL || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
+			continue;
+		++players;
+		const Int team = slot->getTeamNumber();
+		if (team >= 0 && team < MAX_SLOTS)
+			++count[team];
+		else
+			++alone;
+	}
+	*teams = alone;
+	*perTeam = 1;
+	for (Int t = 0; t < MAX_SLOTS; ++t)
+	{
+		if (count[t] > 0)
+		{
+			++*teams;
+			*perTeam = max(*perTeam, count[t]);
+		}
+	}
+	if (*teams < 2)
+	{
+		*teams = max(2, players);
+		*perTeam = 1;
+	}
+	if (*teams > SYMMETRIC_TEAMS_MOST)
+	{
+		*perTeam = max(*perTeam, (players + SYMMETRIC_TEAMS_MOST - 1) / SYMMETRIC_TEAMS_MOST);
+		*teams = SYMMETRIC_TEAMS_MOST;
+	}
+	*perTeam = min(*perTeam, (Int)SYMMETRIC_PER_TEAM_MOST);
+}
+
 static GameWindow *randomTabWindow(const char *name, Int index = -1)
 {
 	AsciiString fullName;
@@ -1447,8 +1493,19 @@ static void fillTemplateList(void)
 	Int selected = GadgetListBoxAddEntryText(theTemplateList, TheGameText->fetch("GUI:RandomMapAnyTemplate"), color, -1, column);
 	GadgetListBoxSetItemData(theTemplateList, (void *)(intptr_t)0, selected);
 	theTemplates.push_back(AsciiString::TheEmptyString);
-	// Art of Defense is no row here: it is a mode of its own, with its own button and room (SetAodMap)
+	// the symmetric team map, its teams the room's
 	Bool found = FALSE;
+	{
+		Int at = GadgetListBoxAddEntryText(theTemplateList, TheGameText->fetch("GUI:RandomMapSymmetric"), color, -1, column);
+		GadgetListBoxSetItemData(theTemplateList, (void *)(intptr_t)theTemplates.size(), at);
+		theTemplates.push_back(AsciiString(theSymmetricRow));
+		if (theRandomTemplate == theSymmetricRow)
+		{
+			selected = at;
+			found = TRUE;
+		}
+	}
+	// Art of Defense is no row here: it is a mode of its own, with its own button and room (SetAodMap)
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
 		Int at = GadgetListBoxAddEntryText(theTemplateList, rows[i].name, color, -1, column);
@@ -1597,8 +1654,21 @@ static AsciiString stageRoomRandomMap(const GameInfo *game, Int size, const Asci
 	RandomMapSettings settings;
 	settings.m_seed = (Int)((Clock_Milliseconds() + 7919u * ++theRolls) & 0x7fffffff);
 	settings.m_numPlayers = players;
-	settings.m_playableCells = RandomMapGenerator::cellsFor((RandomMapSize)size, players, templatePath);
-	settings.m_template = templatePath;
+	if (templatePath == theSymmetricRow)
+	{
+		Int teams, perTeam;
+		roomTeamLayout(game, &teams, &perTeam);
+		AsciiString style;
+		style.format("sym%d", teams);
+		settings.m_style = RandomMapGenerator::styleNamed(style.str());
+		settings.m_numPlayers = teams * perTeam;
+		settings.m_playableCells = RandomMapGenerator::cellsForTeams((RandomMapSize)size, teams, perTeam);
+	}
+	else
+	{
+		settings.m_playableCells = RandomMapGenerator::cellsFor((RandomMapSize)size, players, templatePath);
+		settings.m_template = templatePath;
+	}
 	AsciiString map;
 	stageRandomMap(settings, map);
 	map.toLower();
@@ -1640,6 +1710,14 @@ Int RandomMapTabSize(void)
 Int RandomMapTabPlayers(void)
 {
 	return theRandomRoom ? roomRandomMapPlayers(theRandomRoom) : (Int)RandomMapGenerator::MIN_PLAYERS;
+}
+
+Bool RandomMapTabSymmetric(Int *teams, Int *perTeam)
+{
+	if (theRandomRoom == NULL || theRandomTemplate != theSymmetricRow)
+		return FALSE;
+	roomTeamLayout(theRandomRoom, teams, perTeam);
+	return TRUE;
 }
 
 GameWindow *RandomMapTabButton(Int which)
@@ -1725,14 +1803,24 @@ Bool FitRandomMapToRoom(GameInfo *game)
 	// the rooms ask every frame; a map and a count already answered cost a compare
 	static AsciiString theFittedMap;
 	static Int theFittedPlayers = 0;
-	const Int players = aod ? max(1, game->getNumNonObserverPlayers()) : roomRandomMapPlayers(game);
-	if (players == theFittedPlayers && game->getMap().compareNoCase(theFittedMap) == 0)
+	static Int theFittedTeams = 0;
+	Int players = aod ? max(1, game->getNumNonObserverPlayers()) : roomRandomMapPlayers(game);
+	// a symmetric team map follows the room's teams as well as its seats: a slice a team, a start a teammate
+	Int teams = 0;
+	if (!aod && generatedMapTeams(game->getMap()) > 0)
+	{
+		Int perTeam;
+		roomTeamLayout(game, &teams, &perTeam);
+		players = teams * perTeam;
+	}
+	if (players == theFittedPlayers && teams == theFittedTeams && game->getMap().compareNoCase(theFittedMap) == 0)
 		return opened;
 	theFittedMap = game->getMap();
 	theFittedPlayers = players;
+	theFittedTeams = teams;
 
 	AsciiString map;
-	if (!restageRandomMap(game->getMap(), players, map) || map.compareNoCase(game->getMap()) == 0)
+	if (!restageRandomMap(game->getMap(), players, map, teams) || map.compareNoCase(game->getMap()) == 0)
 		return opened;
 	map.toLower();
 	TheMapCache->updateCache();
@@ -1996,6 +2084,18 @@ Bool FitAodRoom(GameInfo *game, Int seats)
 			slot->setStartPos(start);
 			changed = TRUE;
 		}
+		/* Every seat is one team at full health (the owner, 2026-11-29: "zaten herkes takım olacak"): the room shows no
+			 team or handicap box, so a saved slot list, a joiner's pick or an old options string carries none in. */
+		if (seated && slot->getTeamNumber() != AOD_ROOM_TEAM)
+		{
+			slot->setTeamNumber(AOD_ROOM_TEAM);
+			changed = TRUE;
+		}
+		if (seated && slot->getHandicap() != HANDICAP_FULL)
+		{
+			slot->setHandicap(HANDICAP_FULL);
+			changed = TRUE;
+		}
 	}
 	/* The rules the room hides (FitLobbyRoomMap) go to their plain values: the waves come on the director's clock,
 		 the map has no piles or tech, the seed picks the hour, and the director pays its own start money.  The
@@ -2092,9 +2192,9 @@ Int ApocalypseNewKindsOfNight(Int night, Int kinds[], Int most)
 	return count;
 }
 
-void ApocalypsePlanRoom(Int count, Int mostShown, LobbyRoomPlan &plan)
+void ApocalypsePlanRoom(Int count, Int mostShown, LobbyRoomPlan &plan, Int seats)
 {
-	count = max(0, min(min(count, (Int)APOCALYPSE_SEATS), mostShown));
+	count = max(0, min(min(count, seats), mostShown));
 	const LobbyRoomItem head = { TRUE, LOBBY_GROUP_ALONE, -1, count, 0, LOBBY_ROW_HEAD };
 	plan.items[0] = head;
 	plan.itemCount = 1;
@@ -2157,6 +2257,13 @@ Bool IsApocalypseMap(const AsciiString &map)
 		return FALSE;
 	const AsciiString tail(leaf + 5 + rest);
 	return tail.compareNoCase("apocalypse") == 0 || tail.compareNoCase("apocalypse.map") == 0;
+}
+
+const char *AodLevelNameKey(Int level)
+{
+	static const char *const names[AOD_LEVEL_COUNT] = { "GUI:AodLevelEasy", "GUI:AodLevelMedium", "GUI:AodLevelHard",
+		"GUI:AodLevelBrutal", "GUI:AodLevelVicious", "GUI:AodLevelSavage", "GUI:AodLevelInsane" };
+	return names[Aod_clampLevel(level)];
 }
 
 Bool IsAodMap(const AsciiString &map)
@@ -2224,7 +2331,7 @@ WindowMsgHandledType GameModeBoxSystem(GameWindow *window, UnsignedInt msg, Wind
 	 mode.py draws it).  GameModeBox.wnd (Tools/gamemode_layout.py) brings the windows: the modal root,
 	 its panel, and four buttons whose clicks GameModeBoxSystem answers.  Nothing of EA's message box is
 	 drawn: the panel is the box (frame A on its glass, the title with its question after it, the lit
-	 rule), the three mode buttons are cards 340 by 300 (40 over Cancel) with a drawn picture, the name and its version
+	 rule), the three mode buttons are cards 340 by 300 (40 over Cancel) with the mode's painting (a drawn emblem without it), the name and its version
 	 tag, a line and the seats, the default one lit as Enter's key, and Cancel is a key at the foot's
 	 right with the hint at its left.  Every number is at 1080 on the menu board. */
 namespace
@@ -2239,14 +2346,14 @@ namespace
 	Int pickerPanelW(Int cards) { return 2 * PICKER_PAD + cards * PICKER_CARD_W + (cards - 1) * PICKER_GAP; }
 	Bool thePickerModsOnly = TRUE;		///< the box up now is the Mods buttons' (no Classic card)
 	Bool thePickerSolo = FALSE;				///< Solo Play's words
-	struct PickerCard { const char *button, *nameKey, *versionKey, *lineKey, *seatsKey, *soloKey; Int mode; };
+	/// `picture` is the card's painting (ReforgedModeArt.ini); the drawn emblem stands in when it is missing
+	struct PickerCard { const char *button, *nameKey, *versionKey, *lineKey, *seatsKey, *soloKey, *picture; Int mode; };
 	const PickerCard thePickerCards[] =
 	{
-		{ "GameModeBox.wnd:ButtonClassic", "GUI:GameModeClassic", NULL, "GUI:GameModeClassicFact", "GUI:GameModeClassicSeats", "GUI:GameModeClassicSolo", HOST_MODE_CLASSIC },
-		{ "GameModeBox.wnd:ButtonDirectStrike", "GUI:GameModeDirectStrike", "GUI:DirectStrikeVersion", "GUI:GameModeDirectStrikeFact", "GUI:GameModeDirectStrikeSeats", "GUI:GameModeDirectStrikeSolo", HOST_MODE_DIRECT_STRIKE },
-		{ "GameModeBox.wnd:ButtonApocalypse", "GUI:GameModeApocalypse", "GUI:ApocalypseVersion", "GUI:GameModeApocalypseFact", "GUI:GameModeApocalypseSeats", "GUI:GameModeApocalypseSolo", HOST_MODE_APOCALYPSE },
-		// its tag says Work in Progress where the others say their version (the owner, 2026-11-28)
-		{ "GameModeBox.wnd:ButtonAod", "GUI:GameModeAod", "GUI:AodVersion", "GUI:GameModeAodFact", "GUI:GameModeAodSeats", "GUI:GameModeAodSolo", HOST_MODE_AOD },
+		{ "GameModeBox.wnd:ButtonClassic", "GUI:GameModeClassic", NULL, "GUI:GameModeClassicFact", "GUI:GameModeClassicSeats", "GUI:GameModeClassicSolo", "ReforgedModeClassic", HOST_MODE_CLASSIC },
+		{ "GameModeBox.wnd:ButtonDirectStrike", "GUI:GameModeDirectStrike", "GUI:DirectStrikeVersion", "GUI:GameModeDirectStrikeFact", "GUI:GameModeDirectStrikeSeats", "GUI:GameModeDirectStrikeSolo", "ReforgedModeDirectStrike", HOST_MODE_DIRECT_STRIKE },
+		{ "GameModeBox.wnd:ButtonApocalypse", "GUI:GameModeApocalypse", "GUI:ApocalypseVersion", "GUI:GameModeApocalypseFact", "GUI:GameModeApocalypseSeats", "GUI:GameModeApocalypseSolo", "ReforgedModeApocalypse", HOST_MODE_APOCALYPSE },
+		{ "GameModeBox.wnd:ButtonAod", "GUI:GameModeAod", "GUI:AodVersion", "GUI:GameModeAodFact", "GUI:GameModeAodSeats", "GUI:GameModeAodSolo", "ReforgedModeAod", HOST_MODE_AOD },
 	};
 	enum { PICKER_CARD_COUNT = ARRAY_SIZE(thePickerCards) };
 	/// the card Enter picks: Classic, or Direct Strike when the box has no Classic card
@@ -2429,7 +2536,10 @@ namespace
 		if (hot)
 			TheDisplay->drawFillRect(box.lo.x, box.lo.y, w, h, GameMakeColor(255, 255, 255, 14));
 		const DirectStrikeHudBox picture = { box.lo.x + px(PICKER_INSET), box.lo.y + px(PICKER_INSET), w - 2 * px(PICKER_INSET), px(PICKER_PICTURE_H) };
-		drawModeEmblem(card->mode, picture);
+		if (const Image *painting = TheMappedImageCollection ? TheMappedImageCollection->findImageByName(card->picture) : NULL)
+			UIStyle::coverImage(painting, picture.x, picture.y, picture.w, picture.h);
+		else
+			drawModeEmblem(card->mode, picture);
 		TheDisplay->drawOpenRect(picture.x, picture.y, picture.w, picture.h, 1.0f, UIStyle::withAlpha(UIStyle::EDGE, 160));
 		if (pressed)
 			fill(picture.x, picture.y, picture.w, picture.h, GameMakeColor(0, 0, 0, 90));
@@ -2825,7 +2935,7 @@ namespace
 		APOC_COUNT = 162,
 		// the rules' keys: RULE_WORDS a control, its label then a word a key
 		TEXT_RULES = TEXT_APOCALYPSE + APOC_COUNT,
-		RULE_CONTROLS = 24, RULE_WORDS = 6,		///< the online room's twelve rules and seven labels
+		RULE_CONTROLS = 28, RULE_WORDS = 6,		///< the online room's fourteen rules and eight labels, the Direct Strike and Art of Defense ones with them
 		// a Direct Strike room's TAKE SEAT on each open seat's row
 		TEXT_DS_TAKE = TEXT_RULES + RULE_CONTROLS * RULE_WORDS,
 
@@ -3310,15 +3420,11 @@ namespace
 			}
 	}
 
-	/// the host ticks Mixed: the game takes it and a network room sends its options, as its own boxes do
-	void dsSetMixed(Bool on)
+	/// a rule this file owns changed on the host: a network room sends its options, as the rooms' own boxes do
+	void roomRuleChanged(void)
 	{
 		GameInfo *game = theRoomGame;
-		if (game == NULL || game->getDirectStrikeMixed() == on)
-			return;
-		game->setDirectStrikeMixed(on);
-		DEBUG_LOG(("Direct Strike room: mixed %d\n", (Int)on));
-		if (theRoomKind == ROOM_SKIRMISH)
+		if (game == NULL || theRoomKind == ROOM_SKIRMISH)
 			return;
 		game->resetAccepted();
 		if (theRoomKind == ROOM_LAN)
@@ -3331,6 +3437,36 @@ namespace
 			TheGameSpyInfo->setGameOptions();
 			WOLDisplaySlotList();
 		}
+	}
+
+	/// the host ticks Mixed: the game takes it and a network room sends its options
+	void dsSetMixed(Bool on)
+	{
+		if (theRoomGame == NULL || theRoomGame->getDirectStrikeMixed() == on)
+			return;
+		theRoomGame->setDirectStrikeMixed(on);
+		DEBUG_LOG(("Direct Strike room: mixed %d\n", (Int)on));
+		roomRuleChanged();
+	}
+
+	/* The Art of Defense room's difficulty (lobbyroom_layout.py's AOD_LEVEL): a stepper over the skirmish AI's seven
+		 rungs in the rules column, the host's to pick and a joiner's to read.  No menu handles the window: it draws the
+		 game's AL and a pick sets it and sends the options, as Mixed does. */
+	GameWindow *theAodLevel = NULL, *theAodLevelLabel = NULL;
+
+	Int aodLevelPicked(void)
+	{
+		return theRoomGame != NULL ? Aod_clampLevel(theRoomGame->getAodLevel()) : -1;
+	}
+
+	void aodSetLevel(Int level)
+	{
+		level = Aod_clampLevel(level);
+		if (theRoomGame == NULL || theRoomGame->getAodLevel() == level)
+			return;
+		theRoomGame->setAodLevel(level);
+		DEBUG_LOG(("Art of Defense room: level %d\n", level));
+		roomRuleChanged();
 	}
 
 	/// the seat a press at a screen pixel takes the local player to in a Direct Strike room, as the steel
@@ -3422,7 +3558,10 @@ namespace
 		const Bool hovered = ruleHovered(window, &mouseX);
 		const Int count = GadgetComboBoxGetLength(window);
 		Int picked = -1;
-		GadgetComboBoxGetSelectedPos(window, &picked);
+		if (window == theAodLevel)
+			picked = aodLevelPicked();
+		else
+			GadgetComboBoxGetSelectedPos(window, &picked);
 		TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, enabled ? 150 : 90));
 		TheDisplay->drawOpenRect(x, y, w, h, 1.0f, UIStyle::withAlpha(UIStyle::FRAME, enabled ? 255 : 150));
 		const Int arrow = min(w / 4, roomPx(RULE_ARROW));
@@ -3504,6 +3643,8 @@ namespace
 		Int picked = -1;
 		if (window == theDsTeams)
 			picked = dsTeamsPicked();
+		else if (window == theAodLevel)
+			picked = aodLevelPicked();
 		else
 			GadgetComboBoxGetSelectedPos(window, &picked);
 		Int pick = picked;
@@ -3524,6 +3665,8 @@ namespace
 		}
 		if (pick >= 0 && pick != picked && window == theDsTeams)
 			dsChooseSize(pick + 1);
+		else if (pick >= 0 && pick != picked && window == theAodLevel)
+			aodSetLevel(pick);
 		else if (pick >= 0 && pick != picked)
 			GadgetComboBoxSetSelectedPos(window, pick);
 		return MSG_HANDLED;
@@ -3603,15 +3746,34 @@ namespace
 		roomPlace(roomWindow(theRoomLayout, control), left, top + RULE_BAND, right, top + RULE_BAND + RULE_BOX);
 	}
 
-	/// the Art of Defense room keeps game speed alone (FitLobbyRoomMap parks the rest): across the column's
-	/// first row, the online room's Record Stats and Original Armies the row under it
+	/// the Art of Defense room keeps game speed alone of the classic rules (FitLobbyRoomMap parks the rest): across
+	/// the column's first row, its difficulty across the second, the online room's Record Stats and Original Armies
+	/// the row under it
 	void placeAodRules(void)
 	{
 		const Int top = 542;
 		placeRuleCell("LabelGameSpeed", "ComboBoxGameSpeed", ROOM_COLUMN_LEFT, top, ROOM_RIGHT);
+		placeRuleCell("LabelAodLevel", "ComboBoxAodLevel", ROOM_COLUMN_LEFT, top + RULE_ROW, ROOM_RIGHT);
 		const Int split = ROOM_COLUMN_LEFT + (ROOM_RIGHT - ROOM_COLUMN_LEFT - RULE_CELL_GAP) / 2;
-		placeRuleCell(NULL, "CheckBoxUseStats", ROOM_COLUMN_LEFT, top + RULE_ROW, split);
-		placeRuleCell(NULL, "CheckBoxLimitArmies", split + RULE_CELL_GAP, top + RULE_ROW, ROOM_RIGHT);
+		placeRuleCell(NULL, "CheckBoxUseStats", ROOM_COLUMN_LEFT, top + 2 * RULE_ROW, split);
+		placeRuleCell(NULL, "CheckBoxLimitArmies", split + RULE_CELL_GAP, top + 2 * RULE_ROW, ROOM_RIGHT);
+	}
+
+	/// the difficulty shows in an Art of Defense room alone, the host's to change; every refresh asks, and places the
+	/// room's rules, since a room that never fits its map preview (a headless one, a joiner's before the map is in)
+	/// never reached placeAodRules through FitLobbyRoomMap and left the row on its cloned place over game speed
+	void aodLevelParts(void)
+	{
+		const Bool aod = theRoomGame != NULL && IsAodMap(theRoomGame->getMap());
+		GameWindow *own[] = { theAodLevelLabel, theAodLevel };
+		for (Int i = 0; i < (Int)ARRAY_SIZE(own); ++i)
+			if (own[i] && own[i]->winIsHidden() == aod)
+				own[i]->winHide(!aod);
+		if (!aod)
+			return;
+		placeAodRules();
+		if (theAodLevel && (BitTest(theAodLevel->winGetStatus(), WIN_STATUS_ENABLED) != 0) != roomHost())
+			theAodLevel->winEnable(roomHost());
 	}
 
 	/* What a Direct Strike room shows of the classic one, on every refresh.  Its map is the mode's island: no
@@ -3751,6 +3913,8 @@ namespace
 		UnicodeString name;
 		if (item.group >= 0)
 			name = roomCountText("GUI:RoomTeam", item.group + 1);
+		else if (IsAodMap(theRoomGame->getMap()))
+			name = TheGameText->fetch("GUI:RoomAodTeam");	// every seat plays together
 		else
 			name = TheGameText->fetch(item.group == LOBBY_GROUP_ALONE ? "GUI:RoomNoTeam" : "GUI:RoomNoTeamYet");
 		GameFont *label = UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE);
@@ -3775,6 +3939,7 @@ namespace
 	const Int ROW_PING_SIZE = 18;
 	const Int ROOM_PLAYER_LEFT = 152, ROOM_PLAYER_RIGHT = 444;
 	const Int ROOM_LEVEL_RIGHT = 292;	///< a computer's level; its personality from 8 after it to the cell's right
+	const Int AOD_ROW_COLOUR_LEFT = 912;	///< the Art of Defense row: army to 16 before it, colour from it to the row's right
 
 	/// a seat's row: its wash, the slot's number, the army's portrait or an open seat's empty frame
 	void drawRoomSeat(Int index, const LobbyRoomItem &item, Int top)
@@ -3821,7 +3986,7 @@ namespace
 		const Int pick = slot->getPlayerTemplate();
 		const PlayerTemplate *army = pick >= 0 && pick < ThePlayerTemplateStore->getPlayerTemplateCount()
 			? ThePlayerTemplateStore->getNthPlayerTemplate(pick) : NULL;
-		const Image *portrait = army ? UIStyle::armyPortrait(army) : NULL;
+		const Image *portrait = army ? UIStyle::factionPortrait(army) : NULL;
 		TheDisplay->drawFillRect(picture.lo.x, picture.lo.y, pw, ph, GameMakeColor(0, 0, 0, 170));
 		if (portrait)
 			UIStyle::coverImage(portrait, picture.lo.x, picture.lo.y, pw, ph);
@@ -4282,9 +4447,22 @@ namespace
 			}
 			subtitle.concat(TheGameText->fetch("GUI:DirectStrikeMap"));
 		}
-		else if (md && !IsAodMap(theRoomGame->getMap()))	// the Art of Defense title names the mode already
+		else if (IsAodMap(theRoomGame->getMap()))
+		{
+			// as an Apocalypse room: the mode in the title, its version quiet at the subtitle's head, then the card's lines
+			if (theRoomKind != ROOM_ONLINE)
+			{
+				title = UIStyle::capitals(TheGameText->fetch("GUI:RandomMapAod"));
+				subtitle = TheGameText->fetch("GUI:AodVersion");
+				subtitle.concat(u"   ");
+			}
+			subtitle.concat(TheGameText->fetch("GUI:GameModeAodFact"));
+			subtitle.concat(UIStyle::HEADER_JOINER);
+			subtitle.concat(TheGameText->fetch("GUI:GameModeAodSeats"));
+		}
+		else if (md)
 			subtitle = md->m_displayName;
-		if (!apocalypse)
+		if (!apocalypse && !IsAodMap(theRoomGame->getMap()))	// every Art of Defense seat plays together: no "1 v 1"
 		{
 			// the format: each team's seated count, a player with no team on his own
 			Int sizes[MAX_SLOTS], teams[MAX_SLOTS], groups = 0;
@@ -4363,10 +4541,14 @@ namespace
 		static const Int apocalypseHeadX[] = { ROOM_PLAYER_LEFT + 2, 462, 874, 1122, ROOM_COLUMN_LEFT + 2 };
 		// the Direct Strike room has no handicap column; its army and colour grow the same way
 		static const char *const directStrikeHeads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomTeamHead", "GUI:RoomMap" };
+		// the Art of Defense room has neither: one team at full health (FitAodRoom)
+		static const char *const aodHeads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomMap" };
+		static const Int aodHeadX[] = { ROOM_PLAYER_LEFT + 2, 462, AOD_ROW_COLOUR_LEFT + 2, ROOM_COLUMN_LEFT + 2 };
 		const Bool directStrike = roomDirectStrike();
-		const char *const *headKeys = apocalypse ? apocalypseHeads : directStrike ? directStrikeHeads : heads;
-		const Int *headAt = apocalypse || directStrike ? apocalypseHeadX : headX;
-		const Int headCount = apocalypse || directStrike ? (Int)ARRAY_SIZE(apocalypseHeads) : (Int)ARRAY_SIZE(heads);
+		const Bool aod = IsAodMap(theRoomGame->getMap());
+		const char *const *headKeys = aod ? aodHeads : apocalypse ? apocalypseHeads : directStrike ? directStrikeHeads : heads;
+		const Int *headAt = aod ? aodHeadX : apocalypse || directStrike ? apocalypseHeadX : headX;
+		const Int headCount = aod ? (Int)ARRAY_SIZE(aodHeads) : apocalypse || directStrike ? (Int)ARRAY_SIZE(apocalypseHeads) : (Int)ARRAY_SIZE(heads);
 		// a map picker over the seats has the seat column to itself
 		for (Int h = theSeatsUnderPicker ? headCount - 1 : 0; h < headCount; ++h)
 		{
@@ -4592,6 +4774,15 @@ namespace
 			roomPlace(w.handicap, 1120, boxTop, 1262, boxBottom);
 			return;
 		}
+		if (IsAodMap(theRoomGame->getMap()))
+		{
+			// no team and no handicap box: one team at full health (FitAodRoom); army and colour share the row
+			roomPlace(w.army, 460, boxTop, AOD_ROW_COLOUR_LEFT - 16, boxBottom);
+			roomPlace(w.colour, AOD_ROW_COLOUR_LEFT, boxTop, 1262, boxBottom);
+			roomPark(w.team);
+			roomPark(w.handicap);
+			return;
+		}
 		if (directStrike)
 		{
 			// no handicap: the mode never offered one; the team box reads the seat's team (directStrikeRoomParts)
@@ -4651,6 +4842,7 @@ namespace
 		if (directStrike)
 			count = min(theRoomRowCount, (Int)DSLOBBY_SEATS);
 		hideAodRoomParts();
+		aodLevelParts();
 		directStrikeRoomParts();
 		Bool listOpen = FALSE;
 		for (Int row = 0; row < theRoomRowCount; ++row)
@@ -4696,6 +4888,13 @@ namespace
 			ApocalypsePlanRoom(count, mostShown, theRoomPlan);
 			moved = -1;
 			placeApocalypseRoom();
+		}
+		else if (IsAodMap(theRoomGame->getMap()))
+		{
+			// one team (FitAodRoom): the seats in seat order under one head that counts the players seated
+			ApocalypsePlanRoom(count, mostShown, theRoomPlan, AOD_SEATS);
+			theRoomPlan.items[0].count = roomHumans(theRoomGame);
+			moved = -1;
 		}
 		else if (directStrike)
 		{
@@ -4876,6 +5075,16 @@ namespace
 				GadgetComboBoxSetItemData(theDsTeams, GadgetComboBoxAddEntry(theDsTeams, words, UIStyle::INK), (void *)(intptr_t)size);
 			}
 		}
+		// the Art of Defense difficulty: the AI ladder's seven names, item n the level n
+		theAodLevelLabel = roomWindow(layoutFilename, "LabelAodLevel");
+		theAodLevel = roomWindow(layoutFilename, "ComboBoxAodLevel");
+		if (theAodLevel)
+		{
+			GadgetComboBoxReset(theAodLevel);
+			for (Int level = 0; level < AOD_LEVEL_COUNT; ++level)
+				GadgetComboBoxSetItemData(theAodLevel, GadgetComboBoxAddEntry(theAodLevel, TheGameText->fetch(AodLevelNameKey(level)), UIStyle::INK), (void *)(intptr_t)level);
+			aodLevelParts();
+		}
 		roomFont(theRoomMapName, UIStyle::MENU_TEXT_ROW_FIGURE);
 
 		// the keys: Play / Start the one lit, the rest outlined; the presets key is the header's field
@@ -4928,6 +5137,7 @@ namespace
 		theRuleCount = 0;
 		theRuleSuperweapons = theRuleIncome = theRulePeace = NULL;
 		theDsTeams = theDsTeamsLabel = theDsMixed = NULL;
+		theAodLevel = theAodLevelLabel = NULL;
 		for (Int i = 0; i < 4; ++i)
 			theRoomStats[i] = NULL;
 		theRoomRowCount = 0;
@@ -5086,6 +5296,7 @@ void FitLobbyRoomMap(GameWindow *mapWindow, const MapMetaData *map)
 		roomPlace(theRoomSelectMap, ROOM_COLUMN_LEFT + 348, LOBBY_SEATS_TOP + 278, ROOM_RIGHT, LOBBY_SEATS_TOP + 324);
 	}
 	hideAodRoomParts();
+	aodLevelParts();
 	directStrikeRoomParts();
 }
 

@@ -24,7 +24,7 @@ You’ll need a working Vulkan driver and your own installed copies of **General
    for the original Generals folder.
 3. Choose **Solo Play** for campaigns or skirmish.
 
-Download optional HD packs from **Options → Graphics → Manage HD Assets**.
+Download optional HD packs from **Options → Graphics → HD Assets**.
 [HD asset setup](docs/releases/v4.2.0.md#optional-hd-assets)
 
 ## Experimental graphics
@@ -37,10 +37,10 @@ Turn off **Options → Graphics → Classic graphics** and restart to use these 
 - Turn on **Options → Effects → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
   **Cloud style** for volumetric toxin impacts and puddles.
   [Weather settings](docs/linux.md#weather) · [Cloud effects](docs/hazard-clouds.md)
-- **Hardware ray tracing** is opt-in on compatible Vulkan GPUs for water reflections
+- **Hardware RT** is opt-in on compatible Vulkan GPUs for water reflections
   and some sun shadows. [Ray tracing settings](docs/linux.md#hardware-ray-tracing-and-lighting)
 
-**Options → Effects → Particles → Aircraft Wash and Crash Effects** controls aircraft wash over
+**Options → Effects → Particles → Air Wash/Crash** controls aircraft wash over
 ground and water and crash visuals, including with Classic graphics enabled. It starts on. Press
 **Accept** to apply and save a change. **Water Splashes** remains a separate setting for impact
 spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)

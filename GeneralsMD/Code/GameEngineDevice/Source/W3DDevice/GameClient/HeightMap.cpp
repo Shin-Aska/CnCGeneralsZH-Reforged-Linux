@@ -2253,6 +2253,7 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera , RefRenderObjLis
 	shots full bright on fog and on black shroud alike.  Every model drawn after the terrain covers
 	them, so the units stand on them.  Not in Modern's mirror. */
 //=============================================================================
+extern void W3DInGameUI_drawAllyCursorPools(Bool shadeByShroud);	// W3DInGameUI.cpp, the allies' cursor pools
 static void drawGroundOverlays(Bool modernFullMirror, Bool shadeByShroud)
 {
 	if (TheInGameUI == NULL || modernFullMirror)
@@ -2266,6 +2267,8 @@ static void drawGroundOverlays(Bool modernFullMirror, Bool shadeByShroud)
 	if (!ShaderClass::Is_Backface_Culling_Inverted())
 		TheInGameUI->drawLanePlotGrids(shadeByShroud);
 	TheInGameUI->drawAttackCircleFill(shadeByShroud);
+	// the pool of an ally's colour under their cursor, light falling on the map
+	W3DInGameUI_drawAllyCursorPools(shadeByShroud);
 	TheInGameUI->drawOrderRings(shadeByShroud);
 	DX8Wrapper::Set_Texture(0,NULL);
 	ShaderClass::Invalidate();
@@ -2574,6 +2577,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			}
 		}
 	#endif
+		drawSkirtRoadShroud();
 		// A defence's hittable ground goes on the bare ground and its roads, read back from their depth
 		// on Direct3D 11: so before the props and the bridges, which stand on it, and before the shroud,
 		// which darkens it with the ground.  Every model is drawn over it.  Not into a mirror.

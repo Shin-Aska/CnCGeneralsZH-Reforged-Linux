@@ -500,9 +500,12 @@ protected:
 	virtual void doCapture(void);
 	void logOpeningCensus(void);				///< for the log only: what this player knows and owns of what pays, and what it has earned
 	Object *findCapturer(void);					///< a unit of ours that can walk into a building and own it
-	Object *nearestTechBuilding(const Coord3D *from, Bool wantOurs);	///< the closest one worth taking, or worth sitting on
+	Object *nearestTechBuilding(const Coord3D *from, Bool wantOurs, const Object *except = NULL);	///< the closest one worth taking, or worth sitting on
 	void queueCapturer(void);						///< ... or build the cheapest thing that can take one
-	void queueSupportUnit(const ThingTemplate *tmpl, const char *what);	///< one cheap unit, outside the team system
+	void doSecondCapturer(const Object *firstTarget);	///< Insane and above: a second capturer for the next derrick by home
+	Bool isCapturer(ObjectID id) const { return id != INVALID_ID && (id == m_capturerID || id == m_capturer2ID); }
+	Bool capturerQueued(void);					///< a support order for something that can take a building is in the queue
+	void queueSupportUnit(const ThingTemplate *tmpl, const char *what, Bool pastOtherJobs = FALSE);	///< one cheap unit, outside the team system
 
 	/** The enemy's tanks are worth more taken than shot: one hijacker walks off with one, and Black
 		* Lotus shuts one down for nothing.  Neither had ever been used by a computer player. */
@@ -867,6 +870,7 @@ protected:
 	mutable UnsignedByte	m_startAtState[ MAX_PLAYER_COUNT ];	///< 0 not read yet, 1 there, 2 the map has none
 	Bool startAt( Int startNdx, Coord3D *pos ) const;	///< startPositionLoc, kept
 	ObjectID	m_capturerID;						///< the unit currently out taking tech buildings for us
+	ObjectID	m_capturer2ID;					///< Insane and above: a second one, for the next derrick by home
 	ObjectID	m_ferryID;							///< the helicopter flying the capturer to its target, INVALID_ID for none
 	std::vector<ObjectID>	m_droppedRiders;	///< infantry a helicopter is putting down at a fight, sent on once out
 	enum { MAX_GUNSHIP_CHINOOKS = 2 };
@@ -1074,6 +1078,9 @@ protected:
 	Int raidPartySize(void);	///< how many go on a raid: the Raider's party, any other personality's harass party, under 2 for none
 	void clearGarrisons(void);	///< units whose weapons clear a garrison go at a known enemy-held building near them (-aiknobsoff garrison)
 	Bool waitsForCenter(const ThingTemplate *plan);	///< broke with a supply center asked for: this other plan entry waits (-aiknobsoff brokecenter)
+	Bool buildersHere(void);	///< Hard and up look after their builders and buildings (-aiknobsoff builders)
+	Bool builderUnderFire(const Object *dozer) const;	///< hit in the last few seconds: base building does not send it back yet
+	void doBuilders(void);			///< hit builders run home and draw the nearest guard, a floor of builders, repairs, a backup Command Center
 	Bool ambushHere(void);					///< GLA's tunnel ambush beside the enemy's gatherer road (-aiknobsoff ambush)
 	Object *ambushSupplyCenter(void);		///< the known enemy supply center nearest our base, NULL for none
 	Bool ambushSpot(Coord3D *spot);			///< where the ambush tunnel goes, off that center's road to its pile, clear of known guns
