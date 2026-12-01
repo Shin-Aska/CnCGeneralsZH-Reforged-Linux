@@ -55,6 +55,7 @@
 #include "GameClient/View.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/AircraftWaterImpact.h"
+#include "GameClient/AircraftEffects.h"
 #include "GameClient/ParticleClosedForm.h"
 #include "GameClient/Shadow.h"
 #include "GameClient/Snow.h"
@@ -2885,6 +2886,17 @@ Bool ParticleSystem::updateEmission( Int localPlayerIndex, Bool *keepSystem )
 							Particle *p = createParticle( info, priority );
 							if (p == NULL && m_gpuSpawnTotal == gpuSpawnsBefore)
 								continue;
+
+							// Allocation alone is not spray: all LOD/cap/GPU admission checks
+							// above must succeed. Alpha starts at zero on normal water wash,
+							// but zero-scale/zero-lifetime particles can never churn visibly.
+							if (m_rotorWaterSpray.generation
+								&& AircraftSurfacePolicy::ViableRotorSprayParticle(info->m_lifetime,info->m_size,info->m_sizeRate))
+							{
+								m_rotorWaterSpray.frame = TheParticleSystemManager->getEmissionLogicFrame();
+								AircraftEffects_rotorSprayBorn(m_rotorWaterSpray);
+								m_rotorWaterSpray.generation = 0;
+							}
 
 							if (m_attachedSystemName.isEmpty() == false)
 							{

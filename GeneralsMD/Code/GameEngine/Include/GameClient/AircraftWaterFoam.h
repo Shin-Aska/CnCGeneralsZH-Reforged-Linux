@@ -1,6 +1,7 @@
 // Client-only aeration beyond the physical water solver's budget.
 #pragma once
 #include "GameClient/AircraftJetWake.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -55,13 +56,41 @@ public:
     void Reset() {
         tiles.clear();lookup.clear();jetWakes.clear();firstJetWake=jetWakeCount=0;
         jetTiles.clear();jetLookup.clear();nextJetRefresh=jetTerrainQueries=jetAdmissionAttempts=nextJetEviction=0;
-        for(auto &s:sources) s.active=false;
-        depositCount=jetDepositCount=jetFoamPieceCount=0;hasFoam=false;hasTime=false;time=0;nextRefresh=0;needsAdmission=true;hadJetFoam=false;
+        for(auto &s:sources) s=Source{};
+        depositCount=jetDepositCount=jetFoamPieceCount=0;hasFoam=false;hasTime=false;time=0;nextRefresh=0;needsAdmission=true;hadJetFoam=false;rotorFrame=~0u;
     }
     void StopSource(unsigned owner) {
         for(auto &s:sources) if(s.active && s.owner==owner) s.active=false;
     }
+    void BeginRotorFrame(unsigned frame,const AircraftSurfacePolicy::RotorSpray *sprays=nullptr,unsigned count=0,const bool *valid=nullptr) {
+        if(rotorFrame==frame) return;
+        rotorFrame=frame;
+        for(auto &source:sources) {
+            source.reserved=false;
+            if(source.active && source.jet.speed==0 && source.frame!=frame) source.active=false;
+            if(source.known && source.jet.speed==0) for(unsigned i=0;i<count;++i)
+                source.reserved|=(!valid || valid[i]) && sprays[i].owner==source.owner && sprays[i].frame<frame && AircraftSurfacePolicy::ValidRotorSpray(sprays[i]);
+        }
+    }
+    template<class Visitor> void ForEachRotorSpray(unsigned frame,Visitor visitor) const {
+        for(const auto &source:sources) if(source.active && source.frame==frame && source.receipt) visitor(source.spray);
+    }
+    bool RotorPhase(unsigned owner,float &phase,float &speed,float &radius,double &at,double &birth) const {
+        for(const auto &source:sources) if(source.known && source.owner==owner && source.jet.speed==0 && source.phaseKnown) {
+            phase=source.phase;speed=source.phaseSpeed;radius=source.phaseRadius;at=source.phaseTime;birth=source.birth;return true;
+        }
+        return false;
+    }
+    void RememberRotorPhase(unsigned owner,float phase,float speed,float radius,double at) {
+        for(auto &source:sources) if(source.known && source.owner==owner && source.jet.speed==0) {
+            source.phaseKnown=true;source.phase=phase;source.phaseSpeed=speed;source.phaseRadius=radius;source.phaseTime=at;return;
+        }
+    }
     void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,JetPass jet={}) {
+        if(jet.speed>0) SubmitSource(owner,x,y,level,radius,strength,frame,jet);
+    }
+private:
+    void SubmitSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,JetPass jet={}) {
         if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(level)||!std::isfinite(radius)||!std::isfinite(strength)
             || std::fabs(x)>1000000 || std::fabs(y)>1000000 || radius<=0 || strength<=0) return;
         if(jet.speed!=0 && (!(jet.speed>0) || !std::isfinite(jet.speed) || !std::isfinite(jet.boom)
@@ -70,13 +99,42 @@ public:
             || jet.forwardX*jet.forwardX+jet.forwardY*jet.forwardY<.99f
             || jet.forwardX*jet.forwardX+jet.forwardY*jet.forwardY>1.01f)) return;
         Source *slot=nullptr;
-        for(auto &s:sources) if(s.active && s.owner==owner) {slot=&s;break;}
-        if(!slot) for(auto &s:sources) if(!s.active) {slot=&s;break;}
+        for(auto &s:sources) if(s.owner==owner && (s.active || (jet.speed==0 && s.known && s.jet.speed==0))) {slot=&s;break;}
+        // Unspraying owners may keep their existing ramp/identity, but cannot
+        // claim a new aeration slot or evict a genuinely spraying owner.
+        if(!slot) for(auto &s:sources) if(!s.known) {slot=&s;break;}
+        if(!slot) for(auto &s:sources) if(!s.active && !s.reserved) {slot=&s;break;}
+        if(!slot) for(auto &s:sources) if(s.jet.speed==0 && !s.receipt && !s.reserved) {slot=&s;slot->active=false;break;}
         if(!slot) return;
-        if(!slot->active) {*slot=Source{};slot->birth=hasTime?time:0;}
+        if(!slot->known || slot->owner!=owner) {*slot=Source{};slot->birth=hasTime?time:0;}
+        slot->known=true;
         slot->active=true;slot->owner=owner;slot->frame=frame;
         slot->x=x;slot->y=y;slot->level=level;slot->radius=jet.speed>0?std::clamp(radius,9.0f,25.0f):std::clamp(radius,32.0f,112.0f);
         slot->strength=std::clamp(strength,0.0f,1.0f);slot->jet=jet;
+        slot->receipt=false;
+    }
+public:
+    void AddRotorSpray(const AircraftSurfacePolicy::RotorSpray &spray,unsigned frame,bool confirmedWet=false) {
+        if(spray.frame>=frame || !AircraftSurfacePolicy::ValidRotorSpray(spray)) return;
+        BeginRotorFrame(frame);
+        SubmitSource(spray.owner,spray.x,spray.y,spray.level,spray.radius,spray.strength,frame);
+        for(auto &source:sources) if(source.active && source.owner==spray.owner) {
+            if(source.spray.firstFrame!=spray.firstFrame) source.phaseKnown=false;
+            source.receipt=true;source.spray=spray;
+            source.checkedFrame=confirmedWet?frame:~0u;
+            break;
+        }
+    }
+    void RejectRotorSpray(unsigned owner,unsigned born) {
+        for(auto &source:sources) if(source.active && source.owner==owner && source.receipt && source.spray.frame==born)
+            source.receipt=false;
+    }
+    template<class Depth> void PrepareRotorSprays(unsigned frame,Depth depth) {
+        for(auto &source:sources) if(source.active && source.frame==frame && source.receipt && source.checkedFrame!=frame) {
+            source.checkedFrame=frame;
+            const float wet=depth(source.x,source.y,source.level);
+            if(!(wet>0) || !std::isfinite(wet)) source.receipt=false;
+        }
     }
     // Skip the original admitted physical drivers: their exact existing foam
     // samples and time integration remain untouched.
@@ -84,6 +142,7 @@ public:
         if(!(fps>0) || !std::isfinite(fps)) return;
         const double now=double(frame)/fps;
         if(hasTime && now<=time) return;
+        PrepareRotorSprays(frame,depth);
         depositCount=jetDepositCount=jetFoamPieceCount=jetTerrainQueries=jetAdmissionAttempts=0;
         currentFrame=frame;
         for(const auto &source:sources) if(source.active && source.frame==frame && source.jet.speed>0) {
@@ -130,11 +189,15 @@ public:
                     AdmitJet(tx,ty,s.level,now,depth,true);
                 continue;
             }
+            if(!s.receipt) continue;
+            const float share=AircraftSurfacePolicy::RotorSprayShare(s.spray,now-dt,now,fps);
+            if(!(share>0)) continue;
             const float reach=.9f*s.radius;
             const int minX=int(std::floor((s.x-reach)/Width)),maxX=int(std::floor((s.x+reach)/Width));
             const int minY=int(std::floor((s.y-reach)/Width)),maxY=int(std::floor((s.y+reach)/Width));
             bool deposited=false;
-            const float ramp=Smooth01(float((now-s.birth)/.35));
+            const double birth=s.spray.firstFrame?double(s.spray.firstFrame-1)/fps:s.birth;
+            const float ramp=Smooth01(float((now-birth)/.35));
             for(int y=minY;y<=maxY;++y) for(int x=minX;x<=maxX;++x) {
                 int index=Find(x,y,s.level);
                 if(index<0 && terrain<8) {
@@ -151,13 +214,8 @@ public:
                     const unsigned cell=j*Cells+i;
                     if(tile.depth[cell]<=.5f) continue;
                     const float dx=x*Width+(i+.5f)*Spacing-s.x,dy=y*Width+(j+.5f)*Spacing-s.y;
-                    const float r2=(dx*dx+dy*dy)/(s.radius*s.radius);
-                    if(r2>=.81f) continue;
-                    const float uneven=1+.30f*std::sin(.055f*dx+.039f*dy+.37f*float(now)+phase);
-                    const float inner=.25f+.75f*Smooth01((r2-.01f)/.15f);
-                    const float outer=1-Smooth01((r2-.25f)/.56f);
-                    const float patch=.10f+.90f*Smooth01((uneven-.85f)/.35f);
-                    const float coverage=std::min(1.0f,1.35f*s.strength)*ramp*inner*outer*patch*Smooth01((tile.depth[cell]-.5f)/2.5f);
+                    const float coverage=AircraftSurfacePolicy::RotorFoamCoverage(dx,dy,s.radius,s.strength,phase,
+                        ramp,float(now),tile.depth[cell])*share;
                     tile.drive[cell]+=(1-tile.drive[cell])*coverage;
                     // Count a real, representable wet-cell deposit, never a
                     // submitted owner, dry admission, or evicted source slot.
@@ -303,6 +361,12 @@ public:
 private:
     struct Source {
         bool active=false;
+        bool known=false,phaseKnown=false,reserved=false;
+        float phase=0,phaseSpeed=28,phaseRadius=58;
+        double phaseTime=0;
+        bool receipt=false;
+        AircraftSurfacePolicy::RotorSpray spray;
+        unsigned checkedFrame=~0u;
         unsigned owner=0,frame=0;
         float x=0,y=0,level=0,radius=0,strength=0;
         double birth=0;
@@ -321,7 +385,7 @@ private:
     std::vector<JetWave> jetWakes;
     std::vector<JetTile> jetTiles;
     std::unordered_map<Key,unsigned,Hash> jetLookup;
-    unsigned nextJetRefresh=0,nextJetEviction=0,currentFrame=0;
+    unsigned nextJetRefresh=0,nextJetEviction=0,currentFrame=0,rotorFrame=~0u;
     unsigned firstJetWake=0,jetWakeCount=0;
     std::unordered_map<Key,unsigned,Hash> lookup;
     bool hasFoam=false,hasTime=false,needsAdmission=true,hadJetFoam=false;

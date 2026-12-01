@@ -3,6 +3,7 @@
 
 #include "GameClient/AircraftJetWake.h"
 #include "GameClient/AircraftWaterFoam.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -188,13 +189,32 @@ public:
         m_hasTime=m_hasFrame=m_hadSources=false;
         m_neighboursDirty=true;
         m_time=m_observed=0;
-        m_nextSource=m_firstWake=m_wakeCount=0;
+        m_nextSource=m_firstWake=m_wakeCount=m_rotorDriveCount=0;
     }
     void StopSource(unsigned owner) {
         m_snapshot.foamSurface.StopSource(owner);
         for(auto &s:m_sources) if(s.active && s.owner==owner) s.active=false;
     }
-    void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,
+    // Ordinary submissions are fixed-wing passes only. Rotor pressure and foam
+    // both originate from an admitted wet spray event.
+    void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,JetPass jet={}) {
+        BeginFrame(frame);
+        if(jet.speed>0) SubmitSource(owner,x,y,level,radius,strength,frame,jet);
+    }
+    // Call before any new sources compete. Continuous spraying owners keep
+    // their slots; quiet owners release them before this frame's jets/rotors.
+    void BeginRotorSprays(const AircraftSurfacePolicy::RotorSpray *sprays,unsigned count,unsigned frame,const bool *valid=nullptr) {
+        BeginFrame(frame);
+        m_snapshot.foamSurface.BeginRotorFrame(frame,sprays,count,valid);
+        for(auto &source:m_sources) if(source.active && source.jet.speed==0 && source.frame!=frame) {
+            bool present=false;
+            for(unsigned i=0;i<count;++i) present|=(!valid || valid[i]) && sprays[i].owner==source.owner && sprays[i].frame<frame
+                && AircraftSurfacePolicy::ValidRotorSpray(sprays[i]);
+            if(!present) source.active=false;
+        }
+    }
+private:
+    void SubmitSource(unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,
         JetPass jet={}) {
         BeginFrame(frame);
         if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(level)||!std::isfinite(radius)||!std::isfinite(strength)
@@ -217,11 +237,12 @@ public:
                 }
             }
         }
-        if(jet.speed==0 || !slot) m_snapshot.foamSurface.AddSource(owner,x,y,level,radius,strength,frame,jet);
+        if(jet.speed>0 && !slot) m_snapshot.foamSurface.AddSource(owner,x,y,level,radius,strength,frame,jet);
         if(!slot) return; // Existing sources retain fair ownership under overload.
         if(!slot->active) {
             *slot=Source{};
             slot->birth=m_hasTime?m_observed:0;
+            slot->restorePhase=jet.speed==0;
             slot->wavePhase=std::fmod(float(owner%997)*.371f,6.283185307f);
         }
         slot->active=true;
@@ -234,6 +255,36 @@ public:
         slot->strength=std::clamp(strength,0.0f,1.0f);
         slot->jet=jet;
     }
+public:
+    void AddRotorSpray(const AircraftSurfacePolicy::RotorSpray &spray,unsigned frame,bool confirmedWet=false) {
+        BeginFrame(frame);
+        if(spray.frame>=frame || !AircraftSurfacePolicy::ValidRotorSpray(spray)) return;
+        RegisterRotorSpray(spray,frame,confirmedWet);
+        m_snapshot.foamSurface.AddRotorSpray(spray,frame,confirmedWet);
+    }
+private:
+    void RegisterRotorSpray(const AircraftSurfacePolicy::RotorSpray &spray,unsigned frame,bool confirmedWet) {
+        SubmitSource(spray.owner,spray.x,spray.y,spray.level,spray.radius,spray.strength,frame);
+        for(auto &source:m_sources) if(source.active && source.frame==frame && source.owner==spray.owner && source.jet.speed==0) {
+            if(source.firstFrame!=spray.firstFrame) {
+                source.restorePhase=true;
+                source.wavePhase=std::fmod(float(source.owner%997)*.371f,6.283185307f);
+            }
+            source.firstFrame=spray.firstFrame;source.confirmedWet=confirmedWet;
+            for(unsigned i=0;i<m_rotorDriveCount;++i)
+                if(m_rotorDrives[i].spray.owner==spray.owner && m_rotorDrives[i].spray.frame==spray.frame) return;
+            if(m_rotorDriveCount==MaxRotorDrives) return;
+            // Keep each owner's subtick intervals adjacent for one foam union.
+            unsigned at=m_rotorDriveCount;
+            for(unsigned i=0;i<m_rotorDriveCount;++i) if(m_rotorDrives[i].spray.owner==spray.owner) at=i+1;
+            for(unsigned i=m_rotorDriveCount;i>at;--i) m_rotorDrives[i]=m_rotorDrives[i-1];
+            m_rotorDrives[at]=RotorDrive{};
+            m_rotorDrives[at].spray=spray;
+            ++m_rotorDriveCount;
+            return;
+        }
+    }
+public:
     // Only planar polygon water consumes physical rotor downwash.
     template<class Water> void AddSource(unsigned owner,float x,float y,float level,float radius,float strength,
         unsigned frame,const Water *water) {
@@ -251,6 +302,7 @@ public:
         BeginFrame(frame);
         if(!(fps>0) || !std::isfinite(fps)) return;
         const double now=double(frame)/fps;
+        m_foamFps=fps;
         if(!m_hasTime) {
             m_time=now-1.0/fps;
             m_observed=m_time;
@@ -258,16 +310,29 @@ public:
             for(auto &s:m_sources) if(s.active) s.birth=m_time;
         }
         if(now<=m_observed) return;
-        bool anySource=false;
-        for(auto &s:m_sources) {
-            if(s.active && s.frame!=frame) s.active=false;
-            anySource|=s.active;
+        m_snapshot.foamSurface.PrepareRotorSprays(frame,depth);
+        for(auto &source:m_sources) {
+            if(source.active && source.frame!=frame) source.active=false;
+            if(source.active && source.jet.speed==0 && !source.confirmedWet) {
+                const float wet=depth(source.x,source.y,source.level);
+                if(!(wet>0) || !std::isfinite(wet)) {
+                    source.active=false;
+                }
+            }
         }
+        // Jets which ended this frame may have held a reservation during the
+        // rotor prepass. Fill those now, without preempting continuing sources.
+        bool freeSlot=false;
+        for(const auto &source:m_sources) freeSlot|=!source.active;
+        if(freeSlot) m_snapshot.foamSurface.ForEachRotorSpray(frame,[&](const auto &spray) {RegisterRotorSpray(spray,frame,true);});
+        bool anySource=false;
+        for(const auto &source:m_sources) anySource|=source.active;
         while(m_wakeCount && now-m_wakes[m_firstWake].end>=JetWave::Lifetime) {
             m_firstWake=(m_firstWake+1)%MaxWakes;
             --m_wakeCount;
         }
-        if(!anySource && !m_snapshot.count && !m_wakeCount) {
+        if(!anySource && !m_snapshot.count && !m_wakeCount && !m_rotorDriveCount) {
+            m_snapshot.Clear();
             m_snapshot.foamSurface.Advance(frame,fps,depth,[](unsigned) {return false;});
             m_snapshot.foamDepositCount=m_snapshot.foamSurface.depositCount;
             std::copy(m_snapshot.foamSurface.depositOwners,
@@ -295,7 +360,12 @@ public:
             m_nextDepthTile=(i+1)%MaxTiles;
             break;
         }
-        for(auto &s:m_sources) s.admitted=s.deposited=false;
+        for(auto &source:m_sources) {
+            source.admitted=source.deposited=false;
+            // A receipt-reserved physical owner keeps the original startup
+            // terrain budget instead of also allocating sparse depth tiles.
+            source.sprayPhysical=source.active && source.jet.speed==0;
+        }
         // Protect every rotor's centre before spending the sparse tile budget on
         // surrounding wave support. Otherwise the first few stationary rotors
         // renew all 64 tiles forever and later sources can never enter the field.
@@ -334,6 +404,30 @@ public:
             }
         }
         m_nextSource=(m_nextSource+1)%MaxSources;
+        for(auto &source:m_sources) if(source.active && source.jet.speed==0) {
+            if(source.firstFrame) source.birth=double(source.firstFrame-1)/fps;
+            if(source.restorePhase) {
+                float phase=0,speed=0,radius=0;double at=0,birth=0;
+                if(m_snapshot.foamSurface.RotorPhase(source.owner,phase,speed,radius,at,birth)) {
+                    if(!source.firstFrame) source.birth=birth;
+                    source.wavePhase=std::fmod(phase+float(std::max(0.0,m_time-at))*6.2142857f*speed/radius,6.283185307f);
+                } else {
+                    source.wavePhase=std::fmod(source.wavePhase+float(std::max(0.0,m_time-source.birth))*6.2142857f
+                        *source.waveSpeed/source.radius,6.283185307f);
+                }
+                source.restorePhase=false;
+            }
+        }
+        for(unsigned i=0;i<m_rotorDriveCount;++i) {
+            auto &drive=m_rotorDrives[i];
+            if(drive.prepared) continue;
+            drive.prepared=true;
+            for(auto &source:m_sources) if(source.active && source.owner==drive.spray.owner && source.admitted && source.jet.speed==0) {
+                drive.admitted=true;drive.birth=source.birth;drive.phase=source.wavePhase;drive.speed=source.waveSpeed;
+                source.sprayPhysical=true;
+                break;
+            }
+        }
         // Long unseen gaps decay existing water rather than inventing a path or
         // replaying unbounded forcing from the newest aircraft position.
         if(now-m_observed>0.20) {
@@ -366,6 +460,15 @@ public:
             ++steps;
         }
         m_observed=now;
+        unsigned keep=0;
+        for(unsigned i=0;i<m_rotorDriveCount;++i) {
+            const auto &drive=m_rotorDrives[i];
+            if(drive.admitted) m_snapshot.foamSurface.RememberRotorPhase(drive.spray.owner,drive.phase,drive.speed,drive.spray.radius,m_time);
+            if(drive.admitted && (double(drive.spray.frame)+1)/fps>m_time+1e-9) m_rotorDrives[keep++]=drive;
+        }
+        m_rotorDriveCount=keep;
+        for(const auto &source:m_sources) if(source.active && source.admitted && source.jet.speed==0)
+            m_snapshot.foamSurface.RememberRotorPhase(source.owner,source.wavePhase,source.waveSpeed,source.radius,m_time);
         for(auto &t:m_tiles) if(t.active && now-t.driven>=(t.rotorWaves?Lifetime:JetWave::Lifetime+.25f)) {
             t.active=false;
             m_neighboursDirty=true;
@@ -376,7 +479,7 @@ public:
         for(const auto &source:m_sources) if(source.active && source.jet.speed>0 && !source.admitted)
             m_snapshot.foamSurface.AddSource(source.owner,source.x,source.y,source.level,source.radius,source.strength,frame,source.jet);
         m_snapshot.foamSurface.Advance(frame,fps,depth,[&](unsigned owner) {
-            for(const auto &source:m_sources) if(source.active && source.owner==owner) return source.jet.speed==0 || source.admitted;
+            for(const auto &source:m_sources) if(source.active && source.owner==owner) return source.jet.speed==0?source.sprayPhysical:source.admitted;
             return false;
         });
         for(unsigned i=0;i<m_snapshot.foamSurface.depositCount;++i)
@@ -387,8 +490,20 @@ public:
 private:
     // The pool also fits unmerged turns at the maximum supported 30 logic Hz.
     static constexpr unsigned MaxWakes=MaxSources*66;
+    static constexpr unsigned MaxRotorDrives=MaxSources*16;
+    struct RotorDrive {
+        AircraftSurfacePolicy::RotorSpray spray;
+        bool prepared=false,admitted=false;
+        float phase=0,speed=28;
+        double birth=0;
+    };
+    RotorDrive m_rotorDrives[MaxRotorDrives];
+    unsigned m_rotorDriveCount=0;
     struct Source {
         bool active=false,admitted=false,deposited=false;
+        bool sprayPhysical=false;
+        bool restorePhase=false,confirmedWet=false;
+        unsigned firstFrame=0;
         unsigned owner=0,frame=0;
         float x=0,y=0,level=0,radius=0,strength=0;
         float waveSpeed=28.0f,wavePhase=0;
@@ -426,6 +541,7 @@ private:
     bool m_hasTime=false,m_hasFrame=false,m_hadSources=false,m_neighboursDirty=true;
     unsigned m_frame=0,m_nextSource=0;
     double m_time=0,m_observed=0;
+    float m_foamFps=30;
     void BeginFrame(unsigned frame) {
         if(m_hasFrame && frame<m_frame) Reset();
         m_frame=frame;
@@ -562,6 +678,51 @@ private:
         const int neighbour=tile.neighbour[direction];
         return neighbour<0?nullptr:&m_tiles[neighbour];
     }
+    bool SprayIntersects(const Block &tile,const RotorDrive &drive,float time) const {
+        const auto &spray=drive.spray;
+        const float reach=2.6f*.55f*spray.radius;
+        return drive.admitted && std::fabs(spray.level-tile.level)<.25f
+            && spray.x+reach>=tile.x*TileWidth && spray.x-reach<=(tile.x+1)*TileWidth
+            && spray.y+reach>=tile.y*TileWidth && spray.y-reach<=(tile.y+1)*TileWidth
+            && AircraftSurfacePolicy::RotorSprayShare(spray,double(time)-Tick,time,m_foamFps)>0;
+    }
+    void RasterizeRotorDrive(Block &tile,const RotorDrive &drive,float time,float *ownerFoam) {
+        if(!SprayIntersects(tile,drive,time)) return;
+        const auto &spray=drive.spray;
+        const float share=AircraftSurfacePolicy::RotorSprayShare(spray,double(time)-Tick,time,m_foamFps);
+        const float sigma=.55f*spray.radius,reach=2.6f*sigma,phase=float(spray.owner%997)*.371f;
+        const float foamRamp=Smooth(float((time-drive.birth)/.35));
+        const float amplitude=28.0f*28.0f*spray.strength*Smooth(float((time-drive.birth)/.65));
+        const int x0=std::max(0,int(std::ceil((spray.x-reach-tile.x*TileWidth)/CellSpacing-.5f)));
+        const int x1=std::min(int(TileCells)-1,int(std::floor((spray.x+reach-tile.x*TileWidth)/CellSpacing-.5f)));
+        const int y0=std::max(0,int(std::ceil((spray.y-reach-tile.y*TileWidth)/CellSpacing-.5f)));
+        const int y1=std::min(int(TileCells)-1,int(std::floor((spray.y+reach-tile.y*TileWidth)/CellSpacing-.5f)));
+        bool deposited=false;
+        for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) {
+            const unsigned cell=y*TileCells+x;
+            if(tile.depth[cell]<=0) continue;
+            const float dx=tile.x*TileWidth+(x+.5f)*CellSpacing-spray.x;
+            const float dy=tile.y*TileWidth+(y+.5f)*CellSpacing-spray.y;
+            const float q=(dx*dx+dy*dy)/(sigma*sigma);
+            if(q>=6.76f) continue;
+            const float edge=1-Smooth((q-4)/2.76f);
+            const float uneven=1+.30f*std::sin(.055f*dx+.039f*dy+.37f*time+phase);
+            const float shallow=std::min(1.0f,40.0f*tile.depth[cell]/(28.0f*28.0f))*std::min(1.0f,.35f*tile.depth[cell]);
+            const float gaussian=std::exp(-q),annulusQ=(q-1.5f)/1.1f;
+            const float outflow=.6f*q*std::exp(-annulusQ*annulusQ)*std::sin(drive.phase-2.0f*q);
+            const float shape=gaussian*(1.15f-.8f*q)+outflow;
+            tile.pressure[cell]+=amplitude*shallow*shape*edge*uneven*share;
+            const float coverage=AircraftSurfacePolicy::RotorFoamCoverage(dx,dy,spray.radius,spray.strength,phase,
+                foamRamp,time,tile.depth[cell])*share;
+            if(ownerFoam) ownerFoam[cell]+=coverage;
+            else tile.foamDrive[cell]+=(1-tile.foamDrive[cell])*coverage;
+            deposited|=coverage>1.0f/255;
+        }
+        if(deposited) for(auto &source:m_sources) if(source.active && source.owner==spray.owner && source.jet.speed==0) {
+            source.deposited=true;break;
+        }
+    }
+
     void Step(float time) {
         // c*dt/dx = .0584, well inside the 2-D explicit stability limit.
         constexpr float speed2=28.0f*28.0f, invCell2=1.0f/(CellSpacing*CellSpacing);
@@ -578,59 +739,32 @@ private:
             source.wavePhase+=float(Tick)*6.2142857f*source.waveSpeed/source.radius;
             if(source.wavePhase>=6.283185307f) source.wavePhase-=6.283185307f;
         }
+        for(unsigned i=0;i<m_rotorDriveCount;++i) {
+            auto &drive=m_rotorDrives[i];
+            if(!drive.admitted) continue;
+            drive.phase+=float(Tick)*6.2142857f*drive.speed/drive.spray.radius;
+            if(drive.phase>=6.283185307f) drive.phase-=6.283185307f;
+        }
         // Evaluate compact pressure once for every wet cell before applying
         // any flux, so all neighbours read the same forcing time.
         for(auto &t:m_tiles) {
             if(!t.active) continue;
             std::fill(t.pressure,t.pressure+TileSamples,0.0f);
             std::fill(t.foamDrive,t.foamDrive+TileSamples,0.0f);
-            for(auto &s:m_sources) {
-                if(!s.active || !s.admitted || s.jet.speed>0 || std::fabs(s.level-t.level)>=.25f) continue;
-                const float sigma=.55f*s.radius, reach=2.6f*sigma;
-                if(s.x+reach<t.x*TileWidth || s.x-reach>(t.x+1)*TileWidth || s.y+reach<t.y*TileWidth || s.y-reach>(t.y+1)*TileWidth) continue;
-                const float phase=float(s.owner%997)*.371f;
-                const float ramp=Smooth(float((time-s.birth)/.65));
-                const float amplitude=speed2*s.strength*ramp;
-                const float foamRamp=Smooth(float((time-s.birth)/.35));
-                for(unsigned j=0;j<TileSamples;++j) {
-                    if(t.depth[j]<=0) continue;
-                    const float dx=t.x*TileWidth+(j%TileCells+.5f)*CellSpacing-s.x;
-                    const float dy=t.y*TileWidth+(j/TileCells+.5f)*CellSpacing-s.y;
-                    const float q=(dx*dx+dy*dy)/(sigma*sigma);
-                    if(q>=6.76f)continue;
-                    const float edge=1-Smooth((q-4)/2.76f);
-                    // Modest asymmetric pressure creates broad uneven wavelets,
-                    // while its discrete Laplacian remains a conservative force.
-                    const float uneven=1+.30f*std::sin(.055f*dx+.039f*dy+.37f*time+phase);
-                    // Scale pressure with the shallow-water restoring coefficient
-                    // and available depth, so an authored shallow canal does not
-                    // receive a deep-sea force that constantly hits its floor.
-                    const float shallow=std::min(1.0f,40.0f*t.depth[j]/speed2)*std::min(1.0f,.35f*t.depth[j]);
-                    // Steady central pressure retains the broad depression.
-                    // Oscillating outflow is phased outward across its annulus,
-                    // cancelling the inward focus of a simultaneous ring pulse.
-                    // Only the solver carries this train beyond the compact
-                    // pressure footprint; there is no analytic surface stamp.
-                    const float gaussian=std::exp(-q);
-                    const float annulusQ=(q-1.5f)/1.1f;
-                    const float outflow=.6f*q*std::exp(-annulusQ*annulusQ)
-                        *std::sin(s.wavePhase-2.0f*q);
-                    const float pressureShape=gaussian*(1.15f-.8f*q)+outflow;
-                    t.pressure[j]+=amplitude*shallow*pressureShape*edge*uneven;
-                    // Aeration belongs only to direct downwash, never to wave
-                    // crests or crossings. Broad uneven patches avoid a uniform
-                    // bright ring; the reduced centre lies under dense spray.
-                    const float normalizedRadius2=q*.55f*.55f;
-                    if(normalizedRadius2<.81f) {
-                        const float inner=.25f+.75f*Smooth((normalizedRadius2-.01f)/.15f);
-                        const float outer=1-Smooth((normalizedRadius2-.25f)/.56f);
-                        const float patch=.10f+.90f*Smooth((uneven-.85f)/.35f);
-                        const float foamDepth=Smooth((t.depth[j]-.5f)/2.5f);
-                        const float coverage=std::min(1.0f,1.35f*s.strength)*foamRamp*inner*outer*patch*foamDepth;
-                        t.foamDrive[j]+=(1-t.foamDrive[j])*coverage;
-                        s.deposited|=coverage>1.0f/255;
+            for(unsigned first=0;first<m_rotorDriveCount;) {
+                unsigned last=first+1;
+                while(last<m_rotorDriveCount && m_rotorDrives[last].spray.owner==m_rotorDrives[first].spray.owner) ++last;
+                if(last==first+1) RasterizeRotorDrive(t,m_rotorDrives[first],time,nullptr);
+                else {
+                    bool intersects=false;
+                    for(unsigned i=first;i<last;++i) intersects|=SprayIntersects(t,m_rotorDrives[i],time);
+                    if(intersects) {
+                        float ownerFoam[TileSamples]={};
+                        for(unsigned i=first;i<last;++i) RasterizeRotorDrive(t,m_rotorDrives[i],time,ownerFoam);
+                        for(unsigned j=0;j<TileSamples;++j) t.foamDrive[j]+=(1-t.foamDrive[j])*std::min(1.0f,ownerFoam[j]);
                     }
                 }
+                first=last;
             }
         }
         for(auto &t:m_tiles) {

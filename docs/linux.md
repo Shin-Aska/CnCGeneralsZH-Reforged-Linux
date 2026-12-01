@@ -80,7 +80,7 @@ artifacts and does not create a tag or GitHub release.
 The current source baseline is upstream `v4.5.2` at
 `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`, merged with the accepted Linux
 rotor/jet foam changes. [Integration decisions](releases/v4.5.2.md) include the
-shared 20–60 airborne cadence, separate cruise-height surface effects and the retained terrain option.
+shared 20–60 airborne cadence, spray-driven rotor water effects, independent jet surface effects and the retained terrain option.
 
 ## Linux 4.5.1 validation
 
@@ -188,10 +188,16 @@ created before the switch was added. It is available with **Classic graphics** e
 either water style. Press **Accept** to apply the choice to the current match and save
 `AircraftSurfaceEffects = yes/no` in Options.ini. Graphics quality presets leave this choice alone.
 
-With Modern water, hovering helicopters depress the surface and send waves out toward nearby
+With Modern water, emitting rotor spray depresses the surface and sends waves toward nearby
 shores. Low jet passes leave a moving wake with spreading wave fronts and foam along the flight
 path. Aircraft impacts send out expanding rings. Ground wash includes helicopter dust and snow
-and jet runway effects.
+and jet runway effects. A viable wet rotor spray event drives both water pressure
+and fresh foam at the emitted patch. Up to sixteen spraying helicopters push
+water, while all spraying helicopters can build foam. Spray is full through
+altitude 20, thinned between 20 and 60, and absent from 60 or when particle
+admission suppresses it. Without spray, a helicopter claims no pressure slot
+and adds neither pressure nor foam. Existing waves and foam settle naturally.
+Qualifying jet surface effects keep their independent 140–220 envelope.
 
 **Water Splashes** is independent: aircraft impact spray and foam, Classic-water crash sprite
 rings, and Modern-water low-jet spray additionally require it. Modern-water rotor and jet surface

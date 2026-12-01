@@ -13,6 +13,31 @@ static void expect( bool condition, const char *message )
 	if( !condition ) { std::fprintf(stderr, "FAIL: %s\n", message); ++failures; }
 }
 
+// Synthetic continuous wet births for the established footprint/transport
+// fixtures. Bare AddSource remains pressure-only in the gate regressions below.
+template<class Surface>
+static void sprayingSource(Surface &field,unsigned owner,float x,float y,float level,float radius,float strength,unsigned frame,
+    AircraftWaterSurface::JetPass jet={})
+{
+    field.AddSource(owner,x,y,level,radius,strength,frame,jet);
+    if(jet.speed==0 && frame>0) {
+        const AircraftSurfacePolicy::RotorSpray spray={owner,frame-1,0,1,x,y,level,
+            std::clamp(radius,32.0f,112.0f),std::clamp(strength,0.0f,1.0f)};
+        field.AddRotorSpray(spray,frame,true);
+    }
+}
+template<class Water>
+static void sprayingSource(AircraftWaterSurface::Field &field,unsigned owner,float x,float y,float level,float radius,float strength,
+    unsigned frame,const Water *water)
+{
+    field.AddSource(owner,x,y,level,radius,strength,frame,water);
+    if(water && water->m_polygon && !water->m_polygon->isRiver() && frame>0) {
+        const AircraftSurfacePolicy::RotorSpray spray={owner,frame-1,0,1,x,y,level,
+            std::clamp(radius,32.0f,112.0f),std::clamp(strength,0.0f,1.0f)};
+        field.AddRotorSpray(spray,frame,true);
+    }
+}
+
 static AircraftWaterRipple event( unsigned owner, unsigned kind )
 {
 	return AircraftWaterRipple{float(owner), 20, 10, 0, 1, 0, 1, 80, kind};
@@ -48,7 +73,7 @@ static void checkSustainedRotorTrain(float depth,unsigned owner)
 	float centerLow=MaxDisplacement,centerHigh=-MaxDisplacement;
 	unsigned observed=0,simultaneousCrests=0;
 	for(unsigned frame=1;frame<=900;++frame) {
-		field.AddSource(owner,64,64,10,58,.386f,frame);
+		sprayingSource(field,owner,64,64,10,58,.386f,frame);
 		field.Advance(frame,30,[&](float,float,float) {return depth;});
 		if(frame<300 || frame%3) continue;
 		const Snapshot &surface=field.Published();
@@ -200,7 +225,7 @@ static void checkRotorFoam()
 	auto carrierWater=[](float,float,float) {return 7.0f;};
 	expect(field.Published().SampleSurface(64,64,10).foam==0,
 		"untouched physical water has no rotor aeration");
-	field.AddSource(11,64,64,10,58,.386f,1);
+	sprayingSource(field,11,64,64,10,58,.386f,1);
 	expect(field.Published().SampleSurface(64,64,10).foam==0,
 		"fresh rotor foam remains unpublished until client sync");
 	field.Advance(1,30,carrierWater);
@@ -208,7 +233,7 @@ static void checkRotorFoam()
 	foamRange(field.Published(),64,64,30,low,high);
 	expect(high<.01f, "fresh rotor aeration settles in instead of instantly painting a bright patch");
 	for(unsigned frame=2;frame<=240;++frame) {
-		field.AddSource(11,64,64,10,58,.386f,frame);
+		sprayingSource(field,11,64,64,10,58,.386f,frame);
 		field.Advance(frame,30,carrierWater);
 	}
 	foamRange(field.Published(),64,64,30,low,high);
@@ -234,7 +259,7 @@ static void checkRotorFoam()
 		}
 	}
 	for(unsigned frame=241;frame<=330;++frame) {
-		field.AddSource(11,400,64,10,58,.386f,frame);
+		sprayingSource(field,11,400,64,10,58,.386f,frame);
 		field.Advance(frame,30,carrierWater);
 		if(frame==270) {
 			foamRange(field.Published(),64,64,30,low,high);
@@ -250,7 +275,7 @@ static void checkRotorFoam()
 
 	field.Reset();
 	for(unsigned frame=1;frame<=240;++frame) {
-		field.AddSource(11,64,64,10,58,.386f,frame);
+		sprayingSource(field,11,64,64,10,58,.386f,frame);
 		field.Advance(frame,30,[](float,float,float) {return .75f;});
 	}
 	float shallowPeak=0;
@@ -261,8 +286,8 @@ static void checkRotorFoam()
 	field.Reset();
 	float crossingWave=0;
 	for(unsigned frame=1;frame<=240;++frame) {
-		field.AddSource(11,0,64,10,32,.386f,frame);
-		field.AddSource(12,128,64,10,32,.386f,frame);
+		sprayingSource(field,11,0,64,10,32,.386f,frame);
+		sprayingSource(field,12,128,64,10,32,.386f,frame);
 		field.Advance(frame,30,carrierWater);
 		const Sample crossing=field.Published().SampleSurface(64,64,10);
 		crossingWave=std::max(crossingWave,std::fabs(crossing.height));
@@ -274,7 +299,7 @@ static void checkRotorFoam()
 
 	field.Reset();
 	for(unsigned frame=1;frame<=120;++frame) {
-		field.AddSource(11,-24,64,10,58,.386f,frame);
+		sprayingSource(field,11,-24,64,10,58,.386f,frame);
 		field.Advance(frame,30,[](float x,float,float) {return x<0?7.0f:0.0f;});
 	}
 	expect(field.Published().SampleSurface(4,64,10).foam==0
@@ -298,8 +323,8 @@ static void checkAllAircraftFoam()
     for(unsigned frame=1;frame<=180;++frame) {
         for(unsigned owner=1;owner<=100;++owner) {
             const float x=owner*1024.0f+64;
-            full.AddSource(owner,x,64,10,112,.55f,frame);
-            if(owner<=MaxSources) control.AddSource(owner,x,64,10,112,.55f,frame);
+            sprayingSource(full,owner,x,64,10,112,.55f,frame);
+            if(owner<=MaxSources) sprayingSource(control,owner,x,64,10,112,.55f,frame);
         }
         frameQueries=0;
         full.Advance(frame,30,measuredWet);control.Advance(frame,30,wet);
@@ -352,13 +377,17 @@ static void checkAllAircraftFoam()
     // absent from that registry: publishing the union must stay bounded.
     static Field saturated;saturated.Reset();
     const JetPass pass={1,0,180,0,1};
-    for(unsigned owner=1;owner<=16;++owner) saturated.AddSource(owner,64,64,10,12,.5f,1,pass);
-    for(unsigned owner=1000;owner<1128;++owner) saturated.AddSource(owner,64,64,10,58,.5f,1);
+    for(unsigned owner=1;owner<=16;++owner) sprayingSource(saturated,owner,64,64,10,12,.5f,1,pass);
+    for(unsigned owner=1000;owner<1128;++owner) sprayingSource(saturated,owner,64,64,10,58,.5f,1);
     saturated.Advance(1,30,wet);
     for(unsigned owner=1;owner<=16;++owner) saturated.StopSource(owner);
     for(unsigned frame=2;frame<=45;++frame) {
-        for(unsigned owner=2000;owner<2016;++owner) saturated.AddSource(owner,64,64,10,58,.5f,frame);
-        for(unsigned owner=1000;owner<1128;++owner) saturated.AddSource(owner,64,64,10,58,.5f,frame);
+        AircraftSurfacePolicy::RotorSpray incoming[144];unsigned count=0;
+        for(unsigned owner=2000;owner<2016;++owner) incoming[count++]={owner,frame-1,0,1,64,64,10,58,.5f};
+        for(unsigned owner=1000;owner<1128;++owner) incoming[count++]={owner,frame-1,0,1,64,64,10,58,.5f};
+        saturated.BeginRotorSprays(incoming,count,frame);
+        for(unsigned owner=2000;owner<2016;++owner) sprayingSource(saturated,owner,64,64,10,58,.5f,frame);
+        for(unsigned owner=1000;owner<1128;++owner) sprayingSource(saturated,owner,64,64,10,58,.5f,frame);
         saturated.Advance(frame,30,wet);
         expect(saturated.Published().foamDepositCount<=MaxFoamSources+MaxSources,
             "registry saturation and source churn cannot overrun published deposit ownership");
@@ -367,7 +396,7 @@ static void checkAllAircraftFoam()
         "a full overflow registry safely publishes its union with newly admitted physical owners");
     static FoamField levels;levels.Reset();
     for(unsigned frame=1;frame<=60;++frame) {
-        for(unsigned owner=1;owner<=100;++owner) levels.AddSource(owner,64,64,owner%2?10:20,58,.5f,frame);
+        for(unsigned owner=1;owner<=100;++owner) sprayingSource(levels,owner,64,64,owner%2?10:20,58,.5f,frame);
         levels.Advance(frame,30,wet,[](unsigned) {return false;});
     }
     expect(levels.depositCount==100 && levels.Sample(96,64,10)>.1f && levels.Sample(96,64,20)>.1f
@@ -378,7 +407,7 @@ static void checkAllAircraftFoam()
     static FoamField foam;foam.Reset();
     auto bank=[](float x,float,float level) {return level==10 && x<0?7.0f:0.0f;};
     for(unsigned frame=1;frame<=90;++frame) {
-        foam.AddSource(100,-24,64,10,58,.55f,frame);
+        sprayingSource(foam,100,-24,64,10,58,.55f,frame);
         foam.Advance(frame,30,bank,[](unsigned) {return false;});
     }
     expect(foam.depositCount==1 && foam.Sample(-48,64,10)>.03f,
@@ -393,19 +422,19 @@ static void checkAllAircraftFoam()
     for(unsigned frame=121;frame<=300;++frame) foam.Advance(frame,30,bank,[](unsigned) {return false;});
     expect(!foam.HasFoam() && foam.Tiles().empty(),"expired overflow tails release their bounded sparse storage");
     for(unsigned frame=301;frame<=330;++frame) {
-        foam.AddSource(100,-400,64,10,58,.55f,frame);
+        sprayingSource(foam,100,-400,64,10,58,.55f,frame);
         foam.Advance(frame,30,bank,[](unsigned) {return false;});
     }
     expect(foam.Sample(-48,64,10)==0 && foam.Sample(-424,64,10)>.03f,
         "a moving overflow rotor builds a separate ground-locked deposit instead of dragging its old patch");
     for(unsigned frame=331;frame<=480;++frame) {
-        foam.AddSource(100,-400,64,10,58,.55f,frame);
+        sprayingSource(foam,100,-400,64,10,58,.55f,frame);
         foam.Advance(frame,30,[](float,float,float) {return 0.0f;},[](unsigned) {return false;});
     }
     expect(foam.depositCount==0 && !foam.HasFoam(),"drained water invalidates overflow deposition and retained coverage");
     foam.Reset();
     expect(!foam.HasFoam() && foam.Tiles().empty() && foam.depositCount==0,"reset/load removes all overflow state");
-    full.AddSource(200,64,64,10,58,.5f,1);full.Advance(1,30,wet);
+    sprayingSource(full,200,64,64,10,58,.5f,1);full.Advance(1,30,wet);
     expect(full.Published().foamSurface.Tiles().empty() && full.Published().foamDepositCount<2,
         "logic-frame rewind clears prior hundred-aircraft ownership and persistent foam");
 }
@@ -617,6 +646,224 @@ static void checkJetPass(float speed,bool fast)
 	expect(field.Published().count==0,"the last flight segment and its allocated water tiles expire after departure");
 }
 
+static double rotorFoamSum(const AircraftWaterSurface::Snapshot &surface)
+{
+    double total=0;
+    for(unsigned i=0;i<surface.count;++i) for(float foam:surface.tiles[i].foam) total+=foam;
+    for(const auto &tile:surface.foamSurface.Tiles()) for(float foam:tile.foam) total+=foam;
+    return total;
+}
+
+static void sameHeights(const AircraftWaterSurface::Snapshot &a,const AircraftWaterSurface::Snapshot &b,const char *message)
+{
+    expect(a.count==b.count,message);
+    for(unsigned i=0;i<std::min(a.count,b.count);++i) {
+        expect(a.tiles[i].tileX==b.tiles[i].tileX && a.tiles[i].tileY==b.tiles[i].tileY && a.tiles[i].level==b.tiles[i].level,message);
+        for(unsigned j=0;j<AircraftWaterSurface::TileSamples;++j) expect(a.tiles[i].heights[j]==b.tiles[i].heights[j],message);
+    }
+}
+static void checkRotorSprayGate()
+{
+    using namespace AircraftWaterSurface;
+    using AircraftSurfacePolicy::RotorSpray;
+    static Field field,control;
+    field.Reset();control.Reset();
+    auto wet=[](float,float,float) {return 7.0f;};
+    for(unsigned frame=1;frame<=180;++frame) {
+        RotorSpray batch[100];unsigned count=0;
+        if(frame>90) for(unsigned owner=1;owner<=100;++owner) if(owner%3==frame%3)
+            batch[count++]={owner,frame-1,1,1,64,64,10,58,.55f};
+        field.BeginRotorSprays(batch,count,frame);
+        control.BeginRotorSprays(batch,std::min(count,16u),frame);
+        for(unsigned owner=1;owner<=100;++owner) field.AddSource(owner,64,64,10,58,.55f,frame);
+        for(unsigned i=0;i<count;++i) {
+            field.AddRotorSpray(batch[i],frame,true);
+            if(i<16) control.AddRotorSpray(batch[i],frame,true);
+        }
+        field.Advance(frame,30,wet);control.Advance(frame,30,wet);
+        const auto &a=field.Published(),&b=control.Published();
+        sameHeights(a,b,"overflow foam does not change the admitted sixteen receipt-driven pressure fields");
+        if(!count) expect(a.drivingCount==0 && a.physicalSourceCount==0 && a.count==0 && rotorFoamSum(a)==0
+            && a.foamSurface.Tiles().empty(),"one hundred cruise/no-spray submissions remain flat and claim zero pressure or foam slots");
+        if(frame>120) {
+            expect(a.drivingCount==16 && a.physicalSourceCount==16,"the actual spraying group shares at most sixteen pressure slots");
+            bool deposited[101]={};
+            for(unsigned i=0;i<a.foamDepositCount;++i) {
+                const unsigned owner=a.foamDepositOwners[i];
+                expect(owner>=1 && owner<=100 && owner%3==frame%3 && !deposited[owner],"only unique spraying owners can deposit foam");
+                if(owner>=1 && owner<=100) deposited[owner]=true;
+            }
+            for(unsigned owner=1;owner<=100;++owner) expect(deposited[owner]==(owner%3==frame%3),
+                "all current spraying owners form foam even beyond the pressure cap, without cross-talk or ramp restarts");
+            for(unsigned i=0;i<a.drivingCount;++i) expect(a.drivingOwners[i]%3==frame%3,
+                "skipped previous owners release pressure slots before the next spraying group competes");
+        }
+    }
+    const double fresh=rotorFoamSum(field.Published());double previous=fresh;
+    for(unsigned frame=181;frame<=240;++frame) {
+        field.BeginRotorSprays(nullptr,0,frame);control.BeginRotorSprays(nullptr,0,frame);
+        field.Advance(frame,30,wet);control.Advance(frame,30,wet);
+        sameHeights(field.Published(),control.Published(),"quiet updates contain only the natural prior-wave evolution");
+        const double total=rotorFoamSum(field.Published());
+        expect(field.Published().drivingCount==0 && field.Published().physicalSourceCount==0
+            && field.Published().foamDepositCount==0 && total<=previous+1e-6,"quiet emitters own zero slots while old foam decays");
+        previous=total;
+    }
+    expect(fresh>0 && previous>0 && previous<fresh*.1,"old foam settles over seconds rather than disappearing on a missed puff");
+    static Field newborn;newborn.Reset();newborn.Advance(240,30,wet);
+    const RotorSpray mature={1,240,1,1,64,64,10,58,.55f},freshPulse={1,240,240,1,64,64,10,58,.55f};
+    field.BeginRotorSprays(&mature,1,241);field.AddRotorSpray(mature,241,true);field.Advance(241,30,wet);
+    control.BeginRotorSprays(nullptr,0,241);control.Advance(241,30,wet);
+    newborn.BeginRotorSprays(&freshPulse,1,241);newborn.AddRotorSpray(freshPulse,241,true);newborn.Advance(241,30,wet);
+    const float impulse=std::fabs(field.Published().SampleHeight(64,64,10)-control.Published().SampleHeight(64,64,10));
+    const float firstImpulse=std::fabs(newborn.Published().SampleHeight(64,64,10));
+    expect(impulse>.0001f && firstImpulse>0 && impulse>10*firstImpulse,
+        "one isolated returning burst retains its mature pressure ramp instead of restarting after random gaps");
+    newborn.Reset();
+    const RotorSpray shallow={7,0,1,1,64,64,10,58,.55f};
+    // Positive center water can still be below the physical tile threshold.
+    RotorSpray shallowPulse=shallow;shallowPulse.firstFrame=0;
+    newborn.BeginRotorSprays(&shallowPulse,1,1);newborn.AddRotorSpray(shallowPulse,1,true);
+    newborn.Advance(1,30,[](float,float,float) {return .1f;});
+    newborn.BeginRotorSprays(nullptr,0,2);newborn.Advance(2,30,wet);
+    expect(newborn.Published().count==0 && newborn.Published().physicalSourceCount==0 && newborn.Published().drivingCount==0,
+        "the empty-snapshot path clears stale counters after an unadmitted owner goes quiet");
+    // Under-cap alternating groups must all push, and an isolated mature puff
+    // must be visible instead of restarting the .65-second pressure ramp.
+    field.Reset();field.Advance(1,30,wet);
+    RotorSpray batch[20];unsigned old[16]={};
+    for(unsigned frame=2;frame<=120;++frame) {
+        unsigned count=0;
+        for(unsigned owner=1;owner<=20;++owner) if(owner%2==frame%2) batch[count++]={owner,frame-1,1,1,64,64,10,58,.55f};
+        field.BeginRotorSprays(batch,count,frame);
+        for(unsigned i=0;i<count;++i) field.AddRotorSpray(batch[i],frame,true);
+        field.Advance(frame,30,wet);
+        expect(field.Published().drivingCount==10 && (frame<15 || field.Published().foamDepositCount==10),
+            "every one of the ten intermittent sprayers pushes immediately, without stale-slot loss");
+    }
+    std::copy(field.Published().drivingOwners,field.Published().drivingOwners+10,old);
+    expect(std::fabs(field.Published().SampleHeight(64,64,10))>.01f,"intermittent real spray produces measurable signed water displacement");
+    for(unsigned i=0;i<20;++i) batch[i]={i+1,120,1,1,64,64,10,58,.55f};
+    field.BeginRotorSprays(batch,20,121);
+    for(const auto &spray:batch) field.AddRotorSpray(spray,121,true);
+    field.Advance(121,30,wet);
+    expect(field.Published().drivingCount==16 && field.Published().foamDepositCount==20,"twenty real sprays yield twenty foam owners and sixteen pressure owners");
+    for(unsigned i=0;i<10;++i) expect(field.Published().IsDriving(old[i]),"continuing spraying owners retain their established reservations");
+    field.BeginRotorSprays(nullptr,0,122);
+    field.AddSource(500,70,64,10,14,.7f,122,{1,0,180,0,6});field.Advance(122,30,wet);
+    expect(field.Published().physicalSourceCount==1 && field.Published().physicalSourceOwners[0]==500 && !field.Published().drivingCount,
+        "a newly eligible jet takes a freed rotor slot on the same quiet update");
+    for(unsigned i=0;i<20;++i) batch[i]={i+1,122,1,1,64,64,10,58,.55f};
+    field.BeginRotorSprays(batch,20,123);
+    for(const auto &spray:batch) field.AddRotorSpray(spray,123,true);
+    field.AddSource(500,76,64,10,14,.7f,123,{1,0,180,0,6});field.Advance(123,30,wet);
+    expect(field.Published().physicalSourceCount==16 && field.Published().drivingCount==15,"a continuing jet keeps its slot beside fifteen spraying rotors");
+    for(unsigned i=0;i<20;++i) batch[i]={i+1,123,1,1,64,64,10,58,.55f};
+    field.BeginRotorSprays(batch,20,124);
+    for(const auto &spray:batch) field.AddRotorSpray(spray,124,true);
+    field.Advance(124,30,wet);
+    expect(field.Published().drivingCount==16,"an ended jet reservation is filled by an already-reported rotor without an empty-slot delay");
+}
+
+static void checkRotorSprayPoseAndTime()
+{
+    using namespace AircraftWaterSurface;
+    using AircraftSurfacePolicy::RotorSpray;
+    auto wet=[](float,float,float) {return 7.0f;};
+    static Field field,control;
+    for(unsigned scenario=0;scenario<4;++scenario) {
+        field.Reset();control.Reset();
+        for(unsigned frame=1;frame<=90;++frame) for(Field *f:{&field,&control}) {
+            sprayingSource(*f,1,64,64,10,58,.55f,frame);f->Advance(frame,30,wet);
+        }
+        const RotorSpray spray={1,90,0,1,64,64,10,58,.55f};
+        field.BeginRotorSprays(&spray,1,91);
+        field.AddSource(1,scenario==1?64:4000,64,scenario==1?20:10,58,.55f,91);
+        if(scenario==2) field.StopSource(1);
+        field.AddRotorSpray(spray,91);
+        if(scenario==3) {
+            control.BeginRotorSprays(nullptr,0,91);
+            auto dried=[](float x,float,float) {return x>1000?7.0f:0.0f;};
+            field.Advance(91,30,dried);control.Advance(91,30,dried);
+            expect(field.Published().drivingCount==0 && field.Published().foamDepositCount==0,"a dried original patch cannot create pressure or foam from cached water");
+        } else {
+            control.BeginRotorSprays(&spray,1,91);control.AddRotorSpray(spray,91);control.Advance(91,30,wet);field.Advance(91,30,wet);
+            expect(field.Published().drivingCount==1 && field.Published().foamDepositCount==1,
+                "the same spray event drives pressure and foam despite its owner's later pose or deletion");
+            expect(field.Published().SampleHeight(4000,64,10)==0 && field.Published().SampleHeight(64,64,20)==0,
+                "a receipt never relocates forcing to the later aircraft position or level");
+        }
+        sameHeights(field.Published(),control.Published(),"a spray forces only its actual emitted patch, or matches the unforced control if that patch dried");
+    }
+    // A fresh encounter resets both retained and reassigned slot clocks.
+    field.Reset();control.Reset();
+    for(unsigned frame=2;frame<=60;++frame) for(Field *f:{&field,&control}) {
+        const RotorSpray old={1,frame-1,1,1,64,64,10,58,.55f};
+        f->BeginRotorSprays(&old,1,frame);f->AddRotorSpray(old,frame,true);f->Advance(frame,30,wet);
+    }
+    const RotorSpray encounter={1,60,60,1,64,64,10,58,.55f};
+    control.StopSource(1);
+    for(Field *f:{&field,&control}) {
+        f->BeginRotorSprays(&encounter,1,61);f->AddRotorSpray(encounter,61,true);f->Advance(61,30,wet);
+    }
+    sameHeights(field.Published(),control.Published(),"a genuine encounter change resets ramp and phase identically in retained and restored slots");
+    field.Reset();control.Reset();
+    field.Advance(1,30,wet);control.Advance(1,30,wet);
+    const RotorSpray pulse={1,1,1,1,64,64,10,58,.55f};
+    field.BeginRotorSprays(&pulse,1,6);field.AddRotorSpray(pulse,6,true);field.Advance(6,30,wet);
+    for(unsigned frame=2;frame<=6;++frame) {
+        control.BeginRotorSprays(frame==2?&pulse:nullptr,frame==2?1:0,frame);
+        if(frame==2) control.AddRotorSpray(pulse,frame,true);
+        control.Advance(frame,30,wet);
+    }
+    sameHeights(field.Published(),control.Published(),"one burst pushes only its true interval through catch-up, not every processed subtick");
+    expect(std::fabs(field.Published().SampleHeight(64,64,10))>0,"an isolated admitted burst creates real displacement");
+    field.BeginRotorSprays(nullptr,0,7);control.BeginRotorSprays(nullptr,0,7);
+    field.Advance(7,30,wet);control.Advance(7,30,wet);
+    sameHeights(field.Published(),control.Published(),"the next quiet update contains no ghost source forcing");
+    expect(field.Published().drivingCount==0 && field.Published().foamDepositCount==0,"a consumed event owns no slot on the next quiet update");
+    field.Reset();control.Reset();
+    const RotorSpray half={1,0,0,1,64,64,10,58,.55f};
+    for(Field *f:{&field,&control}) {f->BeginRotorSprays(&half,1,1);f->AddRotorSpray(half,1,true);f->Advance(1,120,wet);}
+    field.BeginRotorSprays(nullptr,0,2);field.Advance(2,120,wet);
+    const RotorSpray second={1,1,0,1,64,64,10,58,.55f};
+    control.BeginRotorSprays(&second,1,2);control.AddRotorSpray(second,2,true);control.Advance(2,120,wet);
+    const float partial=field.Published().SampleHeight(64,64,10),full=control.Published().SampleHeight(64,64,10);
+    expect(field.Published().physicalSourceCount==0 && field.Published().drivingCount==0 && partial!=0
+        && std::fabs(partial-.5f*full)<1e-6,"a past subtick interval settles after its owner releases the current slot, without extra pressure");
+}
+
+static void checkContinuousRotorFoamOracle()
+{
+    using namespace AircraftWaterSurface;
+    static Field field;static FoamField overflow;
+    field.Reset();overflow.Reset();
+    auto wet=[](float,float,float) {return 7.0f;};
+    float physical=0,sparse=0;
+    // Original pre-gate coverage/integration at one wet sample. Keep this
+    // independent of the production shared coverage function.
+    auto originalCoverage=[](float time) {
+        const float dx=28,dy=4,sigma=.55f*58,q=(dx*dx+dy*dy)/(sigma*sigma),r2=q*.55f*.55f;
+        const float uneven=1+.30f*std::sin(.055f*dx+.039f*dy+.37f*time+float(11%997)*.371f);
+        return 1.35f*.386f*Smooth(time/.35f)*(.25f+.75f*Smooth((r2-.01f)/.15f))
+            *(1-Smooth((r2-.25f)/.56f))*(.10f+.90f*Smooth((uneven-.85f)/.35f));
+    };
+    for(unsigned frame=1;frame<=180;++frame) {
+        const AircraftSurfacePolicy::RotorSpray spray={11,frame-1,0,1,64,64,10,58,.386f};
+        field.AddSource(11,64,64,10,58,.386f,frame);field.AddRotorSpray(spray,frame);field.Advance(frame,30,wet);
+        overflow.AddRotorSpray(spray,frame);overflow.Advance(frame,30,wet,[](unsigned) {return false;});
+        for(unsigned tick=2*frame-1;tick<=2*frame;++tick) {
+            const float drive=originalCoverage(float(double(tick)*Tick));
+            physical+=(drive-physical)*float(Tick)/((drive>physical?.25f:.65f)+float(Tick));
+        }
+        const float dt=float(double(frame)/30-double(frame-1)/30),drive=originalCoverage(float(double(frame)/30));
+        sparse+=(drive-sparse)*dt/((drive>sparse?.25f:.65f)+dt);
+        expect(std::fabs(field.Published().SampleSurface(92,68,10).foam-physical)<2e-5
+            && std::fabs(overflow.Sample(92,68,10)-sparse)<2e-5,
+            "continuous spray retains the original physical and overflow shape, ramp and accumulation denominators");
+    }
+}
+
 static void checkPhysicalWaterAdmission()
 {
 	using namespace AircraftWaterSurface;
@@ -634,14 +881,14 @@ static void checkPhysicalWaterAdmission()
 		++depthQueries;farthestProbe=std::max(farthestProbe,std::fabs(x));return 30.0f;
 	};
 	for(unsigned owner=1;owner<=MaxSources;++owner)
-		field.AddSource(owner,64,64,10,58,.6f,1,&river);
-	field.AddSource(100,64,64,10,58,.6f,1,&grid);
-	field.AddSource(101,64,64,10,58,.6f,1,static_cast<const Water *>(nullptr));
+		sprayingSource(field,owner,64,64,10,58,.6f,1,&river);
+	sprayingSource(field,100,64,64,10,58,.6f,1,&grid);
+	sprayingSource(field,101,64,64,10,58,.6f,1,static_cast<const Water *>(nullptr));
 	field.Advance(1,30,depth);
 	expect(field.Published().count==0 && field.Published().drivingCount==0 && depthQueries==0,
 		"river, grid and missing water cannot allocate physical sources or begin terrain work");
 	for(unsigned frame=2;frame<=120;++frame) {
-		field.AddSource(200,64,64,10,58,.6f,frame,&lake);
+		sprayingSource(field,200,64,64,10,58,.6f,frame,&lake);
 		field.Advance(frame,30,depth);
 		if(frame==2) expect(field.Published().IsDriving(200),
 			"river owners cannot consume the physical slots needed by the next lake rotor");
@@ -649,16 +896,16 @@ static void checkPhysicalWaterAdmission()
 	expect(field.Published().IsDriving(200) && field.Published().SampleHeight(64,64,10)<-.05f,
 		"ineligible river owners leave capacity available for a planar lake rotor");
 	farthestProbe=0;
-	field.AddSource(200,3000,64,10,58,.6f,121,&river);
+	sprayingSource(field,200,3000,64,10,58,.6f,121,&river);
 	field.Advance(121,30,depth);
 	expect(!field.Published().IsDriving(200) && field.Published().count>0
 		&& std::fabs(field.Published().SampleHeight(64,64,10))>.02f && farthestProbe<500,
 		"crossing onto a river stops forcing without allocating river tiles or erasing the released lake wake");
-	field.AddSource(200,3000,64,10,58,.6f,122,&grid);
+	sprayingSource(field,200,3000,64,10,58,.6f,122,&grid);
 	field.Advance(122,30,depth);
 	expect(!field.Published().IsDriving(200) && field.Published().count>0,
 		"grid water also preserves the independently settling old lake wake");
-	field.AddSource(200,3000,64,10,58,.6f,320,&river);
+	sprayingSource(field,200,3000,64,10,58,.6f,320,&river);
 	field.Advance(320,30,depth);
 	expect(field.Published().count==0 && !field.Published().IsDriving(200),
 		"released lake wakes expire while the rotor remains over the river");
@@ -667,8 +914,14 @@ static void checkPhysicalWaterAdmission()
 int main()
 {
     using namespace AircraftSurfacePolicy;
-    expect(RotorSurfaceHeight==140 && JetSurfaceHeight==140 && FastJetSurfaceHeight==220,
-        "surface forcing retains its 140/140-220 envelopes independently of airborne cadence");
+    expect(!ViableRotorSprayParticle(0,4,1) && !ViableRotorSprayParticle(1,4,1)
+        && !ViableRotorSprayParticle(28,0,0) && ViableRotorSprayParticle(28,4,1),
+        "only admitted particles that can survive and have visible scaled size authorize wet foam");
+    checkRotorSprayGate();
+    checkRotorSprayPoseAndTime();
+    checkContinuousRotorFoamOracle();
+    expect(RotorStrengthHeight==140 && JetSurfaceHeight==140 && FastJetSurfaceHeight==220,
+        "original rotor strength scale and jet surface envelopes stay unchanged");
     for(float height:{20.0f,40.0f,55.0f,60.0f,100.0f}) {
         unsigned calls=0,puffs=0;
         for(unsigned sample=0;sample<100;++sample)
@@ -828,7 +1081,7 @@ int main()
 	physical.Advance(1,30,deepWater);
 	expect(physical.Published().count==0 && depthQueries==0, "idle physical water allocates and samples no terrain");
 	for(unsigned frame=2;frame<=92;++frame) {
-		physical.AddSource(7,64,64,10,70,.7f,frame);
+		sprayingSource(physical,7,64,64,10,70,.7f,frame);
 		physical.Advance(frame,30,deepWater);
 	}
 	const Snapshot &wet=physical.Published();
@@ -839,9 +1092,9 @@ int main()
 	expect(wet.SampleHeight(64,64,20)==0 && !wet.HasBounds(20,minX,minY,maxX,maxY),
 		"another water elevation cannot receive this field");
 	const unsigned warmQueries=depthQueries;
-	physical.AddSource(7,64,64,10,70,.7f,93);physical.Advance(93,30,deepWater);
+	sprayingSource(physical,7,64,64,10,70,.7f,93);physical.Advance(93,30,deepWater);
 	expect(depthQueries==warmQueries, "established pressure cells reuse cached terrain depths");
-	physical.AddSource(7,400,64,10,70,.7f,94);physical.Advance(94,30,deepWater);
+	sprayingSource(physical,7,400,64,10,70,.7f,94);physical.Advance(94,30,deepWater);
 	expect(std::fabs(physical.Published().SampleHeight(64,64,10))>.03f,
 		"a translating rotor leaves signed water motion at its previous world position");
 	physical.StopSource(7);physical.Advance(95,30,deepWater);
@@ -850,14 +1103,14 @@ int main()
 		"stopping source forcing preserves its released surface wake");
 	physical.Advance(300,30,deepWater);
 	expect(physical.Published().count==0, "released wakes have a finite bounded lifetime even after a long frame gap");
-	physical.AddSource(8,-64,-64,10,70,.7f,301);physical.Advance(301,30,deepWater);
+	sprayingSource(physical,8,-64,-64,10,70,.7f,301);physical.Advance(301,30,deepWater);
 	physical.Advance(0,30,deepWater);
 	expect(physical.Published().count==0, "frame rewind removes old physical waves and source ownership");
 
 	physical.Reset();
 	auto dividedWater=[](float x,float,float) {return x<0 || x>32?30.0f:0.0f;};
 	for(unsigned frame=1;frame<=120;++frame) {
-		physical.AddSource(2,-48,64,10,58,.6f,frame);
+		sprayingSource(physical,2,-48,64,10,58,.6f,frame);
 		physical.Advance(frame,30,dividedWater);
 	}
 	expect(physical.Published().SampleHeight(16,64,10)==0
@@ -867,39 +1120,43 @@ int main()
 	bool shoreOpened=false;
 	auto shoreline=[&](float x,float,float) {++depthQueries;return shoreOpened || x<128?30.0f:0.0f;};
 	for(unsigned frame=1;frame<=4;++frame) {
-		physical.AddSource(2,64,64,10,58,.6f,frame);
+		sprayingSource(physical,2,64,64,10,58,.6f,frame);
 		physical.Advance(frame,30,shoreline);
 	}
 	const unsigned settledShoreQueries=depthQueries;
 	const unsigned settledShoreTiles=physical.Published().count;
 	for(unsigned frame=5;frame<=30;++frame) {
-		physical.AddSource(2,64,64,10,58,.6f,frame);
+		sprayingSource(physical,2,64,64,10,58,.6f,frame);
 		physical.Advance(frame,30,shoreline);
 	}
 	expect(depthQueries==settledShoreQueries,
 		"a stationary shoreline rotor caches fully dry neighbours instead of rescanning them every tick");
 	shoreOpened=true;
-	physical.AddSource(2,64,64,10,58,.6f,64);
+	sprayingSource(physical,2,64,64,10,58,.6f,64);
 	physical.Advance(64,30,shoreline);
 	expect(depthQueries>settledShoreQueries && depthQueries-settledShoreQueries<=8*TileSamples
 		&& physical.Published().count>settledShoreTiles,
 		"negative shoreline admissions recheck changed terrain on a bounded interval");
 	physical.Reset();depthQueries=0;
-	physical.AddSource(2,192,64,10,58,.6f,1);physical.Advance(1,30,shoreline);
+	sprayingSource(physical,2,192,64,10,58,.6f,1);physical.Advance(1,30,shoreline);
 	expect(depthQueries>0 && physical.Published().IsDriving(2),
 		"map reset invalidates negative shoreline terrain admissions");
 
 	physical.Reset();
 	auto returnWater=[](float,float,float) {return 30.0f;};
 	for(unsigned frame=1;frame<=30;++frame) {
-		physical.AddSource(2,64,64,10,70,.8f,frame);
+		sprayingSource(physical,2,64,64,10,70,.8f,frame);
 		physical.Advance(frame,30,returnWater);
 	}
 	for(unsigned frame=31;frame<=180;++frame) physical.Advance(frame,30,returnWater);
 	static Field returningRotor;
 	returningRotor=physical;
 	physical.Advance(181,30,returnWater);
-	returningRotor.AddSource(2,64,64,10,70,.8f,181);
+    // This is a fresh encounter after leaving the spray envelope. A low
+    // owner resuming after suppressed puffs keeps its mature ramp above.
+    const AircraftSurfacePolicy::RotorSpray reentry={2,180,180,1,64,64,10,70,.8f};
+    returningRotor.BeginRotorSprays(&reentry,1,181);
+    returningRotor.AddRotorSpray(reentry,181,true);
 	returningRotor.Advance(181,30,returnWater);
 	float reentryDifference=0;
 	for(unsigned i=0;i<physical.Published().count;++i) {
@@ -921,10 +1178,10 @@ int main()
 	static Field firstRotor, secondRotor, crossingRotors;
 	auto openWater=[](float,float,float) {return 30.0f;};
 	for(unsigned frame=1;frame<=90;++frame) {
-		firstRotor.AddSource(11,48,64,10,70,.08f,frame);
-		secondRotor.AddSource(12,80,64,10,70,.08f,frame);
-		crossingRotors.AddSource(11,48,64,10,70,.08f,frame);
-		crossingRotors.AddSource(12,80,64,10,70,.08f,frame);
+		sprayingSource(firstRotor,11,48,64,10,70,.08f,frame);
+		sprayingSource(secondRotor,12,80,64,10,70,.08f,frame);
+		sprayingSource(crossingRotors,11,48,64,10,70,.08f,frame);
+		sprayingSource(crossingRotors,12,80,64,10,70,.08f,frame);
 		firstRotor.Advance(frame,30,openWater);secondRotor.Advance(frame,30,openWater);
 		crossingRotors.Advance(frame,30,openWater);
 	}
@@ -950,7 +1207,7 @@ int main()
 
 	physical.Reset();depthQueries=0;
 	for(unsigned owner=1;owner<=MaxSources;++owner)
-		physical.AddSource(owner,owner*1000.0f,0,10,70,.5f,1);
+		sprayingSource(physical,owner,owner*1000.0f,0,10,70,.5f,1);
 	physical.Advance(1,30,deepWater);
 	expect(physical.Published().count<=MaxTiles && depthQueries<=8*TileSamples,
 		"source overload has a fixed per-frame terrain admission budget");
@@ -958,7 +1215,7 @@ int main()
 	for(unsigned frame=2;frame<=12;++frame) {
 		const unsigned previousQueries=depthQueries;
 		for(unsigned owner=1;owner<=MaxSources;++owner)
-			physical.AddSource(owner,owner*1000.0f,0,10,70,.5f,frame);
+			sprayingSource(physical,owner,owner*1000.0f,0,10,70,.5f,frame);
 		physical.Advance(frame,30,deepWater);
 		expect(depthQueries-previousQueries<=TerrainTilesPerFrame*TileSamples,
 			"separated rotor admission preserves its shared terrain sampling budget");
@@ -968,7 +1225,7 @@ int main()
 	for(unsigned owner=1;owner<=MaxSources;++owner)
 		expect(physical.Published().IsDriving(owner), "earlier rotors cannot permanently starve later owners");
 	for(unsigned owner=1;owner<=MaxSources;++owner)
-		physical.AddSource(owner,owner==1?20000.0f:owner*1000.0f,0,10,70,.5f,13);
+		sprayingSource(physical,owner,owner==1?20000.0f:owner*1000.0f,0,10,70,.5f,13);
 	physical.Advance(13,30,deepWater);
 	expect(physical.Published().count==MaxTiles && physical.Published().drivingCount==MaxSources
 		&& physical.Published().Find(int(std::floor(20000/TileWidth)),0,0)>=0,
@@ -978,7 +1235,7 @@ int main()
 	for(unsigned frame=14;frame<=150;++frame) {
 		const unsigned previousQueries=depthQueries;
 		for(unsigned owner=1;owner<=MaxSources;++owner)
-			physical.AddSource(owner,owner==1?20000.0f:owner*1000.0f,0,10,70,.5f,frame);
+			sprayingSource(physical,owner,owner==1?20000.0f:owner*1000.0f,0,10,70,.5f,frame);
 		physical.Advance(frame,30,deepWater);
 		periodicQueries+=depthQueries-previousQueries;
 		expect(depthQueries-previousQueries<=TileSamples,
@@ -997,7 +1254,7 @@ int main()
 		if(frame==121) bankMoved=true;
 		if(frame==201) drained=true;
 		const unsigned previousQueries=depthQueries;
-		physical.AddSource(2,64,64,10,58,.6f,frame);
+		sprayingSource(physical,2,64,64,10,58,.6f,frame);
 		physical.Advance(frame,30,changingWater);
 		expect(depthQueries-previousQueries<=TerrainTilesPerFrame*TileSamples,
 			"wet depth refresh and new admissions share one bounded terrain sampling budget");
@@ -1017,7 +1274,7 @@ int main()
 	physical.Reset();
 	auto shallowWater=[](float,float,float) {return .5f;};
 	for(unsigned frame=1;frame<=120;++frame) {
-		physical.AddSource(2,64,64,10,58,1,frame);physical.Advance(frame,30,shallowWater);
+		sprayingSource(physical,2,64,64,10,58,1,frame);physical.Advance(frame,30,shallowWater);
 	}
 	for(unsigned i=0;i<physical.Published().count;++i) for(float h:physical.Published().tiles[i].heights)
 		expect(std::isfinite(h) && h>=-.22501f && h<=MaxDisplacement,

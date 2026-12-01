@@ -41,6 +41,7 @@
 #include "Common/Snapshot.h"
 #include "Common/SubsystemInterface.h"
 #include "GameClient/ClientRandomValue.h"
+#include "GameClient/AircraftSurfacePolicy.h"
 
 #include "WWMath/matrix3d.h"		///< @todo Replace with our own matrix library
 #include "Common/STLTypedefs.h"
@@ -823,6 +824,7 @@ public:
 	void destroy( void );												///< stop emitting, and wait for particles to die, then destroy self
 	/// Client-only aircraft wash/crash ownership; descendants inherit it and live toggles clear them.
 	void setAircraftSurfaceEffect();
+	void setRotorWaterSpray(const AircraftSurfacePolicy::RotorSpray &spray) { m_rotorWaterSpray = spray; }
 	Bool isAircraftSurfaceEffect() const { return m_aircraftSurfaceEffect; }
 
 	/// Only aircraft crash spray opts in: inherit world velocity and end each drop at water return.
@@ -1067,6 +1069,7 @@ protected:
 	Real							m_accumulatedSizeBonus;					///< For a system that wants to make particles start bigger and bigger.  StartSizeRate
 
 	Bool m_aircraftSurfaceEffect;	///< cosmetic ownership, never inferred from shared particle names
+	AircraftSurfacePolicy::RotorSpray m_rotorWaterSpray; ///< transient, never xfered; cleared on first viable birth
 	Bool m_aircraftWaterImpact;	///< transient, non-saveable crash spray only
 	Real m_aircraftWaterLevel;
 	Real m_aircraftWaterFoamRadius;
@@ -1221,6 +1224,7 @@ public:
 	/// how often a CPU Particle ages, where the logic frame runs two or three ahead in a catch-up
 	/// pass.  Spawn records stamp their birthFrame from it and age against it.
 	static UnsignedInt getParticleFrame( void );
+	UnsignedInt getEmissionLogicFrame() const { return m_lastLogicFrameUpdate; }
 
 	virtual void preloadAssets( TimeOfDay timeOfDay );
 

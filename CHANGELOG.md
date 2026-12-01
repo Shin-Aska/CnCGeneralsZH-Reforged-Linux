@@ -14,9 +14,12 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 - Rotor spray/dust and jet water spray follow upstream's cadence: full through 20,
   half at 40 and none from 60. Rotor updates create at most one puff; particle sizes
   and templates are unchanged. Modern jet spray uses the same 60 cutoff.
-- Cruise-height water displacement and foam keep their separate 140-unit rotor
-  and speed-dependent 140–220 jet envelopes, sixteen physical drivers and independent
-  persistent foam. **Aircraft Wash and Crash Effects** still controls these visuals
+- Emitting wet rotor spray now drives both helicopter water pressure and fresh
+  foam at the emitted patch. Up to sixteen spraying helicopters push water,
+  while every spraying helicopter can build foam. Cruise-height helicopters
+  without spray claim no pressure slots and create no fresh pressure or foam.
+  Existing waves and foam settle naturally. Jet surface effects retain their
+  speed-dependent 140–220 envelope. **Air Wash/Crash** controls these visuals
   without changing simulation.
 - Carries rivers and roads past the map edge with the terrain extension. Turning
   **Terrain Extension** off also hides the extra water and road geometry.

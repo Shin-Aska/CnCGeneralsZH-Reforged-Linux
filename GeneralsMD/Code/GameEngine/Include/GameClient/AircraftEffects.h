@@ -31,6 +31,10 @@ struct AircraftWaterRipple
 extern unsigned AircraftEffects_copyWaterRipples( AircraftWaterRipple *out, unsigned capacity );
 
 namespace AircraftWaterSurface { struct Snapshot; }
+namespace AircraftSurfacePolicy { struct RotorSpray; }
+/// One explicitly tagged wet rotor system admitted a positive CPU/GPU particle.
+/// Deferred render-side notification; only the next client sync consumes it.
+extern void AircraftEffects_rotorSprayBorn(const AircraftSurfacePolicy::RotorSpray &spray);
 /// Latest client-published physical rotor displacement, read-only during rendering.
 extern const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface();
 

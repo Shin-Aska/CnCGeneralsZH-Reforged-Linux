@@ -59,7 +59,7 @@ namespace
 	const Real AIRBORNE_HEIGHT = 8.0f;
 	const Real ROLL_MIN_SPEED = 45.0f;			///< a takeoff roll fast enough to blow the tarmac's dust
 	const Real CONTRAIL_HEIGHT = 40.0f;
-	const Real ROTOR_SURFACE_HEIGHT = AircraftSurfacePolicy::RotorSurfaceHeight;
+	const Real ROTOR_STRENGTH_HEIGHT = AircraftSurfacePolicy::RotorStrengthHeight;
 	const Real BARREL_HOT_SECONDS = 2.0f;		///< a burst this long heats the barrels
 	const Real BARREL_COOL_SECONDS = 2.5f;	///< and they shimmer this long after it
 	const UnsignedInt BURST_GAP = 12;				///< logic frames between shots that still count as one burst
@@ -69,7 +69,7 @@ namespace
 		Coord3D pos;
 		Real heading, pitch, speed;
 		UnsignedInt at;			///< the logic frame pos was read on
-		Bool known, overWater;
+		Bool known, overWater,rotor;
 		UnsignedInt seen;
 		UnsignedInt turnedAt;
 		UnsignedInt airborneAt;
@@ -80,6 +80,14 @@ namespace
 		ParticleSystemID vortex[ 2 ], contrail[ 2 ], damaged, fall, heat, trail;
 		Coord3D tip[ 2 ];
 		Bool tipsKnown;
+		Bool rotorWaterKnown;
+		UnsignedInt rotorWaterFirstFrame;
+		// This pass harvests before creating the only tagged, zero-delay,
+		// one-update wash systems. The particle manager runs once/frame
+		// afterward; repeated drawAgain passes do not emit again. Thus one
+		// pending birth interval per owner is sufficient between harvests.
+		Bool rotorSprayPending;
+		AircraftSurfacePolicy::RotorSpray rotorSpray;
 		Real peakTurn, peakPull, peakSpeed;	///< since the last AIRFX line, for tuning the thresholds above
 	};
 
@@ -90,6 +98,8 @@ namespace
 	AircraftWaterSurface::Field s_waterSurface;
 	Bool s_waterEnabled = FALSE;
 	Bool s_surfaceEffectsEnabled = TRUE;
+    unsigned s_sprayGeneration=1,s_rotorSprayCount=0;
+    AircraftSurfacePolicy::RotorSpray s_rotorSprays[AircraftWaterSurface::MaxFoamSources+AircraftWaterSurface::MaxSources];
     Bool s_traceAirborne=FALSE;
     unsigned long long s_rotorAirborneSystems=0,s_jetAirborneSystems=0;
 
@@ -255,8 +265,8 @@ namespace
 		return buffer;
 	}
 
-    // Only airborne particles use this client-random gate. Water displacement
-    // and foam use the separate deterministic 140/140–220 surface envelopes.
+    // One client-random decision for airborne particles. Rotor pressure and
+    // foam consume the same actual wet birth; jet forcing stays separate.
     Bool groundEffectNow(Real height)
     {
         return AircraftSurfacePolicy::EmitGroundEffect(height,[]() {return GameClientRandomValueReal(0.0f,1.0f);});
@@ -438,7 +448,7 @@ namespace
 		}
 	}
 
-	void updateHelicopter( Object *obj, Real height, Bool water, Real surface )
+	void updateHelicopter( Drawable *draw,Object *obj,AirState &s,Real height,Bool water,Real surface,UnsignedInt now,const WaterHandle *receiver )
 	{
         if(obj->isEffectivelyDead() || !groundEffectNow(height)) return;
         // Exactly one unchanged-template puff per admitted update.
@@ -447,7 +457,17 @@ namespace
 		under.z = surface + 1.0f;
 		char name[ 64 ];
 		byGround( name, sizeof( name ), "ReforgedRotorWash", pos->x, pos->y, water );
-        if(spawn(name,under,TRUE) && s_traceAirborne) ++s_rotorAirborneSystems;
+        if(ParticleSystem *sys=create(name)) {
+            sys->setAircraftSurfaceEffect();sys->setPosition(&under);sys->setSaveable(FALSE);
+            if(s_waterEnabled && water
+                && receiver && receiver->m_polygon && !receiver->m_polygon->isRiver()) {
+                const AircraftSurfacePolicy::RotorSpray spray={static_cast<unsigned>(draw->getID()),now,s.rotorWaterFirstFrame,s_sprayGeneration,
+                    pos->x,pos->y,surface,std::clamp(max(58.0f,obj->getGeometryInfo().getMajorRadius()*3.5f),32.0f,112.0f),
+                    .2f+.65f*(1-height/ROTOR_STRENGTH_HEIGHT)};
+                sys->setRotorWaterSpray(spray);
+            }
+            if(s_traceAirborne) ++s_rotorAirborneSystems;
+        }
 #if !defined(__linux__)
         if(water && TheGameLogic->getFrame()%4==0) {
             Coord3D rotor=*pos;
@@ -493,6 +513,20 @@ void AircraftEffects_reset( void )
 	s_surfaceEffectsEnabled = TRUE;
     s_traceAirborne=FALSE;s_rotorAirborneSystems=s_jetAirborneSystems=0;
 	s_lastFrame = 0;
+    ++s_sprayGeneration;if(!s_sprayGeneration) ++s_sprayGeneration;
+    s_rotorSprayCount=0;
+}
+
+void AircraftEffects_rotorSprayBorn(const AircraftSurfacePolicy::RotorSpray &spray)
+{
+    if(spray.generation!=s_sprayGeneration || !s_waterEnabled) return;
+    auto it=s_air.find(static_cast<DrawableID>(spray.owner));
+    if(it==s_air.end()) return;
+    AirState &state=it->second;
+    if(!state.rotorSprayPending) {
+        state.rotorSpray=spray;
+        state.rotorSprayPending=TRUE;
+    }
 }
 
 bool AircraftEffects_surfaceEffectsEnabled()
@@ -629,7 +663,12 @@ void AircraftEffects_update( void )
 	}
 	s_surfaceEffectsEnabled = surfaceEffectsEnabled;
 	const Bool enabled = modernWaterEnabled();
-	if( enabled != s_waterEnabled ) {s_water.reset();s_waterSurface.Reset();}
+	if( enabled != s_waterEnabled ) {
+        s_water.reset();s_waterSurface.Reset();
+        ++s_sprayGeneration;if(!s_sprayGeneration) ++s_sprayGeneration;
+        s_rotorSprayCount=0;
+        for(auto &entry:s_air) {entry.second.rotorSprayPending=FALSE;entry.second.rotorWaterKnown=FALSE;}
+    }
 	s_waterEnabled = enabled;
 	if( TheGlobalData == NULL || TheGlobalData->m_classicGraphics || TheGlobalData->m_headless
 			|| TheGameLogic == NULL || TheGameClient == NULL || TheParticleSystemManager == NULL || TheTerrainLogic == NULL )
@@ -638,10 +677,36 @@ void AircraftEffects_update( void )
 	if( now < s_lastFrame ) {
 		s_air.clear();	// a new match: the ids start over
         s_rotorAirborneSystems=s_jetAirborneSystems=0;
+        ++s_sprayGeneration;if(!s_sprayGeneration) ++s_sprayGeneration;
     }
 	if( now == s_lastFrame )
 		return;
 	s_lastFrame = now;
+    s_rotorSprayCount=0;
+    for(auto &entry:s_air) {
+        AirState &state=entry.second;
+        if(state.rotorSprayPending && state.rotorSpray.frame<now) {
+            if(enabled && s_rotorSprayCount<sizeof(s_rotorSprays)/sizeof(s_rotorSprays[0]))
+                s_rotorSprays[s_rotorSprayCount++]=state.rotorSpray;
+            state.rotorSprayPending=FALSE;
+        }
+    }
+    bool accepted[sizeof(s_rotorSprays)/sizeof(s_rotorSprays[0])]={};
+    struct SpraySurface {Bool water;Real level;const WaterHandle *receiver;};
+    SpraySurface spraySurfaces[sizeof(s_rotorSprays)/sizeof(s_rotorSprays[0])]={};
+    if(enabled) {
+        for(unsigned i=0;i<s_rotorSprayCount;++i) {
+            const auto &spray=s_rotorSprays[i];
+            Bool water=FALSE;
+            const Real level=surfaceUnder(spray.x,spray.y,water);
+            const WaterHandle *receiver=water?TheTerrainLogic->getWaterHandle(spray.x,spray.y):NULL;
+            spraySurfaces[i]={water,level,receiver};
+            accepted[i]=water && std::fabs(level-spray.level)<.25f && receiver && receiver->m_polygon && !receiver->m_polygon->isRiver();
+            if(!accepted[i]) s_waterSurface.StopSource(spray.owner);
+        }
+        s_waterSurface.BeginRotorSprays(s_rotorSprays,s_rotorSprayCount,now,accepted);
+    }
+
 	const Real perSecond = (Real)LOGICFRAMES_PER_GAME_SECOND;
 
 	for( Drawable *draw = TheGameClient->getDrawableList(); draw; draw = draw->getNextDrawable() )
@@ -666,16 +731,26 @@ void AircraftEffects_update( void )
 			s.damaged = s.fall = s.heat = s.trail = INVALID_PARTICLE_SYSTEM_ID;
 		}
 		s.seen = now;
+        const Bool rotor=aircraft && obj->isKindOf(KINDOF_PRODUCED_AT_HELIPAD);
+        s.rotor=rotor;
+
+        // The receipt array is harvested in owner order. Register at this
+        // drawable's usual admission position, while retaining old owners.
+        unsigned lo=0,hi=s_rotorSprayCount;
+        const unsigned owner=static_cast<unsigned>(draw->getID());
+        while(lo<hi) {const unsigned mid=(lo+hi)/2;if(s_rotorSprays[mid].owner<owner) lo=mid+1;else hi=mid;}
+        if(lo<s_rotorSprayCount && s_rotorSprays[lo].owner==owner && accepted[lo]) {
+            s_waterSurface.AddRotorSpray(s_rotorSprays[lo],now,true);accepted[lo]=false;
+        }
 
 		if( draw->getFullyObscuredByShroud() || draw->isDrawableEffectivelyHidden() )
 		{
 			releaseAll( s );
-			if( enabled ) s_waterSurface.StopSource(draw->getID());
+			if( enabled && !rotor ) s_waterSurface.StopSource(draw->getID());
 			s.known = FALSE;
 			continue;
 		}
 
-		const Bool rotor = aircraft && obj->isKindOf(KINDOF_PRODUCED_AT_HELIPAD);
 		if( rotor && !AircraftEffects_surfaceEffectsEnabled() )
 		{
 			// Rotor surface work is the only consumer of terrain/flight samples here.
@@ -689,7 +764,10 @@ void AircraftEffects_update( void )
 		}
 		const Coord3D *pos = obj->getPosition();
 		Bool water = FALSE;
-		const Real surface = surfaceUnder( pos->x, pos->y, water );
+        const bool sampled=lo<s_rotorSprayCount && s_rotorSprays[lo].owner==owner
+            && s_rotorSprays[lo].x==pos->x && s_rotorSprays[lo].y==pos->y;
+        const Real surface=sampled?spraySurfaces[lo].level:surfaceUnder(pos->x,pos->y,water);
+        if(sampled) water=spraySurfaces[lo].water;
 		const Real height = pos->z - surface;
 
 		if( flare )
@@ -723,7 +801,7 @@ void AircraftEffects_update( void )
 				(pos->y-s.pos.y) * perSecond / (Real)(now > s.at ? now-s.at : 1),
 				(s.pos.z-pos->z) * perSecond / (Real)(now > s.at ? now-s.at : 1));
 
-		if( enabled && (!water || obj->isEffectivelyDead()) ) s_waterSurface.StopSource(draw->getID());
+		if( enabled && !rotor && (!water || obj->isEffectivelyDead()) ) s_waterSurface.StopSource(draw->getID());
 		const Matrix3D *m = obj->getTransformMatrix();
 		const Vector3 nose = m->Get_X_Vector();
 		const Real heading = WWMath::Atan2( nose.Y, nose.X );
@@ -757,22 +835,19 @@ void AircraftEffects_update( void )
 		}
 
 		const Bool fixedWingPass = enabled && water && !rotor && fliesOnWings(obj);
+		const Bool rotorWater=enabled && rotor && water && AircraftSurfacePolicy::GroundEffectShare(height)>0;
+		const WaterHandle *rotorReceiver=rotorWater?(sampled?spraySurfaces[lo].receiver:TheTerrainLogic->getWaterHandle(pos->x,pos->y)):NULL;
+		const Bool planarRotorWater=rotorWater && rotorReceiver && rotorReceiver->m_polygon && !rotorReceiver->m_polygon->isRiver();
+		if(planarRotorWater && !s.rotorWaterKnown) s.rotorWaterFirstFrame=now;
+		s.rotorWaterKnown=planarRotorWater;
 		if( rotor && AircraftEffects_surfaceEffectsEnabled() )
-			updateHelicopter( obj, height, water, surface );
+			updateHelicopter( draw,obj,s,height,water,surface,now,rotorReceiver );
 		else if( !rotor && s.known )
 			updateJet( draw, obj, s, now, turnRate, speed, accel, height, water, surface, fixedWingPass );
 		if( enabled && water && height >= 0.0f && !obj->isEffectivelyDead()
 			&& !draw->getModelConditionFlags().test(MODELCONDITION_DYING) )
 		{
-			if( rotor && height < ROTOR_SURFACE_HEIGHT )
-			{
-				const Real strength = 0.2f + 0.65f * (1.0f-height/ROTOR_SURFACE_HEIGHT);
-				const Real radius = max(58.0f, obj->getGeometryInfo().getMajorRadius()*3.5f);
-				// Downwash drives the physical surface and its foam. Expanding ring overlays belong to impacts.
-				s_waterSurface.AddSource(draw->getID(), pos->x, pos->y, surface, radius, strength, now,
-					TheTerrainLogic->getWaterHandle(pos->x, pos->y));
-			}
-			else if( fixedWingPass && s.overWater && elapsed > 0 && elapsed <= .20f && height > GROUND_HEIGHT && horizontalSpeed > 45.0f )
+			if( fixedWingPass && s.overWater && elapsed > 0 && elapsed <= .20f && height > GROUND_HEIGHT && horizontalSpeed > 45.0f )
 			{
 				const Real boom = AircraftWaterSurface::Smooth((horizontalSpeed-220.0f)/145.0f);
 				const Real ceiling = JET_SURFACE_HEIGHT + (FAST_JET_SURFACE_HEIGHT-JET_SURFACE_HEIGHT)*boom;
@@ -819,7 +894,7 @@ void AircraftEffects_update( void )
 		if( it->second.seen != now )
 		{
 			releaseAll( it->second );
-			if( enabled ) s_waterSurface.StopSource(it->first);
+			if( enabled && !it->second.rotor ) s_waterSurface.StopSource(it->first);
 			s_air.erase( it++ );
 		}
 		else
@@ -827,11 +902,28 @@ void AircraftEffects_update( void )
 	}
 	if( enabled )
 	{
+
+        // A system already born at a fixed patch survives its owner leaving.
+        for(unsigned i=0;i<s_rotorSprayCount;++i) if(accepted[i]) s_waterSurface.AddRotorSpray(s_rotorSprays[i],now,true);
+
 		s_waterSurface.Advance(now, LOGICFRAMES_PER_GAME_SECOND, [](float x,float y,float level) {
 			Real waterLevel=0,ground=0;
 			if(!TheTerrainLogic->isUnderwater(x,y,&waterLevel,&ground) || fabs(waterLevel-level)>=.25f) return 0.0f;
 			return max(0.0f,waterLevel-ground);
 		});
+        if(std::getenv("ZH_AIRCRAFT_ROTOR_FOAM_TRACE")) {
+            const auto &surface=s_waterSurface.Published();
+            std::fprintf(stderr,"aircraft-rotor-foam: frame=%u births=[",now);
+            for(unsigned i=0;i<s_rotorSprayCount;++i) std::fprintf(stderr,"%s%u",i?",":"",s_rotorSprays[i].owner);
+            std::fprintf(stderr,"] deposits=[");
+            for(unsigned i=0;i<surface.foamDepositCount;++i) std::fprintf(stderr,"%s%u",i?",":"",surface.foamDepositOwners[i]);
+            std::fprintf(stderr,"] physical=%u overflow=%u\n",surface.drivingCount,surface.foamSurface.depositCount);
+            for(unsigned i=0;i<s_rotorSprayCount;++i) {
+                const auto &spray=s_rotorSprays[i];
+                std::fprintf(stderr,"aircraft-rotor-spray: frame=%u owner=%u born=%u patch=(%.3f,%.3f) level=%.3f radius=%.3f strength=%.6f\n",
+                    now,spray.owner,spray.frame,spray.x,spray.y,spray.level,spray.radius,spray.strength);
+            }
+        }
         // Opt-in native evidence counts real positive wet-cell deposits rather
         // than source submissions. It never changes source/solver admission.
         if( std::getenv("ZH_AIRCRAFT_WATER_FOAM_TRACE") && now % LOGICFRAMES_PER_GAME_SECOND == 0 )
