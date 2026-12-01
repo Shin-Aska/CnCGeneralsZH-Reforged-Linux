@@ -1,5 +1,6 @@
 /* Surface shading of bounded, world-space foam history. No gameplay state is read here. */
 #pragma once
+#include <string>
 namespace WaterFoamShading {
 inline const char *HistorySamplingSource() {
     return R"HLSL(
@@ -12,6 +13,21 @@ float4 waterFoamHistoryTile(float2 uv,uint tile) {
     // shore/history bytes with direction bytes at the middle of the physical texture.
     float2 bounded=clamp(uv,inset,1.0-inset);
     return Texture14.SampleLevel(Sampler14,float2(bounded.x,(bounded.y+tile)*0.5),0);
+}
+)HLSL";
+}
+inline const char *AircraftSamplingSource() {
+    return R"HLSL(
+// Overflow rotors use the existing fresh rotor material and separate gating
+// from hull history. No aircraft state or owner loop reaches the shader.
+float waterAircraftFoam(float2 p,float level) {
+    uint channels=(uint)(FoamHistoryParameters.x+0.5);
+    if((channels&8u)==0u || abs(level-FoamHistoryParameters.y)>0.1) return 0;
+    float2 uv=(p-FoamHistoryArea.xy)*FoamHistoryArea.zw;
+    if(any(uv<0.0) || any(uv>1.0)) return 0;
+    // The client accumulator already ages coverage. Holding that published
+    // sample between uploads avoids synchronized decay/refill during hover.
+    return waterFoamHistoryTile(uv,1u).a;
 }
 )HLSL";
 }
@@ -90,8 +106,8 @@ float3 waterFoamCoastLayer(float3 clearSurface,float3 crestDiffuse,float3 vessel
 }
 )HLSL";
 }
-inline const char *Source() {
-    return R"HLSL(
+inline std::string Source(bool aircraft=false) {
+    std::string source=R"HLSL(
 // Terrain lighting is authored in the legacy display-colour space. Combine its actual
 // ambient and visible Lambertian sun first, then decode once for linear surface composition.
 float3 waterFoamIrradiance(float3 normal,float3 light,float3 ambientRGB,float3 sunRGB,float visibility) {
@@ -322,5 +338,13 @@ float3 waterFoamHistory(float2 p,float level,float time,float footprint) {
     return float3(saturate(coverage),age,churn*sample.x);
 }
 )HLSL";
+    if(aircraft) {
+        const std::string old="float4 direction=waterFoamRecordedDirection(waterFoamHistoryTile(uv,1u));";
+        source.replace(source.find(old),old.size(),
+            "float4 recorded=waterFoamHistoryTile(uv,1u);\n"
+            "        if((channels&8u)!=0u) recorded.a=sample.x;\n"
+            "        float4 direction=waterFoamRecordedDirection(recorded);");
+    }
+    return source;
 }
 }

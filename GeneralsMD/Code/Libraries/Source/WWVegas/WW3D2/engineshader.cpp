@@ -1170,7 +1170,8 @@ float4 oceanMeshHullDiagnostic(float3 world,float level,float time,float offshor
 }
 )HLSL";
 	hlsl += WaterFoamShading::HistorySamplingSource();
-	hlsl += WaterFoamShading::Source();
+	hlsl += WaterFoamShading::Source(physicalRotor);
+    if(physicalRotor) hlsl += WaterFoamShading::AircraftSamplingSource();
 	hlsl += WaterFoamShading::MaterialSource();
 	hlsl += WaterFoamEnvironment::HlslSource();
 	if(!cleanMain) hlsl += WaterShoreFoam::Source();
@@ -2032,7 +2033,7 @@ float4 main(Input input) : SV_Target
 )HLSL";
     if(physicalRotor) hlsl+=R"HLSL(    // Ground-locked physical coverage joins fresh hull wash before the common
     // pores and lit vessel material. Old mode-2 diffuse green is authored colour.
-    float rotorFoam=waterRotorPhysicalFoam(input.Diffuse.g);
+    float rotorFoam=max(waterRotorPhysicalFoam(input.Diffuse.g),waterAircraftFoam(wavePosition,baseLevel));
     [branch] if(rotorFoam>0.0) {
         rotorFoam=waterFoamContactPatches(wavePosition,rotorFoam,foamFootprint,time);
         rotorFoam*=smoothstep(0.0,1.5,depth)*saturate(input.Diffuse.r);

@@ -1746,18 +1746,33 @@ void WaterRenderObjClass::bindModernWaterFoam(Real level, Bool river)
 	TextureClass *texture = NULL;
 	const char *enabled = getenv("ZH_WATER_FOAM_HISTORY");
 	const char *shoreEnabled = getenv("ZH_WATER_SHORE_HISTORY"), *shoreSource = getenv("ZH_WATER_SHORE_FOAM");
-	const Bool vessel = (!enabled || strcmp(enabled, "0") != 0) && m_modernFoamHistory.HasFoam();
-	const Bool coast = (!shoreEnabled || strcmp(shoreEnabled, "0") != 0) && (!shoreSource || strcmp(shoreSource, "0") != 0)
+	const Bool vessel = !river && (!enabled || strcmp(enabled, "0") != 0) && m_modernFoamHistory.HasFoam();
+	const Bool coast = !river && (!shoreEnabled || strcmp(shoreEnabled, "0") != 0) && (!shoreSource || strcmp(shoreSource, "0") != 0)
 		&& m_modernShoreReady && m_modernShoreHistory.ValidFor(m_modernShoreRevision)
 		&& !m_modernShoreHistory.Domain().Cells().empty();
-	const unsigned channels = ((vessel ? 1 : 0)|(coast ? 2 : 0))|((vessel || coast) ? 4 : 0);
+	const auto &aircraftSurface = AircraftEffects_waterSurface();
+	const auto &aircraftFoam = aircraftSurface.foamSurface;
+	const int aircraftPhysicalLevel=aircraftSurface.Level(level);
+#if defined(__linux__)
+	const Bool rotorAtlasOnly=m_modernFoamFixedGrid && aircraftFoam.HasJetFoam();
+	const Bool aircraft = (!river || m_modernFoamPlanar) && aircraftFoam.HasFoam(level,river,rotorAtlasOnly);
+#else
+	// The original D3D11 shader retains the legacy direction-alpha layout.
+	const Bool aircraft = FALSE,rotorAtlasOnly=FALSE;
+#endif
+	const unsigned aircraftKind=river?1:rotorAtlasOnly?2:0;
+	const unsigned channels = ((vessel ? 1 : 0)|(coast ? 2 : 0)|(aircraft ? 8 : 0))|((vessel || coast || aircraft) ? 4 : 0);
 	profile.Mark(profile.mapping);
-	if (!river && channels && m_modernRenderCamera) {
+	if ((!river || aircraft) && channels && m_modernRenderCamera) {
 		size_t index = 0;
-		for (; index < m_modernFoamTextures.size(); ++index) if (m_modernFoamTextures[index].level == level) break;
-		if (index == m_modernFoamTextures.size() && index < WaterOpticalContext::MaxLevels) {
+		for (; index < m_modernFoamTextures.size(); ++index) if (m_modernFoamTextures[index].level == level && m_modernFoamTextures[index].aircraftKind == aircraftKind) break;
+		const auto kindCount=std::count_if(m_modernFoamTextures.begin(),m_modernFoamTextures.end(),
+            [=](const ModernFoamTexture &field) {return field.aircraftKind==aircraftKind;});
+        if (index == m_modernFoamTextures.size() && kindCount < WaterOpticalContext::MaxLevels) {
 			m_modernFoamTextures.push_back(ModernFoamTexture());
 			m_modernFoamTextures.back().level = level;
+			m_modernFoamTextures.back().jetsOnly = river;
+			m_modernFoamTextures.back().aircraftKind = aircraftKind;
 		}
 		if (index < m_modernFoamTextures.size()) {
 			ModernFoamTexture &field = m_modernFoamTextures[index];
@@ -1861,6 +1876,15 @@ void WaterRenderObjClass::bindModernWaterFoam(Real level, Bool river)
 					}
 				}
 				if (atlas) {
+					// Flag 8 reuses direction A; its redundant vessel weight remains
+					// available in first-tile R. Legacy atlases are byte-identical.
+					const unsigned aircraftPixels = aircraft ? aircraftFoam.MergeAtlas(map, level, direction,[&](float x,float y) {
+                            return river?aircraftSurface.SampleJetFoamAtLevel(x,y,aircraftPhysicalLevel)
+                                :aircraftSurface.SampleSurfaceAtLevel(x,y,aircraftPhysicalLevel).foam;
+                        },river,rotorAtlasOnly) : 0;
+					if (getenv("ZH_AIRCRAFT_WATER_FOAM_TRACE") && floor(field.timestamp) != floor(m_modernWaveTime))
+						fprintf(stderr,"aircraft-water-foam-atlas: time=%.3f level=%.3f pixels=%u tiles=%zu channels=%u jet_tiles=%u jet_pieces=%u\n",
+							m_modernWaveTime,level,aircraftPixels,aircraftFoam.Tiles().size(),channels,aircraftFoam.JetTileCount(),aircraftFoam.JetWakeCount());
 					// Optional native capture evidence: report elapsed water time and the actual
 					// uploaded coverage, without reading any GPU resource back to the CPU.
 					if (getenv("ZH_WATER_FOAM_TRACE") && floor(field.timestamp) != floor(m_modernWaveTime)) {
@@ -6221,6 +6245,8 @@ void WaterRenderObjClass::renderWaterMesh(void)
 	Real cellSizeX=m_drawnCellSize;
 	Real cellSizeY=m_drawnCellSize;
 	Bool aircraftGrid=FALSE;
+	Bool overflowJetGrid=FALSE;
+	AircraftWaterSurface::FoamField::JetReceiver overflowJetReceiver;
 #if ZH_MODERN_WATER && defined(__linux__)
 	const auto &surface=AircraftEffects_waterSurface();
 	if (m_useModernWater && m_trapezoidWaterPixelShader && surface.count && Transform.Get_Z_Vector().Z>.99f) {
@@ -6235,6 +6261,16 @@ void WaterRenderObjClass::renderWaterMesh(void)
 			for (auto &point:bounds) point.Z=surface.bounds[level].level;
 			aircraftGrid=modernWaterRotorTouchesQuad(surface,bounds,NULL,true);
 		}
+	}
+	if (m_useModernWater && m_trapezoidWaterPixelShader && surface.foamSurface.HasJetFoam() && Transform.Get_Z_Vector().Z>.99f) {
+		Vector3 low,high;
+		Matrix3D::Transform_Vector(Transform,Vector3(0,0,0),&low);high=low;
+		for(Int corner=1;corner<4;++corner) {
+			Vector3 point;Matrix3D::Transform_Vector(Transform,Vector3(corner&1?(mx-1)*cellSizeX:0.0f,corner&2?(my-1)*cellSizeY:0.0f,0),&point);
+			low.X=min(low.X,point.X);low.Y=min(low.Y,point.Y);high.X=max(high.X,point.X);high.Y=max(high.Y,point.Y);
+		}
+		overflowJetReceiver=surface.foamSurface.MakeJetReceiver(low.X,low.Y,high.X,high.Y);
+		overflowJetGrid=!overflowJetReceiver.levels.empty();
 	}
 #endif
 //	Real	uScale2=5.0f*setting->waterRepeatCount/(128.0f)*cellSizeX/10.0f;
@@ -6365,6 +6401,13 @@ void WaterRenderObjClass::renderWaterMesh(void)
 						WaterAircraftRipple::EncodeSurfaceFoam(vb->diffuse,wake.foam),wake.height);
 					vb->z+=wake.height;
 				}
+				if (overflowJetGrid) {
+					const Real foam=surface.foamSurface.SampleJetReceiver(overflowJetReceiver,world.X,world.Y,world.Z);
+					if(!aircraftGrid) {Real zeroHeight=0;vb->diffuse=WaterAircraftRipple::EncodeMeshHeight(
+						WaterAircraftRipple::EncodeSurfaceFoam(vb->diffuse,0),zeroHeight);}
+					vb->diffuse=WaterAircraftRipple::EncodeSurfaceFoam(vb->diffuse,
+						min(1.0f,Real((vb->diffuse>>8)&255)/255.0f+foam));
+				}
 #endif
 			}
 #endif
@@ -6394,7 +6437,9 @@ void WaterRenderObjClass::renderWaterMesh(void)
 	DX8Wrapper::Set_Shader(m_shaderClass);
 	const unsigned oldTextureFactor = DX8Wrapper::Get_DX8_Render_State(D3DRS_TEXTUREFACTOR);	//the foam borrows it
 #if 1
-	setupFlatWaterShader(FALSE,FALSE,aircraftGrid);
+	m_modernFoamFixedGrid=TRUE;
+	setupFlatWaterShader(FALSE,FALSE,aircraftGrid || overflowJetGrid);
+	m_modernFoamFixedGrid=FALSE;
 #else 
 	//DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
 	DX8Wrapper::Set_Texture(0,setting->waterTexture);
@@ -6727,6 +6772,8 @@ void WaterRenderObjClass::drawModernWaterPatch(const Vector3 points[4], Bool riv
 		}
 	} openSeaScope(DX8Wrapper::_Get_D3D_Device());
 	m_modernOpticalLevel = points[0].Z;
+	const float foamLevels[4]={points[0].Z,points[1].Z,points[2].Z,points[3].Z};
+	m_modernFoamPlanar=WaterProjectedMesh::HasSingleLevel(foamLevels);
 	Vector3 boundsMin = points[0], boundsMax = points[0];
 	for (Int i = 1; i < 4; ++i) {
 		boundsMin.X = min(boundsMin.X, points[i].X);

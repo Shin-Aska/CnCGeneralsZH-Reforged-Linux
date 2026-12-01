@@ -645,11 +645,20 @@ static void check_foam_history_constants(PosixDevice9 *device)
 	device->SetPixelShaderConstantF(88,history[0],2);CHECK(device->SetTexture(14,attachment)==D3D_OK);
 	device->Build_Water_Constants(pixel,water);CHECK(water.FoamHistoryParameters[0]==0);
 	CHECK(device->SetTexture(14,texture)==D3D_OK);device->Build_Water_Constants(pixel,water);CHECK(water.FoamHistoryParameters[0]==1);
-	for(float flags:{2.f,3.f,5.f,6.f,7.f}) {
+	for(float flags:{2.f,3.f,5.f,6.f,7.f,12.f,13.f,14.f,15.f}) {
 		history[1][0]=flags;device->SetPixelShaderConstantF(88,history[0],2);device->Build_Water_Constants(pixel,water);
 		CHECK(device->Water_Foam_History_Available() && water.FoamHistoryParameters[0]==flags);
 	}
-	for(float flags:{4.f,8.f,5.5f}) {
+    // Only an isolated aircraft-only atlas may be consumed on rivers; stale
+    // ocean vessel/shore channels remain unavailable even at the same level.
+    parameters[1]=1;device->SetPixelShaderConstantF(1,parameters,1);
+    for(float flags:{1.f,2.f,3.f,5.f,6.f,7.f,12.f,13.f,14.f,15.f}) {
+        history[1][0]=flags;device->SetPixelShaderConstantF(88,history[0],2);device->Build_Water_Constants(pixel,water);
+        CHECK(device->Water_Foam_History_Available()==(flags==12.f));
+        CHECK(water.FoamHistoryParameters[0]==(flags==12.f?12.f:0.f));
+    }
+    parameters[1]=0;device->SetPixelShaderConstantF(1,parameters,1);
+	for(float flags:{4.f,8.f,9.f,10.f,11.f,16.f,5.5f}) {
 		history[1][0]=flags;device->SetPixelShaderConstantF(88,history[0],2);device->Build_Water_Constants(pixel,water);
 		CHECK(!device->Water_Foam_History_Available() && water.FoamHistoryParameters[0]==0);
 	}

@@ -2,6 +2,7 @@
 #include "GameClient/AircraftWaterImpact.h"
 #include "GameClient/AircraftWaterSurface.h"
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <limits>
 
@@ -281,6 +282,293 @@ static void checkRotorFoam()
 	field.Reset();
 	expect(field.Published().SampleSurface(-24,64,10).foam==0,
 		"map reset clears published aeration and its retained cells");
+}
+
+static void checkAllAircraftFoam()
+{
+    using namespace AircraftWaterSurface;
+    static Field full,control;
+    full.Reset();control.Reset();
+    auto wet=[](float,float,float) {return 7.0f;};
+    unsigned frameQueries=0;
+    auto measuredWet=[&](float,float,float) {++frameQueries;return 7.0f;};
+    // At this alignment a maximal footprint crosses nine independent tiles.
+    // None of the last 84 rotors is near an admitted physical wave tile.
+    for(unsigned frame=1;frame<=180;++frame) {
+        for(unsigned owner=1;owner<=100;++owner) {
+            const float x=owner*1024.0f+64;
+            full.AddSource(owner,x,64,10,112,.55f,frame);
+            if(owner<=MaxSources) control.AddSource(owner,x,64,10,112,.55f,frame);
+        }
+        frameQueries=0;
+        full.Advance(frame,30,measuredWet);control.Advance(frame,30,wet);
+        expect(frameQueries<=16*TileSamples,"100 independent foam owners retain bounded per-sync terrain work");
+        const auto &actual=full.Published(),&original=control.Published();
+        expect(actual.count==original.count && actual.drivingCount==original.drivingCount,
+            "overflow foam neither occupies nor changes physical source/tile selection");
+        for(unsigned i=0;i<original.count;++i) {
+            const Tile &a=actual.tiles[i],&b=original.tiles[i];
+            expect(a.tileX==b.tileX && a.tileY==b.tileY && a.level==b.level,
+                "overflow foam preserves the existing physics publication order");
+            for(unsigned j=0;j<TileSamples;++j)
+                expect(a.heights[j]==b.heights[j] && a.foam[j]==b.foam[j],
+                    "all original sixteen signed-wave and foam samples remain exactly unchanged");
+        }
+    }
+    const auto &published=full.Published();
+    expect(published.drivingCount==16 && published.foamDepositCount==100,
+        "all one hundred owners make real wet foam deposits while displacement stays at sixteen");
+    bool owners[101]={};
+    for(unsigned i=0;i<published.foamDepositCount;++i) {
+        const unsigned owner=published.foamDepositOwners[i];
+        expect(owner>=1 && owner<=100 && !owners[owner],"foam deposit ownership is real, unique and complete");
+        if(owner>=1 && owner<=100) owners[owner]=true;
+    }
+    for(unsigned owner=1;owner<=100;++owner) {
+        expect(owners[owner],"no spatially independent helicopter is starved of foam coverage");
+        if(owner>16) {
+            expect(!published.IsDriving(owner),"overflow aeration never recruits a displacement driver");
+            expect(published.foamSurface.Sample(owner*1024.0f+100,64,10)>.03f,
+                "each overflow owner has visible accumulated foam outside physical wave tiles");
+        }
+    }
+    expect(published.foamSurface.Tiles().size()==84*9 && published.foamSurface.Tiles().size()<=FoamField::MaxTiles,
+        "the independent pool retains complete maximal footprints for every overflow rotor");
+    struct Mapping {double originX,originY,widthWorld,heightWorld;unsigned widthPixels,heightPixels;};
+    const Mapping map={100*1024.0-64,-64,256,256,64,64};
+    // Direction RGB must survive the carrier-lane reuse. Alpha starts nonzero
+    // to expose accidental phantom rotor foam from existing vessel opacity.
+    std::vector<std::uint32_t> pixels(64*64,0xa1234567u);
+    const unsigned covered=published.foamSurface.MergeAtlas(map,10,pixels);
+    expect(covered>0 && covered<pixels.size(),"a remote overflow footprint reaches the actual upload atlas with empty water around it");
+    for(auto pixel:pixels) expect((pixel&0xffffff)==0x234567,"aircraft atlas transport preserves deposited vessel direction moments");
+    expect((pixels.front()>>24)==0,"vessel opacity in the carrier lane cannot invent rotor foam outside real deposits");
+    std::fill(pixels.begin(),pixels.end(),0xa1234567u);
+    expect(published.foamSurface.MergeAtlas(map,20,pixels)==0,"overflow foam is isolated by actual water elevation");
+    for(auto pixel:pixels) expect((pixel>>24)==0,"another elevation receives no aeration bytes");
+
+    // Exercise a full overflow registry plus newly admitted physical owners
+    // absent from that registry: publishing the union must stay bounded.
+    static Field saturated;saturated.Reset();
+    const JetPass pass={1,0,180,0,1};
+    for(unsigned owner=1;owner<=16;++owner) saturated.AddSource(owner,64,64,10,12,.5f,1,pass);
+    for(unsigned owner=1000;owner<1128;++owner) saturated.AddSource(owner,64,64,10,58,.5f,1);
+    saturated.Advance(1,30,wet);
+    for(unsigned owner=1;owner<=16;++owner) saturated.StopSource(owner);
+    for(unsigned frame=2;frame<=45;++frame) {
+        for(unsigned owner=2000;owner<2016;++owner) saturated.AddSource(owner,64,64,10,58,.5f,frame);
+        for(unsigned owner=1000;owner<1128;++owner) saturated.AddSource(owner,64,64,10,58,.5f,frame);
+        saturated.Advance(frame,30,wet);
+        expect(saturated.Published().foamDepositCount<=MaxFoamSources+MaxSources,
+            "registry saturation and source churn cannot overrun published deposit ownership");
+    }
+    expect(saturated.Published().foamDepositCount==MaxFoamSources+MaxSources,
+        "a full overflow registry safely publishes its union with newly admitted physical owners");
+    static FoamField levels;levels.Reset();
+    for(unsigned frame=1;frame<=60;++frame) {
+        for(unsigned owner=1;owner<=100;++owner) levels.AddSource(owner,64,64,owner%2?10:20,58,.5f,frame);
+        levels.Advance(frame,30,wet,[](unsigned) {return false;});
+    }
+    expect(levels.depositCount==100 && levels.Sample(96,64,10)>.1f && levels.Sample(96,64,20)>.1f
+        && levels.Sample(96,64,30)==0,"one hundred overlapping owners preserve independent planar water levels");
+
+    // Direct fixture permits testing shore/depth and lifecycle independently of
+    // physics ownership: the accumulator itself must never create dry samples.
+    static FoamField foam;foam.Reset();
+    auto bank=[](float x,float,float level) {return level==10 && x<0?7.0f:0.0f;};
+    for(unsigned frame=1;frame<=90;++frame) {
+        foam.AddSource(100,-24,64,10,58,.55f,frame);
+        foam.Advance(frame,30,bank,[](unsigned) {return false;});
+    }
+    expect(foam.depositCount==1 && foam.Sample(-48,64,10)>.03f,
+        "a wet overflowing rotor deposits real persistent shore-adjacent foam");
+    expect(foam.Sample(4,64,10)==0 && foam.Sample(20,64,10)==0 && foam.Sample(-48,64,20)==0,
+        "dry banks and different water levels stay clear of overflow foam");
+    foam.StopSource(100);
+    const float before=foam.Sample(-48,64,10);
+    for(unsigned frame=91;frame<=120;++frame) foam.Advance(frame,30,bank,[](unsigned) {return false;});
+    expect(foam.depositCount==0 && foam.Sample(-48,64,10)>0 && foam.Sample(-48,64,10)<before*.4f,
+        "stopping an overflow rotor leaves a decaying fixed world-space patch");
+    for(unsigned frame=121;frame<=300;++frame) foam.Advance(frame,30,bank,[](unsigned) {return false;});
+    expect(!foam.HasFoam() && foam.Tiles().empty(),"expired overflow tails release their bounded sparse storage");
+    for(unsigned frame=301;frame<=330;++frame) {
+        foam.AddSource(100,-400,64,10,58,.55f,frame);
+        foam.Advance(frame,30,bank,[](unsigned) {return false;});
+    }
+    expect(foam.Sample(-48,64,10)==0 && foam.Sample(-424,64,10)>.03f,
+        "a moving overflow rotor builds a separate ground-locked deposit instead of dragging its old patch");
+    for(unsigned frame=331;frame<=480;++frame) {
+        foam.AddSource(100,-400,64,10,58,.55f,frame);
+        foam.Advance(frame,30,[](float,float,float) {return 0.0f;},[](unsigned) {return false;});
+    }
+    expect(foam.depositCount==0 && !foam.HasFoam(),"drained water invalidates overflow deposition and retained coverage");
+    foam.Reset();
+    expect(!foam.HasFoam() && foam.Tiles().empty() && foam.depositCount==0,"reset/load removes all overflow state");
+    full.AddSource(200,64,64,10,58,.5f,1);full.Advance(1,30,wet);
+    expect(full.Published().foamSurface.Tiles().empty() && full.Published().foamDepositCount<2,
+        "logic-frame rewind clears prior hundred-aircraft ownership and persistent foam");
+}
+
+static void checkOverflowJetFoam()
+{
+    using namespace AircraftWaterSurface;
+    auto wet=[](float,float,float) {return 7.0f;};
+    static FoamField foam;foam.Reset();
+    const float speed[3]={192,183,460};
+    float x[3]={64,64,64},y[3]={64,1024,2048};
+    for(unsigned frame=1;frame<=75;++frame) {
+        for(unsigned i=0;i<3;++i) {
+            x[i]+=speed[i]/30;
+            foam.AddSource(500+i,x[i],y[i],10,14,.7f,frame,{1,0,speed[i],i==2?1.0f:0.0f,speed[i]/30});
+        }
+        foam.Advance(frame,30,wet,[](unsigned) {return false;});
+        expect(foam.jetTerrainQueries<=FoamField::MaxJetTerrainQueries && foam.jetAdmissionAttempts<=FoamField::MaxJetAdmissionAttempts,
+            "jet terrain and failed-admission work have independent fixed limits");
+    }
+    expect(foam.jetDepositCount==3 && foam.HasJetFoam(),"Aurora, Raptor and MiG speed passes make real independent wet foam deposits");
+    for(unsigned i=0;i<3;++i) {
+        // Exact cell centres avoid introducing a second interpolation reference.
+        const float px=std::floor((x[i]-40)/8)*8+4,py=y[i]+4;
+        float expected=0;
+        foam.ForEachJetWave([&](const JetWave &wave) {
+            if(wave.owner==500+i) expected+=wave.At(px-wave.x,py-wave.y,float(75.0/30-wave.end)).foam;
+        });
+        expect(expected>.05f && std::fabs(foam.Sample(px,py,10,true)-std::min(1.0f,expected))<.00001f,
+            "overflow jets reuse the exact directed JetWave travel, passage age and longitudinal kernels");
+        expect(foam.Sample(px,py,20,true)==0,"jet foam cannot jump between planar water elevations");
+    }
+    const auto receiver=foam.MakeJetReceiver(0,0,2000,3000);
+    expect(!receiver.levels.empty() && foam.SampleJetReceiver(receiver,x[0]-40,y[0]+4,10.1f)>.03f,
+        "a raised fixed-grid vertex resolves its real nearby water elevation independent of object origin");
+    expect(foam.SampleJetReceiver(receiver,x[0]-40,y[0],0)==0 && foam.SampleJetReceiver(receiver,x[0]-40,y[0],20)==0,
+        "fixed-grid transport leaves vertices at other actual elevations clear");
+    struct Mapping {double originX,originY,widthWorld,heightWorld;unsigned widthPixels,heightPixels;};
+    const Mapping map={x[0]-128,y[0]-64,256,128,64,32};
+    std::vector<std::uint32_t> pixels(64*32,0x00345678);
+    expect(foam.MergeAtlas(map,10,pixels,true)>0,"a planar river receives the actual isolated jet-only atlas without physical support");
+    for(auto pixel:pixels) expect((pixel&0xffffff)==0x345678,"river jet transport cannot overwrite vessel/shore/direction bytes");
+    for(unsigned frame=76;frame<=90;++frame) {
+        for(unsigned i=0;i<3;++i) {
+            y[i]+=speed[i]/30;
+            foam.AddSource(500+i,x[i],y[i],10,14,.7f,frame,{0,1,speed[i],i==2?1.0f:0.0f,speed[i]/30});
+        }
+        foam.Advance(frame,30,wet,[](unsigned) {return false;});
+    }
+    bool east=false,north=false;
+    foam.ForEachJetWave([&](const JetWave &wave) {east|=wave.pass.forwardX>.99f;north|=wave.pass.forwardY>.99f;});
+    expect(east && north,"a turn retains the old directed world-space path and records a distinct new segment");
+    for(unsigned i=0;i<3;++i) foam.StopSource(500+i);
+    foam.Advance(91,30,wet,[](unsigned) {return false;});
+    expect(foam.jetDepositCount==0 && foam.HasJetFoam() && foam.jetFoamPieceCount>0,
+        "released jet wakes persist while active-deposit telemetry immediately retires their owners");
+    for(unsigned frame=92;frame<=300;++frame) foam.Advance(frame,30,wet,[](unsigned) {return false;});
+    expect(!foam.HasJetFoam() && foam.JetWakeCount()==0 && foam.JetTileCount()==0,
+        "expired jet tails release sparse depth/foam tiles after the final visible wake has gone");
+
+    // Exactly six frames is a valid producer catch-up interval, including the
+    // .8-.6 double-rounding case. Longer gaps must never invent a bridge.
+    foam.Reset();
+    foam.AddSource(1,64,64,10,14,.7f,18,{1,0,180,0,6});foam.Advance(18,30,wet,[](unsigned) {return false;});
+    foam.AddSource(1,100,64,10,14,.7f,24,{1,0,180,0,36});foam.Advance(24,30,wet,[](unsigned) {return false;});
+    bool exactCatchup=false;
+    foam.ForEachJetWave([&](const JetWave &wave) {exactCatchup|=wave.end==24.0/30;});
+    expect(exactCatchup,"a producer-valid .20 second catch-up cannot be lost to double subtraction rounding");
+    const unsigned pieces=foam.JetWakeCount();
+    foam.AddSource(1,4000,64,10,14,.7f,40,{1,0,180,0,6});foam.Advance(40,30,wet,[](unsigned) {return false;});
+    expect(foam.JetWakeCount()<=pieces && foam.Sample(2000,64,10,true)==0,"a long unseen gap creates no fictitious connecting flight path");
+    foam.Reset();
+    for(unsigned frame=1;frame<=90;++frame) {
+        foam.AddSource(1,-24,64+frame*6,10,14,.7f,frame,{0,1,180,1,6});
+        foam.Advance(frame,30,[](float x,float,float) {return x<0 || x>24?7.0f:0.0f;},[](unsigned) {return false;});
+    }
+    expect(foam.Sample(4,500,10,true)==0 && foam.Sample(44,500,10,true)==0,
+        "jet shoulders cannot cross dry receiver cells or a bank between wet source and receiver");
+    foam.Reset();
+    for(JetPass invalid: {JetPass{1e30f,0,180,0,6},JetPass{1,0,180,2,6},JetPass{1,0,1e-20f,0,128},JetPass{1,0,180,0,129}})
+        foam.AddSource(99,64,64,10,14,.7f,1,invalid);
+    foam.Advance(1,30,wet,[](unsigned) {return false;});
+    expect(!foam.HasJetFoam() && foam.JetWakeCount()==0 && foam.JetTileCount()==0,
+        "malformed finite jet extents cannot allocate, iterate extreme rectangles or create rotor discs");
+
+    // The longitudinal kernel at a physical/overflow handoff consists of
+    // two equal half pieces. The atlas must add them before the GPU max.
+    foam.Reset();
+    const JetWave physical={100,68,10,14,.7f,{1,0,180,0,20},1.0,9};
+    const JetWave whole={120,68,10,14,.7f,{1,0,180,0,40},200.0/180,9};
+    foam.AddSource(9,120,68,10,14,.7f,200,{1,0,180,0,20});
+    foam.Advance(200,180,wet,[](unsigned) {return false;});
+    const Mapping join={96,64,8,8,1,1};
+    std::vector<std::uint32_t> separate(1,0),combined(1,0);
+    foam.MergeAtlas(join,10,separate,true);
+    foam.MergeAtlas(join,10,combined,[&](float qx,float qy) {
+        return physical.At(qx-physical.x,qy-physical.y,float(200.0/180-physical.end)).foam;
+    },true,false);
+    const float expectedJoin=whole.At(-20,0,0).foam;
+    expect(expectedJoin>.1f && std::fabs(float(combined[0]>>24)/255-expectedJoin)<=1.0f/255
+        && (combined[0]>>24)>(separate[0]>>24)*1.8f,
+        "physical/overflow half kernels telescope continuously rather than leaving a half-coverage notch");
+
+    static Field full,control;full.Reset();control.Reset();
+    float px[100],py[100];bool ever[101]={};
+    for(unsigned i=0;i<100;++i) {px[i]=(i+1)*1024.0f;py[i]=64;}
+    double fullMs=0,controlMs=0,peakMs=0;unsigned minOwners=100,maxTiles=0,maxPieces=0;
+    for(unsigned frame=1;frame<=120;++frame) {
+        for(unsigned i=0;i<100;++i) {
+            const float velocity=i%3==0?460.0f:i%3==1?192.0f:169.0f;
+            const float angle=frame*.07f+i*.13f,dx=std::cos(angle),dy=std::sin(angle);
+            px[i]+=dx*velocity/30;py[i]+=dy*velocity/30;
+            const JetPass pass={dx,dy,velocity,i%3==0?1.0f:0.0f,velocity/30};
+            full.AddSource(i+1,px[i],py[i],10,14,.7f,frame,pass);
+            if(i<16) control.AddSource(i+1,px[i],py[i],10,14,.7f,frame,pass);
+        }
+        const auto begin=std::chrono::steady_clock::now();full.Advance(frame,30,wet);
+        const auto split=std::chrono::steady_clock::now();control.Advance(frame,30,wet);
+        const auto end=std::chrono::steady_clock::now();
+        const double current=std::chrono::duration<double,std::milli>(split-begin).count();
+        fullMs+=current;controlMs+=std::chrono::duration<double,std::milli>(end-split).count();peakMs=std::max(peakMs,current);
+        const auto &a=full.Published(),&b=control.Published();
+        expect(a.physicalSourceCount==16 && a.count==b.count,"100 turning wings retain exactly the original sixteen logical physics owners and tile budget");
+        for(unsigned t=0;t<b.count;++t) {
+            expect(a.tiles[t].tileX==b.tiles[t].tileX && a.tiles[t].tileY==b.tiles[t].tileY,"overflow wings preserve physical tile selection/order");
+            for(unsigned cell=0;cell<TileSamples;++cell)
+                expect(a.tiles[t].heights[cell]==b.tiles[t].heights[cell] && a.tiles[t].foam[cell]==b.tiles[t].foam[cell],
+                    "all admitted fixed-wing signed heights and original foam remain bit-exact under overload");
+        }
+        expect(a.foamSurface.jetTerrainQueries<=FoamField::MaxJetTerrainQueries
+            && a.foamSurface.jetAdmissionAttempts<=FoamField::MaxJetAdmissionAttempts
+            && a.foamSurface.JetTileCount()<=FoamField::MaxJetTiles && a.foamSurface.JetWakeCount()<=FoamField::MaxJetWakes,
+            "100 separated continuously turning jets retain bounded query, admission, tile and path-piece work");
+        bool currentOwners[101]={};
+        for(unsigned j=0;j<a.foamDepositCount;++j) {
+            const unsigned owner=a.foamDepositOwners[j];
+            expect(owner>0 && owner<=100 && !currentOwners[owner],"current jet deposit IDs are distinct actual owners rather than duplicate physical/overflow submissions");
+            if(owner>0 && owner<=100) ever[owner]=currentOwners[owner]=true;
+        }
+        if(frame>30) minOwners=std::min(minOwners,a.foamDepositCount);
+        maxTiles=std::max(maxTiles,a.foamSurface.JetTileCount());maxPieces=std::max(maxPieces,a.foamSurface.JetWakeCount());
+    }
+    for(unsigned owner=1;owner<=100;++owner) expect(ever[owner],"every separated moving fixed wing actually reaches wet foam coverage");
+    expect(minOwners==100,"all100 separated turning aircraft retain real per-owner wet foam throughout the mature stress window");
+    std::printf("jet foam stress:100 separated turning wings, min owners=%u, max tiles=%u pieces=%u, full avg=%.3fms control16 avg=%.3fms peak=%.3fms\n",
+        minOwners,maxTiles,maxPieces,fullMs/120,controlMs/120,peakMs);
+
+    // Use a synthetic1000-unit/s pass to force128 fresh32-unit head tiles
+    // every sync and reach the real pool limit before old trails expire.
+    // Once full, failed support admissions must consume a bounded attempt
+    // allowance, while measured/current heads keep their fair protected turn.
+    static FoamField saturated;saturated.Reset();
+    unsigned saturatedTiles=0,peakAttempts=0;
+    for(unsigned frame=1;frame<=210;++frame) {
+        for(unsigned owner=1;owner<=128;++owner)
+            saturated.AddSource(owner,owner*6144.0f+frame*(1000.0f/30),64,10,25,.8f,frame,{1,0,1000,1,1000.0f/30});
+        saturated.Advance(frame,30,wet,[](unsigned) {return false;});
+        saturatedTiles=std::max(saturatedTiles,saturated.JetTileCount());peakAttempts=std::max(peakAttempts,saturated.jetAdmissionAttempts);
+        expect(saturated.JetTileCount()<=FoamField::MaxJetTiles && saturated.jetAdmissionAttempts<=FoamField::MaxJetAdmissionAttempts
+            && saturated.jetTerrainQueries<=FoamField::MaxJetTerrainQueries,"a saturated sparse cache bounds successful and failed admission work");
+        if(frame>180) expect(saturated.jetDepositCount==128,"cache saturation cannot starve current distinct wet jet heads");
+    }
+    expect(saturatedTiles==FoamField::MaxJetTiles,"the saturation regression actually reaches the full sparse jet pool");
+    std::printf("jet foam saturation: tiles=%u, bounded peak admission attempts=%u\n",saturatedTiles,peakAttempts);
 }
 
 static void checkJetPass(float speed,bool fast)
@@ -638,6 +926,8 @@ int main()
 	checkSustainedRotorTrain(5,11);
 	checkSustainedRotorTrain(.75f,11);
 	checkRotorFoam();
+	checkAllAircraftFoam();
+	checkOverflowJetFoam();
 	checkJetPass(180,false);
 	checkJetPass(460,true);
 	checkSurfaceSampling();

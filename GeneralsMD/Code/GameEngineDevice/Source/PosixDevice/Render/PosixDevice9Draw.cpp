@@ -52,6 +52,7 @@
 #include "Platform/WaterMovementBehavior.h"
 #include "Platform/WaterPerformanceSettings.h"
 #include "Platform/WaterFoamHistory.h"
+#include "Platform/WaterConstants.h"
 
 #include <SDL3/SDL.h>
 
@@ -639,20 +640,14 @@ bool PosixDevice9::Water_Foam_History_Available() const
 {
 	// History is an optional CPU-authored image. Never turn a stale stage binding, attachment,
 	// invalid mapping or preceding ocean's atlas into a required input of another water draw.
-	if (PixelShaderConstants[1][1] > 0.5f || PixelShaderConstants[89][0] <= 0.5f
+	if (!WaterConstants::FoamHistoryRegisters(PixelShaderConstants)
 		|| Textures[14] == NULL || Textures[14]->GetType() != D3DRTYPE_TEXTURE) return false;
-	for (unsigned int c = 0; c < 4; ++c)
-		if (!std::isfinite(PixelShaderConstants[88][c]) || !std::isfinite(PixelShaderConstants[89][c])) return false;
-	if (PixelShaderConstants[88][2] <= 0 || PixelShaderConstants[88][3] <= 0 || PixelShaderConstants[89][2] <= 0) return false;
-	const float flags=PixelShaderConstants[89][0];
-	if(flags>7 || std::floor(flags)!=flags || (static_cast<unsigned>(flags)&3u)==0u) return false;
 	D3DSURFACE_DESC desc;
 	if(static_cast<IDirect3DTexture9 *>(Textures[14])->GetLevelDesc(0,&desc)!=D3D_OK
 		|| desc.Width==0 || desc.Height==0 || (desc.Usage&D3DUSAGE_RENDERTARGET)!=0) return false;
 	// The packed format has two equal logical tiles; malformed/stale bindings must not
 	// reinterpret a middle row as a history/direction boundary. Legacy atlases remain valid.
-	return (static_cast<unsigned>(flags)&4u)==0u || (desc.Height%2==0
-		&& desc.Width<=WaterFoamHistory::MaxAtlasSide && desc.Height<=2*WaterFoamHistory::MaxAtlasSide);
+	return WaterConstants::FoamHistoryAtlas(PixelShaderConstants,desc.Width,desc.Height);
 }
 
 // Cache derived data by revision/tier; an unchanged frame only copies the accepted snapshot.

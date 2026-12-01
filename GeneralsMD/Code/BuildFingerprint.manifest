@@ -2110,6 +2110,7 @@ GameEngine/Include/Common/urllaunch.h
 GameEngine/Include/Common/version.h
 GameEngine/Include/GameClient/AircraftEffects.h
 GameEngine/Include/GameClient/AircraftJetWake.h
+GameEngine/Include/GameClient/AircraftWaterFoam.h
 GameEngine/Include/GameClient/AircraftWaterImpact.h
 GameEngine/Include/GameClient/AircraftWaterRipples.h
 GameEngine/Include/GameClient/AircraftWaterSurface.h

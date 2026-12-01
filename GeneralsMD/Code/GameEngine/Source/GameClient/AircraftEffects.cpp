@@ -19,6 +19,8 @@
 #include "GameClient/AircraftWaterSurface.h"
 
 #include <map>
+#include <cstdio>
+#include <cstdlib>
 #include <string.h>
 
 #include "Common/GameCommon.h"
@@ -813,6 +815,29 @@ void AircraftEffects_update( void )
 			if(!TheTerrainLogic->isUnderwater(x,y,&waterLevel,&ground) || fabs(waterLevel-level)>=.25f) return 0.0f;
 			return max(0.0f,waterLevel-ground);
 		});
+        // Opt-in native evidence counts real positive wet-cell deposits rather
+        // than source submissions. It never changes source/solver admission.
+        if( std::getenv("ZH_AIRCRAFT_WATER_FOAM_TRACE") && now % LOGICFRAMES_PER_GAME_SECOND == 0 )
+        {
+            const auto &surface=s_waterSurface.Published();
+            std::fprintf(stderr,"aircraft-water-foam: frame=%u physical=%u deposited=%u overflow=%u tiles=%zu owners=[",
+                now,surface.drivingCount,surface.foamDepositCount,surface.foamSurface.depositCount,surface.foamSurface.Tiles().size());
+            for(unsigned i=0;i<surface.foamDepositCount;++i)
+                std::fprintf(stderr,"%s%u",i?",":"",surface.foamDepositOwners[i]);
+            std::fprintf(stderr,"] physical_sources=%u physical_jet=%u overflow_jet=%u jet_foam_pieces=%u jet_pieces=%u jet_owners=[",
+                surface.physicalSourceCount,surface.physicalJetDepositCount,surface.foamSurface.jetDepositCount,
+                surface.foamSurface.jetFoamPieceCount,surface.foamSurface.JetWakeCount());
+            for(unsigned i=0;i<surface.physicalJetDepositCount;++i)
+                std::fprintf(stderr,"%s%u",i?",":"",surface.physicalJetDepositOwners[i]);
+            for(unsigned i=0;i<surface.foamSurface.jetDepositCount;++i)
+                std::fprintf(stderr,"%s%u",i || surface.physicalJetDepositCount?",":"",surface.foamSurface.jetDepositOwners[i]);
+            std::fprintf(stderr,"]\n");
+            surface.foamSurface.ForEachJetWave([&](const AircraftWaterSurface::JetWave &wave) {
+                if(std::fabs(wave.end-double(now)/LOGICFRAMES_PER_GAME_SECOND)>.001) return;
+                std::fprintf(stderr,"aircraft-water-jet-pass: frame=%u owner=%u end=(%.3f,%.3f) level=%.3f axis=(%.6f,%.6f) length=%.3f speed=%.3f boom=%.3f\n",
+                    now,wave.owner,wave.x,wave.y,wave.level,wave.pass.forwardX,wave.pass.forwardY,wave.pass.length,wave.pass.speed,wave.pass.boom);
+            });
+        }
 		s_water.publish(now, LOGICFRAMES_PER_GAME_SECOND);
 	}
 }

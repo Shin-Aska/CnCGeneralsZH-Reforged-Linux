@@ -22,6 +22,19 @@ struct JetWave {
     double end;
     unsigned owner;
     static constexpr float Lifetime=2.15f;
+    // Shared by physical and foam-only flight history. Never bridge a gap,
+    // turn, owner/level transition or a different passage speed/pressure.
+    bool CanExtend(const JetWave &next) const {
+        const JetPass &p=next.pass;
+        const float startX=next.x-p.forwardX*p.length,startY=next.y-p.forwardY*p.length;
+        const float side=p.forwardY*pass.forwardX-p.forwardX*pass.forwardY;
+        return owner==next.owner && std::fabs(next.end-end-p.length/p.speed)<.001 && level==next.level
+            && std::fabs(startX-x)<.05f && std::fabs(startY-y)<.05f
+            && p.forwardX*pass.forwardX+p.forwardY*pass.forwardY>.99999f
+            && std::fabs(side)*pass.length<.05f && pass.length+p.length<=128.0f
+            && std::fabs(p.speed-pass.speed)<.25f && std::fabs(strength-next.strength)<.002f
+            && std::fabs(pass.boom-p.boom)<.002f && radius==next.radius;
+    }
     float Spread(float age) const {
         age=std::max(age,0.0f);
         // The shoulders run out quickly at first and slow as the front disperses.

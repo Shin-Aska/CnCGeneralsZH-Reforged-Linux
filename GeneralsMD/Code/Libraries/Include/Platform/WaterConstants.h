@@ -118,12 +118,16 @@ inline void Multiply(const float left[16], const float right[16], float result[1
 // image, so a stale binding, an invalid mapping or a river draw never makes it a required input.
 inline bool FoamHistoryRegisters(const float (*registers)[4])
 {
-	if (registers[1][1] > 0.5f || registers[89][0] <= 0.5f) return false;
+	if (registers[89][0] <= 0.5f) return false;
 	for (unsigned c = 0; c < 4; ++c)
 		if (!std::isfinite(registers[88][c]) || !std::isfinite(registers[89][c])) return false;
 	if (registers[88][2] <= 0 || registers[88][3] <= 0 || registers[89][2] <= 0) return false;
 	const float flags = registers[89][0];
-	return !(flags > 7 || std::floor(flags) != flags || (static_cast<unsigned>(flags) & 3u) == 0u);
+    // Rivers may consume only their isolated aircraft A tile; vessel/shore
+    // history is still forbidden, including stale ocean bindings.
+    if(registers[1][1] > 0.5f && flags != 12.0f) return false;
+	return !(flags > 15 || std::floor(flags) != flags || (static_cast<unsigned>(flags) & 11u) == 0u
+        || ((static_cast<unsigned>(flags) & 8u) && !(static_cast<unsigned>(flags) & 4u)));
 }
 
 // The packed format has two equal logical tiles; a malformed or stale binding must not reinterpret

@@ -447,7 +447,9 @@ protected:
 		Real level=0,timestamp=-1;
 		TextureClass *texture=NULL;
 		WaterFoamHistory::Mapping mapping;
-		unsigned channels=0; // bit0 vessel RGB, bit1 coast A, bit2 second direction tile
+		unsigned channels=0; // bit0 vessel RGB, bit1 coast A, bit2 direction tile, bit3 aircraft A
+		unsigned aircraftKind=0; // planar all / river jets / fixed-grid rotors
+		Bool jetsOnly=FALSE;
 		unsigned textureWidth=0,textureHeight=0;
 		Bool valid=FALSE;
 		WaterShoreHistory::RasterLookup shoreLookup;
@@ -461,6 +463,7 @@ protected:
 	Int m_modernHeightBorder = -1;
 	const void *m_modernHeightMap = NULL, *m_modernHeightData = NULL;
 	Real m_modernOpticalLevel = 0.0f;
+	Bool m_modernFoamFixedGrid=FALSE,m_modernFoamPlanar=TRUE;
 	struct ModernOpticalTexture {
 		Real level; TextureClass *texture;
 		TextureClass *waveCage=NULL;
