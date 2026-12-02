@@ -169,8 +169,7 @@ static void resetSmoothMotionLiveRate(void);
 
 #include "GameLogic/ScriptEngine.h"		// For TheScriptEngine - jkmcd
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/PartitionManager.h"	// isCellAlwaysShrouded, the Apocalypse fog ring's thin shroud
-#include "GameLogic/ApocalypseDirector.h"	// isWarnedCell, the gates the next wave gathers at
+#include "GameLogic/PartitionManager.h"
 
 #if defined(_WIN32)
 #include "WinMain.h"
@@ -4664,18 +4663,7 @@ void W3DDisplay::setShroudLevel( Int x, Int y, CellShroudStatus setting )
 		#ifdef INTENSE_DEBUG
 		TheTerrainRenderObject->getShroud()->setShroudFilter(false);
 		#endif
-		// the Apocalypse fog ring hides what is in it like shroud but draws as a thin fog, the ground
-		// showing through it: it is shroud nobody can lift, not ground nobody has seen
-		// and where the next wave gathers it heats up, brighter red: the gates' warning
-		// and over a gathering horde it glows: the thicker the dead stand, the brighter its red
-		if( setting == CELLSHROUD_SHROUDED && ThePartitionManager && ThePartitionManager->isCellAlwaysShrouded(x, y) )
-		{
-			const Int thin = TheApocalypseDirector->isWarnedCell(x, y)
-				? (Int)APOCALYPSE_WARN_GLOW : (Int)TheGlobalData->m_fogAlpha + (255 - (Int)TheGlobalData->m_fogAlpha) / 4;
-			const Int heat = Apocalypse_heatAt( x, y );
-			TheTerrainRenderObject->getShroud()->setShroudLevel(x, y, (W3DShroudLevel)( thin + ( APOCALYPSE_HEAT_GLOW - thin ) * heat / 255 ));
-		}
-		else if( setting == CELLSHROUD_SHROUDED )
+		if( setting == CELLSHROUD_SHROUDED )
 			TheTerrainRenderObject->getShroud()->setShroudLevel(x, y, (W3DShroudLevel)TheGlobalData->m_shroudAlpha );
 		else if( setting == CELLSHROUD_FOGGED )
 			TheTerrainRenderObject->getShroud()->setShroudLevel(x, y, (W3DShroudLevel)TheGlobalData->m_fogAlpha );///< @todo placeholder to get feedback on logic work while graphic side being decided

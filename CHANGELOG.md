@@ -29,6 +29,14 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- The Linux game window now displays **Command and Conquer Generals Modernized**.
+- Restored the original 12 armies, five general ranks, faction command bars and cursors.
+  The original rules and interface work with either Classic or Modern Vulkan graphics.
+- Removed Türkiye, the extra talent trees, Direct Strike, Apocalypse and Art of Defense.
+  Automatic tunnel routing and other gameplay enhancements are opt-in. Players can still
+  order units through GLA tunnels manually.
+- Fixed a supply dock that could exhaust system memory when optional supply regrowth
+  refilled an empty dock.
 - Improved rendering performance on Linux Vulkan in crowded helicopter scenes over Modern
   water, including the 100-helicopter test scene.
 

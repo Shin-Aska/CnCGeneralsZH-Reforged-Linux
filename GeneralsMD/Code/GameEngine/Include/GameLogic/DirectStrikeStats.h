@@ -124,25 +124,6 @@ public:
 
 	void reset( void );
 
-	/// once a logic frame, from GameLogic::update right after the director
-	void update( void );
-
-	// hooks
-	void onPlace( const Player *player, const ThingTemplate *tmpl, Int cost );
-	/// every MSG_DIRECTSTRIKE_ORDER but a placement: what it took from or gave back to the player's money
-	void onOrder( const Player *player, Int kind, UnsignedInt moneyBefore, UnsignedInt moneyAfter );
-	void onIncome( Int playerIndex, UnsignedInt pay, UnsignedInt bonus );
-	void onWave( Int playerIndex, Int units );
-	void onKill( const Object *killer, const Object *victim );
-	void onDamage( const Object *damager, const Object *victim, Real amount );
-
-	/** MSG_SELF_DESTRUCT in a Direct Strike match (GameLogicDispatch), or a kick vote carried (GameLogic's
-		* kickPlayer): the player left, by Exit, Surrender, a dropped connection or a kick, on a frame the
-		* command list fixes for every machine.  The team's fortress
-		* and towers he held go to a teammate still playing; when nobody of the team plays on, the team is
-		* out on this frame, with no collapse to wait for.  A computer seat never leaves. */
-	void onPlayerLeft( const Player *player );
-
 	/// VictoryConditions under VICTORY_DIRECTSTRIKE: the player's team lost its fortress and the collapse has had its time, or left
 	Bool hasLost( const Player *player ) const;
 

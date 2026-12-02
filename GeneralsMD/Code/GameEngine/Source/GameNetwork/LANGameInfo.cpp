@@ -30,6 +30,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include "Lib/Clock.h"
+#include "Common/ClassicContent.h"
 
 #include "GameClient/GameInfoWindow.h"
 #include "GameClient/GameText.h"
@@ -116,6 +117,11 @@ void LANGameInfo::setSlot( Int slotNum, LANGameSlot slotInfo )
 	DEBUG_ASSERTCRASH( slotNum >= 0 && slotNum < MAX_SLOTS, ("LANGameInfo::setSlot - Invalid slot number"));
 	if (slotNum < 0 || slotNum >= MAX_SLOTS)
 		return;
+	if (slotNum >= CLASSIC_MAX_PLAYERS)
+	{
+		if (slotInfo.isOccupied()) return;
+		slotInfo.setState(SLOT_CLOSED);
+	}
 
 	m_LANSlot[slotNum] = slotInfo;
 	

@@ -8256,6 +8256,15 @@ ERROR:D3DFailureMessage
 "The graphics card did not start.\n\nUpdate the graphics driver. Close overlays and other fullscreen programs. Do not start the game over remote desktop or on a locked screen. Restart the PC, or start the game with -win."
 END
 
+ERROR:VulkanFailurePrompt
+"Vulkan renderer could not start"
+END
+
+ERROR:VulkanFailureMessage
+"Linux rendering requires an SDL3 Vulkan-capable graphics device and an active Vulkan driver.\n\nCheck that your GPU supports Vulkan and its driver is installed and active for this session. Close other fullscreen applications and try -win. The log contains the device initialization error."
+END
+
+
 GUI:UseHardwareRayTracing
 "Hardware RT"
 END
@@ -10981,4 +10990,116 @@ END
 
 OPTIONTIP:AircraftSurfaceEffects
 "Show helicopter and jet wash over ground and water, and visual effects when aircraft crash. Applies when you press Accept."
+END
+
+GUI:AutomaticTunnelRouting
+"Auto Tunnels"
+END
+
+TOOLTIP:AutomaticTunnelRouting
+"Automatic tunnel routing: ordinary move and attack-move orders use a shorter route through your tunnel network. The host selects this rule for every player. Off by default. Explicit enter, unload and scripted tunnel orders still work."
+END
+
+GUI:AdvancedMatchRules
+"Advanced"
+END
+
+TOOLTIP:AdvancedMatchRules
+"Independent optional match rules. The host chooses them for every player."
+END
+
+GUI:EnhancedGridPath
+"Enhanced paths"
+END
+
+TOOLTIP:EnhancedGridPath
+"Use the enhanced grid path selection instead of classic pathfinding."
+END
+
+GUI:EnhancedGroupSteering
+"Group steering"
+END
+
+TOOLTIP:EnhancedGroupSteering
+"Use enhanced group destinations and crowd steering."
+END
+
+GUI:EnhancedStrategicAI
+"Strategic AI"
+END
+
+TOOLTIP:EnhancedStrategicAI
+"Use enhanced computer-player strategy. Off uses classic skirmish strategy."
+END
+
+GUI:EnhancedAIEarnings
+"AI earnings"
+END
+
+TOOLTIP:EnhancedAIEarnings
+"Enable the enhanced computer-player earnings adjustments."
+END
+
+GUI:WorkerReturnToSupply
+"Worker return"
+END
+
+TOOLTIP:WorkerReturnToSupply
+"Automatically return workers to supply gathering after completing eligible tasks."
+END
+
+GUI:CashTransfer
+"Cash transfer"
+END
+
+TOOLTIP:CashTransfer
+"Allow players to transfer money to their allies."
+END
+
+GUI:SharedExperience
+"Shared XP"
+END
+
+TOOLTIP:SharedExperience
+"Enable the enhanced sharing of combat experience."
+END
+
+GUI:ExperienceHealing
+"Healing XP"
+END
+
+TOOLTIP:ExperienceHealing
+"Award experience to eligible units for healing or repairing their allies."
+END
+
+GUI:NormalizedTunnelHealing
+"Single tunnel heal"
+END
+
+TOOLTIP:NormalizedTunnelHealing
+"Heal contained units once per network each frame. Off preserves original healing once per tunnel mouth. Independent of automatic tunnel routing."
+END
+
+GUI:EnhancedRallyOrders
+"Enhanced rally"
+END
+
+TOOLTIP:EnhancedRallyOrders
+"Rallied combat units attack-move, rally targets may enter buildings or transports, and player orders during production exit are queued. Off uses the original plain rally path and immediate manual orders."
+END
+
+GUI:EnhancedProjectileFlight
+"Projectile targeting and flight"
+END
+
+TOOLTIP:EnhancedProjectileFlight
+"Opt in to enhanced projectile targeting and flight. Off uses original projectile behavior. This is a shared, recorded match rule, independent of graphics."
+END
+
+GUI:EnhancedAircraftFlight
+"Enhanced aircraft flight"
+END
+
+TOOLTIP:EnhancedAircraftFlight
+"Opt in to enhanced aircraft banking and steering. Off uses original aircraft flight. This is a shared, recorded match rule, independent of graphics."
 END

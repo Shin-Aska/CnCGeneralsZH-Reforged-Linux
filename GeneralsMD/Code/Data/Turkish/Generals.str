@@ -24946,3 +24946,19 @@ END
 OPTIONTIP:AircraftSurfaceEffects
 "Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan görsel efektleri gösterir. Kabul Et düğmesine bastığınızda uygulanır."
 END
+
+GUI:EnhancedProjectileFlight
+"Mermi hedefleme ve uçuş"
+END
+
+TOOLTIP:EnhancedProjectileFlight
+"Gelişmiş mermi hedefleme ve uçuşunu etkinleştirir. Kapalıyken özgün mermi davranışı kullanılır. Bu ortak maç kuralı kaydedilir ve grafiklerden bağımsızdır."
+END
+
+GUI:EnhancedAircraftFlight
+"Gelişmiş hava aracı uçuşu"
+END
+
+TOOLTIP:EnhancedAircraftFlight
+"Gelişmiş hava aracı yatış ve yönlendirmesini etkinleştirir. Kapalıyken özgün uçuş kullanılır. Bu ortak maç kuralı kaydedilir ve grafiklerden bağımsızdır."
+END

@@ -32,6 +32,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 
 #include "gamespy/peer/peer.h"
 
@@ -1804,6 +1805,8 @@ void WOLWelcomeMenuInit( WindowLayout *layout, void *userData )
 	s_rejoinShown = FALSE;
 	s_rejoinAsked = FALSE;
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	// the master's frame: the tabs with Home open, the head on the panel before the cards, the cards behind
 	// the keys, every key and the speed combo in the language
 	UIStyle::onlinePageInit( parentWOLWelcome, "WOLWelcomeMenu.wnd", UIStyle::ONLINE_TAB_HOME );
@@ -1843,6 +1846,8 @@ void WOLWelcomeMenuInit( WindowLayout *layout, void *userData )
 		listboxInfo->winSetHiliteColor( 0, none );
 		listboxInfo->winSetHiliteBorderColor( 0, none );
 	}
+	}
+
 	// Play vs AI and Sign out belong to the -online service
 	if (buttonPlayAI)
 		buttonPlayAI->winHide( !OnlineIsEnabled() );

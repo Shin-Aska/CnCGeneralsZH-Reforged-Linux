@@ -48,7 +48,6 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
@@ -393,7 +392,8 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 			// half-built structure.  construct() sees the pending task and skips the retask.
 			//
 			DozerAIInterface *dozer = ai->getDozerAIInterface();
-			Bool keepsCurrentJob = owningPlayer->getPlayerType() == PLAYER_HUMAN &&
+			Bool keepsCurrentJob = Object_isAwaitingBuilder(TRUE, 0.0f) &&
+												 owningPlayer->getPlayerType() == PLAYER_HUMAN &&
 														 dozer && dozer->isTaskPending( DOZER_TASK_BUILD );
 			if( !takeJob )
 			{
@@ -1013,6 +1013,8 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 //-------------------------------------------------------------------------------------------------
 Bool BuildAssistant_shroudBlocksBuilding( CellShroudStatus status )
 {
+	if (TheGameLogic && TheGameLogic->getMatchRulesVersion() >= 1)
+		return status != CELLSHROUD_CLEAR; // original placement requires current sight
 	return status == CELLSHROUD_SHROUDED;
 }
 
@@ -1186,12 +1188,6 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 	if (!mapExtent.isInRegionNoZ(worldPos)) {
 		return LBC_RESTRICTED_TERRAIN;
 	}
-
-	// Art of Defense: nothing goes up round a lane's entry, whatever the options (AOD_NO_BUILD_RADIUS); the zone is on
-	// the ground for everyone to see, so it may be told before the shroud
-	if( build != NULL && TheAodDirector != NULL &&
-			TheAodDirector->forbidsBuildingAt( *worldPos, build->getTemplateGeometryInfo().getBoundingCircleRadius() ) )
-		return LBC_RESTRICTED_TERRAIN;
 
 	// check shroud level
 	// This should be the first check, since returning other errors for shrouded areas could be used to game the system

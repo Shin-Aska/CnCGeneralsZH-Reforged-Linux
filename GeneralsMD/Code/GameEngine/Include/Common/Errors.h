@@ -65,6 +65,11 @@ enum ErrorCode
 	ERROR_CORRUPT_FILE_FORMAT		= (ERROR_BASE + 0x0004),		///< Invalid file format.
 	ERROR_BAD_INI								= (ERROR_BASE + 0x0005),		///< Bad INI data.
 	ERROR_INVALID_D3D						= (ERROR_BASE + 0x0006),    ///< Error initing D3D 
+	ERROR_UNSUPPORTED_CONTENT = (ERROR_BASE + 0x0007), ///< Removed built-in faction or directed mode.
+
+	ERROR_UNSUPPORTED_MATCH_RULES = (ERROR_BASE + 0x0008), ///< Match fields require a disabled enhancement.
+
+	ERROR_UNSUPPORTED_PALETTE = (ERROR_BASE + 0x0009), ///< Saved player color outside the original eight.
 
 	ERROR_LAST
 };

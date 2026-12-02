@@ -55,6 +55,18 @@ enum UpgradeStatusType : Int
 	UPGRADE_STATUS_COMPLETE
 };
 
+// Missing nonvisual upgrades cannot be safely substituted while reading a historical save.
+struct UnsupportedUpgradeError
+{
+	explicit UnsupportedUpgradeError(const AsciiString &name) : upgradeName(name) {}
+	AsciiString upgradeName;
+};
+
+// Exact historical visual-only markers. No template or gameplay upgrade is created for these.
+Bool Upgrade_isRetiredVisualMarker(const AsciiString &name);
+void Upgrade_readRetiredVisualSnapshot(Xfer *xfer);
+void Upgrade_refuseUnsupportedSave(const AsciiString &name);
+
 //The maximum number of upgrades. 
 // How many distinct upgrades the game may know about.  Data that adds more runs into this, and
 // newUpgrade refuses the one past the end.  The mask is a bit field, so raising it costs 48 bytes

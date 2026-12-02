@@ -296,90 +296,6 @@ extern Int Apocalypse_heatOfBlock( Int blockX, Int blockY );
 
 	  Built only while the director is on, from logic state only, in a fixed order with ties broken
 	  on the cell: every machine holds the same field. */
-class ApocalypseFlowField
-{
-public:
-	enum { WALKABLE = 0x01, PINCHED = 0x02 };
-	/// one cell of the ground copy changed: what it was and what the pathfinder says now
-	struct Change
-	{
-		Int cell;
-		UnsignedByte oldGround, newGround;
-		ObjectID oldSource, newSource;
-	};
-
-	ApocalypseFlowField( void );
-	void clear( void );																		///< nothing kept, memory given back
-	/// a grid of that size: no ground, no route, no repair
-	void setup( Int width, Int height );
-	Bool isStarted( void ) const { return !m_dist.empty(); }
-	Bool isRepairing( void ) const { return m_phase != PHASE_IDLE; }
-	Bool isBuilding( void ) const { return m_phase != PHASE_IDLE && m_all; }
-	Int getWidth( void ) const { return m_width; }
-	Int getHeight( void ) const { return m_height; }
-
-	/// the ground copy, set directly before a build (or by a load)
-	UnsignedByte groundOf( Int cell ) const { return m_ground[ cell ]; }
-	ObjectID sourceOf( Int cell ) const { return m_source[ cell ]; }
-	void setGround( Int cell, UnsignedByte ground, ObjectID source ) { m_ground[ cell ] = ground; m_source[ cell ] = source; }
-
-	/// every route forgotten and a build of the whole grid begun from the ground copy
-	void beginBuild( void );
-	/// apply these changes to the ground copy and begin the repair they need; only when none runs
-	void beginRepair( const std::vector<Change> &changes );
-	/// carry the running build or repair on by about `budget` cells; the cells it spent
-	Int stepRepair( Int budget );
-	const std::vector<Change> &repairChanges( void ) const { return m_changes; }
-
-	/** The cells from (x, y) down to a structure's side, the first and last included; FALSE when the
-		  cell has no route yet, or the walk meets ground that has changed under it. */
-	Bool route( Int x, Int y, std::vector<Int> *cells ) const;
-	Int cellX( Int index ) const { return index / m_height; }
-	Int cellY( Int index ) const { return index % m_height; }
-	Int distOf( Int index ) const { return m_dist[ index ]; }
-	UnsignedByte stepOf( Int index ) const { return m_step[ index ]; }
-	ObjectID targetOf( Int index ) const { return m_label[ index ]; }
-	enum { UNREACHED = 0x7FFFFFFF, NO_STEP = 0xFF };
-
-private:
-	enum Phase { PHASE_IDLE, PHASE_MARK, PHASE_SEED, PHASE_FLOOD };
-	enum { MARK_UNKNOWN = 0, MARK_IN = 1, MARK_OUT = 2, SCAN_PER_CELL = 16 };
-	struct Open
-	{
-		Int dist;
-		Int index;
-		Bool operator>( const Open &that ) const { return dist != that.dist ? dist > that.dist : index > that.index; }
-	};
-
-	Bool walkable( Int x, Int y ) const;
-	Bool stepAllowed( Int x, Int y, Int direction ) const;		///< walkable there, and a diagonal not through a closed corner
-	Int enterCost( Int index, Int direction ) const;
-	void push( Int dist, Int index );
-	void settle( Int index );															///< the step and structure from the neighbours, then offer itself to them
-	void markChain( Int index );
-	void clearCell( Int index );
-
-	Int m_width, m_height;					///< the pathfinder's grid; a cell is x * m_height + y, as its clearance
-	std::vector<UnsignedByte> m_ground;	///< WALKABLE, PINCHED: the ground copy
-	std::vector<ObjectID> m_source;	///< the seat's structure a walkable cell is beside, INVALID_ID for none
-	std::vector<Int> m_dist;				///< the route's cost from here, UNREACHED for none
-	std::vector<UnsignedByte> m_step;	///< which of the eight neighbours the route goes on to, NO_STEP at a source
-	std::vector<ObjectID> m_label;	///< the structure the route ends beside
-
-	// the running build or repair
-	Phase m_phase;
-	Int m_cursor;
-	Bool m_all;											///< the whole grid: a build
-	std::vector<Change> m_changes;	///< what the repair applied, kept for a save
-	std::vector<UnsignedByte> m_mark;	///< MARK_*: does the cell's route run over ground that got dearer
-	std::vector<UnsignedByte> m_queued;	///< queued since it last settled: a second entry for the same distance settles nothing
-	std::vector<Int> m_region;			///< the cells cleared to be filled again
-	std::vector<Int> m_cheaper;			///< changed cells that only got cheaper or became sources
-	std::vector<Int> m_chain;				///< markChain's walk
-	std::vector<Open> m_open;				///< a min-heap on (dist, index)
-};
-
-//-------------------------------------------------------------------------------------------------
 class ApocalypseDirector : public Snapshot
 {
 public:
@@ -389,9 +305,8 @@ public:
 
 	/** Read the map once its objects are in.  A new game also gets its alliances: every seat allied
 		  with every other and the civilians every seat's enemy; a loaded one takes those from the save. */
-	void newMap( Bool loadingSaveGame );
 
-	Bool isActive( void ) const { return m_active; }
+	Bool isActive( void ) const { return FALSE; }
 
 	/// one of the dead: while the mode is on, an object of the dead player made from one of the zombie templates
 	Bool isZombie( const Object *obj ) const;
@@ -405,7 +320,6 @@ public:
 	Int skillPointsOf( const Object *zombie ) const;
 
 	/// once a logic frame, from GameLogic::update
-	void update( void );
 
 	UnsignedInt getWave( void ) const { return m_wave; }
 	UnsignedInt getKills( void ) const { return m_kills; }
@@ -510,14 +424,12 @@ private:
 	UnsignedInt m_fieldRepairs;					///< flow field repairs finished, the build included (in the CRC as a check)
 
 	// the flow field: saved as its ground copy, the repair in hand and the changes waiting (xfer)
-	ApocalypseFlowField m_field;
 	Bool m_fieldWanted;									///< build it on the next tick
 	UnsignedInt m_fieldSteps;						///< slices the running build or repair has had, for a load to run it again
 	std::vector<IRegion2D> m_groundChanges;	///< ground changed since the running repair began
 	UnsignedInt m_fieldAnswered, m_fieldRefused, m_fieldCells;	///< for the log only
 	// what a load read, for loadPostProcess to build the field from
 	Bool m_fieldLoaded, m_fieldLoadedRepair, m_fieldLoadedBuild;
-	std::vector<ApocalypseFlowField::Change> m_fieldLoadedChanges;
 	Int m_eliteRoom;										///< elites the waves out now may still send: one a living seat, reset by each wave
 	Int m_flyerRoom;										///< threat points flyers may still take of them: the flyer share of the last wave
 	UnsignedInt m_bossNight;						///< the last night (from 1) whose Blood Moon boss has come, so a load sends no second

@@ -49,11 +49,58 @@ dev="${4:-}"
 rm -rf -- "$out"
 mkdir -p "$out"
 
+# Reject retired overlay paths in old data trees as well as clean checkouts. Keep the explicit
+# replacement files and shared visual data. Development staging still carries scenarios.
+include_overlay_file() {
+	case "$1" in
+		INI/AIDataReforged.ini|INI/AnnouncerReforged.ini|INI/AodReforged.ini|\
+		INI/ApocalypseReforged.ini|INI/BalanceReforged.ini|INI/CommandSetReforged.ini|\
+		INI/EvaReforged.ini|INI/FixesReforged.ini|INI/MultiplayerReforged.ini|\
+		INI/ObjectCreationListReforged.ini|INI/PlayerTemplateReforged.ini|\
+		INI/RankReforged.ini|INI/ScienceReforged.ini|INI/SpecialPowerReforged.ini|\
+		INI/TalentsReforged.ini|INI/TurkiyeReforged.ini|INI/TurkiyeWeaponReforged.ini|\
+		INI/UpgradeReforged.ini|INI/VoiceReforged.ini|INI/WeaponReforged.ini) return 1 ;;
+		INI/Mouse.ini|INI/ControlBarSchemeReforged.ini|INI/ControlBarProReforged.ini|\
+		Window/ControlBar.wnd|Window/GeneralsExpPoints.wnd|\
+		Window/GenPowersShortcutBarGLA.wnd|Window/GenPowersShortcutBarChina.wnd|\
+		Window/GenPowersShortcutBarUS.wnd|Window/ControlBarPopupDescription.wnd|\
+		Window/Menus/MainMenu.wnd|Window/Menus/GameModeBox.wnd|INI/WindowTransitionsReforged.ini) return 1 ;;
+		Window/ReplayControl.wnd|Window/InGameChat.wnd|Window/Menus/Victorious.wnd|\
+		Window/Menus/RCBuddyRequestMenu.wnd|Window/Menus/QuitMenu.wnd|Window/Menus/RCGameDetailsMenu.wnd|\
+		Window/Menus/QuitMessageBox.wnd|Window/Menus/PopupSaveLoad.wnd|Window/Menus/EstablishConnectionsScreen.wnd|\
+		Window/Menus/MessageBox.wnd|Window/Menus/RCNonBuddiesMenu.wnd|Window/Menus/DownloadMenu.wnd|\
+		Window/Menus/RCLocalPlayerMenu.wnd|Window/Menus/QuitNoSave.wnd|Window/Menus/LocalDefeat.wnd|\
+		Window/Menus/ObserverQuit.wnd|Window/Menus/ReplayMenu.wnd|Window/Menus/ChallengeMenu.wnd|\
+		Window/Menus/RCNoProfileMenu.wnd|Window/Menus/Defeat.wnd|Window/Menus/WOLBuddyOverlay.wnd|\
+		Window/Menus/SaveLoad.wnd|Window/Menus/RCBuddiesMenu.wnd|Window/Menus/PopupReplay.wnd) return 1 ;;
+		Window/Menus/LanMapSelectMenu.wnd|Window/Menus/WOLMapSelectMenu.wnd|\
+		Window/Menus/SkirmishMapSelectMenu.wnd) return 1 ;;
+		Window/Menus/SkirmishGameOptionsMenu.wnd|Window/Menus/LanGameOptionsMenu.wnd|\
+		Window/Menus/GameSpyGameOptionsMenu.wnd) return 1 ;;
+		Window/Diplomacy.wnd|Window/Menus/LanLobbyMenu.wnd|Window/Menus/PopupHostGame.wnd|\
+		Window/Menus/PopupJoinGame.wnd|Window/Menus/DisconnectScreen.wnd|Window/Menus/CreditsMenu.wnd|\
+		Window/Menus/WOLWelcomeMenu.wnd|Window/Menus/WOLCustomLobby.wnd|Window/Menus/WOLQuickMatchMenu.wnd|\
+		Window/Menus/GameSpyLoginProfile.wnd|Window/Menus/WOLLadderScreen.wnd|Window/Menus/PopupPlayerInfo.wnd) return 1 ;;
+		Cursors/Reforged*.ani) return 1 ;;
+		INI/MappedImages/*/ReforgedHud*.ini|INI/MappedImages/*/ReforgedBar*.ini|\
+		INI/MappedImages/*/ReforgedFactionPortraits.ini|\
+		INI/MappedImages/*/TRCameos.ini|INI/MappedImages/*/TRPowers.ini|INI/MappedImages/*/TRUpgrades.ini|\
+		INI/MappedImages/*/*Turkiye*|INI/MappedImages/*/*Talents*|\
+		INI/MappedImages/*/ReforgedHud*DirectStrike.ini|INI/MappedImages/*/ReforgedModeArt.ini) return 1 ;;
+		Art/W3D/[Tt][Rr]*|Art/W3D/[Zz][Bb]*|Art/W3D/LWFORT*|Art/W3D/LWTOWER*|\
+		Art/Textures/[Tt][Rr]*|Art/Textures/[Zz][Bb]*|Art/Textures/ZHCA_TR*|Art/Textures/LWFort_*|\
+		Art/Textures/ReforgedHud*|Art/Textures/ReforgedBar*|Art/Textures/ReforgedFactionPortraits.*|\
+		Art/Textures/ReforgedHud*DirectStrike*|Art/Textures/ReforgedModeArt*) return 1 ;;
+	esac
+	return 0
+}
+
 copy() {	# copy <file or folder under Code/Data> <where under out>
 	local src="$data/$1" dst="$out/$2"
 	if [ -d "$src" ]; then
 		mkdir -p "$dst"
 		( cd "$src" && find . -type f ! -name '._*' ) | while IFS= read -r f; do
+			include_overlay_file "$1/${f#./}" || continue
 			mkdir -p "$(dirname "$dst/$f")"
 			cp -- "$src/$f" "$dst/$f"
 		done
@@ -76,14 +123,33 @@ else
 	find "$out/Data/INI" -type f -exec perl -pi -e 's/(?<!\r)\n/\r\n/' {} +
 	copy Patch.str Data/Patch.str
 	copy Cursors Data/Cursors
-	# the Turkiye units' voices VoiceReforged.ini names, opened loose; in no checksum
-	copy Audio Data/Audio
+	# Every current loose Audio file belongs to VoiceReforged or AnnouncerReforged. Original
+	# voices and language audio resolve from the installed archives instead.
 	copy Scripts Data/Scripts
 	copy Turkish Data/Turkish
 	copy German Data/German
 	copy Ukrainian Data/Ukrainian
 	copy Russian Data/Russian
 	copy French Data/French
+	# Only the fork's own staged string overlays are filtered. Original archive strings and user map
+	# strings are untouched. Remove complete retired-family label blocks, preserving all other bytes.
+	python3 - "$out/Data" <<'PYSTR'
+from pathlib import Path
+import re, sys
+labels = re.compile(rb'(?mi)^[^\s"/]+:[^\s"]*(?:Turkiye|Apocalypse|DirectStrike|LaneWar|Aod|Talent)[^\s"]*[ \t]*\r?\n')
+end = re.compile(rb'(?mi)^END[ \t]*(?:\r?\n|$)')
+for path in Path(sys.argv[1]).rglob('*.str'):
+    data = path.read_bytes()
+    cuts = []
+    for label in labels.finditer(data):
+        close = end.search(data, label.end())
+        if close is None:
+            raise SystemExit(f"stage-overlay: unterminated string block in {path}")
+        cuts.append((label.start(), close.end()))
+    for first, last in reversed(cuts):
+        data = data[:first] + data[last:]
+    path.write_bytes(data)
+PYSTR
 	copy Install_Final.bmp Install_Final.bmp
 	copy Art/Textures Art/Textures
 	# the fork's own models: their names and bytes are in the multiplayer INI CRC
@@ -97,6 +163,7 @@ else
 	fi
 	if [ -n "$run" ] && [ -d "$run" ]; then
 		for big in "$run"/Reforged*.big; do
+			case "$(basename "$big" | tr '[:upper:]' '[:lower:]')" in reforgedturkiye.big) continue ;; esac
 			[ -f "$big" ] && ln -s "$(cd "$(dirname "$big")" && pwd)/$(basename "$big")" "$out/$(basename "$big")"
 		done
 	fi

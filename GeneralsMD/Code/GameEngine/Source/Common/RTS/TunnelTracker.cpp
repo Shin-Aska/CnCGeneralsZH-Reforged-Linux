@@ -366,6 +366,8 @@ Int TunnelTracker::getResidentCount() const
 		job read a NULL network here (crash report 1367). */
 Object *TunnelTracker::findTunnelShortcut( const Object *walker, const Coord3D *from, const Coord3D *to, Real walk )
 {
+	if( !TheGameLogic->isAutomaticTunnelRouting() )
+		return NULL;
 	const TunnelTracker *tunnels = walker->getControllingPlayer()->getTunnelSystem();
 	if( tunnels == NULL || (Int)tunnels->getContainCount() >= tunnels->getContainMax() )
 		return NULL;
@@ -384,6 +386,8 @@ Object *TunnelTracker::findTunnelShortcut( const Object *walker, const Coord3D *
 		the tunnel there, the ones on the flanks walking half the map sideways to reach it (issue 221). */
 Bool TunnelTracker::isTunnelShortcut( const Object *walker, const Object *entrance, const Coord3D *from, const Coord3D *to, Real walk )
 {
+	if( !TheGameLogic->isAutomaticTunnelRouting() )
+		return FALSE;
 	const TunnelTracker *tunnels = walker->getControllingPlayer()->getTunnelSystem();
 	if( tunnels == NULL )
 		return FALSE;
@@ -420,10 +424,14 @@ void TunnelTracker::destroyObject( Object *obj, void * )
 	// units healed.  The player drives it now, once.
 void TunnelTracker::healObjects()
 {
+	healObjects(getFramesForFullHeal());
+}
+
+void TunnelTracker::healObjects(Real framesForFullHeal)
+{
 	if( m_containListSize == 0 )
 		return;
 
-	Real framesForFullHeal = getFramesForFullHeal();
 	if( framesForFullHeal <= 0.0f )
 		return;
 

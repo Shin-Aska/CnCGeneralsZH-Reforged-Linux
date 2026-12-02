@@ -26,6 +26,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/BuildAssistant.h"
+#include "Common/ClassicContent.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -41,11 +42,11 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeDirector.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OCLSpecialPower.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -220,6 +221,10 @@ static Bool parseActionType( const AsciiString &token, ScenarioActionType *actio
 		*action = SCENARIO_ACTION_ATTACK;
 	else if (token == "enter")
 		*action = SCENARIO_ACTION_ENTER;
+	else if (token == "exit")
+		*action = SCENARIO_ACTION_EXIT;
+	else if (token == "clickexit")
+		*action = SCENARIO_ACTION_CLICKEXIT;
 	else if (token == "dock")
 		*action = SCENARIO_ACTION_DOCK;
 	else if (token == "stop")
@@ -422,6 +427,8 @@ static Int tokensNeededFor( ScenarioActionType action )
 		case SCENARIO_ACTION_SHIFTATTACK:	return SCENARIO_TOKENS_ATTACK;
 		case SCENARIO_ACTION_FORCEATTACK:	return SCENARIO_TOKENS_ATTACK;
 		case SCENARIO_ACTION_CLICKENTER:	return SCENARIO_TOKENS_ATTACK;
+		case SCENARIO_ACTION_EXIT:           return SCENARIO_TOKENS_ATTACK;
+		case SCENARIO_ACTION_CLICKEXIT:      return SCENARIO_TOKENS_ATTACK;
 		case SCENARIO_ACTION_CLICKRALLY:	return SCENARIO_TOKENS_ATTACK;
 		case SCENARIO_ACTION_SHIFTPOWER:	return SCENARIO_TOKENS_SHIFTPOWER;
 		case SCENARIO_ACTION_SHIFTUPGRADE:	return SCENARIO_TOKENS_SHIFTUPGRADE;
@@ -579,6 +586,8 @@ ScenarioParseResult ScenarioDrill_parseLine( const char *line, ScenarioAction *a
 		}
 
 		case SCENARIO_ACTION_ATTACK:
+		case SCENARIO_ACTION_EXIT:
+		case SCENARIO_ACTION_CLICKEXIT:
 		case SCENARIO_ACTION_ENTER:
 		case SCENARIO_ACTION_RESUME:
 		case SCENARIO_ACTION_DOCK:
@@ -946,6 +955,21 @@ static Bool scenarioActionIsEarlier( const ScenarioAction &left, const ScenarioA
 	return left.frame < right.frame;
 }
 
+static Bool scenarioRequiresRemovedContent(const ScenarioAction &action)
+{
+	if (ClassicRemovedTemplateName(action.selector) || ClassicRemovedTemplateName(action.targetSelector))
+		return TRUE;
+	switch (action.action)
+	{
+		case SCENARIO_ACTION_LANEMARCH: case SCENARIO_ACTION_LANEPLACE: case SCENARIO_ACTION_LANETIER:
+		case SCENARIO_ACTION_LANESELL: case SCENARIO_ACTION_LANEMOVE: case SCENARIO_ACTION_LANEUPGRADE:
+		case SCENARIO_ACTION_LANEABILITY: case SCENARIO_ACTION_LANEVET: case SCENARIO_ACTION_LANEGARRISON:
+		case SCENARIO_ACTION_LANEUNITUPGRADE: case SCENARIO_ACTION_LANECASH: case SCENARIO_ACTION_LANEREVEAL:
+			return TRUE;
+		default: return FALSE;
+	}
+}
+
 static void loadScenario( void )
 {
 	theScenarioLoaded = TRUE;
@@ -993,6 +1017,12 @@ static void loadScenario( void )
 		const ScenarioParseResult result = ScenarioDrill_parseLine( line, &action );
 		if (result == SCENARIO_PARSE_OK)
 		{
+			if (scenarioRequiresRemovedContent(action))
+			{
+				delete [] contents;
+				DEBUG_LOG(("UNSUPPORTED CONTENT: %s line %d. %s\n", path.str(), lineNumber, ClassicUnsupportedContentMessage()));
+				throw ERROR_UNSUPPORTED_CONTENT;
+			}
 			theScenarioActions.push_back( action );
 		}
 		else if (result != SCENARIO_PARSE_BLANK)
@@ -1011,6 +1041,14 @@ static void loadScenario( void )
 
 	DEBUG_LOG(("SCENARIO: loaded '%s', %d actions, %d lines refused\n",
 						 path.str(), (Int)theScenarioActions.size(), theScenarioActionsFailed));
+}
+
+void ScenarioDrill_validateContent(void)
+{
+	resetScenario();
+	theScenarioLastFrame = 0;
+	if (TheGlobalData->m_scenarioFile.isNotEmpty())
+		loadScenario();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2140,6 +2178,52 @@ static Bool executeForceAttack( const ScenarioAction &action, Player *player, AI
 	return TRUE;
 }
 
+/** Development-only exit probe. Resolve a real mouth, keep only its actual passengers,
+    then use the ordinary script AI order or the player's MSG_EXIT dispatcher. */
+static Bool executeExit( const ScenarioAction &action, Player *player, AIGroup *group )
+{
+  Object *target = NULL;
+  if (action.targetSlot == SCENARIO_CIVILIAN_SLOT)
+  {
+    Coord3D center;
+    group->getCenter(&center);
+    target = findNearestCivilian(action.targetSelector, &center);
+  }
+  else
+  {
+    Player *owner = findPlayerForSlot(action.targetSlot);
+    target = owner ? findFirstMatching(owner, action.targetSelector) : NULL;
+  }
+  Int ordered = 0;
+  const VecObjectID ids = group->getAllIDs();
+  // Destroy the units' temporary selection before creating the mouth's selection.
+  TheAI->destroyGroup(group);
+  for (VecObjectID::const_iterator it = ids.begin(); target && it != ids.end(); ++it)
+  {
+    Object *obj = TheGameLogic->findObjectByID(*it);
+    if (!obj || obj->getControllingPlayer() != player || !obj->getAIUpdateInterface()
+        || !target->getContain() || !target->getContain()->isContained(obj))
+      continue;
+    if (action.action == SCENARIO_ACTION_CLICKEXIT)
+    {
+      AIGroup *selection = TheAI->createGroup();
+      selection->add(target);
+      GameMessage *msg = newInstance(GameMessage)(GameMessage::MSG_EXIT);
+      msg->friend_setPlayerIndex(player->getPlayerIndex());
+      msg->appendObjectIDArgument(obj->getID());
+      TheGameLogic->logicMessageDispatcher(msg, selection);
+      msg->deleteInstance();
+    }
+    else
+      obj->getAIUpdateInterface()->aiExit(target, CMD_FROM_SCRIPT);
+    ++ordered;
+  }
+  DEBUG_LOG(("SCENARIO: frame %d %s slot %d '%s': %d passengers -> slot %d '%s'\n",
+    action.frame, action.action == SCENARIO_ACTION_CLICKEXIT ? "clickexit" : "exit", action.slot,
+    action.selector.str(), ordered, action.targetSlot, action.targetSelector.str()));
+  return ordered > 0;
+}
+
 /** A player's click on a building or transport with the matching units selected: MSG_ENTER handed to
 	  the dispatcher, so the order carries CMD_FROM_PLAYER and meets the checks a human's does, where
 	  enter is a script's order. */
@@ -2332,34 +2416,7 @@ void ScenarioDrill_watchLaneMarch( Int slot, const AsciiString &label, AIGroup *
 /** lanemarch: the seat's newest wave walks the lane, each unit straight along its own y to dx further
 	  on, fighting what it meets, and none faster than the slowest (AIGroup::groupLaneMarch). */
 static Bool executeLaneMarch( const ScenarioAction &action, Player *player )
-{
-	std::vector<ObjectID> &fresh = theScenarioFreshSpawns[ action.slot ];
-	std::vector<ObjectID> untaken;
-	AIGroup *group = TheAI->createGroup();
-	for (size_t i = 0; i < fresh.size(); ++i)
-	{
-		Object *obj = TheGameLogic->findObjectByID( fresh[ i ] );
-		if (obj == NULL || obj->isEffectivelyDead())
-			continue;
-		if (isOrderableMatch( player, action.selector, obj ))
-			group->add( obj );
-		else
-			untaken.push_back( fresh[ i ] );
-	}
-	fresh.swap( untaken );
-
-	if (group->isEmpty())
-	{
-		TheAI->destroyGroup( group );
-		DEBUG_LOG(("SCENARIO: frame %d lanemarch: slot %d spawned nothing matching '%s' since its last lanemarch\n",
-							 action.frame, action.slot, action.selector.str()));
-		return FALSE;
-	}
-
-	group->groupLaneMarch( action.at.x, SCENARIO_ATTACK_SHOTS, CMD_FROM_SCRIPT );
-	ScenarioDrill_watchLaneMarch( action.slot, action.selector, group, action.at.x );
-	return TRUE;
-}
+{ return FALSE; }
 
 /** Every SCENARIO_LANEMARCH_REPORT_FRAMES, where each lanemarch wave is: how many stand, the x of its
 	  rearmost and its foremost, and how far the worst of them has strayed off the y it was sent along.
@@ -2548,6 +2605,10 @@ static Bool executeOrder( const ScenarioAction &action, Player *player, const Co
 
 		case SCENARIO_ACTION_FORCEATTACK:
 			return executeForceAttack( action, player, group, taken );		// so does this, or it does itself
+
+		case SCENARIO_ACTION_EXIT:
+		case SCENARIO_ACTION_CLICKEXIT:
+			return executeExit(action, player, group);
 
 		case SCENARIO_ACTION_CLICKENTER:
 			return executeClickEnter( action, player, group, taken );		// the dispatcher again
@@ -2974,6 +3035,11 @@ static Bool executeHandover( const ScenarioAction &action, Player *player, const
 
 Bool ScenarioDrill_execute( const ScenarioAction &action )
 {
+	if (scenarioRequiresRemovedContent(action))
+	{
+		DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+		return FALSE;
+	}
 	if (action.capturePlayerName.isNotEmpty())
 	{
 #if defined(__linux__)
@@ -3008,105 +3074,6 @@ Bool ScenarioDrill_execute( const ScenarioAction &action )
 		const Coord3D centre = mapCentre();
 		DEBUG_LOG(("SCENARIO: frame %d topup slot %d '%s' to %d objects, road to (%.0f,%.0f)\n", action.frame, action.slot,
 							 action.selector.str(), action.count, centre.x, centre.y));
-		return TRUE;
-	}
-
-	if (action.action == SCENARIO_ACTION_LANEMARCH)
-		return executeLaneMarch( action, player );
-
-	if (action.action == SCENARIO_ACTION_LANEPLACE)
-		return TheDirectStrikeDirector->placeUnit( player, TheThingFactory->findTemplate( action.selector, FALSE ),
-																					(Int)action.at.x, (Int)action.at.y );
-
-	if (action.action == SCENARIO_ACTION_LANEABILITY)
-	{
-		const ThingTemplate *tmpl = TheThingFactory->findTemplate( action.selector, FALSE );
-		const Int args[ 3 ] = { tmpl ? (Int)tmpl->getTemplateID() : -1, (Int)action.at.x, (Int)action.at.y };
-		TheDirectStrikeDirector->onOrder( player, DIRECTSTRIKE_ORDER_ABILITY, args, 3 );
-		return TRUE;
-	}
-
-	if (action.action == SCENARIO_ACTION_LANECASH)
-	{
-		player->getMoney()->deposit( (UnsignedInt)action.count, FALSE );
-		DEBUG_LOG(("SCENARIO: frame %d lanecash slot %d %d, %u now\n", action.frame, action.slot, action.count, player->getMoney()->countMoney()));
-		return TRUE;
-	}
-
-	if (action.action == SCENARIO_ACTION_LANEREVEAL)
-	{
-		Int args[ 2 ] = { -1, -1 };
-		sscanf( action.name.str(), "%d %d", &args[ 0 ], &args[ 1 ] );
-		if (args[ 0 ] == 0 && args[ 1 ] == 0)
-		{
-			// 0 0: the lane's middle, which the map knows and the file does not
-			args[ 0 ] = REAL_TO_INT( TheDirectStrikeDirector->getMiddle()->x );
-			args[ 1 ] = REAL_TO_INT( TheDirectStrikeDirector->getMiddle()->y );
-		}
-		TheDirectStrikeDirector->onOrder( player, DIRECTSTRIKE_ORDER_REVEAL, args, 2 );
-		return TRUE;
-	}
-
-	// a garrison names its man and an object upgrade its upgrade, found on the plot unit's command set
-	if (action.action == SCENARIO_ACTION_LANEGARRISON || action.action == SCENARIO_ACTION_LANEUNITUPGRADE)
-	{
-		Int args[ 4 ] = { -1, -1, -1, -1 };
-		sscanf( action.name.str(), "%d %d %d", &args[ 0 ], &args[ 1 ], &args[ 2 ] );
-		if (action.action == SCENARIO_ACTION_LANEGARRISON)
-		{
-			const ThingTemplate *tmpl = TheThingFactory->findTemplate( action.selector, FALSE );
-			args[ 3 ] = tmpl ? (Int)tmpl->getTemplateID() : -1;
-			TheDirectStrikeDirector->onOrder( player, DIRECTSTRIKE_ORDER_GARRISON, args, 4 );
-			return TRUE;
-		}
-		const Int index = TheDirectStrikeDirector->plotUnitAt( player, args[ 0 ], args[ 1 ], args[ 2 ] );
-		DirectStrikeDirector::UnitUpgrade list[ MAX_COMMANDS_PER_SET ];
-		const Int listed = index >= 0 ? TheDirectStrikeDirector->getUnitUpgrades( index, list, MAX_COMMANDS_PER_SET ) : 0;
-		for (Int i = 0; i < listed; ++i)
-			if (list[ i ].upgrade->getUpgradeName() == action.selector)
-				args[ 3 ] = list[ i ].slot;
-		if (args[ 3 ] < 0)
-			DEBUG_LOG(("SCENARIO: frame %d laneunitupgrade: no '%s' on the command set of slot %d's plot unit there\n", action.frame,
-								 action.selector.str(), action.slot));
-		TheDirectStrikeDirector->onOrder( player, DIRECTSTRIKE_ORDER_UNIT_UPGRADE, args, 4 );
-		return TRUE;
-	}
-
-	// the other Direct Strike orders go in as MSG_DIRECTSTRIKE_ORDER's integers do
-	if (action.action == SCENARIO_ACTION_LANETIER || action.action == SCENARIO_ACTION_LANESELL
-			|| action.action == SCENARIO_ACTION_LANEMOVE || action.action == SCENARIO_ACTION_LANEUPGRADE
-			|| action.action == SCENARIO_ACTION_LANEVET)
-	{
-		Int args[ 6 ];
-		Int argCount = 0;
-		Int kind = DIRECTSTRIKE_ORDER_TIER;
-		if (action.action == SCENARIO_ACTION_LANEUPGRADE)
-		{
-			kind = DIRECTSTRIKE_ORDER_UPGRADE;
-			const UpgradeTemplate *list[ DIRECTSTRIKE_ROSTER_MAX ];
-			const Int listed = DirectStrike_upgrades( player, list, DIRECTSTRIKE_ROSTER_MAX );
-			args[ argCount++ ] = -1;
-			for (Int i = 0; i < listed; ++i)
-				if (list[ i ]->getUpgradeName() == action.selector)
-					args[ 0 ] = i;
-		}
-		else
-		{
-			kind = action.action == SCENARIO_ACTION_LANESELL ? DIRECTSTRIKE_ORDER_SELL
-					 : action.action == SCENARIO_ACTION_LANEMOVE ? DIRECTSTRIKE_ORDER_MOVE
-					 : action.action == SCENARIO_ACTION_LANEVET ? DIRECTSTRIKE_ORDER_VETERANCY : DIRECTSTRIKE_ORDER_TIER;
-			const char *at = action.name.str();
-			Int value = 0, used = 0;
-			while (argCount < 6 && sscanf( at, "%d%n", &value, &used ) == 1)
-			{
-				args[ argCount++ ] = value;
-				at += used;
-			}
-		}
-		TheDirectStrikeDirector->onOrder( player, kind, args, argCount );
-		// a scenario's tech tier opens at once, a test's shortcut past DIRECTSTRIKE_TECH_RESEARCH_SECONDS
-		if (kind == DIRECTSTRIKE_ORDER_TIER && argCount >= 1 && args[ 0 ] == DIRECTSTRIKE_TRACK_TECH)
-			TheDirectStrikeDirector->openTechNow( player );
 		return TRUE;
 	}
 
@@ -3665,7 +3632,7 @@ static Bool controlScience( const ScenarioAction &action, Player *player, AsciiS
 	ScienceType science = TheScienceStore->getScienceFromInternalName( action.selector );
 	if (!TheScienceStore->isValidScience( science ))
 		science = SCIENCE_INVALID;
-	const Int cost = (science != SCIENCE_INVALID && !player->isTalent( science )) ? TheScienceStore->getSciencePurchaseCost( science ) : 0;
+	const Int cost = (science != SCIENCE_INVALID) ? TheScienceStore->getSciencePurchaseCost( science ) : 0;
 	if (science == SCIENCE_INVALID)
 		why.format( "no science named %s", action.selector.str() );
 	else if (player->hasScience( science ))
@@ -3674,7 +3641,7 @@ static Bool controlScience( const ScenarioAction &action, Player *player, AsciiS
 		why.format( "%s is not open to this seat", action.selector.str() );
 	else if (!player->hasPrereqsForScience( science ))
 		why.format( "%s: prerequisites missing (rank %d)", action.selector.str(), player->getRankLevel() );
-	else if (!player->isTalent( science ) && cost == 0)
+	else if (cost == 0)
 		why.format( "%s cannot be purchased", action.selector.str() );
 	else if (cost > player->getSciencePurchasePoints())
 		why.format( "%s costs %d points, slot %d has %d", action.selector.str(), cost, action.slot, player->getSciencePurchasePoints() );
@@ -3783,9 +3750,15 @@ Bool ScenarioDrill_describeObjects( Int slot, Int maxObjects, std::string *membe
 		const Real maxHealth = body ? body->getMaxHealth() : 0.0f;
 		Int health = maxHealth > 0.0f ? (Int)(100.0f * body->getHealth() / maxHealth + 0.5f) : 100;
 		health = health < 0 ? 0 : (health > 100 ? 100 : health);
-		snprintf( piece, sizeof( piece ), "%s{\"template\":\"%s\",\"id\":%d,\"x\":%.0f,\"y\":%.0f,\"kind\":\"%s\",\"health\":%d,\"underConstruction\":%s,\"built\":%.0f,\"queue\":[",
+		// Developer observation only: the current container's stable ObjectID, or JSON null.
+		// The object owns this association; this borrowed pointer never changes ownership/state.
+		const Object *container = obj->getContainedBy();
+		char containerID[32];
+		if (container) snprintf(containerID, sizeof(containerID), "%u", (UnsignedInt)container->getID());
+		else snprintf(containerID, sizeof(containerID), "null");
+		snprintf( piece, sizeof( piece ), "%s{\"template\":\"%s\",\"id\":%d,\"x\":%.0f,\"y\":%.0f,\"kind\":\"%s\",\"health\":%d,\"underConstruction\":%s,\"built\":%.0f,\"containedBy\":%s,\"queue\":[",
 							count ? "," : "", obj->getTemplate()->getName().str(), obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
-							structure ? "structure" : (dozer ? "builder" : "unit"), health, building ? "true" : "false", built < 0.0f ? 100.0f : built );
+							structure ? "structure" : (dozer ? "builder" : "unit"), health, building ? "true" : "false", built < 0.0f ? 100.0f : built, containerID );
 		out += piece;
 
 		Real headPercent = 0.0f;

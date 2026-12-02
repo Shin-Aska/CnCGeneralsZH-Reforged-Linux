@@ -28,7 +28,8 @@
         "cwd": "${workspaceFolder}",
         "env": {
           "CC": "gcc-16",
-          "CXX": "g++-16"
+          "CXX": "g++-16",
+          "ZH_BUILD_JOBS": "1"
         }
       },
       "problemMatcher": ["$gcc"],

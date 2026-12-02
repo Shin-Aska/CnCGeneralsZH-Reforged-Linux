@@ -189,7 +189,7 @@ UnicodeString GadgetStaticTextGetText( GameWindow *window )
 	if(!window)
 		return UnicodeString::TheEmptyString;
 	TextData *tData = (TextData *)window->winGetUserData();
-	if(!tData)
+	if(!tData || !tData->text)
 		return UnicodeString::TheEmptyString;
 	return tData->text->getText();
 }

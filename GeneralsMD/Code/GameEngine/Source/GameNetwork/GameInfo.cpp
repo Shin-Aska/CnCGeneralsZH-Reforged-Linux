@@ -47,6 +47,7 @@
 #include "GameLogic/AodDirector.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/ClassicContent.h"
 #include "Common/Xfer.h"
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameInfo.h"
@@ -56,6 +57,7 @@
 #include "GameNetwork/LANAPI.h"						// for testing packet size
 #include "GameNetwork/LANAPICallbacks.h"	// for testing packet size
 #include "strtok_r.h"
+#include <string>
 #include "Platform/StrdupAsWindows.h"
 
 #ifdef _INTERNAL
@@ -73,13 +75,32 @@ static const UnsignedInt RANDOM_POOL_MASK = ( 1u << RANDOM_POOL_BITS ) - 1;
 
 Bool IsValidPlayerTemplatePick( Int pick )
 {
+	// Reserved Random/Observer choices do not require initialized faction data. Concrete armies
+	// and roster-indexed pools cannot be admitted before the template store has loaded.
+	if (pick == PLAYERTEMPLATE_RANDOM || pick == PLAYERTEMPLATE_OBSERVER)
+		return TRUE;
+	if (ThePlayerTemplateStore == NULL)
+		return FALSE;
 	if( pick < PLAYERTEMPLATE_RANDOM_POOL )
-		return pick >= PLAYERTEMPLATE_RANDOM_POOL - (Int)RANDOM_POOL_MASK;
+	{
+		if (pick < PLAYERTEMPLATE_RANDOM_POOL - (Int)RANDOM_POOL_MASK)
+			return FALSE;
+		std::vector<Int> candidates;
+		GetRandomPoolCandidates(candidates);
+		const UnsignedInt mask = (UnsignedInt)(PLAYERTEMPLATE_RANDOM_POOL - pick);
+		return candidates.size() >= RANDOM_POOL_BITS || (mask >> candidates.size()) == 0;
+	}
 	if( pick < PLAYERTEMPLATE_MIN || pick >= ThePlayerTemplateStore->getPlayerTemplateCount() )
 		return FALSE;
 	// a seat's army has a command center to start from: the civilians (number 0) and the observer's own
 	// template have none, and a Civilian computer seat crashed the match start in 4.0.0
-	return pick < 0 || !ThePlayerTemplateStore->getNthPlayerTemplate( pick )->getStartingBuilding().isEmpty();
+	if (pick < 0)
+		return TRUE;
+	const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(pick);
+	if (pt->getStartingBuilding().isEmpty() || ClassicRemovedTemplateName(pt->getName()))
+		return FALSE;
+	const GeneralPersona *general = TheChallengeGenerals ? TheChallengeGenerals->getGeneralByTemplateName(pt->getName()) : NULL;
+	return !general || general->isStartingEnabled();
 }
 
 Int EncodeRandomPool( UnsignedInt mask )
@@ -100,13 +121,15 @@ UnsignedInt DecodeRandomPool( Int pick )
 void GetRandomPoolCandidates( std::vector<Int> &candidates )
 {
 	candidates.clear();
+	if (ThePlayerTemplateStore == NULL)
+		return;
 	for( Int i = 0; i < ThePlayerTemplateStore->getPlayerTemplateCount(); ++i )
 	{
 		const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate( i );
-		if( pt->getStartingBuilding().isEmpty() )
+		if( pt->getStartingBuilding().isEmpty() || ClassicRemovedTemplateName(pt->getName()) )
 			continue;
 		// the generals the shell keeps locked; PopulatePlayerTemplateComboBox leaves them out too
-		const GeneralPersona *general = TheChallengeGenerals->getGeneralByTemplateName( pt->getName() );
+		const GeneralPersona *general = TheChallengeGenerals ? TheChallengeGenerals->getGeneralByTemplateName( pt->getName() ) : NULL;
 		if( general && !general->isStartingEnabled() )
 			continue;
 		candidates.push_back( i );
@@ -471,13 +494,13 @@ UnicodeString SlotStateName( SlotState state )
 {
 	switch( state )
 	{
-		case SLOT_OPEN:					return TheGameText->fetch("GUI:Open");
-		case SLOT_TAKEOVER:			return TheGameText->fetch("GUI:HumanSlot");
-		case SLOT_EASY_AI:			return aiRungName( "GUI:SlotEasyAI", u"Easy AI" );
-		case SLOT_MED_AI:				return aiRungName( "GUI:SlotMediumAI", u"Medium AI" );
-		case SLOT_BRUTAL_AI:		return aiRungName( "GUI:SlotHardAI", u"Hard AI" );
+		case SLOT_OPEN:					return aiRungName("GUI:Open", u"Open");
+		case SLOT_TAKEOVER:			return aiRungName("GUI:HumanSlot", u"Human Slot");
+		case SLOT_EASY_AI:			return aiRungName( "GUI:EasyAI", u"Easy Army" );
+		case SLOT_MED_AI:				return aiRungName( "GUI:MediumAI", u"Medium Army" );
+		case SLOT_BRUTAL_AI:		return aiRungName( "GUI:HardAI", u"Hard Army" );
 		case SLOT_CLOSED:
-		default:								return TheGameText->fetch("GUI:Closed");
+		default:								return aiRungName("GUI:Closed", u"Closed");
 	}
 }
 
@@ -636,6 +659,19 @@ void GameInfo::init( void )
 	reset();
 }
 
+void GameInfo::setEnhancedRulesMask(UnsignedInt mask)
+{
+	m_enhancedRulesMask = mask & MATCH_RULE_SUPPORTED_MASK;
+	m_matchRulesVersion = 1;
+	if (!(m_enhancedRulesMask & MATCH_RULE_ENHANCED_STRATEGIC_AI))
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+			if (m_slot[i] && m_slot[i]->isAI() && !m_slot[i]->isTakeover())
+			{
+				m_slot[i]->setAIRating(AI_RATING_NONE);
+				m_slot[i]->setAIPersonality(AIPERSONA_NORMAL);
+			}
+}
+
 void GameInfo::reset( void )
 {
 	setCRCInterval(NET_CRC_INTERVAL);
@@ -658,13 +694,16 @@ void GameInfo::reset( void )
   m_startingCash = TheGlobalData->m_defaultStartingCash;
   m_peaceTime = 0;
   m_unitLimit = FALSE;
-  m_proRules = TRUE;
+  m_proRules = FALSE;
   m_incomeSharing = INCOME_SHARING_OFF;
   m_techRespawn = 0;
   m_supplyPileLimit = 0;
   m_startShrouded = FALSE;
   m_dayNight = FALSE;
-  m_supplyRegrow = TRUE;
+  m_supplyRegrow = FALSE;
+  m_automaticTunnelRouting = FALSE;
+  m_matchRulesVersion = 1;
+  m_enhancedRulesMask = 0;
   m_directStrikeMixed = FALSE;
   m_aodLevel = AOD_LEVEL_EASY;	// a room sets its own pick (AOD_LEVEL_ROOM) as it opens
   m_gameSpeedPercent = getDefaultGameSpeedPercent();	// the base's from the constructor, the room kind's after
@@ -674,7 +713,11 @@ void GameInfo::reset( void )
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
 		if (m_slot[i])
+		{
 			m_slot[i]->reset();
+			if (i >= CLASSIC_MAX_PLAYERS)
+				m_slot[i]->setState(SLOT_CLOSED);
+		}
 	}
 
 	m_preorderMask = 0;
@@ -736,8 +779,8 @@ Int GameInfo::getMaxPlayers( void ) const
 	if (it == TheMapCache->end())
 		return -1;
 	MapMetaData data = it->second;
-	// a generated map is made again for however many sit down, so the room is never full of it
-	return isGeneratedMapPath(m_mapName) ? MAX_SLOTS : data.m_numPlayers;
+	// Keep protocol storage wide while restoring the original lobby capacity.
+	return isGeneratedMapPath(m_mapName) ? CLASSIC_MAX_PLAYERS : min((Int)CLASSIC_MAX_PLAYERS, data.m_numPlayers);
 }
 
 void GameInfo::enterGame( void )
@@ -774,6 +817,15 @@ void GameInfo::setSlot( Int slotNum, GameSlot slotInfo )
 	DEBUG_ASSERTCRASH( slotNum >= 0 && slotNum < MAX_SLOTS, ("GameInfo::setSlot - Invalid slot number"));
 	if (slotNum < 0 || slotNum >= MAX_SLOTS)
 		return;
+	if (slotNum >= CLASSIC_MAX_PLAYERS)
+	{
+		if (slotInfo.isOccupied())
+		{
+			DEBUG_LOG(("GameInfo::setSlot - refused occupied seat beyond the original eight\n"));
+			return;
+		}
+		slotInfo.setState(SLOT_CLOSED);
+	}
 
 	DEBUG_ASSERTCRASH( m_slot[slotNum], ("NULL slot pointer"));
 	if (!m_slot[slotNum])
@@ -1092,6 +1144,7 @@ void GameInfo::setUnitLimit( Bool unitLimit )
 void GameInfo::setProRules( Bool proRules )
 {
   m_proRules = proRules;
+  m_matchRulesVersion = 1;
 }
 
 // a value from a newer build or a hand-made options string reads as off
@@ -1178,7 +1231,7 @@ void GameInfo::adjustSlotsForMap()
 	if (md != NULL)
 	{
 		// get the number of players allowed from the map; a generated one follows the room
-		Int numPlayers = isGeneratedMapPath(m_mapName) ? MAX_SLOTS : md->m_numPlayers;
+		Int numPlayers = isGeneratedMapPath(m_mapName) ? CLASSIC_MAX_PLAYERS : min((Int)CLASSIC_MAX_PLAYERS, md->m_numPlayers);
 		Int numPlayerSlots = 0;
 
 		// first get the number of occupied slots.
@@ -1200,6 +1253,11 @@ void GameInfo::adjustSlotsForMap()
 		{
 			// we have room for more players, if this slot is unoccupied, set it to open.
 			GameSlot *slot = getSlot(i);
+			if (i >= CLASSIC_MAX_PLAYERS)
+			{
+				if (!slot->isOccupied()) slot->setState(SLOT_CLOSED);
+				continue;
+			}
 			if (numPlayers > numPlayerSlots)
 			{
 				if (!(slot->isOccupied()))
@@ -1394,32 +1452,31 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 
 // What a user map's folder is prefixed with in the portable path, as the map field writes it.
 static const char *const USER_MAPS_FIELD_PREFIX = "userdata/maps/";
+// Explicit noncanonical filenames have their own marker so a folder ending in .map stays unambiguous.
+static const char *const MAP_FILE_FIELD_PREFIX = "@file/";
 
 AsciiString GameInfoMapField( const AsciiString& portableMapPath )
 {
-	AsciiString mapName = portableMapPath;
-	AsciiString newMapName;
-	if (mapName.getLength() > 0)
-	{
-		AsciiString token;
-		mapName.nextToken(&token, "\\/");
-		// add all the tokens except the last one.
-		// that way we don't add the filename, just the
-		// directory name, we can do this since the filename
-		// is just the directory name with the file extention
-		// added onto it.
-		while (mapName.find('\\') != NULL)
-		{
-			if (newMapName.getLength() > 0)
-			{
-				newMapName.concat('/');
-			}
-			newMapName.concat(token);
-			mapName.nextToken(&token, "\\/");
-		}
-	}
+	std::string path(portableMapPath.str());
+	for (size_t i = 0; i < path.size(); ++i)
+		if (path[i] == '\\') path[i] = '/';
+	const size_t slash = path.find_last_of('/');
+	if (slash == std::string::npos)
+		return portableMapPath;
 
-	return newMapName;
+	// Ordinary map folders repeat their name in the .map filename, so the historic short field
+	// can omit that last component. Save scratch maps and explicitly named authored files need
+	// their actual filename preserved. Otherwise a retired generated leaf could become test.map.
+	const size_t previous = path.find_last_of('/', slash == 0 ? 0 : slash - 1);
+	const size_t folderStart = previous == std::string::npos ? 0 : previous + 1;
+	const AsciiString folder(path.substr(folderStart, slash - folderStart).c_str());
+	AsciiString repeated = folder;
+	repeated.concat(".map");
+	if (repeated.compareNoCase(AsciiString(path.substr(slash + 1).c_str())) == 0)
+		path.resize(slash);
+	else
+		path.insert(0, MAP_FILE_FIELD_PREFIX);
+	return AsciiString(path.c_str());
 }
 
 AsciiString GameInfoLobbyMapField( const AsciiString& portableMapPath )
@@ -1434,6 +1491,15 @@ AsciiString GameInfoLobbyMapField( const AsciiString& portableMapPath )
 
 AsciiString GameInfoMapPathFromField( const AsciiString& field )
 {
+	// Canonical folders (including names ending in .map) keep their original decoding. Only
+	// the explicit filename marker bypasses the repeated-folder/filename convention.
+	if (field.startsWith(MAP_FILE_FIELD_PREFIX))
+	{
+		std::string path(field.str() + strlen(MAP_FILE_FIELD_PREFIX));
+		for (size_t i = 0; i < path.size(); ++i)
+			if (path[i] == '/') path[i] = '\\';
+		return AsciiString(path.c_str());
+	}
 	AsciiString mapName;
 	AsciiString tempstr = field;
 	if (strpbrk(field.str(), "\\/") == NULL)
@@ -1535,19 +1601,29 @@ static AsciiString buildGameInfoAsciiString( const GameInfo *game, const AsciiSt
 		game->getStartingCash().countMoney(), game->oldFactionsOnly() ? 'Y' : 'N' );
 	concatOptionUnlessZero(optionsString, "PT", game->getPeaceTime());
 	concatOptionUnlessZero(optionsString, "UL", game->getUnitLimit() ? 1 : 0);
-	concatOptionUnlessZero(optionsString, "PR", game->getProRules() ? 1 : 0);
+	// RV is mandatory for new records. Older builds reject the unknown contract rather than
+	// silently simulating their historical automatic tunnels and regrowing supplies.
+	if (game->getMatchRulesVersion() == 0)
+	{
+		// Preserve the historical Pro Rules scope when re-emitting a supported legacy record.
+		// A host changing any of these three rules promotes the record to the new contract.
+		concatOptionUnlessZero(optionsString, "PR", game->getProRules() ? 1 : 0);
+		if (!game->getSupplyRegrow()) optionsString.concat("RG=0;");
+	}
+	else
+	{
+		AsciiString rules;
+		rules.format("RV=1;AT=%d;PR=%d;RG=%d;ER=%X;", game->getAutomaticTunnelRouting(), game->getProRules(), game->getSupplyRegrow(), game->getEnhancedRulesMask());
+		optionsString.concat(rules);
+	}
 	concatOptionUnlessZero(optionsString, "IS", game->getIncomeSharing());
 	concatOptionUnlessZero(optionsString, "TR", game->getTechRespawn());
 	concatOptionUnlessZero(optionsString, "PL", game->getSupplyPileLimit());
 	concatOptionUnlessZero(optionsString, "SH", game->getStartShrouded() ? 1 : 0);
 	concatOptionUnlessZero(optionsString, "DN", game->getDayNight() ? 1 : 0);
-	// on is the default and writes nothing, so a string without RG is the regrowing game it always was
-	if (!game->getSupplyRegrow())
-		optionsString.concat("RG=0;");
-	concatOptionUnlessZero(optionsString, "MX", game->getDirectStrikeMixed() ? 1 : 0);
-	// Easy writes nothing, so an Art of Defense room on Easy sends the string it sent before the setting; off an
-	// AOD map the level reads Easy, the same call the director takes it through
-	concatOptionUnlessZero(optionsString, "AL", Aod_levelOfGame(game));
+
+	// Removed mode fields remain reserved for reading compatible zero values only.
+
 	// the game speed only when the host moved it off his room kind's own (LAN 1.0x, a custom room 1.5x),
 	// so a room left alone sends the string it always sent.  Not "GS": a replay's header appends that
 	// key after the slot list and takes the last one off again.  Turbo's "TB" key is no longer written
@@ -1741,6 +1817,12 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
   Int supplyPileLimit = 0; // the same
   Bool startShrouded = FALSE; // the same
   Bool dayNight = FALSE; // the same, and an old replay plays with the cycle off
+  Int rulesVersion = 0;
+  Bool sawRulesVersion = FALSE, sawAutomaticTunnels = FALSE, sawProRules = FALSE, sawSupplyRegrow = FALSE;
+  Bool rulesBooleansValid = TRUE;
+  Bool sawEnhancedRules = FALSE;
+  UnsignedInt enhancedRulesMask = 0;
+  Bool automaticTunnels = TRUE; // supported pre-classic Reforged option strings
   Bool supplyRegrow = TRUE; // on unless RG says otherwise, as every string before the rule played
   Bool directStrikeMixed = FALSE; // the same
   Int aodLevel = AOD_LEVEL_EASY; // the same: Easy, the game every string before the setting played
@@ -1789,7 +1871,14 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 				break;
 			}
 			mapContentsMask = grabHexInt(val.str());
-			mapName = TheGameState->portableMapPathToRealMapPath(GameInfoMapPathFromField(AsciiString(val.str() + 2)));
+			const AsciiString mapField(val.str() + 2);
+			mapName = TheGameState->portableMapPathToRealMapPath(GameInfoMapPathFromField(mapField));
+			if (ClassicRemovedMapName(mapField) || ClassicRemovedMapName(mapName))
+			{
+				DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+				optionsOk = FALSE;
+				break;
+			}
 			sawMap = true;
 			DEBUG_LOG(("ParseAsciiStringToGameInfo - map name is %s\n", mapName.str()));
 		}
@@ -1840,8 +1929,31 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
     {
       unitLimit = atoi(val.str()) != 0;
     }
+    else if (key.compare("RV") == 0 )
+    {
+      if (sawRulesVersion || val.compare("1") != 0) optionsOk = false;
+      sawRulesVersion = TRUE;
+      rulesVersion = 1;
+    }
+    else if (key.compare("ER") == 0 )
+    {
+      char *end = NULL;
+      const unsigned long mask = strtoul(val.str(), &end, 16);
+      if (sawEnhancedRules || end == val.str() || *end != 0 || (mask & ~((unsigned long)MATCH_RULE_SUPPORTED_MASK)) != 0)
+        optionsOk = FALSE;
+      sawEnhancedRules = TRUE;
+      enhancedRulesMask = (UnsignedInt)mask;
+    }
+    else if (key.compare("AT") == 0 )
+    {
+      if (sawAutomaticTunnels || (val.compare("0") != 0 && val.compare("1") != 0)) optionsOk = false;
+      sawAutomaticTunnels = TRUE;
+      automaticTunnels = val.compare("1") == 0;
+    }
     else if (key.compare("PR") == 0 )
     {
+      if (sawProRules || (val.compare("0") != 0 && val.compare("1") != 0)) rulesBooleansValid = FALSE;
+      sawProRules = TRUE;
       proRules = atoi(val.str()) != 0;
     }
     else if (key.compare("IS") == 0 )
@@ -1866,15 +1978,19 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
     }
     else if (key.compare("RG") == 0 )
     {
+      if (sawSupplyRegrow || (val.compare("0") != 0 && val.compare("1") != 0)) rulesBooleansValid = FALSE;
+      sawSupplyRegrow = TRUE;
       supplyRegrow = atoi(val.str()) != 0;
     }
     else if (key.compare("MX") == 0 )
     {
-      directStrikeMixed = atoi(val.str()) != 0;
+      if (val.compare("0") != 0) optionsOk = FALSE;
+      directStrikeMixed = FALSE;
     }
     else if (key.compare("AL") == 0 )
     {
-      aodLevel = Aod_clampLevel(atoi(val.str()));
+      if (val.compare("0") != 0) optionsOk = FALSE;
+      aodLevel = AOD_LEVEL_EASY;
     }
     else if (key.compare("SP") == 0 )
     {
@@ -2026,7 +2142,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								break;
 							}
 							Int startPos = atoi(slotValue.str());
-							if (startPos < -1 || startPos >= MAX_SLOTS)
+							if (startPos < -1 || startPos >= CLASSIC_MAX_PLAYERS)
 							{
 								optionsOk = false;
 								DEBUG_LOG(("ParseAsciiStringToGameInfo - player start position is invalid, quitting\n"));
@@ -2044,7 +2160,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								break;
 							}
 							Int team = atoi(slotValue.str());
-							if (team < -1 || team >= MAX_SLOTS/2)
+							if (team < -1 || team >= CLASSIC_MAX_PLAYERS/2)
 							{
 								optionsOk = false;
 								DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is invalid, quitting\n"));
@@ -2148,7 +2264,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 							}
 							Int startPos = atoi(slotValue.str());
 							Bool isStartPosBad = FALSE;
-							if (startPos < -1 || startPos >= MAX_SLOTS)
+							if (startPos < -1 || startPos >= CLASSIC_MAX_PLAYERS)
 							{
 								isStartPosBad = TRUE;
 							}
@@ -2177,7 +2293,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								break;
 							}
 							Int team = atoi(slotValue.str());
-							if (team < -1 || team >= MAX_SLOTS/2)
+							if (team < -1 || team >= CLASSIC_MAX_PLAYERS/2)
 							{
 								optionsOk = false;
 								DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is invalid, quitting\n"));
@@ -2229,6 +2345,23 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 	if( buf )
 		free(buf);
 
+	// Read all reserved wire seats, but admit only the original eight. Empty legacy tails close safely.
+	for (Int i = CLASSIC_MAX_PLAYERS; i < MAX_SLOTS; ++i)
+	{
+		if (newSlot[i].isOccupied()) optionsOk = false;
+		else newSlot[i].setState(SLOT_CLOSED);
+	}
+
+	if (rulesVersion == 1 && !(enhancedRulesMask & MATCH_RULE_ENHANCED_STRATEGIC_AI))
+		for (Int i = 0; i < CLASSIC_MAX_PLAYERS; ++i)
+			if (newSlot[i].isAI() && !newSlot[i].isTakeover() && (newSlot[i].getAIRating() != AI_RATING_NONE
+				|| newSlot[i].getAIPersonality() != AIPERSONA_NORMAL))
+				optionsOk = false;
+
+	// A versioned record carries every changed default explicitly. AT without RV is ambiguous.
+	if ((rulesVersion == 1 && (!sawAutomaticTunnels || !sawProRules || !sawSupplyRegrow || !rulesBooleansValid)) ||
+	    ((sawAutomaticTunnels || sawEnhancedRules) && !sawRulesVersion))
+		optionsOk = false;
 	//DEBUG_LOG(("Options were ok == %d\n", optionsOk));
 	if (optionsOk && sawMap && sawMapCRC && sawMapSize && sawSeed && sawSlotlist && sawCRC && sawUseStats && sawSuperweaponRestriction && sawStartingCash && sawOldFactions )
 	{
@@ -2262,6 +2395,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
     game->setStartShrouded( startShrouded );
     game->setDayNight( dayNight );
     game->setSupplyRegrow( supplyRegrow );
+    game->setAutomaticTunnelRouting( automaticTunnels );
+    game->setEnhancedRulesMask( rulesVersion == 0 ? MATCH_RULE_LEGACY_MASK : enhancedRulesMask );
+    game->setMatchRulesVersion( rulesVersion );
     game->setDirectStrikeMixed( directStrikeMixed );
     game->setAodLevel( aodLevel );
     game->setGameSpeedPercent( gameSpeedPercent != 0 ? gameSpeedPercent : game->getDefaultGameSpeedPercent() );
@@ -2291,7 +2427,7 @@ void SkirmishGameInfo::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void SkirmishGameInfo::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = 20;	// 20 m_aodLevel, 19 m_supplyRegrow, 18 m_directStrikeMixed; 5 adds m_peaceTime, 6 m_unitLimit, 7 m_proRules, 8 m_incomeSharing, 9 m_techRespawn, 10 m_supplyPileLimit, 11 each slot's AI personality, 12 each slot's handicap, 13 a 64-bit preorder mask, 14 each slot's AI rating, 15 that rating's "none" as AI_RATING_NONE instead of -1, 16 that rating on Elo, 17 m_dayNight
+	const XferVersion currentVersion = 21;	// 21 automatic tunnel routing, 20 m_aodLevel, 19 m_supplyRegrow, 18 m_directStrikeMixed; 5 adds m_peaceTime, 6 m_unitLimit, 7 m_proRules, 8 m_incomeSharing, 9 m_techRespawn, 10 m_supplyPileLimit, 11 each slot's AI personality, 12 each slot's handicap, 13 a 64-bit preorder mask, 14 each slot's AI rating, 15 that rating's "none" as AI_RATING_NONE instead of -1, 16 that rating on Elo, 17 m_dayNight
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -2394,6 +2530,24 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 			rating = AIRatingFromLegacySlot( rating );
 
 		if( xfer->getXferMode() == XFER_LOAD ) {
+			const Bool occupied = state == SLOT_PLAYER || IsAISlotState((SlotState)state);
+			if (occupied && (color >= TheMultiplayerSettings->getNumColors()
+				|| origColor >= TheMultiplayerSettings->getNumColors() || color < -1 || origColor < -1))
+			{
+				DEBUG_LOG(("UNSUPPORTED PALETTE: saved slot %d color %d original color %d, original palette has %d colors\n",
+					slot, color, origColor, TheMultiplayerSettings->getNumColors()));
+				throw ERROR_UNSUPPORTED_PALETTE;
+			}
+			if (occupied && (slot >= CLASSIC_MAX_PLAYERS || !IsValidPlayerTemplatePick(playerTemplate)
+				|| !IsValidPlayerTemplatePick(origPlayerTemplate) || startPos >= CLASSIC_MAX_PLAYERS
+				|| origStartPos >= CLASSIC_MAX_PLAYERS
+				|| startPos < -1 || origStartPos < -1 || teamNumber < -1 || teamNumber >= CLASSIC_MAX_PLAYERS / 2))
+			{
+				DEBUG_LOG(("UNSUPPORTED SAVED SLOT: slot %d army %d original army %d start %d original start %d team %d\n",
+					slot, playerTemplate, origPlayerTemplate, startPos, origStartPos, teamNumber));
+				throw ERROR_UNSUPPORTED_CONTENT;
+			}
+			if (slot >= CLASSIC_MAX_PLAYERS) state = SLOT_CLOSED;
 			m_slot[slot]->setState((SlotState)state, name);
 			if (isAccepted) m_slot[slot]->setAccept();
 
@@ -2415,6 +2569,8 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_localIP);
 
 	xfer->xferMapName(&m_mapName);
+	if (xfer->getXferMode() == XFER_LOAD && ClassicRemovedMapName(m_mapName))
+		throw ERROR_UNSUPPORTED_CONTENT;
 	xfer->xferUnsignedInt(&m_mapCRC);
 	xfer->xferUnsignedInt(&m_mapSize);
 	xfer->xferInt(&m_mapMask);
@@ -2529,6 +2685,35 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     m_aodLevel = AOD_LEVEL_EASY;
   }
 
+  if (xfer->getXferMode() == XFER_LOAD)
+  {
+    if (version <= 20)
+    {
+      // Historical normal rooms saved these preferences even when the map used neither mode.
+      // Generated mode names already refused above. Authored markers are checked before side spawn.
+      m_directStrikeMixed = FALSE;
+      m_aodLevel = AOD_LEVEL_EASY;
+    }
+    else if (m_directStrikeMixed || m_aodLevel != AOD_LEVEL_EASY)
+      throw ERROR_UNSUPPORTED_CONTENT;
+  }
+
+  if ( version >= 21 )
+  {
+    xfer->xferBool( &m_automaticTunnelRouting );
+    xfer->xferInt( &m_matchRulesVersion );
+    xfer->xferUnsignedInt( &m_enhancedRulesMask );
+    if ((m_enhancedRulesMask & ~MATCH_RULE_SUPPORTED_MASK) != 0) throw XFER_INVALID_VERSION;
+    if (m_matchRulesVersion < 0 || m_matchRulesVersion > 1)
+      throw XFER_INVALID_VERSION;
+  }
+  else if ( xfer->getXferMode() == XFER_LOAD )
+  {
+    m_automaticTunnelRouting = TRUE; // historical Reforged snapshots
+    m_matchRulesVersion = 0;
+    m_enhancedRulesMask = MATCH_RULE_LEGACY_MASK;
+  }
+
 }  // end xfer
 
 // ------------------------------------------------------------------------------------------------
@@ -2563,3 +2748,20 @@ void GameInfo::handleOriginalSetups( void )
 }
 
 
+
+// These are launch defaults for unattended matches, never overrides of a received room or replay.
+static Int s_commandLineAutomaticTunnels = -1;
+static Int s_commandLineSupplyRegrow = -1;
+static Int s_commandLineProRules = -1;
+static Int s_commandLineEnhancedRules = -1;
+void SetCommandLineEnhancedRules( UnsignedInt mask ) { s_commandLineEnhancedRules = (Int)(mask & MATCH_RULE_SUPPORTED_MASK); }
+void SetCommandLineAutomaticTunnelRouting( Bool on ) { s_commandLineAutomaticTunnels = on ? 1 : 0; }
+void SetCommandLineSupplyRegrow( Bool on ) { s_commandLineSupplyRegrow = on ? 1 : 0; }
+void SetCommandLineProRules( Bool on ) { s_commandLineProRules = on ? 1 : 0; }
+void ApplyCommandLineMatchRules( GameInfo *game )
+{
+  if (s_commandLineEnhancedRules >= 0) game->setEnhancedRulesMask((UnsignedInt)s_commandLineEnhancedRules);
+  if (s_commandLineAutomaticTunnels >= 0) game->setAutomaticTunnelRouting(s_commandLineAutomaticTunnels != 0);
+  if (s_commandLineSupplyRegrow >= 0) game->setSupplyRegrow(s_commandLineSupplyRegrow != 0);
+  if (s_commandLineProRules >= 0) game->setProRules(s_commandLineProRules != 0);
+}

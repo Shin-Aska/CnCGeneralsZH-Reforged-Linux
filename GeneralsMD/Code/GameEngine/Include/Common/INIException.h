@@ -27,6 +27,8 @@
 // Desc:   INI Exception class. Thrown when INIs fail to read.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
 class INIException
 {
 	// This is a stack based exception class. It is used to output useful information
@@ -52,4 +54,11 @@ public:
 	{
 		delete [] mFailureMessage;
 	}
+};
+
+// A map that requires a removed game rule cannot start with its remaining fields.
+class UnsupportedContentINIException : public INIException
+{
+public:
+	using INIException::INIException;
 };

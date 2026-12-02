@@ -74,9 +74,6 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AISkirmishPlayer.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
-#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CaveContain.h"
@@ -151,22 +148,6 @@ static void noteView( Bool applies, LogicThread::ViewEffect effect )
 {
 	if( applies && LogicThread::defersView() )
 		LogicThread::noteViewEffect( effect );
-}
-
-/** Apocalypse has no defeat (the owner, 2026-11-23).  Once the local seat has fallen, or every seat for
-	* someone watching, the multiplayer scripts' defeat voice and failure music stay quiet.  Those scripts
-	* follow the local player.  Only the sound and the subtitle are skipped: the script engine's own
-	* state (the speech it is testing, the current track) is set as before on every machine. */
-/// Apocalypse and Art of Defense (the owner, 2026-11-28): no winner and no defeat, only how long the seats held
-static Bool noDefeatMode( void )
-{
-	return ( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() ) || ( TheAodDirector != NULL && TheAodDirector->isActive() );
-}
-
-static Bool apocalypseLocalFallen( void )
-{
-	return noDefeatMode() && TheVictoryConditions != NULL
-		&& ( TheVictoryConditions->isLocalDefeat() || TheVictoryConditions->isLocalAlliedDefeat() );
 }
 
 // GLOBALS ////////////////////////////////////////////////////////////////////////////////////////
@@ -263,10 +244,7 @@ void ScriptActions::doSetInfantryLightingOverride(Real setting)
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doVictory( void )
 {
-	// Direct Strike ends on its own screen (DirectStrikeStats, DirectStrikeEndScreen): no stock window, no input
-	// taken away, no timer to the score screen
-	if (TheDirectStrikeDirector->isActive())
-		return;
+	DEBUG_LOG(("SCRIPT END: frame %u doVictory, the end window and the end timer\n", TheGameLogic->getFrame()));
 	closeWindows(FALSE);
 	TheGameLogic->closeWindows();
 	doDisableInput();
@@ -288,9 +266,6 @@ void ScriptActions::doVictory( void )
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::doDefeat( void )
 {
-	// as doVictory
-	if (TheDirectStrikeDirector->isActive())
-		return;
 	DEBUG_LOG(("SCRIPT END: frame %u doDefeat, the end window and the end timer\n", TheGameLogic->getFrame()));
 	closeWindows(FALSE);
 	TheGameLogic->closeWindows();
@@ -298,9 +273,7 @@ void ScriptActions::doDefeat( void )
 	if (!m_suppressNewWindows)
 	{
 		const Player *localPlayer = ThePlayerList->getLocalPlayer();
-		// Apocalypse and Art of Defense have no defeat: their end is Game Over for every seat
-		Bool showObserverWindow = localPlayer->isPlayerObserver() || TheScriptEngine->hasShownMPLocalDefeatWindow()
-			|| noDefeatMode();
+		Bool showObserverWindow = localPlayer->isPlayerObserver() || TheScriptEngine->hasShownMPLocalDefeatWindow();
 		LogicThread::callAfterTick( [showObserverWindow]{
 			m_messageWindow = TheWindowManager->winCreateFromScript(showObserverWindow ? "Menus/ObserverQuit.wnd" : "Menus/Defeat.wnd");
 		} );
@@ -321,7 +294,7 @@ void ScriptActions::doLocalDefeat( void )
 	if (!m_suppressNewWindows)
 	{
 		// a seat fallen in Apocalypse or Art of Defense gets no Defeated window: the message line says how long it held
-		if(!TheVictoryConditions->amIObserver() && !noDefeatMode())
+		if(!TheVictoryConditions->amIObserver())
 			LogicThread::callAfterTick( []{ m_messageWindow = TheWindowManager->winCreateFromScript("Menus/LocalDefeat.wnd"); } );
 	}
 	if(TheCampaignManager)
@@ -2892,8 +2865,6 @@ void ScriptActions::doSpeechPlay(const AsciiString& speechName, Bool allowOverla
 {
 	// the script engine hears of the request on every machine alike; only the sound and subtitle are skipped
 	TheScriptEngine->notifySpeechRequested(speechName);
-	if (apocalypseLocalFallen())
-		return;
 	AudioEventRTS speech(speechName);
 	speech.setIsLogicalAudio(true);
 	speech.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
@@ -3440,8 +3411,6 @@ void ScriptActions::doMusicTrackChange(const AsciiString& newTrackName, Bool fad
 {
 	// the script engine's track changes on every machine alike; only the music itself is skipped
 	TheScriptEngine->setCurrentTrackName(newTrackName);
-	if (apocalypseLocalFallen())
-		return;
 	// Stop playing the music
 	if (fadeout) {
 		TheAudio->removeAudioEvent(AHSV_StopTheMusicFade);

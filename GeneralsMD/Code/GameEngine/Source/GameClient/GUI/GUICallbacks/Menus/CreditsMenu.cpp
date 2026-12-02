@@ -48,6 +48,8 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 #ifdef _INTERNAL
 // for occasional debugging...
 //#pragma optimize("", off)
@@ -170,10 +172,15 @@ void CreditsMenuInit( WindowLayout *layout, void *userData )
 	TheCredits = new CreditsManager;
 	TheCredits->load();
 	TheCredits->init();
-	TheCredits->setRegion( UIStyle::boardRect( CREDITS_LEFT + 2, CREDITS_TOP + CREDITS_HEAD, CREDITS_RIGHT - 2, CREDITS_BOTTOM - CREDITS_FOOT ) );
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+		TheCredits->setRegion( UIStyle::boardRect( CREDITS_LEFT + 2, CREDITS_TOP + CREDITS_HEAD, CREDITS_RIGHT - 2, CREDITS_BOTTOM - CREDITS_FOOT ) );
+	else
+		TheShell->showShellMap( FALSE );
 
 	parentMainMenuID = TheNameKeyGenerator->nameToKey( AsciiString("CreditsMenu.wnd:ParentCreditsWindow") );
 	parentMainMenu = TheWindowManager->winGetWindowFromId( NULL, parentMainMenuID );
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	GameWindow *background = TheWindowManager->winGetWindowFromId( parentMainMenu, TheNameKeyGenerator->nameToKey( "CreditsMenu.wnd:BackgroundWindow" ) );
 	if( background )
 		background->winSetDrawFunc( drawCreditsColumn );
@@ -191,6 +198,8 @@ void CreditsMenuInit( WindowLayout *layout, void *userData )
 		UIStyle::setMenuKey( buttonBack, TRUE );
 	}
 
+
+	}
 
 	// show menu
 	layout->hide( FALSE );

@@ -169,13 +169,9 @@ void mountTheInstall( void )
 	linkArchives( std::string( data ) + "/zerohour", farm );
 	mkdir( (farm + "/Data").c_str(), 0777 );
 	linkArchives( std::string( data ) + "/zerohour/Data/INI", farm + "/Data/INI" );
-	// AudioManager also requires the campaign speech, unit voices and mode announcers, absent from retail archives.
+	// Preserve optional base-game campaign speech. Unit voices resolve from the installed archives.
 	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/SpeechReforged.ini").c_str(),
 		(farm + "/Data/INI/SpeechReforged.ini").c_str() );
-	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/VoiceReforged.ini").c_str(),
-		(farm + "/Data/INI/VoiceReforged.ini").c_str() );
-	symlink( (std::string(ZH_CODE_DIR) + "/Data/INI/AnnouncerReforged.ini").c_str(),
-		(farm + "/Data/INI/AnnouncerReforged.ini").c_str() );
 	mkdir( (farm + "/Data/Audio").c_str(), 0777 );
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Sounds", farm + "/Data/Audio/Sounds" );
 	linkAudioFiles( std::string(ZH_CODE_DIR) + "/Data/Audio/Speech", farm + "/Data/Audio/Speech" );

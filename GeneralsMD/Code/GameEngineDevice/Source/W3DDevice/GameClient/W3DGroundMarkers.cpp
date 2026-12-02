@@ -45,7 +45,6 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
 #include "GameLogic/Module/OCLSpecialPower.h"
-#include "GameLogic/Module/SwarmStrikeSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpectreGunshipDeploymentUpdate.h"
 #include "GameLogic/Module/SpectreGunshipUpdate.h"
@@ -613,38 +612,6 @@ static const OCLSpecialPower *findOCLPower( const Object *caster, const SpecialP
 	return NULL;
 }
 
-/// whether this power is the caster's SwarmStrikeSpecialPower (the Kargu swarm, the swarm munition)
-static Bool findSwarmPower( const Object *caster, const SpecialPowerTemplate *power )
-{
-	static const NameKeyType key_SwarmStrikeSpecialPower = NAMEKEY( "SwarmStrikeSpecialPower" );
-	for( BehaviorModule **m = caster->getBehaviorModules(); *m; ++m )
-		if( (*m)->getModuleNameKey() == key_SwarmStrikeSpecialPower
-				&& ( (const SpecialPowerModule *)( *m ) )->getSpecialPowerTemplate() == power )
-			return TRUE;
-	return FALSE;
-}
-
-/** How many munitions a swarm power sends, read as SwarmStrikeSpecialPower reads it: the first
-	* UpgradeTargetCount whose sciences the caster's player all owns, else TargetCount; read only. */
-static Int swarmTargetCount( const Object *caster, const SpecialPowerTemplate *power )
-{
-	if( caster == NULL || power == NULL )
-		return 3;
-	const Player *player = caster->getControllingPlayer();
-	const ModuleInfo &info = caster->getTemplate()->getBehaviorModuleInfo();
-	for( Int i = 0; i < info.getCount(); ++i )
-	{
-		if( info.getNthName( i ).compareNoCase( "SwarmStrikeSpecialPower" ) != 0 )
-			continue;
-		const SwarmStrikeSpecialPowerModuleData *data = (const SwarmStrikeSpecialPowerModuleData *)info.getNthData( i );
-		if( data == NULL || data->m_specialPowerTemplate != power )
-			continue;
-		const SwarmStrikeSpecialPowerModuleData::UpgradeTargetCount *up = findFirstOwnedEntry( player, data->m_upgradeTargetCount );
-		return up != NULL ? up->m_count : data->m_targetCount;
-	}
-	return 3;
-}
-
 /** Every power's own glyph, by a piece of its template's name, first match wins: the cursor type is
 	* shared (the leaflets, the MOAB and the Kargu swarm all aim with the Daisy Cutter's) and so is the
 	* power's enum (the fork's Turkiye powers borrow retail ones), but every general's copy of a power
@@ -916,17 +883,6 @@ static void planLane( Marker &m, const Object *caster, const SpecialPowerTemplat
 		planSpectre( m, caster );
 		return;
 	}
-	if( findSwarmPower( caster, power ) )
-	{
-		// the Kargu drones scramble off the caster's own runways and the swarm munition flies from it,
-		// so the run starts at the building, not at the map's edge, and ends in the dive
-		if( setLaneEnds( m, caster->getPosition()->x, caster->getPosition()->y, m.x, m.y ) )
-		{
-			m.exitStub = FALSE;
-			m.fromCaster = TRUE;
-		}
-		return;
-	}
 
 	const OCLSpecialPower *sp = findOCLPower( caster, power );
 	if( sp == NULL || sp->isAirlift() || sp->getCreateLoc() != CREATE_AT_EDGE_NEAR_SOURCE )
@@ -1082,7 +1038,6 @@ static void describeDesign( Marker &m, const Object *caster, const SpecialPowerT
 		case DESIGN_KARGU:		m.tint = TINT_ORANGE;	break;
 		case DESIGN_SWARM:
 			m.tint = TINT_ORANGE;
-			m.swarmCount = swarmTargetCount( caster, power );
 			break;
 		case DESIGN_LASER:
 		case DESIGN_TAYFUN:

@@ -46,9 +46,6 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
-#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/SidesList.h"
@@ -340,9 +337,7 @@ void AISkirmishPlayer::processBaseBuilding( void )
 			// Elo 4200 China's War Factory spot left it with one barracks, 100,000 in the bank and an army of
 			// infantry for the tank push at minute 15. The fork's AI moves such an entry to the nearest safe spot
 			// inside its base, one entry a pass. A supply center stays by its dock; the expansion picks another.
-			// An Apocalypse seat plays as it did.
 			if (!locationSafe && !relocated && runsOwnAI() && m_baseCenterSet && (couldBePriority || couldBeBuilt || couldBePower) &&
-					!(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) &&
 					!curPlan->isKindOf(KINDOF_FS_SUPPLY_CENTER)) {
 				relocated = true;
 				Coord3D spot;
@@ -1349,43 +1344,17 @@ void AISkirmishPlayer::doTeamBuilding( void )
 }
 
 //----------------------------------------------------------------------------------------------------------
-/** A rank 6 to 10 talent row with neither card owned: a coin from the logic stream picks A or B.
-	* Nothing is remembered, so the next row is picked on the update its rank lands. */
-static void pickTalents( Player *player )
-{
-	const PlayerTemplate *pt = player->getPlayerTemplate();
-	if (!pt)
-		return;
-	const ScienceVec &talents = pt->getTalentSciences();
-	for (size_t row = 0; row + 1 < talents.size(); row += 2)
-	{
-		if (player->hasScience( talents[ row ] ) || player->hasScience( talents[ row + 1 ] ))
-			continue;
-		if (!player->isCapableOfPurchasingScience( talents[ row ] ))
-			continue;
-		const ScienceType pick = talents[ row + GameLogicRandomValue( 0, 1 ) ];
-		if (player->isCapableOfPurchasingScience( pick ))
-			player->attemptToPurchaseScience( pick );
-	}
-}
-
-//----------------------------------------------------------------------------------------------------------
 /**
  * Perform computer-controlled player AI
  */
 void AISkirmishPlayer::update( void )
 {
-	// Art of Defense is for people alone (the owner, 2026-11-28): a computer seat that got in anyway, a
-	// headless test's, does nothing; the director's reference defence plays it when asked
-	if (TheAodDirector->isActive())
-		return;
 	if (!m_defenseRequests.empty()) {
 		const Bool flank = m_defenseRequests.front();
 		m_defenseRequests.erase(m_defenseRequests.begin());
 		buildAIBaseDefenseNow(flank);
 	}
 	AIPlayer::update();
-	pickTalents( m_player );
 	doSurrender();
 }
 
@@ -1444,8 +1413,7 @@ static Real surrenderRating( Real rating )
  */
 void AISkirmishPlayer::doSurrender( void )
 {
-	// a Direct Strike team loses only when its fortress falls; worth says nothing there
-	if( m_player->isPlayerDead() || TheDirectStrikeDirector->isActive() )
+	if( m_player->isPlayerDead() )
 		return;
 
 	const UnsignedInt now = TheGameLogic->getFrame();

@@ -18,7 +18,8 @@
 # replay-check.sh: replay-check.ps1's POSIX twin (E1).  For each seed, plays a headless skirmish, plays
 # its own replay back, plays the same seed a second time, and compares the three runs' CRC of every
 # object in the world at the frame they stopped on: the last "HEADLESS CRC: 0x... at frame N" line,
-# which any build writes at the end of an unattended run.
+# which any build writes at the end of an unattended run. --classic instead uses the exact
+# requested frame's "HEADLESS CRC AT LIMIT" and requires a clean replay CRC stream.
 #
 # WHAT THIS PROVES, AND WHAT IT DOES NOT.  Same-machine determinism only: a recording and its playback
 # walk the same frames, and two runs from one seed agree, on this machine and this build.  That catches
@@ -41,7 +42,14 @@
 #
 # Usage: replay-check.sh --generals <path> | --app <.app> | --package <folder> [--data <dir>] [--seeds "0 1"] [--players 2]
 #          [--aidiff brutal] [--seconds 400 | --maxframes <n>] [--cells <n>] [--extra "<args>"]
-#          [--control] [--extended] [--keep] [--log-lines <regex>]
+#          [--classic | --generated | --map <authored map>] [--control] [--extended] [--keep] [--log-lines <regex>]
+#   --classic         the primary Classic fixture: Tournament Desert, two explicit GLA/USA seats,
+#                     stock rules and 100% pace; Easy/Medium/Hard each record, replay, repeat.
+#                     --aidiff easy|medium|hard limits it to one difficulty. --map overrides the map.
+#                     Actual recorded map/rules/armies and runtime scripts must match the request.
+#   --generated       explicitly select the historical generated-map harness (also the compatibility default).
+#   --map             use an authored map instead of generating one; quoted Windows-style map path.
+#                     --extended remains generated coverage and cannot be combined with --classic/--map.
 #   --seconds         match length in seconds of game time (default 400), turned into logic frames at
 #                     LOGICFRAMES_PER_SECOND from GameCommon.h; --maxframes gives the frames outright
 #   --data            a folder holding zerohour/ (with the base game in zerohour/ZH_Generals, as the
@@ -101,6 +109,10 @@ DATA="${ZH_DATA_DIR:-}"
 SEEDS="0 1"
 PLAYERS=2
 AIDIFF=brutal
+AIDIFF_SET=0
+MAP=""
+MAP_MODE=generated
+CLASSIC=0
 # The logic rate, read from the engine's own header so this script never carries a copy of it.
 LOGIC_FPS="$(sed -n 's/^[[:space:]]*LOGICFRAMES_PER_SECOND[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
 	"$(dirname "$0")/../GameEngine/Include/Common/GameCommon.h")"
@@ -124,7 +136,10 @@ while [ $# -gt 0 ]; do
 		--data) DATA="$2"; shift 2;;
 		--seeds) SEEDS="$2"; shift 2;;
 		--players) PLAYERS="$2"; shift 2;;
-		--aidiff) AIDIFF="$2"; shift 2;;
+		--aidiff) AIDIFF="$2"; AIDIFF_SET=1; shift 2;;
+		--classic) CLASSIC=1; MAP_MODE=authored; shift;;
+		--generated) MAP_MODE=generated; shift;;
+		--map) MAP="$2"; MAP_MODE=authored; shift 2;;
 		--maxframes) MAXFRAMES="$2"; shift 2;;
 		--seconds) MAXFRAMES=$(($2 * LOGIC_FPS)); shift 2;;
 		--cells) CELLS="$2"; shift 2;;
@@ -136,6 +151,19 @@ while [ $# -gt 0 ]; do
 		*) echo "replay-check: unknown argument $1" >&2; exit 2;;
 	esac
 done
+
+if [ "$EXTENDED" -eq 1 ] && { [ "$CLASSIC" -eq 1 ] || [ "$MAP_MODE" != generated ]; }; then
+	echo "replay-check: --extended is generated coverage; do not combine it with --classic/--map" >&2; exit 2
+fi
+if [ "$CLASSIC" -eq 1 ]; then
+	[ "$MAP_MODE" = authored ] || { echo "replay-check: --classic and --generated conflict" >&2; exit 2; }
+	[ "$PLAYERS" -eq 2 ] || { echo "replay-check: --classic pins two seats; use --map for another authored fixture" >&2; exit 2; }
+	[ -z "$CELLS" ] || { echo "replay-check: --cells applies only to generated maps" >&2; exit 2; }
+	command -v python3 >/dev/null 2>&1 || { echo "replay-check: --classic needs python3 for recorded-fixture validation" >&2; exit 2; }
+	[ "$AIDIFF_SET" -eq 1 ] || AIDIFF=all
+	case "$AIDIFF" in easy|medium|hard|all) ;; *) echo "replay-check: --classic --aidiff is easy, medium, hard or all" >&2; exit 2;; esac
+fi
+if [ "$MAP_MODE" = authored ] && [ -z "$MAP" ]; then MAP='Maps\Tournament Desert\Tournament Desert.map'; fi
 
 if [ $INSTALLED -eq 1 ]; then
 	if [ -z "$REPLAY_CHECK_RUNNER" ]; then
@@ -251,6 +279,7 @@ run_game() {	# run_game <log prefix> <switches...>
 			> "$WORK/${prefix}.out" 2> "$WORK/${prefix}.err" )
 	fi
 	RUN_STATUS=$?
+	RUN_OOS=""
 	RUN_CRC=""; RUN_FRAME=""; RUN_RESULT=""; RUN_BUILT=0; RUN_BUILT_NAMES=""; RUN_STATS=""; RUN_LOG_LINES=""
 	# --app, --package: the bundle or package must have found its own overlay (PosixMain says so on stderr);
 	# a run that did not is reported as having no result
@@ -265,6 +294,12 @@ run_game() {	# run_game <log prefix> <switches...>
 	line="$(grep -a 'HEADLESS CRC: 0x' "$log" | tail -1)"
 	RUN_CRC="$(printf '%s' "$line" | sed -n 's/.*HEADLESS CRC: \(0x[0-9A-Fa-f]*\) at frame \([0-9]*\).*/\1/p')"
 	RUN_FRAME="$(printf '%s' "$line" | sed -n 's/.*HEADLESS CRC: \(0x[0-9A-Fa-f]*\) at frame \([0-9]*\).*/\2/p')"
+	if [ "$CLASSIC" -eq 1 ]; then
+		line="$(grep -a 'HEADLESS CRC AT LIMIT: 0x' "$log" | tail -1)"
+		RUN_CRC="$(printf '%s' "$line" | sed -n 's/.*HEADLESS CRC AT LIMIT: \(0x[0-9A-Fa-f]*\) at frame \([0-9]*\).*/\1/p')"
+		RUN_FRAME="$(printf '%s' "$line" | sed -n 's/.*HEADLESS CRC AT LIMIT: \(0x[0-9A-Fa-f]*\) at frame \([0-9]*\).*/\2/p')"
+		RUN_OOS="$(grep -a -m1 -E 'Replay has gone out of sync|recorded CRCs never compared' "$log")"
+	fi
 	RUN_RESULT="$(grep -a 'HEADLESS RESULT: ' "$log" | tail -1 | sed 's/.*HEADLESS RESULT: //')"
 	RUN_BUILT="$(grep -a -c 'AI BUILT frame [1-9]' "$log")"
 	RUN_BUILT_NAMES="$(grep -a 'AI BUILT frame [1-9]' "$log" | sed -n "s/.*player [0-9]* '\([^']*\)'.*/\1/p" | sort -u | paste -sd ' ' -)"
@@ -274,46 +309,156 @@ run_game() {	# run_game <log prefix> <switches...>
 	RUN_STATS="$(grep -a 'HEADLESS PLAYER' "$log" | sed -E 's/.*units ([0-9]+) built ([0-9]+) lost ([0-9]+) killed peak ([0-9]+) \| buildings ([0-9]+) built ([0-9]+) lost.*/units \1 lost \2 kills \3 peak \4 buildings \5 lost \6/' | paste -sd ';' - | sed 's/;/; /g')"
 }
 
+# Validate what was recorded, rather than trusting that a command-line option was accepted.
+# Numeric faction IDs stay opaque: named -side must be nonrandom in the header, match the
+# runtime's chosen indices, and the real AI's side names confirm GLA/USA without renumbering IDs.
+validate_classic_fixture() { # <replay> <log> <map> <players> <AI difficulty> <AT> <ER> <human seats> <end frame> <CRC listing>
+	python3 - "$@" <<'FIXTURE_EOF'
+import re, struct, sys
+from pathlib import Path
+replay, log, requested_map, players, difficulty, at, er, humans, end_frame, crc_listing = sys.argv[1:]
+players, humans, expected_mask = int(players), int(humans), int(er, 16)
+try:
+    data = Path(replay).read_bytes()
+    text = Path(log).read_text(errors="replace").replace("\r", "")
+    header = re.search(rb"US=[\x20-\x7e]+?;HZ=\d+;GS=\d+;", data[:65536])
+    if not header:
+        raise ValueError("recording has no readable versioned options/rate header")
+    options = dict(field.split("=", 1) for field in header[0].decode("ascii").split(";") if "=" in field)
+    for key, expected in {"RV": "1", "AT": at, "PR": "0", "RG": "0", "SC": "10000", "GS": "100"}.items():
+        if options.get(key) != expected:
+            raise ValueError("recorded %s=%r, expected %s" % (key, options.get(key), expected))
+    if int(options.get("ER", "-1"), 16) != expected_mask:
+        raise ValueError("recorded ER=%r, expected %X" % (options.get("ER"), expected_mask))
+    normalize = lambda value: value.replace("\\", "/").strip("/").casefold()
+    expected_map = normalize(requested_map).rsplit("/", 1)[0]
+    if normalize(options.get("M", "")[2:]) != expected_map:
+        raise ValueError("recorded map %r, expected %s" % (options.get("M"), expected_map))
+    entries = options.get("S", "").split(":")
+    code = {"easy": "CE", "medium": "CM", "hard": "CH"}[difficulty]
+    chosen = {}
+    for slot, template in re.findall(r"Player (\d+) has playerTemplate index (-?\d+)", text):
+        chosen.setdefault(int(slot), int(template))
+    factions = []
+    for slot in range(players):
+        entry = entries[slot].split(",")
+        human = slot < humans
+        if (human and not entry[0].startswith("H")) or (not human and entry[0] != code):
+            raise ValueError("slot %d is %s, expected %s" % (slot, entry[0], "human" if human else code))
+        faction = int(entry[5 if human else 2])
+        if faction < 0 or chosen.get(slot) != faction:
+            raise ValueError("slot %d did not start with its recorded, explicit faction (%d vs %r)" % (slot, faction, chosen.get(slot)))
+        factions.append(faction)
+    if any(entry and entry.split(",")[0] not in ("X", "O") for entry in entries[players:]):
+        raise ValueError("recording contains an unexpected occupied seat")
+    if humans:
+        if any(factions[slot] != factions[slot % 2] for slot in range(2, players)):
+            raise ValueError("human and AI GLA/USA seat pairs have different explicit faction IDs")
+    ai_sides = re.findall(r"AI Player side is ([^\n]+)", text)
+    expected_sides = ["GLA" if slot % 2 == 0 else "America" for slot in range(humans, players)]
+    if ai_sides[:len(expected_sides)] != expected_sides:
+        raise ValueError("actual AI sides %r, expected %r" % (ai_sides, expected_sides))
+    enhanced = bool(expected_mask & 4)
+    script = "SkirmishScriptsEnhanced.scb" if enhanced else "SkirmishScripts.scb"
+    if not re.search(r"Skirmish map using standard scripts [^\n]*" + re.escape(script) + r": fork AI " + ("on" if enhanced else "off") + r",", text):
+        raise ValueError("the requested stock/enhanced skirmish script was not selected")
+    # In a skirmish the recorder compares from frame zero without the LAN legacy-alignment log.
+    # MSG_LOGIC_CRC stores the checksum, a false playback flag and its source frame. The
+    # command is recorded one frame later. The declared interval must cover the whole match.
+    message_type = re.search(r"CRC message is (\d+)", text)
+    if not message_type:
+        raise ValueError("the game did not report its CRC message type")
+    interval = int(options["C"])
+    if not 1 <= interval <= 100:
+        raise ValueError("invalid recorded CRC interval %d" % interval)
+    groups = bytes((3, 0, 1, 2, 1, 0, 1))  # three groups, one integer, one boolean, one integer
+    crc_type = struct.pack("<i", int(message_type[1]))
+    record = re.compile(re.escape(crc_type) + b".{4}" + re.escape(groups) + b"(.{4})\x00(.{4})", re.DOTALL)
+    frames = []
+    with Path(crc_listing).open("w", encoding="ascii") as listing:
+        for match in record.finditer(data, header.end()):
+            frame, = struct.unpack("<I", match[2])
+            command_frame, = struct.unpack_from("<I", data, match.start() - 4)
+            if command_frame != frame + 1:
+                raise ValueError("CRC for frame %d was recorded on frame %d" % (frame, command_frame))
+            frames.append(frame)
+            checksum, = struct.unpack("<I", match[1])
+            print("%d %08X" % (frame, checksum), file=listing)
+    if not frames or frames != list(range(0, int(end_frame), interval)):
+        raise ValueError("the recorded CRC sequence is incomplete or out of order")
+    print("fixture verified: %s, %s AI, RV=1 AT=%s ER=%X, %d explicit GLA/USA seats at 100%%, %d CRCs from frame zero" % (requested_map, difficulty, at, expected_mask, players, len(frames)))
+except (OSError, ValueError, IndexError, KeyError) as error:
+    print("fixture validation failed: %s" % error, file=sys.stderr)
+    sys.exit(1)
+FIXTURE_EOF
+}
+
 REPLAYS="$USERDATA/Replays"
-# The matches, as seed:players.
+# Match keys keep old generated callers and extended coverage unchanged.
 MATCHES=""
 if [ "$EXTENDED" -eq 1 ]; then
-	for seed in 2 3 4 5; do MATCHES="$MATCHES $seed:2 $seed:4"; done
+	for seed in 2 3 4 5; do MATCHES="$MATCHES $seed:2:$AIDIFF $seed:4:$AIDIFF"; done
 else
-	for seed in $SEEDS; do MATCHES="$MATCHES $seed:$PLAYERS"; done
+	DIFFICULTIES="$AIDIFF"
+	[ "$CLASSIC" -eq 1 ] && [ "$AIDIFF" = all ] && DIFFICULTIES="easy medium hard"
+	for difficulty in $DIFFICULTIES; do
+		for seed in $SEEDS; do MATCHES="$MATCHES $seed:$PLAYERS:$difficulty"; done
+	done
 fi
+
 failures=0
 nseeds=0
 for match in $MATCHES; do
-	seed="${match%%:*}"; players="${match##*:}"; name="det${seed}_${players}p"
+	seed="${match%%:*}"; tail="${match#*:}"; players="${tail%%:*}"; difficulty="${tail##*:}"; name="det${seed}_${players}p"
+	replay_name="determinism${seed}_${players}"
+	if [ "$CLASSIC" -eq 1 ]; then name="${name}_${difficulty}"; replay_name="${replay_name}_${difficulty}"; fi
+	map_args=(-randommap "$seed" "$players")
+	[ -z "$CELLS" ] || map_args+=("$CELLS")
+	[ "$MAP_MODE" = generated ] || map_args=(-map "$MAP")
+	classic_args=()
+	if [ "$CLASSIC" -eq 1 ]; then
+		classic_args=(-side 0 FactionGLA -side 1 FactionAmerica -gamespeed 100 -automatictunnels 0 -enhancedrules 0 -prorules 0 -supplyregrow 0)
+		echo "classic fixture: $MAP, GLA/USA, $difficulty, RV=1 AT=0 ER=0"
+	fi
 	nseeds=$((nseeds + 1))
 	printf 'seed %s, %s players: recording ... ' "$seed" "$players"
 	rm -f -- "$REPLAYS/00000000.rep"
 	# -observer, so every side is AI and the command stream is the AI's own decisions
-	run_game "${name}_live" -randommap "$seed" "$players" $CELLS -autoskirmish "$players" \
-		-aidiff "$AIDIFF" -seed "$seed" -observer
+	run_game "${name}_live" "${map_args[@]}" -autoskirmish "$players" \
+		-aidiff "$difficulty" -seed "$seed" -observer "${classic_args[@]}"
 	LIVE_CRC="$RUN_CRC"; LIVE_FRAME="$RUN_FRAME"; LIVE_BUILT="$RUN_BUILT"; LIVE_STATS="$RUN_STATS"; LIVE_BUILT_NAMES="$RUN_BUILT_NAMES"
 	if [ -n "$RUN_LOG_LINES" ]; then printf '\n%s\n' "$RUN_LOG_LINES"; fi
 	if [ -z "$LIVE_CRC" ]; then echo "no result from the live run (exit $RUN_STATUS)"; failures=$((failures + 1)); continue; fi
 	if [ ! -f "$REPLAYS/00000000.rep" ]; then echo "the live run wrote no replay"; failures=$((failures + 1)); continue; fi
+	if [ "$CLASSIC" -eq 1 ]; then
+		if [ "$RUN_STATUS" -ne 0 ] || [ "$LIVE_FRAME" != "$MAXFRAMES" ] || ! validate_classic_fixture "$REPLAYS/00000000.rep" "$EXEDIR/${TAG}${name}_liveDebugLogFile.txt" "$MAP" "$players" "$difficulty" 0 0 0 "$MAXFRAMES" "$WORK/${name}_live.crcs"; then
+			echo "FAILED: live Classic fixture did not reach/record the requested match"; failures=$((failures + 1)); continue
+		fi
+	fi
 	# out of the way of the next recording, and under a name -replay can be given
-	mv -- "$REPLAYS/00000000.rep" "$REPLAYS/determinism${seed}_${players}.rep"
+	mv -- "$REPLAYS/00000000.rep" "$REPLAYS/$replay_name.rep"
 	if [ "$CONTROL" -eq 1 ]; then
 		# the same length, so nothing after it in the header moves
-		perl -0777 -pi -e 's/SD=(\d*)(\d);/"SD=".$1.(($2+1)%10).";"/e' "$REPLAYS/determinism${seed}_${players}.rep"
+		perl -0777 -pi -e 's/SD=(\d*)(\d);/"SD=".$1.(($2+1)%10).";"/e' "$REPLAYS/$replay_name.rep"
 	fi
 	printf 'frame %s, CRC %s, %s structures built after frame 0 (%s); playing back ... ' "$LIVE_FRAME" "$LIVE_CRC" "$LIVE_BUILT" "$RUN_RESULT"
 
-	run_game "${name}_back" -replay "determinism${seed}_${players}"
-	BACK_CRC="$RUN_CRC"; BACK_FRAME="$RUN_FRAME"
+	run_game "${name}_back" -replay "$replay_name"
+	BACK_CRC="$RUN_CRC"; BACK_FRAME="$RUN_FRAME"; BACK_STATUS="$RUN_STATUS"; BACK_OOS="$RUN_OOS"
 
 	printf 'again ... '
 	rm -f -- "$REPLAYS/00000000.rep"
-	run_game "${name}_again" -randommap "$seed" "$players" $CELLS -autoskirmish "$players" \
-		-aidiff "$AIDIFF" -seed "$seed" -observer
-	AGAIN_CRC="$RUN_CRC"; AGAIN_FRAME="$RUN_FRAME"
+	run_game "${name}_again" "${map_args[@]}" -autoskirmish "$players" \
+		-aidiff "$difficulty" -seed "$seed" -observer "${classic_args[@]}"
+	AGAIN_CRC="$RUN_CRC"; AGAIN_FRAME="$RUN_FRAME"; AGAIN_STATUS="$RUN_STATUS"
 
 	bad=""
+	if [ "$CLASSIC" -eq 1 ]; then
+		[ "$BACK_STATUS" -eq 0 ] && [ "$AGAIN_STATUS" -eq 0 ] || bad="$bad a Classic playback/repeat exited unsuccessfully;"
+		[ -z "$BACK_OOS" ] || bad="$bad Classic playback CRC stream: $BACK_OOS;"
+		validate_classic_fixture "$REPLAYS/00000000.rep" "$EXEDIR/${TAG}${name}_againDebugLogFile.txt" "$MAP" "$players" "$difficulty" 0 0 0 "$MAXFRAMES" "$WORK/${name}_again.crcs" || bad="$bad repeated Classic fixture differs from its request;"
+		cmp -s "$WORK/${name}_live.crcs" "$WORK/${name}_again.crcs" || bad="$bad the recorded skirmish CRC streams differ;"
+	fi
 	# An idle match agrees with itself and proves nothing: a divergence in movement, combat or the AI
 	# cannot show in a world where nothing happens.
 	if [ "$LIVE_BUILT" -eq 0 ]; then

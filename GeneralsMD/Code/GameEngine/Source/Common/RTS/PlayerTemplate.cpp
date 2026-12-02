@@ -51,6 +51,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Player.h"
 #include "Common/INI.h"
+#include "Common/INIException.h"
 #include "Common/Science.h"
 #include "Common/ThingFactory.h"
 #include "GameClient/Image.h"
@@ -95,7 +96,7 @@
 		{ "ProductionTimeChange",			PlayerTemplate::parseProductionTimeChange,			NULL, 0 },
 		{ "ProductionVeterancyLevel",	PlayerTemplate::parseProductionVeterancyLevel,	NULL, 0 },
 		{ "IntrinsicSciences",				INI::parseScienceVector,												NULL, offsetof( PlayerTemplate, m_intrinsicSciences ) },
-		{ "TalentSciences",						PlayerTemplate::parseTalentSciences,						NULL, offsetof( PlayerTemplate, m_talentSciences ) },
+		{ "TalentSciences",						PlayerTemplate::parseRetiredTalentSciences,						NULL, 0 },
 		{ "AIDoctrine",							INI::parseAsciiStringVector,										NULL, offsetof( PlayerTemplate, m_aiDoctrine ) },
 		{ "PurchaseScienceCommandSetRank1",INI::parseAsciiString,													NULL, offsetof( PlayerTemplate, m_purchaseScienceCommandSetRank1 ) },
 		{ "PurchaseScienceCommandSetRank3",INI::parseAsciiString,													NULL, offsetof( PlayerTemplate, m_purchaseScienceCommandSetRank3 ) },
@@ -179,17 +180,17 @@ AsciiString PlayerTemplate::getStartingUnit( Int i ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** TalentSciences: a science list holding none or all ten cards, since a short list would pair
-	the wrong cards (a card's partner is index ^ 1). */
-//-------------------------------------------------------------------------------------------------
-/*static*/ void PlayerTemplate::parseTalentSciences( INI* ini, void *instance, void *store, const void* userData )
+// Historical empty declarations have no effect. Reject a nonempty retired list before science lookup.
+/*static*/ void PlayerTemplate::parseRetiredTalentSciences(INI* ini, void*, void*, const void*)
 {
-	INI::parseScienceVector( ini, instance, store, userData );
-	if (!isValidTalentScienceCount( ((ScienceVec*)store)->size() ))
-	{
-		DEBUG_LOG(("TalentSciences must name 0 or %d sciences, not %d\n", TALENT_SCIENCE_COUNT, (Int)((ScienceVec*)store)->size()));
-		throw INI_INVALID_DATA;
-	}
+	const char *token = ini->getNextTokenOrNull();
+	if (!token || (strcasecmp(token, "None") == 0 && !ini->getNextTokenOrNull()))
+		return;
+
+	AsciiString reason;
+	reason.format("%s, line %d: Paired TalentSciences are unsupported. Open this content with its older Reforged build, or use ordinary sciences.",
+		ini->getFilename().str(), ini->getLineNum());
+	throw UnsupportedContentINIException(reason.str());
 }
 
 //-------------------------------------------------------------------------------------------------

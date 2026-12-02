@@ -19,6 +19,7 @@ namespace fs = std::filesystem;
 namespace {
 std::mutex callsMutex;
 std::vector<std::string> calls;
+std::vector<std::string> requestedArchives;
 std::atomic<int> mode{0}, offsets{0}; // 1 official failure, 2 corruption once, 3 slow transfer
 struct Temp {
     std::string path;
@@ -33,13 +34,13 @@ Snapshot idle(Manager &m) {
     throw std::runtime_error("manager did not become idle");
 }
 PackSnapshot pack(Manager &m, PackId id) { return m.snapshot().packs[static_cast<size_t>(id)]; }
-void resetCalls(int value) { std::lock_guard<std::mutex> g(callsMutex); calls.clear(); mode = value; offsets = 0; }
+void resetCalls(int value) { std::lock_guard<std::mutex> g(callsMutex); calls.clear(); requestedArchives.clear(); mode = value; offsets = 0; }
 }
 namespace HDAssets {
 bool fixtureFetch(const std::string &source, const std::string &name, uint64_t total, int fd,
     const std::function<bool()> &proceed, const std::function<void(uint64_t)> &progress, std::string &error)
 {
-    { std::lock_guard<std::mutex> g(callsMutex); calls.push_back(source); }
+    { std::lock_guard<std::mutex> g(callsMutex); calls.push_back(source); requestedArchives.push_back(name); }
     if (mode == 4 && name == "ReforgedTextures.big") { error = "fixture second archive failure"; return false; }
     if (mode == 1 && source.find("zerohour.gg") != std::string::npos) { error = "fixture official failure"; return false; }
     struct stat s{}; REQUIRE(!fstat(fd, &s)); offsets = int(s.st_size);
@@ -162,6 +163,41 @@ static void partialMixedAndFailedSave() {
     REQUIRE(get(mixed.art() + "/ReforgedTerrain.big") == "abc");
     REQUIRE(!fs::exists(mixed.art() + "/ReforgedTextures.big"));
 }
+static void retiredUnitsAndLegacyOwnership() {
+    for (int pending : {0, 1}) {
+        Temp t; std::string error; resetCalls(0);
+        Manager original; original.initialize(t.path); idle(original);
+        REQUIRE(original.download({PackId::Units}, error)); idle(original);
+        REQUIRE(pack(original, PackId::Units).total == 9);
+        REQUIRE(pack(original, PackId::Units).state == PackState::InstalledManaged);
+        {
+            std::lock_guard<std::mutex> guard(callsMutex);
+            REQUIRE(requestedArchives == std::vector<std::string>({"ReforgedChina.big", "ReforgedGLA.big", "ReforgedUSA.big"}));
+        }
+        original.shutdown();
+        const std::string retired = t.art() + "/ReforgedTurkiye.big";
+        const std::string state = t.art() + "/.hd-assets-v420/state";
+        put(retired, "existing retired art");
+        struct stat info{}; REQUIRE(!stat(retired.c_str(), &info));
+        put(state, get(state) + "owned ReforgedTurkiye.big " + std::to_string(info.st_dev) + " "
+            + std::to_string(info.st_ino) + " " + std::to_string(pending) + "\n");
+        Manager restored; restored.initialize(t.path);
+        REQUIRE(idle(restored).error.empty());
+        REQUIRE(pack(restored, PackId::Units).state == PackState::InstalledManaged);
+        REQUIRE(pack(restored, PackId::Units).removableBytes == 9);
+        REQUIRE(restored.scheduleRemoval(PackId::Units, error));
+        REQUIRE(get(retired) == "existing retired art");
+        REQUIRE(get(state).find("owned ReforgedTurkiye.big ") != std::string::npos);
+        restored.shutdown();
+        Manager removed; removed.initialize(t.path); REQUIRE(idle(removed).error.empty());
+        REQUIRE(pack(removed, PackId::Units).state == PackState::Missing);
+        REQUIRE(!fs::exists(t.art() + "/ReforgedChina.big"));
+        REQUIRE(!fs::exists(t.art() + "/ReforgedGLA.big"));
+        REQUIRE(!fs::exists(t.art() + "/ReforgedUSA.big"));
+        REQUIRE(get(retired) == "existing retired art");
+        REQUIRE(!removed.scheduleRemoval(PackId::Units, error)); // Legacy-only inventory is inert.
+    }
+}
 static void pauseCancelResume() {
     Temp t; std::string error; Manager m; m.initialize(t.path); idle(m); resetCalls(3);
     REQUIRE(m.download({PackId::Skins}, error));
@@ -175,6 +211,6 @@ static void pauseCancelResume() {
     REQUIRE(offsets == int(bytes)); REQUIRE(pack(m, PackId::Skins).state == PackState::InstalledManaged);
 }
 int main() {
-    try { responseTests(); ownershipAndRestart(); manualAndReplacement(); fallbackAndSafety(); partialMixedAndFailedSave(); pauseCancelResume(); std::cout << "HD Assets deterministic fixtures passed\n"; return 0; }
+    try { responseTests(); ownershipAndRestart(); manualAndReplacement(); fallbackAndSafety(); partialMixedAndFailedSave(); retiredUnitsAndLegacyOwnership(); pauseCancelResume(); std::cout << "HD Assets deterministic fixtures passed\n"; return 0; }
     catch (const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
 }

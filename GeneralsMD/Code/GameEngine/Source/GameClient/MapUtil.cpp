@@ -36,6 +36,7 @@
 #include "Lib/WideCharFns.h"
 
 #include "Common/crc.h"
+#include "Common/ClassicContent.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/file.h"
@@ -1044,10 +1045,7 @@ static Bool mapListOffers( const AsciiString &path, const MapMetaData &md, const
 		!path.compare( "maps\\scorched earth\\scorched earth.map" ) )
 		return FALSE;
 
-	// a lane map is a Direct Strike room's own, made fresh for each match by that room
-	// (SetDirectStrikeMap); no map list offers one
-	UnsignedInt laneLine, laneEdge;
-	if( LaneGridColours( path, &laneLine, &laneEdge ) )
+	if (ClassicRemovedMapName(path))
 		return FALSE;
 
 	return path.startsWithNoCase(mapDir.str()) && isMultiplayer == md.m_isMultiplayer && !md.m_displayName.isEmpty()

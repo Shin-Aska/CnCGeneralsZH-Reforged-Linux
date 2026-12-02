@@ -197,11 +197,20 @@ Bool SupplyWarehouseDockUpdate::reserveApproachPosition( Object* docker, Coord3D
 
 void SupplyWarehouseDockUpdate::onObjectCreated()
 {
+	updateSupplyDisplay();
+}
+
+void SupplyWarehouseDockUpdate::updateSupplyDisplay()
+{
 	Drawable *draw = getObject()->getDrawable();
-	if( draw )
-	{
-		draw->updateDrawableSupplyStatus( getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData, m_boxesStored );
-	}
+	if( !draw )
+		return;
+
+	const SupplyWarehouseDockUpdateModuleData *data = getSupplyWarehouseDockUpdateModuleData();
+	Int capacity = data->m_startingBoxesData;
+	if( TheGameLogic && TheGameLogic->isSupplyRegrow() && data->m_regenDelay != 0 )
+		capacity = max( capacity, data->m_regenMaxBoxes );
+	draw->updateDrawableSupplyStatus( capacity, m_boxesStored );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -294,9 +303,7 @@ UpdateSleepTime SupplyWarehouseDockUpdate::update()
 	m_boxesStored += boxes;
 	m_nextRegenFrame = 0;			// re-measured against the new count next time round
 
-	Drawable *draw = getObject()->getDrawable();
-	if( draw )
-		draw->updateDrawableSupplyStatus( data->m_startingBoxesData, m_boxesStored );
+	updateSupplyDisplay();
 
 	return ret;
 }
@@ -360,11 +367,7 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 		return FALSE; //Yer done.  And so am I.
 	}
 
-	Drawable *draw = getObject()->getDrawable();
-	if( draw )
-	{
-		draw->updateDrawableSupplyStatus( getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData, m_boxesStored );
-	}
+	updateSupplyDisplay();
 
 	// A full docker, or an empty warehouse: either way there is no second action to wait for.
 	return FALSE;
@@ -412,11 +415,7 @@ void SupplyWarehouseDockUpdate::setCashValue( Int cashValue )
 {
 	// A script can tell us our set value, and we need to figure out the boxes needed to provide that.
 	m_boxesStored = floatToIntAsMsvc((float)ceil(cashValue / (float)TheGlobalData->m_baseValuePerSupplyBox));
-	Drawable *draw = getObject()->getDrawable();
-	if( draw )
-	{
-		draw->updateDrawableSupplyStatus( getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData, m_boxesStored );
-	}
+	updateSupplyDisplay();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -475,11 +474,6 @@ void SupplyWarehouseDockUpdate::loadPostProcess( void )
 	// extend base class
 	DockUpdate::loadPostProcess();
 
-	// update the drawable supply status
-	const SupplyWarehouseDockUpdateModuleData *modData = getSupplyWarehouseDockUpdateModuleData();
-	Object *us = getObject();
-	Drawable *draw = us->getDrawable();
-	if( draw )
-		draw->updateDrawableSupplyStatus( modData->m_startingBoxesData, m_boxesStored );
+	updateSupplyDisplay();
 
 }  // end loadPostProcess

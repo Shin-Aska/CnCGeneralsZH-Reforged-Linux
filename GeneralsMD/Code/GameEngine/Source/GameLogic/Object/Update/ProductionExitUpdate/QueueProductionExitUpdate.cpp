@@ -30,6 +30,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "GameLogic/GameLogic.h"
 
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
@@ -153,8 +154,14 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 				// once it is out the door, so it fights what it meets on the way instead of walking past it
 				//
 				// a building's middle may have no free cell near enough; the enter needs none
-				if (TheAI->pathfinder()->adjustDestination(newObj, ai->getLocomotorSet(), &tmp) || m_rallyTargetID != INVALID_ID)
-					ai->friend_setExitProductionRallyPoint( &tmp, m_rallyTargetID );
+				const Bool enhancedRally = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_RALLY_ORDERS);
+				if (TheAI->pathfinder()->adjustDestination(newObj, ai->getLocomotorSet(), &tmp) || (enhancedRally && m_rallyTargetID != INVALID_ID))
+				{
+				  if (enhancedRally || TheGameLogic->isAutomaticTunnelRouting())
+				    ai->friend_setExitProductionRallyPoint(&tmp, enhancedRally ? m_rallyTargetID : INVALID_ID);
+				  else
+				    exitPath.push_back(tmp);
+				}
 			}
 		} else {
 			// Double the destination to keep redguards from stacking.

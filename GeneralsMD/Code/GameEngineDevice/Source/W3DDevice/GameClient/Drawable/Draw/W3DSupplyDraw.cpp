@@ -74,6 +74,24 @@ W3DSupplyDraw::~W3DSupplyDraw()
 {
 }
 
+static constexpr Int visibleSupplyBones( Int totalBones, Int maxSupply, Int currentSupply )
+{
+	if( totalBones <= 0 || currentSupply <= 0 )
+		return 0;
+	if( maxSupply <= 0 || currentSupply >= maxSupply )
+		return totalBones;
+
+	// Round a partially filled pile up to the next crate in the model.
+	const long long scaled = static_cast<long long>( totalBones ) * currentSupply;
+	return static_cast<Int>( ( scaled + maxSupply - 1 ) / maxSupply );
+}
+
+static_assert( visibleSupplyBones( 8, 0, 0 ) == 0 );
+static_assert( visibleSupplyBones( 8, 0, 4 ) == 8 );
+static_assert( visibleSupplyBones( 8, 5, 1 ) == 2 );
+static_assert( visibleSupplyBones( 8, 5, 7 ) == 8 );
+static_assert( visibleSupplyBones( INT_MAX, INT_MAX, INT_MAX - 1 ) == INT_MAX - 1 );
+
 void W3DSupplyDraw::updateDrawModuleSupplyStatus( Int maxSupply, Int currentSupply )
 {
 	W3DModelDraw::updateDrawModuleSupplyStatus( maxSupply, currentSupply );
@@ -87,8 +105,7 @@ void W3DSupplyDraw::updateDrawModuleSupplyStatus( Int maxSupply, Int currentSupp
 
 	// Figure the % of our bones we should show, and if it is a different % than last time
 	// start showing and hiding them.
-	Int bonesToShow = ceil(m_totalBones * ( currentSupply / (float)maxSupply ));
-	bonesToShow = min( bonesToShow, m_totalBones );
+	const Int bonesToShow = visibleSupplyBones( m_totalBones, maxSupply, currentSupply );
 
 	if( bonesToShow != m_lastNumberShown )
 	{
@@ -96,19 +113,15 @@ void W3DSupplyDraw::updateDrawModuleSupplyStatus( Int maxSupply, Int currentSupp
 		Int lowIndex = min( m_lastNumberShown, bonesToShow );
 		Int highIndex = max( m_lastNumberShown, bonesToShow );
 		Bool hide = bonesToShow < m_lastNumberShown;
-		Int currentIndex = lowIndex + 1;
-
 		std::vector<ModelConditionInfo::HideShowSubObjInfo> boneVector;
-		while( currentIndex <= highIndex )
+		for( Int index = lowIndex; index < highIndex; ++index )
 		{
 			char buffer[16];
-			snprintf( buffer, ARRAY_SIZE(buffer), "%s%02d", boneName.str(), currentIndex );
+			snprintf( buffer, ARRAY_SIZE(buffer), "%s%02d", boneName.str(), index + 1 );
 			ModelConditionInfo::HideShowSubObjInfo info;
 			info.hide = hide;
 			info.subObjName = buffer;
 			boneVector.push_back(info);
-
-			++currentIndex;
 		}
 		doHideShowSubObjs(&boneVector);
 

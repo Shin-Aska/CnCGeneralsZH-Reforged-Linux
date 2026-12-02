@@ -463,7 +463,8 @@ void INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 					#endif
 					try {
 						(*parse)( this );
-
+					} catch (const UnsupportedContentINIException &) {
+						throw;
 					} catch (...) {
 						DEBUG_CRASH(("Error parsing block '%s' in INI file '%s'\n", token, m_filename.str()) );
 						/* The line the block *started* on, which is what this used to report on its own,
@@ -1696,6 +1697,8 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 
 						(*parse)( this, what, (char *)what + offset + parseTableList.getNthExtraOffset(ptIdx), userData );
 
+						} catch (const UnsupportedContentINIException &) {
+							throw;
 						} catch (...) {
 							DEBUG_CRASH( ("[LINE: %d - FILE: '%s'] Error reading field '%s' of block '%s'\n",
 																 INI::getLineNum(), INI::getFilename().str(), field, m_curBlockStart) );

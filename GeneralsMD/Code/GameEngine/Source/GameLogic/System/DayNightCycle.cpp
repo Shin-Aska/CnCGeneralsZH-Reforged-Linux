@@ -290,13 +290,8 @@ void DayNight_update( void )
 		return;
 	handLight( TheGameLogic->getFrame() );
 	turnLights( TheGameLogic->getFrame() );
-	const Int slot = DayNight_relookSlot( TheGameLogic->getFrame() );
-	if( slot < 0 )
-		return;
-	const UnsignedInt spread = spreadFrames();
-	for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
-		if( (UnsignedInt)obj->getID() % spread == (UnsignedInt)slot )
-			obj->refreshLook();
+	// Lighting is cosmetic. Stock shroud ranges and their refresh schedule do not change
+	// when this optional cycle changes phase.
 }
 
 //-------------------------------------------------------------------------------------------------

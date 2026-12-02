@@ -49,12 +49,9 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIGuardRetaliate.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeDirector.h"
-#include "GameLogic/DirectStrikeStats.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/PartitionManager.h"
@@ -421,9 +418,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Bool alreadyHandled = FALSE;
 	Bool allowModifier = TRUE;
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
-	// Art of Defense: a wave unit's resistances, over its own armour (AodDirector::resistDamage; the hit whole off its map)
-	if( TheAodDirector != NULL && TheAodDirector->isActive() )
-		amount = TheAodDirector->resistDamage( obj, damageInfo->in.m_damageType, damageInfo->in.m_missile, amount );
 
 	switch( damageInfo->in.m_damageType )
 	{
@@ -595,22 +589,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 			amount *= m_damageScalar;
 		}
 
-		// Direct Strike's scales on a few of EA's guns, in a lane match only (DirectStrike_damagePercent); a hit
-		// at 100 percent keeps its float path untouched
-		if( damager != NULL && TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive() )
-		{
-			const Int percent = DirectStrike_damagePercent( damager->getTemplate()->getName().str(),
-				obj->isKindOf( KINDOF_STRUCTURE ), obj->isKindOf( KINDOF_INFANTRY ) );
-			if( percent != 100 )
-				amount = amount * (Real)percent / 100.0f;
-			// a fortress or tower hit by its own side, the fire wall of the owner's report of 2026-11-24 (a
-			// building burning names itself, whoever lit it, so that is left out)
-			if( amount > 0.0f && damager != obj && obj->isKindOf( KINDOF_STRUCTURE ) && damager->getControllingPlayer() != NULL && victimPlayer != NULL
-					&& ( damager->getControllingPlayer() == victimPlayer || damager->getControllingPlayer()->getRelationship( obj->getTeam() ) == ALLIES ) )
-				DEBUG_LOG(( "DIRECTSTRIKE FRIENDLY FIRE: frame %u '%s' %d hits its own side's '%s' %d for %.1f\n", TheGameLogic->getFrame(),
-										damager->getTemplate()->getName().str(), (Int)damager->getID(), obj->getTemplate()->getName().str(), (Int)obj->getID(), amount ));
-		}
-
 		// one hit kill: anything that got through the armour at all takes the whole bar
 		Player *damagerPlayer = damager ? damager->getControllingPlayer() : NULL;
 		if( amount > 0.0f && damagerPlayer && damagerPlayer != victimPlayer
@@ -668,12 +646,10 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
 
 		// remember which enemy took how much health off, for splitting the kill (Object::scoreTheKill)
-		if( !alreadyHandled && damageInfo->out.m_actualDamageClipped > 0.0f && damager && damager != obj
+		if( TheGameLogic->isMatchRuleEnabled(MATCH_RULE_SHARED_EXPERIENCE) &&
+		    !alreadyHandled && damageInfo->out.m_actualDamageClipped > 0.0f && damager && damager != obj
 				&& damager->getRelationship( obj ) == ENEMIES )
 			obj->getExperienceTracker()->recordDamage( damager->getID(), REAL_TO_INT_CEIL( damageInfo->out.m_actualDamageClipped ) );
-		// and a Direct Strike wave unit's damage to an enemy tower or fortress, for the match's record
-		if( !alreadyHandled && damager )
-			TheDirectStrikeStats->onDamage( damager, obj, damageInfo->out.m_actualDamageClipped );
 
 		// then copy the whole DamageInfo struct for easy lookup 
 		// (object pointer loses scope as soon as atteptdamage's caller ends)

@@ -800,8 +800,9 @@ void Xfer::xferUpgradeMask( UpgradeMaskType *upgradeMaskData )
 			if( upgradeTemplate == NULL )
 			{
 
-				DEBUG_CRASH(( "Xfer::xferUpgradeMask - Unknown upgrade '%s'\n", upgradeName.str() ));
-				throw XFER_UNKNOWN_STRING;
+				if (Upgrade_isRetiredVisualMarker(upgradeName))
+					continue; // name consumed, no retired bit is assigned in the restored mask
+				Upgrade_refuseUnsupportedSave(upgradeName);
 
 			}  // end if
 

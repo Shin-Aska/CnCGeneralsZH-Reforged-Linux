@@ -49,13 +49,13 @@
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetSlider.h"
+#include "GameClient/GadgetStaticText.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GUICallbacks.h"		// ToggleQuitMenu, for quitmenu
 #include "GameClient/InGameUI.h"
 #include "GameClient/KeyDefs.h"
-#include "GameClient/DirectStrikeHud.h"
 #include "GameClient/Shell.h"
 #include "GameClient/View.h"
 #include "GameClient/WindowLayout.h"
@@ -1024,6 +1024,31 @@ static void appendUiState( std::string &out )
 	appendJsonString( out, uiWindowName( TheWindowManager->winGetGrabWindow() ) );
 	out += ",\"focus\":";
 	appendJsonString( out, uiWindowName( TheWindowManager->winGetFocus() ) );
+  // Canonical match setup, read from GameInfo rather than guessing from a visible map label.
+  if (TheSkirmishGameInfo)
+  {
+    out += ",\"skirmishMap\":";
+    appendJsonString(out, TheSkirmishGameInfo->getMap().str());
+    snprintf(piece, sizeof(piece), ",\"skirmishRules\":%u,\"automaticTunnelRouting\":%s",
+        TheSkirmishGameInfo->getEnhancedRulesMask(), TheSkirmishGameInfo->getAutomaticTunnelRouting() ? "true" : "false");
+    out += piece;
+  }
+  out += ",\"loadedMap\":";
+  appendJsonString(out, TheGlobalData ? TheGlobalData->m_mapName.str() : "");
+}
+
+static UnicodeString visibleUiText(GameWindow *window)
+{
+	const UnsignedInt style = window->winGetStyle();
+	if (style & GWS_ENTRY_FIELD)
+		return GadgetTextEntryGetText(window);
+	if (style & GWS_STATIC_TEXT)
+	{
+		const UnicodeString label = GadgetStaticTextGetText(window);
+		if (!label.isEmpty())
+			return label;
+	}
+	return window->winGetText();
 }
 
 /** One visible window and then its visible children, front first as the hit test asks them: index,
@@ -1050,7 +1075,7 @@ static void describeUiWindow( std::string &out, GameWindow *window, Int parent, 
 	appendJsonString( out, uiWindowName( window ) );
 
 	// an entry keeps what was typed in its own string, not in the window's text
-	const UnicodeString text = BitTest( window->winGetStyle(), GWS_ENTRY_FIELD ) ? GadgetTextEntryGetText( window ) : window->winGetText();
+	const UnicodeString text = visibleUiText(window);
 	if (!text.isEmpty())
 	{
 		Int lineW = 0, lineH = 0, wrapW = 0, wrapH = 0;
@@ -1380,14 +1405,14 @@ static Bool handleUiCommand( const AsciiString &command )
 		return TRUE;
 	}
 
-	// uirow <list or combo> <row>: the centre of that row's first column on screen, while it shows
+	// uirow <list or combo> <row> [column]: text and centre of a typed list cell, default column 0
 	if (strncmp( line, "uirow ", 6 ) == 0)
 	{
 		char name[ 256 ] = "";
-		Int row = 0;
-		if (sscanf( line + 6, "%255s %d", name, &row ) != 2)
+		Int row = 0, column = 0;
+		if (sscanf( line + 6, "%255s %d %d", name, &row, &column ) < 2)
 		{
-			replyMembers( FALSE, "uirow", "\"error\":\"uirow <list or combo> <row>\"" );
+			replyMembers( FALSE, "uirow", "\"error\":\"uirow <list or combo> <row> [column]\"" );
 			return TRUE;
 		}
 		Int x = 0, y = 0;
@@ -1395,7 +1420,7 @@ static Bool handleUiCommand( const AsciiString &command )
 		if (window && BitTest( window->winGetStyle(), GWS_COMBO_BOX ) && window->winGetUserData())
 			window = ((ComboBoxData *)window->winGetUserData())->listBox;
 		const ListboxData *list = window && BitTest( window->winGetStyle(), GWS_SCROLL_LISTBOX ) ? (const ListboxData *)window->winGetUserData() : NULL;
-		if (list == NULL || row < 0 || row >= list->endPos)
+		if (list == NULL || row < 0 || row >= list->endPos || column < 0 || column >= list->columns)
 		{
 			replyMembers( FALSE, "uirow", "\"error\":\"not a list or combo box, or no such row\"" );
 			return TRUE;
@@ -1408,12 +1433,18 @@ static Bool handleUiCommand( const AsciiString &command )
 			top += TheWindowManager->winFontHeight( window->winGetInstanceData()->getFont() ) + 1;
 		const Int rowTop = list->listData[ row ].listHeight - list->listData[ row ].height - list->displayPos;
 		const Int rowBottom = list->listData[ row ].listHeight - list->displayPos;
-		const Int firstColumn = list->columnWidth && list->columnWidth[ 0 ] > 0 ? list->columnWidth[ 0 ] : w;
-		char piece[ 128 ];
-		snprintf( piece, sizeof( piece ), "\"x\":%d,\"y\":%d,\"shown\":%s,\"tx\":", left + (firstColumn < w ? firstColumn : w) / 2, top + (rowTop + rowBottom) / 2,
-							rowTop >= 0 && rowBottom <= list->displayHeight ? "true" : "false" );
+    Int columnLeft = 0;
+    for (Int c = 0; c < column && list->columnWidth; ++c) columnLeft += list->columnWidth[c];
+    const Int cellWidth = list->columnWidth && list->columnWidth[column] > 0 ? list->columnWidth[column] : w;
+    const Int rowX = left + columnLeft + (cellWidth < w ? cellWidth : w) / 2;
+    const Int rowY = top + (rowTop + rowBottom) / 2;
+    Int hitRow = -1, hitColumn = -1;
+    GadgetListBoxGetEntryBasedOnXY(window, rowX, rowY, hitRow, hitColumn);
+    char piece[192];
+    snprintf(piece, sizeof(piece), "\"x\":%d,\"y\":%d,\"shown\":%s,\"hitRow\":%d,\"hitColumn\":%d,\"tx\":", rowX, rowY,
+        rowTop >= 0 && rowBottom <= list->displayHeight && hitRow == row && hitColumn == column ? "true" : "false", hitRow, hitColumn);
 		std::string members( piece );
-		appendJsonString( members, GadgetListBoxGetText( window, row, 0 ) );
+		appendJsonString( members, GadgetListBoxGetText( window, row, column ) );
 		replyMembers( TRUE, "uirow", members.c_str() );
 		return TRUE;
 	}
@@ -1567,23 +1598,12 @@ static void handleCommand( const AsciiString &command )
 		return;
 	}
 
-	/* lanehud <grid> <col> <row>: where the Direct Strike HUD has the local player's slot on screen and the
-		 chips it last raised over a plot unit, for a script that drags with the mouse (DirectStrikeHud_describe) */
-	if (strncmp( command.str(), "lanehud ", 8 ) == 0)
+	if (strncmp(command.str(), "lanehud", 7) == 0)
 	{
-		Int grid = 0, col = 0, row = 0;
-		if (sscanf( command.str() + 8, "%d %d %d", &grid, &col, &row ) != 3)
-		{
-			replyError( "lanehud <grid> <col> <row>" );
-			return;
-		}
-		char members[ 2048 ];
-		DirectStrikeHud_describe( grid, col, row, members, sizeof( members ) );
-		char reply[ 2100 ];
-		snprintf( reply, sizeof( reply ), "{\"ok\":true,%s}", members );
-		sendText( reply );
+		replyError("Direct Strike content is no longer supported. Use an older Reforged build for that scenario.");
 		return;
 	}
+
 
 	/* pick <Template> [add]: selects every one of the local player's objects of that template, the way
 		 a double click selects a unit's kind but for buildings too; add keeps what is already selected.
@@ -1753,11 +1773,9 @@ static void handleCommand( const AsciiString &command )
 		}
 		else
 		{
-			AsciiString text;
-			text.translate( window->winGetText() );
-			AsciiString field;
-			field.format( "\"text\":\"%s\"", text.str() );
-			replyOk( field.str() );
+			std::string field("\"text\":");
+			appendJsonString(field, visibleUiText(window));
+			replyOk(field.c_str());
 		}
 		return;
 	}

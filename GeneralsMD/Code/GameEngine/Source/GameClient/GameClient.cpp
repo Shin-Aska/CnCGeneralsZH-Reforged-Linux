@@ -79,7 +79,6 @@
 #include "GameClient/LanguageFilter.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
-#include "GameClient/ModeAnnouncer.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/ParticleSys.h"
@@ -599,7 +598,6 @@ void GameClient::reset( void )
 	TheRayEffects->reset();
 	TheVideoPlayer->reset();
 	TheEva->reset();
-	ModeAnnouncer_reset();
 	if (TheSnowManager)
 		TheSnowManager->reset();
 
@@ -867,7 +865,6 @@ void GameClient::update( void )
 
 	// Update the Eva stuff
 	TheEva->UPDATE();
-	ModeAnnouncer_update();
 
 	// update the mouse
 	parkStart = Clock_Ticks();

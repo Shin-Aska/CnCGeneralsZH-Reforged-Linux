@@ -50,8 +50,10 @@
 #include "Lib/Clock.h"
 
 #include "Common/LocalFileSystem.h"
+#include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/Recorder.h"
+#include "Common/OptionsCatalog.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/GameText.h"
@@ -205,6 +207,8 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 	GameWindow *listboxGames = TheWindowManager->winGetWindowFromId( NULL, listboxGamesKey );
 	DEBUG_ASSERTCRASH( listboxGames != NULL, ("PopupReplayInit - Unable to find games listbox\n") );
 
+	if (TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL)
+	{
 	// the menu language: the box draws itself, its list the rows, its keys outline only
 	if( parent )
 		parent->winSetDrawFunc( popupReplayNothingDraw );
@@ -219,6 +223,8 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 	SPP::setEntry( TheWindowManager->winGetWindowFromId( parent, textEntryReplayNameKey ) );
 	SPP::key( TheWindowManager->winGetWindowFromId( parent, buttonBackKey ), "GUI:Cancel", FALSE );
 	SPP::key( TheWindowManager->winGetWindowFromId( parent, buttonSaveKey ), "GUI:Save", TRUE );
+
+	}
 
 	// populate the listbox with the save games on disk
 	PopulateReplayFileListbox(listboxGames);

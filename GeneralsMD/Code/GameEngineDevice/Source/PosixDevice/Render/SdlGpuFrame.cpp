@@ -200,42 +200,66 @@ SdlGpuFrame * SdlGpuFrame::Create(RenderWindow window, unsigned int width, unsig
 	SdlGpuFrame * frame = new SdlGpuFrame();
 	// Debug validation only when asked: it is slow, and the game runs without it.
 	const bool debug = getenv("ZH_GPU_DEBUG") != NULL;
-	// Explicit prototype flags retain their forced Vulkan/hardware behavior.
 	const char *ray = getenv("ZH_GPU_RAY_QUERY");
-    const char *hardwareSun = getenv("ZH_HARDWARE_SUN_SHADOW");
-    const char *hardwareWater = getenv("ZH_HARDWARE_WATER_REFLECTIONS");
-    const char *hardwareWaterPath = getenv("ZH_HARDWARE_WATER_PATH_TRACING");
-    if ((ray && strcmp(ray, "1") == 0) || (hardwareSun && strcmp(hardwareSun, "1") == 0) ||
-        (hardwareWater && strcmp(hardwareWater, "1") == 0) ||
-        (hardwareWaterPath && strcmp(hardwareWaterPath, "1") == 0)) {
+	const char *hardwareSun = getenv("ZH_HARDWARE_SUN_SHADOW");
+	const char *hardwareWater = getenv("ZH_HARDWARE_WATER_REFLECTIONS");
+	const char *hardwareWaterPath = getenv("ZH_HARDWARE_WATER_PATH_TRACING");
+	const bool requiredRayQuery = (ray && strcmp(ray, "1") == 0)
+		|| (hardwareSun && strcmp(hardwareSun, "1") == 0)
+		|| (hardwareWater && strcmp(hardwareWater, "1") == 0)
+		|| (hardwareWaterPath && strcmp(hardwareWaterPath, "1") == 0);
+#if defined(__linux__)
+	// SDL's environment hint wins over its creation property. Both must agree: Linux's
+	// Classic and Modern pictures use the same Vulkan backend, including -offscreen.
+	SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "vulkan", SDL_HINT_OVERRIDE);
+#endif
+	auto createDevice = [debug](bool requireRayQuery, bool allowRayQuery) {
 		SDL_PropertiesID props = SDL_CreateProperties();
 		SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
 		SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
+#if defined(__linux__)
 		SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
-		SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
-		SDL_SetBooleanProperty(props, "zhr.vulkan.ray_query", true);
-		frame->GpuDevice = SDL_CreateGPUDeviceWithProperties(props);
-		SDL_DestroyProperties(props);
-		if (!frame->GpuDevice) {
-			SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Ray-query opt-in unavailable: %s; using baseline device", SDL_GetError());
-			frame->GpuDevice = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL, debug, NULL);
+#else
+		SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
+		if (requireRayQuery)
+			SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+#endif
+		if (requireRayQuery) {
+			SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
+			SDL_SetBooleanProperty(props, "zhr.vulkan.ray_query", true);
+		} else if (allowRayQuery) {
+			SDL_SetBooleanProperty(props, "zhr.vulkan.ray_query_optional", true);
 		}
-	} else if (optionalRayQuery) {
-        // Keep SDL's backend preference and adapter ranking. Vulkan may add the
-        // capability on that selected adapter; unsupported hardware stays baseline.
-        SDL_PropertiesID props = SDL_CreateProperties();
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
-        SDL_SetBooleanProperty(props, "zhr.vulkan.ray_query_optional", true);
-        frame->GpuDevice = SDL_CreateGPUDeviceWithProperties(props);
-        SDL_DestroyProperties(props);
-    } else frame->GpuDevice = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL, debug, NULL);
+		SDL_GPUDevice *device = SDL_CreateGPUDeviceWithProperties(props);
+		SDL_DestroyProperties(props);
+		return device;
+	};
+	frame->GpuDevice = createDevice(requiredRayQuery, optionalRayQuery);
+	if (!frame->GpuDevice && (requiredRayQuery || optionalRayQuery)) {
+		SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Ray-query opt-in unavailable: %s; retrying ordinary Vulkan rendering", SDL_GetError());
+		// Drop only the optional feature. On Linux this retry still names Vulkan and SPIR-V.
+		frame->GpuDevice = createDevice(false, false);
+	}
 	if (frame->GpuDevice == NULL) {
+#if defined(__linux__)
+		error = std::string("Linux rendering requires SDL3 GPU Vulkan. Could not create a Vulkan device: ") + SDL_GetError();
+#else
 		error = std::string("SDL_CreateGPUDevice: ") + SDL_GetError();
+#endif
 		delete frame;
 		return NULL;
 	}
+	const char *actualDriver = SDL_GetGPUDeviceDriver(frame->GpuDevice);
+#if defined(__linux__)
+	if (actualDriver == NULL || strcmp(actualDriver, "vulkan") != 0) {
+		error = std::string("Linux rendering requires SDL3 GPU Vulkan; SDL returned ")
+			+ (actualDriver ? actualDriver : "an unnamed GPU driver");
+		delete frame;
+		return NULL;
+	}
+#endif
+	fprintf(stderr, "SDL GPU driver: %s (%s)\n", actualDriver ? actualDriver : "unknown",
+		window ? "window" : "offscreen");
     // Use the selected backend/adapter's advertised type, not a vendor/name guess.
     // Unknown/shared/software devices and lower-memory hosts keep the original bound.
 #if defined(__linux__)

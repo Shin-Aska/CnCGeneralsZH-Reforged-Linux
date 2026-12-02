@@ -1079,6 +1079,7 @@ set(GE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine)
 # The source tree is a frozen 2003 snapshot, so a glob cannot go stale the way
 # it would in a live project - and 580 explicit paths would drown this file.
 file(GLOB_RECURSE GAMEENGINE_SOURCES ${GE}/Source/*.cpp)
+
 # On disk but absent from GameEngine.dsp, i.e. never in the shipping build:
 # dead experiments (SimplePlayer, urlLaunch, VideoStream), an older copy of
 # DrawableManager that GameClient/Drawable/ supersedes, and GameSpeech, whose
@@ -2206,11 +2207,6 @@ add_custom_command(TARGET generals POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           ${CMAKE_CURRENT_SOURCE_DIR}/Data/Cursors
           ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Cursors
-  # The Turkiye units' voices, the wavs VoiceReforged.ini names.  The audio cache opens them loose
-  # from Data/Audio/Sounds, where EA's own sit inside the audio archives; audio is in no checksum.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Audio
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Audio
   # The skirmish AI's scripts with the USA Hard opening rewritten by Tools/ScbTool/opening.py.  The
   # file is in the multiplayer checksum (GlobalData.cpp), so it ships with the exe like the INIs.
   COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -2406,6 +2402,16 @@ if(ZH_PLATFORM_POSIX)
   if(ZH_GAME_DATA)
     set_tests_properties(replay_check PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
   endif()
+  # Primary Classic fixture: an authored stock map, named GLA/USA armies and every stock AI
+  # difficulty, each recording -> playback -> identical seeded repeat. The historical generated
+  # replay_check above remains the extended regression/armed-control backstop.
+  add_test(NAME replay_classic_check
+           COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tools/replay-check.sh --generals $<TARGET_FILE:generals>
+                   --classic --seeds 3 --maxframes 1800)
+  set_tests_properties(replay_classic_check PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800 RUN_SERIAL TRUE)
+  if(ZH_GAME_DATA)
+    set_tests_properties(replay_classic_check PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
+  endif()
   # Port defect 33: no override leaves a unit without the locomotors EA gave it (a ReplaceModule of its AI
   # module discards them unless the block re-states them).  One short run of the game on its data.
   add_test(NAME locomotor_check
@@ -2440,6 +2446,26 @@ if(ZH_PLATFORM_POSIX)
   if(ZH_GAME_DATA)
     set_tests_properties(net_check PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
   endif()
+  # Versioned host rules over the real two-process lockstep, with distinct local graphics
+  # preferences and both replays checked at exactly the requested frame. These headless tests
+  # do not claim rendered Vulkan, discovery, direct-connect UI or online-room negotiation coverage.
+  foreach(_classic_rules off on)
+    if(_classic_rules STREQUAL "on")
+      set(_classic_at 1)
+      set(_classic_er 3)
+    else()
+      set(_classic_at 0)
+      set(_classic_er 0)
+    endif()
+    add_test(NAME net_classic_rules_${_classic_rules}
+             COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tools/net-check.sh --generals $<TARGET_FILE:generals>
+                     --classic --frames 1800 --automatic-tunnels ${_classic_at}
+                     --enhanced-rules ${_classic_er} --different-graphics)
+    set_tests_properties(net_classic_rules_${_classic_rules} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900 RUN_SERIAL TRUE)
+    if(ZH_GAME_DATA)
+      set_tests_properties(net_classic_rules_${_classic_rules} PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
+    endif()
+  endforeach()
   # P1 step 3: the staged overlay, <build>/overlay - what the app bundle will copy verbatim and what the
   # harnesses pass with -overlay - and <build>/overlay-dev, the -scenario and -cinema folders that never
   # ship.  Tools/stage-overlay.sh is the one place the list lives.  Small (10 MB; the art is linked).
@@ -2706,9 +2732,6 @@ target_include_directories(test_audio_mix_policy PRIVATE ${CMAKE_CURRENT_SOURCE_
 add_lib_test(test_ground_marks)
 target_include_directories(test_ground_marks PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
   ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include)
-# GameClient/DirectStrikeHudLayout.h: where the Direct Strike HUD's boxes stand on a screen.
-add_lib_test(test_directstrikehud)
-target_include_directories(test_directstrikehud PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 # GameClient/ObserverHudLayout.h: the watcher's radar box, right box, followed player's panel and Tab screen, 2 to 32 seats.
 add_lib_test(test_observerhud)
 target_include_directories(test_observerhud PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
@@ -2990,6 +3013,13 @@ endif()
 add_lib_test(test_gameengine gameengine ARGS --exclude=every_start_reaches_its_money_and_has_two_ways_out_)
 # every_shipped_master_is_fork_owned_and_retail_files_are_not walks Code/Data
 target_compile_definitions(test_gameengine PRIVATE ZH_CODE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# Focused aliases for the existing Classic rule assertions: the shared encoded-room parser
+# used by LAN/online, snapshot provenance, incompatible contracts and the actual world CRC entry.
+# These are codec/simulation tests; they do not simulate lobby discovery or a hosted room start.
+add_test(NAME classic_rules_defaults COMMAND test_gameengine classic_match_rules_default_off_and_reset)
+add_test(NAME classic_rules_compatibility COMMAND test_gameengine handicap_rides_the_slot_entry_and_full_health_leaves_the_string_unchanged)
+add_test(NAME classic_rules_world_crc COMMAND test_gameengine world_crc_includes_recorded_rules_before_their_first_use)
+set_tests_properties(classic_rules_defaults classic_rules_compatibility classic_rules_world_crc PROPERTIES TIMEOUT 120)
 foreach(_zh_players 2 4 8)
   add_test(NAME test_gameengine_money_sweep_${_zh_players}_players
            COMMAND test_gameengine every_start_reaches_its_money_and_has_two_ways_out_${_zh_players}_players)
@@ -3093,15 +3123,12 @@ set_tests_properties(test_gameengine PROPERTIES TIMEOUT 2700)
 # simulation_uses_no_runtime_trig reads the engine's own sources back off disk to prove nothing in
 # GameLogic or Common has gone back to calling sinf().
 # fxlist_reforged_ini_parses_and_keeps_its_light runs the fork's own FXList file through the real
-# INI parser, so it needs the tracked master rather than whatever sits in Run/; the WeaponReforged
-# test the same.
+# INI parser, so it needs the tracked master rather than whatever sits in Run/.
 # the_options_menu_buttons_all_wear_one_font reads the tracked layout master, not Run/'s copy.
 target_compile_definitions(test_gameengine PRIVATE
   GAMEENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/GameEngine"
   FXLIST_FIXES_REFORGED_INI="${CMAKE_CURRENT_SOURCE_DIR}/Data/INI/FXListFixesReforged.ini"
   FXLIST_REFORGED_INI="${CMAKE_CURRENT_SOURCE_DIR}/Data/INI/FXListReforged.ini"
-  WEAPON_REFORGED_INI="${CMAKE_CURRENT_SOURCE_DIR}/Data/INI/WeaponReforged.ini"
-  MULTIPLAYER_REFORGED_INI="${CMAKE_CURRENT_SOURCE_DIR}/Data/INI/MultiplayerReforged.ini"
   OPTIONS_MENU_WND="${CMAKE_CURRENT_SOURCE_DIR}/Data/Window/Menus/OptionsMenuClassic.wnd"
   PLATE_TEXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Data/Art/Textures")
 
@@ -3739,7 +3766,7 @@ if(ZH_PLATFORM_POSIX)
 
   # The tests that build a farm of the install (a folder of links into it) never run at the same time:
   # one at a time is the belt to the braces above.  Readers that only open archives are not in it.
-  foreach(_zh_test replay_check replay_check_app net_check overlay_crc_check ini_crlf_check packaging_resolution_check root_readonly_check
+  foreach(_zh_test replay_check replay_check_app replay_classic_check net_check net_classic_rules_off net_classic_rules_on overlay_crc_check ini_crlf_check packaging_resolution_check root_readonly_check
                    lod_first_run_check test_bigfilesystem test_install_textures test_milesaudiomanager
                    data_gone_check locomotor_check ragdoll_paradrop)
     if(TEST ${_zh_test})

@@ -472,12 +472,14 @@ Object *WorkerAIUpdate::construct( const ThingTemplate *what,
 	obj->setPosition(&adjustedPos);
 
 	//
-	// The footprint is not an obstacle yet: this is a plan standing at zero percent, and until the
+	// Historical records defer the footprint: this is a plan standing at zero percent, and until the
 	// worker arrives units walk over the site as if it were empty ground.  Object::setConstructionPercent
 	// puts it in the map on the first percent - after the terrain is flattened, which is what EA's
 	// note below was guarding.
 	//
 	// Note - very important that we add to map AFTER we flatten terrain. jba.
+	if (!Object_isAwaitingBuilder(TRUE, 0.0f))
+		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 
 	// "callback" event for structure created (note that it's not yet "complete")
 	owningPlayer->onStructureCreated( getObject(), obj );
@@ -490,21 +492,32 @@ Object *WorkerAIUpdate::construct( const ThingTemplate *what,
 	body->internalChangeHealth( -body->getHealth() + 1.0f );
 
 	//
-	// leave every construction model condition off.  The art's AWAITING_CONSTRUCTION state is a
+	// Historical records leave construction conditions off. The AWAITING_CONSTRUCTION state is a
 	// foundation, and a plan standing on the map has to show the finished building - it is drawn as a
 	// translucent silhouette of it instead (Drawable::getEffectiveOpacity).  The two "work under way"
 	// states go on when the builder arrives, in DozerActionMoveToState::update.
 	//
-	obj->clearModelConditionFlags(
-		MAKE_MODELCONDITION_MASK3(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
-															MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED)
-	);
+	if (Object_isAwaitingBuilder(TRUE, 0.0f))
+	{
+		obj->clearModelConditionFlags(
+			MAKE_MODELCONDITION_MASK3(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
+																MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED)
+		);
+	}
+	else
+	{
+		// A committed stock foundation uses the original awaiting-construction model.
+		obj->clearAndSetModelConditionFlags(
+			MAKE_MODELCONDITION_MASK2(MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED),
+			MAKE_MODELCONDITION_MASK(MODELCONDITION_AWAITING_CONSTRUCTION));
+	}
 
-	// we have a construction pending - unless a human player's worker is already building
+	// New committed orders take the job immediately. Historical records defer it if the player's worker is already building
 	// something, in which case the new structure waits at 0% for the next free builder
 	// (see BuildAssistant::buildObjectNow / DozerPrimaryIdleState).  A plan placed with shift is
 	// left alone too: the worker's order queue sends it there when its list gets that far.
-	if( takeJob && !( isTaskPending( DOZER_TASK_BUILD ) && owningPlayer->getPlayerType() == PLAYER_HUMAN ) )
+	if( takeJob && (!Object_isAwaitingBuilder(TRUE, 0.0f)
+		|| !( isTaskPending( DOZER_TASK_BUILD ) && owningPlayer->getPlayerType() == PLAYER_HUMAN )) )
 		newTask( DOZER_TASK_BUILD, obj );
 
 	return obj;
@@ -913,7 +926,8 @@ void WorkerAIUpdate::internalTaskCompleteOrCancelled( DozerTask task )
 			// just stand there when it finished. Send it back to the dock it came from, if that
 			// dock is still standing.
 			//
-			if( TheGlobalData->m_workersReturnToSupply && m_dockBeforeBuilding != INVALID_ID )
+			if( TheGameLogic->isMatchRuleEnabled(MATCH_RULE_WORKER_RETURN_TO_SUPPLY) &&
+			    (TheGameLogic->getMatchRulesVersion() >= 1 || TheGlobalData->m_workersReturnToSupply) && m_dockBeforeBuilding != INVALID_ID )
 			{
 				if( TheGameLogic->findObjectByID( m_dockBeforeBuilding ) != NULL )
 				{

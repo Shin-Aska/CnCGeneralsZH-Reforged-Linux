@@ -2265,7 +2265,6 @@ static void drawGroundOverlays(Bool modernFullMirror, Bool shadeByShroud)
 	// the slot grid of each Direct Strike build plot, which its units stand on; it is there all the time,
 	// so it stays out of the classic water's mirror, which draws no ground under it
 	if (!ShaderClass::Is_Backface_Culling_Inverted())
-		TheInGameUI->drawLanePlotGrids(shadeByShroud);
 	TheInGameUI->drawAttackCircleFill(shadeByShroud);
 	// the pool of an ally's colour under their cursor, light falling on the map
 	W3DInGameUI_drawAllyCursorPools(shadeByShroud);

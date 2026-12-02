@@ -52,6 +52,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 
 #include "Common/GlobalData.h"
 #include "Common/NameKeyGenerator.h"
@@ -328,7 +329,7 @@ static void drawHostBox( GameWindow *window, WinInstanceData * )
 	box.hi.x = box.lo.x + width;
 	box.hi.y = box.lo.y + height;
 	UnicodeString question;
-	question.format( TheGameText->fetch( "GUI:HostQuestion" ), LobbyModeName( TheHostGameMode ).str(), LobbyServerLabel().str() );
+	question.format( TheGameText->fetch( "GUI:HostQuestion" ), LobbyModeName( HOST_MODE_CLASSIC ).str(), LobbyServerLabel().str() );
 	LobbyDrawBoxHead( box, TheGameText->fetch( "GUI:OnlineLobbyHost" ), question, TheGameText->fetch( "GUI:HintEscCancel" ) );
 	const Int x = box.lo.x + UIStyle::px( 32.0f );
 	LobbyDrawBoxLabel( TheGameText->fetch( "GUI:LobbyFieldName" ), x, box.lo.y + UIStyle::px( 116.0f ) );
@@ -401,13 +402,9 @@ void PopupHostGameInit( WindowLayout *layout, void *userData )
   checkBoxLimitArmies = TheWindowManager->winGetWindowFromId(parentPopup, checkBoxLimitArmiesID);
 	checkBoxLimitArmies->winEnable(! usingStats );
   GadgetCheckBoxSetChecked( checkBoxLimitArmies, usingStats? FALSE : customPref.getFactionsLimited() );
-	// a Direct Strike room offers its own three sides; the retail-only army limit means nothing there
-	if (OnlineIsEnabled() && TheHostGameMode == HOST_MODE_DIRECT_STRIKE)
-	{
-		GadgetCheckBoxSetChecked( checkBoxLimitArmies, FALSE );
-		checkBoxLimitArmies->winHide( TRUE );
-	}
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	// the menu language: the box drawn by code, the fields and keys on its windows, Create Game Enter's key
 	if (parentPopup)
 		parentPopup->winSetDrawFunc( drawHostBox );
@@ -417,6 +414,8 @@ void PopupHostGameInit( WindowLayout *layout, void *userData )
 	UIStyle::setMenuCheckBox( checkBoxUseStats );
 	LobbyMenuKey( buttonCancel, FALSE );
 	LobbyMenuKey( buttonCreateGame, TRUE );
+
+	}
 
 	TheWindowManager->winSetFocus( textEntryGameName ? textEntryGameName : parentPopup );
 	TheWindowManager->winSetModal( parentPopup );
@@ -646,8 +645,7 @@ void createGame( void )
   Bool limitArmies = GadgetCheckBoxIsChecked( checkBoxLimitArmies );
   Bool useStats = !OnlineIsEnabled() && GadgetCheckBoxIsChecked( checkBoxUseStats );
 	customPref.setAllowsObserver(aO);
-	if (!checkBoxLimitArmies->winIsHidden())	// a Direct Strike room's leaves the Classic choice alone
-  customPref.setFactionsLimited( limitArmies );
+	customPref.setFactionsLimited(limitArmies);
   customPref.setUseStats( useStats );
 	customPref.write();
 	req.stagingRoomCreation.allowObservers = aO;

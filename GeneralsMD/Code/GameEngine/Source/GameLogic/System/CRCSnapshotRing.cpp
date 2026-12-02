@@ -134,14 +134,13 @@ void CRCSnapshotRing::addPlayer( UnsignedInt money, Int skillPoints, Int science
 	entry.m_armorScalar = entry.m_sightRangeScalar = 0.0f;
 	entry.m_bombardment = entry.m_holdTheLine = entry.m_searchAndDestroy = 0;
 	entry.m_handicap = 1.0f;
-	entry.m_talents = 0;
 
 	m_snapshots[ m_writeSlot ].m_players.push_back( entry );
 }
 
 //-------------------------------------------------------------------------------------------------
 void CRCSnapshotRing::setLastPlayerDetail( Bool battlePlan, Real armorScalar, Real sightRangeScalar, Int bombardment,
-																					 Int holdTheLine, Int searchAndDestroy, Real handicap, Int talents )
+																					 Int holdTheLine, Int searchAndDestroy, Real handicap )
 {
 	if( m_writeSlot < 0 || m_snapshots[ m_writeSlot ].m_players.empty() )
 		return;
@@ -154,7 +153,6 @@ void CRCSnapshotRing::setLastPlayerDetail( Bool battlePlan, Real armorScalar, Re
 	entry.m_holdTheLine = holdTheLine;
 	entry.m_searchAndDestroy = searchAndDestroy;
 	entry.m_handicap = handicap;
-	entry.m_talents = talents;
 }
 
 //-------------------------------------------------------------------------------------------------

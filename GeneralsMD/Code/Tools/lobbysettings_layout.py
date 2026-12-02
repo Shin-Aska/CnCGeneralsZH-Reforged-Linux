@@ -121,9 +121,9 @@ PAGE = "PageLobbySettings"
 # in the LAN layout than in the other two.
 SUPERWEAPON_CHECKBOX = ("CheckboxLimitSuperweapons", "CheckBoxLimitSuperweapons")
 
-# The unit limit and Pro Rules check boxes were put on all three pages by hand after the pages were
-# generated, so build() does not make them; the selfcheck still wants them on every page, because the
-# menu code names them and a missing control is as silent as the rest.
+# The unit limit and Pro Rules check boxes are added to all three setup pages after build().
+# Each host can opt into Pro Rules, including skirmish; new matches default off in GameInfo.
+# Keep the same required-control contract for every setup type: a missing control is silent.
 HAND_PLACED_CHECKBOXES = ("CheckBoxUnitLimit", "CheckBoxProRules")
 
 # Income sharing, tech building respawn and the supply pile limit went on all three pages by hand
@@ -135,10 +135,6 @@ HAND_PLACED_COMBOS = ("LabelIncomeSharing", "ComboBoxIncomeSharing", "LabelTechR
 # its number became one dropdown, which lobbyroom_layout.py now clones from the tech respawn row.
 # None is gone without a successor.
 REPLACED_BY_HAND = {"SliderGameSpeed": "ComboBoxGameSpeed", "StaticTextGameSpeed": None}
-
-# Pro Rules are for people playing each other, so the skirmish page lost its box again for v1.0.0 and
-# the selfcheck wants it gone there rather than present.
-NO_PRO_RULES_MENU = "SkirmishGameOptionsMenu"
 
 # Cloned from a control that is already on the screen, so they inherit its images and font.  A
 # layout gets the ones its own page has a row for: the skirmish lobby has no peace time, because a
@@ -325,10 +321,7 @@ def selfcheck():
 
         for name in HAND_PLACED_CHECKBOXES:
             checkbox = layout.find(name)
-            if menu == NO_PRO_RULES_MENU and name == "CheckBoxProRules":
-                if checkbox is not None:
-                    problems.append("%s.wnd still carries %s; a skirmish has no Pro Rules" % (menu, name))
-            elif checkbox is None:
+            if checkbox is None:
                 problems.append("%s.wnd has no %s" % (menu, name))
             elif page is not None and checkbox not in list(page.walk()):
                 problems.append("%s.wnd: %s is not on the settings page" % (menu, name))

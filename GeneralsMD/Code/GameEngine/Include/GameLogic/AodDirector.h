@@ -245,9 +245,7 @@ public:
 
 	void reset( void );
 	/// Called once the map's objects are in: on when the map names what the mode needs.
-	void newMap( Bool loadingSaveGame );
-	Bool isActive( void ) const { return m_active; }
-	void update( void );
+	Bool isActive( void ) const { return FALSE; }
 
 	Int getWave( void ) const { return m_wave; }
 	/// The waves the seats held: every one before the wave under way (the match's verdict, there is no winner)

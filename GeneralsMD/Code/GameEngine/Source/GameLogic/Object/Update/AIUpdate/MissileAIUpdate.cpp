@@ -55,6 +55,11 @@ const Real BIGNUM = 99999.0f;
 
 // How far past DistanceToTravelBeforeTurning a missile goes while its turn eases in: half the climb,
 // and no more than this. A missile that climbs a few units before turning barely eases at all.
+static Bool enhancedProjectileFlight()
+{
+	return TheGameLogic != NULL && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_PROJECTILE_FLIGHT);
+}
+
 const Real MAX_TURN_EASE_DIST = 40.0f;
 
 static Real turnEaseDistance(const MissileAIUpdateModuleData* d)
@@ -288,7 +293,9 @@ void MissileAIUpdate::projectileFireAtObjectOrPosition( const Object *victim, co
 	// of it for a barrel that does not pitch.
 	const Real launchRun = sqrtf(sqr(dir.X) + sqr(dir.Y));
 	const Real launchSlope = (launchRun > 0.0f) ? dir.Z / launchRun : zFactor;
-	if (zFactor > launchSlope)
+	if (!enhancedProjectileFlight())
+		dir.Z += 2*zFactor; // original launch loft, including a pitched barrel
+	else if (zFactor > launchSlope)
 		dir.Z += 2*(zFactor - (launchSlope > 0.0f ? launchSlope : 0.0f));
 	dir.Normalize();
 	PhysicsBehavior* physics = getObject()->getPhysics();
@@ -324,7 +331,7 @@ void MissileAIUpdate::projectileFireAtObjectOrPosition( const Object *victim, co
 		// target dies I can do something cool.
 		m_victimID = victim->getID();
 		// the weapon's point on the victim (Weapon::randomPointOnBody); a bridge's attack point is not on it
-		if (!victim->isKindOf(KINDOF_BRIDGE))
+		if (enhancedProjectileFlight() && !victim->isKindOf(KINDOF_BRIDGE))
 			Weapon::bodyOffsetFromPoint(victim, *victimPos, m_aimOffset);
 	}
 	else
@@ -341,6 +348,10 @@ void MissileAIUpdate::projectileFireAtObjectOrPosition( const Object *victim, co
 
   setCurrentVictim( victim );/// extending access to the victim via the parent class
 	m_prevPos = *getObject()->getPosition();
+	if (!TheGlobalData->m_scenarioFile.isEmpty())
+		DEBUG_LOG(("SCENARIO PROJECTILE: frame %u '%s' %d launcher %d victim %d enhanced %d goal (%.2f,%.2f,%.2f)\n",
+			TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), obj->getID(), m_launcherID,
+			m_victimID, enhancedProjectileFlight() ? 1 : 0, m_originalTargetPos.x, m_originalTargetPos.y, m_originalTargetPos.z));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -353,6 +364,8 @@ void MissileAIUpdate::projectileFireAtObjectOrPosition( const Object *victim, co
 //-------------------------------------------------------------------------------------------------
 void MissileAIUpdate::projectileLeadVictim( const Object *victim )
 {
+	if (!enhancedProjectileFlight())
+		return;
 	const PhysicsBehavior *victimPhysics = victim->getPhysics();
 	if (m_isTrackingTarget || victimPhysics == NULL || victim->isAboveTerrain() || getCurLocomotor() == NULL)
 		return;
@@ -360,7 +373,7 @@ void MissileAIUpdate::projectileLeadVictim( const Object *victim )
 	const Coord3D *from = getObject()->getPosition();
 	Coord3D toVictim;
 	toVictim.set(victim->getPosition()->x - from->x, victim->getPosition()->y - from->y, victim->getPosition()->z - from->z);
-	Coord3D lead = Locomotor_groundLead(toVictim, *victimPhysics->getVelocity(), getCurLocomotor()->getMaxSpeedForCondition(BODY_PRISTINE));
+	Coord3D lead = Locomotor_projectileGroundLead(toVictim, *victimPhysics->getVelocity(), getCurLocomotor()->getMaxSpeedForCondition(BODY_PRISTINE));
 	if (lead.x == 0.0f && lead.y == 0.0f)
 		return;
 
@@ -396,7 +409,7 @@ Bool MissileAIUpdate::projectileHandleCollision( Object *other )
 		delta.y = pos.y-goal.y;
 		delta.z = pos.z-goal.z;
 		// a missile out of fuel is falling, and goes off wherever it lands
-		if (delta.z > PATHFIND_CELL_SIZE_F && TheGameLogic->getFrame() < m_fuelExpirationDate) {
+		if (delta.z > PATHFIND_CELL_SIZE_F && (!enhancedProjectileFlight() || TheGameLogic->getFrame() < m_fuelExpirationDate)) {
 			// we're above our target goal.
 			if (delta.length() > 3*PATHFIND_CELL_SIZE_F) {
 				// we're somewhere else.
@@ -586,6 +599,91 @@ void MissileAIUpdate::doIgnitionState()
 //-------------------------------------------------------------------------------------------------
 void MissileAIUpdate::doAttackState(Bool turnOK)
 {	
+	// Improved-original flight. Keep target/fuel state transitions independent of cosmetic trails.
+	if (!enhancedProjectileFlight())
+	{
+
+	Locomotor* curLoco = getCurLocomotor();
+
+	const MissileAIUpdateModuleData* d = getMissileAIUpdateModuleData();
+	if (TheGameLogic->getFrame() >= m_fuelExpirationDate)
+	{
+		if( d->m_detonateOnNoFuel )
+		{
+			detonate();
+			return;
+		}
+
+		if (curLoco)
+		{
+			curLoco->setMaxAcceleration(0);
+			curLoco->setMaxTurnRate(0);
+		}
+		tossExhaust();
+	}
+	else
+	{
+		if (curLoco)
+		{
+			curLoco->setMaxAcceleration(m_maxAccel);
+			curLoco->setMaxTurnRate(turnOK ? BIGNUM : 0);
+		}
+	}
+
+	if (d->m_lockDistance > 0)
+	{
+		Real lockDistanceSquared = d->m_lockDistance;
+		Real distanceToTargetSquared;
+		if (m_isTrackingTarget && (getGoalObject() != nullptr)) {
+			distanceToTargetSquared = ThePartitionManager->getDistanceSquared( getObject(), getGoalObject(), FROM_CENTER_2D);
+		}	else {
+			distanceToTargetSquared = ThePartitionManager->getDistanceSquared( getObject(), getGoalPosition(), FROM_CENTER_2D );
+		}
+		if (lockDistanceSquared>0) {
+			if (!m_isTrackingTarget) {
+				// Immobile or ground target.  Halve the lock distance.
+				lockDistanceSquared *= 0.5f;
+			}
+			lockDistanceSquared *= lockDistanceSquared;
+			if (distanceToTargetSquared < lockDistanceSquared) {
+				if (!m_isTrackingTarget) {
+					// Ground pos.  Change to original goal.
+					aiMoveToPosition(&m_originalTargetPos, CMD_FROM_AI );
+				}
+				switchToState(KILL);
+				return;
+			}
+		}
+	}
+
+	if(curLoco && curLoco->getPreferredHeight() > 0)
+	{
+		// Am I close enough to the target to ignore my preferred height setting?
+// The reference defaults RETAIL_COMPATIBLE_CRC to1: its dive check reads the
+		// commanded point. The optional flight branch uses its revised tracked aim.
+		Real distanceToTargetSquared = ThePartitionManager->getDistanceSquared(getObject(), getGoalPosition(), FROM_CENTER_2D);
+
+		Real diveDistanceSquared = d->m_diveDistance;
+		if (curLoco && curLoco->getPreferredHeight()) {
+				diveDistanceSquared *= diveDistanceSquared;
+			if( distanceToTargetSquared < diveDistanceSquared )
+				curLoco->setUsePreciseZPos( true );
+		}
+
+	}
+
+	if (m_noTurnDistLeft <= 0.0f)
+	{
+		switchToState(ATTACK);
+	}
+
+	// If I was fired at a flyer and have lost target (most likely they died), then I need to do something better
+	// than cloverleaf around their last spot.
+	if( m_isTrackingTarget && (getGoalObject() == nullptr) )
+		airborneTargetGone();
+		return;
+	}
+
 	Locomotor* curLoco = getCurLocomotor();
 
 	const MissileAIUpdateModuleData* d = getMissileAIUpdateModuleData();
@@ -703,6 +801,65 @@ void MissileAIUpdate::doAttackState(Bool turnOK)
 //-------------------------------------------------------------------------------------------------
 void MissileAIUpdate::doKillState(void)
 {		 
+	// Improved-original flight. Keep target/fuel state transitions independent of cosmetic trails.
+	if (!enhancedProjectileFlight())
+	{
+
+	if (TheGameLogic->getFrame() >= m_fuelExpirationDate)
+	{
+		if( getMissileAIUpdateModuleData()->m_detonateOnNoFuel )
+		{
+			detonate();
+			return;
+		}
+
+		// srj sez: killstate missiles should not be allowed to live forever.
+		airborneTargetGone();
+		return;
+	}
+
+	/* Kill state uses the OBJECT_STATUS_BRAKING, which is a flag to the locomotor to
+		"Cheat" and move directly towards the target.  This ensures that the missile will hit.
+		jba. */
+	Locomotor* curLoco = getCurLocomotor();
+	Object *obj = getObject();
+	// Objects that are braking don't follow the normal physics, so they end up at their destination exactly.
+	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ) );
+
+	if (curLoco)
+	{
+		curLoco->setMaxAcceleration(m_maxAccel);
+		curLoco->setMaxTurnRate(BIGNUM);
+	}
+	if (isIdle()) {
+		// we finished the move
+		if (getGoalObject()!=nullptr) {
+			Locomotor* curLoco = getCurLocomotor();
+			Real closeEnough = 1.0f;
+			if (curLoco)
+			{
+				closeEnough = curLoco->getMaxSpeedForCondition(BODY_PRISTINE);
+			}
+			Real distanceToTargetSq = ThePartitionManager->getDistanceSquared( getObject(), getGoalObject(), FROM_BOUNDINGSPHERE_3D);
+			//DEBUG_LOG(("Distance to target %f, closeEnough %f", sqrt(distanceToTargetSq), closeEnough));
+			if (distanceToTargetSq < closeEnough*closeEnough) {
+				Coord3D pos = *getGoalObject()->getPosition();
+				getObject()->setPosition(&pos);
+				detonate();
+			}	else{
+				aiMoveToObject(getGoalObject(), CMD_FROM_AI );
+			}
+		} else {
+			detonate();
+		}
+	}
+	// If I was fired at a flyer and have lost target (most likely they died), then I need to do something better
+	// than cloverleaf around their last spot.
+	if( m_isTrackingTarget && (getGoalObject() == nullptr) )
+		airborneTargetGone();
+		return;
+	}
+
 	if (TheGameLogic->getFrame() >= m_fuelExpirationDate)
 	{
 		if( getMissileAIUpdateModuleData()->m_detonateOnNoFuel )
@@ -804,6 +961,8 @@ void MissileAIUpdate::doDeadState()
 //-------------------------------------------------------------------------------------------------
 void MissileAIUpdate::updateChaseOffset()
 {
+	if (!enhancedProjectileFlight())
+		return;
 	const Real SWAY_ANGLE = 0.08f;					// radians of aim either side, between four and five degrees
 	const Real SWAY_PERIOD = LOGICFRAMES_PER_GAME_SECOND_REAL;					// logic frames for one swing and back, a second
 	const Real SWAY_FADE_IN = LOGICFRAMES_PER_GAME_SECOND_REAL * 0.5f;		// logic frames from the start of the attack, half a second
@@ -858,7 +1017,7 @@ UpdateSleepTime MissileAIUpdate::update()
 {
 	Coord3D newPos = *getObject()->getPosition();
 	// counted on past the climb, below zero, while the turn eases in
-	if (m_noTurnDistLeft > -turnEaseDistance(getMissileAIUpdateModuleData()) && m_state >= IGNITION)
+	if (m_noTurnDistLeft > (enhancedProjectileFlight() ? -turnEaseDistance(getMissileAIUpdateModuleData()) : 0.0f) && m_state >= IGNITION)
 	{
 		Real distThisTurn = sqrtf(sqr(newPos.x-m_prevPos.x) + sqr(newPos.y-m_prevPos.y) + sqr(newPos.z-m_prevPos.z));
 		m_noTurnDistLeft -= distThisTurn;
@@ -998,6 +1157,18 @@ Also determines whether objects are blocked, and if so, if they are stuck.  jba.
 //-------------------------------------------------------------------------------------------------
 void MissileAIUpdate::airborneTargetGone()
 {
+	if (!TheGlobalData->m_scenarioFile.isEmpty())
+		DEBUG_LOG(("SCENARIO MISSILE LOST TARGET: frame %u '%s' %d enhanced %d next %s\n",
+			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), getObject()->getID(),
+			enhancedProjectileFlight() ? 1 : 0, enhancedProjectileFlight() ? "spent-ground-flight" : "KILL_SELF"));
+	if (!enhancedProjectileFlight())
+	{
+		// The reference retires a missile when its airborne victim is gone; it does not
+		// drop a live warhead onto unrelated ground targets.
+		m_fuelExpirationDate = TheGameLogic->getFrame();
+		switchToState(KILL_SELF);
+		return;
+	}
 	const Real AHEAD_FRAMES = LOGICFRAMES_PER_GAME_SECOND * 0.5f;
 
 	Object *obj = getObject();

@@ -41,7 +41,6 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpyOverlay.h"
-#include "GameClient/MapPicker.h"
 #include "GameClient/MapUtil.h"
 #include "GameNetwork/GUIUtil.h"
 
@@ -84,8 +83,8 @@ static void NullifyControls(void)
 	{
 		buttonMapStartPosition[i] = NULL;
 	}
-	RandomMapTabShutdown();
-	MapPickerShutdown();
+
+
 }
 
 static const char *layoutFilename = "GameSpyGameOptionsMenu.wnd";
@@ -182,8 +181,8 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 
 	GameWindow *radioButtonSystemMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonSystemMapsID );
 	GameWindow *radioButtonUserMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonUserMapsID );
-	radioButtonSystemMaps->winSetDrawFunc( DrawMapListTab );
-	radioButtonUserMaps->winSetDrawFunc( DrawMapListTab );
+
+
 	if( TheGameSpyInfo->getCurrentStagingRoom()->getUseStats() )
 	{	//disable unofficial maps if stats are being recorded
 		GadgetRadioSetSelection( radioButtonSystemMaps, FALSE );
@@ -213,8 +212,7 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 	AsciiString listString( "WOLMapSelectMenu.wnd:ListboxMap" );
 	NameKeyType mapListID = TheNameKeyGenerator->nameToKey( listString );
 	mapList = TheWindowManager->winGetWindowFromId( parent, mapListID );
-	// the list as a grid of map pictures and the preview at each map's shape, before the fill moves it
-	MapPickerInit( "WOLMapSelectMenu.wnd", parent, mapList, winMapPreview, TheGameSpyGame, 0, FALSE );
+	// The archive list retains its original gadget draw/input, row geometry and scrollbar.
 	if( mapList )
 	{
 		if (TheMapCache)
@@ -222,8 +220,7 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheGameSpyGame->getMap() );
 	}
 	// a generated map is no official map, so a room recording stats keeps to the list
-	RandomMapTabInit( "WOLMapSelectMenu.wnd", parent, winMapPreview, buttonMapStartPosition, TheGameSpyGame,
-		!TheGameSpyInfo->getCurrentStagingRoom()->getUseStats() );
+
 
 }  // end WOLMapSelectMenuInit
 
@@ -318,8 +315,6 @@ void WOLPositionStartSpots( void );
 WindowMsgHandledType WOLMapSelectMenuSystem( GameWindow *window, UnsignedInt msg, 
 																				  WindowMsgData mData1, WindowMsgData mData2 )
 {
-	if( RandomMapTabHandle( msg, mData1, mData2 ) )
-		return MSG_HANDLED;
 
 	switch( msg )
 	{
@@ -452,16 +447,12 @@ WindowMsgHandledType WOLMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 			}
 			else if( controlID == buttonOK )
 			{
-				Int selected;
+				Int selected = -1;
 				UnicodeString map;
 				
 				// get the selected index
-				// the Random tab's map, already staged and in the cache, or else the list's row
-				AsciiString asciiMap = RandomMapTabMap();
-				if( !asciiMap.isEmpty() )
-					selected = 0;
-				else
-					GadgetListBoxGetSelected( winMapWindow, &selected );
+				AsciiString asciiMap;
+				GadgetListBoxGetSelected( winMapWindow, &selected );
 
 				if( selected != -1 )
 				{

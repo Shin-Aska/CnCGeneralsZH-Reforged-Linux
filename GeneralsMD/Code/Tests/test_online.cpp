@@ -25,6 +25,7 @@
 #include "Common/InstallFiles.h"
 #include "GameClient/TankSkin.h"
 #include "Common/MultiplayerSettings.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/GlobalData.h"		// TEXT_LANGUAGE_*
 #include "GameClient/UIStyle.h"		// ladderTextIn, the ranked screens' figure
 
@@ -1234,8 +1235,8 @@ TEST(online_adapter_quick_match)
 	widen.peerRequestType = PeerRequest::PEERREQUEST_WIDENQUICKMATCHSEARCH;
 	rig.peer->addRequest( widen );
 	CHECK_STR( rig.sentType( 1 ).c_str(), "qm.widen" );
-	// side -25 is a Random pool (America and Turkiye): this binary has no template store, so a pool is the
-	// one kind of side that reaches the seat unchanged here
+	// -25 carries candidate-mask 0x9. The adapter preserves its bounded wire representation
+	// without a template store. Actual candidate membership is checked when the match is admitted.
 	rig.feed( "{\"t\":\"qm.matched\",\"match\":\"q1\",\"seed\":77,\"mapIdx\":1,\"nicks\":[\"Tank\",\"Kim\"],\"ids\":[7,9],\"vips\":[167772163,167772162],\"sides\":[-25,-1],\"colors\":[3,-1],\"skins\":[\"K1.3\",\"\"]}" );
 
 	std::vector<PeerResponse> r = rig.peerResponses();
@@ -3771,4 +3772,115 @@ TEST(online_team_ai_needs_the_welcome)
 	CHECK( invites.empty() );
 	rig.feed( "{\"t\":\"ai.ready\",\"matchId\":\"m1\",\"team\":1,\"map\":\"m\",\"seed\":1,\"ids\":[8,7],\"nicks\":[\"Amy\",\"Tank\"],\"vips\":[1,2]}" );
 	CHECK( !OnlineIsTeamAIMatchReady() );
+}
+
+// The service adapter transports the engine's rules string intact. Semantic rejection remains the
+// shared GameInfo parser's responsibility, so even an unsupported RV is never silently rewritten.
+TEST(online_adapter_transports_versioned_host_rules_without_normalizing_the_slot_string)
+{
+	AdapterRig rig;
+	rig.login();
+	PeerRequest create;
+	create.peerRequestType = PeerRequest::PEERREQUEST_CREATESTAGINGROOM;
+	create.text = u"Private codec fixture";
+	create.stagingRoomCreation.exeCRC = 0x12345678;
+	create.stagingRoomCreation.iniCRC = 0x9abcdef0;
+	create.stagingRoomCreation.gameVersion = 3;
+	create.stagingRoomCreation.allowObservers = TRUE;
+	create.stagingRoomCreation.useStats = FALSE;
+	create.stagingRoomCreation.ladPort = 0;
+	create.stagingRoomCreation.restrictGameList = FALSE;
+	rig.peer->addRequest(create);
+	CHECK_STR(rig.sent[0].getString("mode").c_str(), "classic");
+	CHECK_EQ(rig.sent[0].getInt("maxp"), 8);
+	rig.feed("{\"t\":\"game.joined\",\"action\":\"joined\",\"id\":6,\"name\":\"Private codec fixture\",\"map\":\"-\",\"maxp\":8,\"host\":\"Tank\",\"hostId\":7,\"count\":1,\"opts\":\"\",\"ids\":[7],\"nicks\":[\"Tank\"]}");
+	rig.peerResponses();
+	const char *rules[] = {
+		"M=maps/golden oasis/golden oasis.map;S=Tank,0,0;RV=1;AT=0;PR=0;RG=0;ER=0;",
+		"M=maps/golden oasis/golden oasis.map;S=Tank,0,0;RV=2;AT=1;PR=0;RG=0;ER=40000000;"
+	};
+	for (Int fixture = 0; fixture < 2; ++fixture)
+	{
+		PeerRequest opts;
+		opts.peerRequestType = PeerRequest::PEERREQUEST_SETGAMEOPTIONS;
+		opts.options = rules[fixture];
+		opts.gameOptsMapName = "maps/golden oasis/golden oasis.map";
+		opts.gameOptsPlayerNames[0] = "Tank";
+		opts.gameOptions.numPlayers = 1;
+		opts.gameOptions.numObservers = 0;
+		opts.gameOptions.maxPlayers = 8;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			opts.gameOptions.wins[i] = opts.gameOptions.losses[i] = opts.gameOptions.profileID[i] = 0;
+			opts.gameOptions.faction[i] = opts.gameOptions.color[i] = 0;
+		}
+		const size_t before = rig.sent.size();
+		rig.peer->addRequest(opts);
+		CHECK_EQ(rig.sent.size(), before + 2);
+		if (rig.sent.size() != before + 2) continue;
+		CHECK_STR(rig.sent[before].getString("t").c_str(), "game.opts");
+		CHECK_STR(rig.sent[before].getString("mode").c_str(), "classic");
+		CHECK_STR(rig.sent[before + 1].getString("cmd").c_str(), "SL/");
+		CHECK_STR(rig.sent[before + 1].getString("opts").c_str(), rules[fixture]);
+
+		OnlineMessage received;
+		received.setString("t", "utm").setInt("from", 7).setString("nick", "Tank")
+			.setString("cmd", "SL/").setString("opts", rules[fixture]).setInt("room", 6);
+		rig.feed(received);
+		const std::vector<PeerResponse> decoded = rig.peerResponses();
+		CHECK_EQ(decoded.size(), (size_t)1);
+		if (decoded.size() == 1)
+		{
+			CHECK_EQ((Int)decoded[0].peerResponseType, (Int)PeerResponse::PEERRESPONSE_ROOMUTM);
+			CHECK_STR(decoded[0].command.c_str(), "SL");
+			CHECK_STR(decoded[0].commandOptions.c_str(), rules[fixture]);
+		}
+	}
+}
+
+TEST(online_adapter_refuses_retired_host_advertisements_without_sending_slot_updates)
+{
+	AdapterRig rig;
+	rig.login();
+	PeerRequest create;
+	create.peerRequestType = PeerRequest::PEERREQUEST_CREATESTAGINGROOM;
+	create.text = u"Private retired-map fixture";
+	create.stagingRoomCreation.exeCRC = 1;
+	create.stagingRoomCreation.iniCRC = 2;
+	create.stagingRoomCreation.gameVersion = 3;
+	create.stagingRoomCreation.allowObservers = FALSE;
+	create.stagingRoomCreation.useStats = FALSE;
+	create.stagingRoomCreation.ladPort = 0;
+	create.stagingRoomCreation.restrictGameList = FALSE;
+	rig.peer->addRequest(create);
+	rig.feed("{\"t\":\"game.joined\",\"action\":\"joined\",\"id\":6,\"name\":\"Private retired-map fixture\",\"map\":\"-\",\"maxp\":8,\"host\":\"Tank\",\"hostId\":7,\"count\":1,\"opts\":\"\",\"ids\":[7],\"nicks\":[\"Tank\"]}");
+	rig.peerResponses();
+	for (const char *map : {"lane", "directstrike", "apocalypse", "aod", "Save/test/rmg_v24_3_2p_456c_aod.map"}) {
+		PeerRequest options;
+		options.peerRequestType = PeerRequest::PEERREQUEST_SETGAMEOPTIONS;
+		options.gameOptsMapName = map;
+		const size_t before = rig.sent.size();
+		rig.peer->addRequest(options);
+		CHECK_EQ(rig.sent.size(), before);
+	}
+}
+
+TEST(online_random_pool_codec_does_not_dereference_uninitialized_faction_data)
+{
+	PlayerTemplateStore *saved = ThePlayerTemplateStore;
+	ThePlayerTemplateStore = NULL;
+	CHECK_EQ(OnlineSeatSide(PLAYERTEMPLATE_RANDOM_POOL - 0x9, 0), PLAYERTEMPLATE_RANDOM_POOL - 0x9);
+	CHECK_EQ(OnlineSeatSide(PLAYERTEMPLATE_RANDOM_POOL - 0x3fffffff, 0), PLAYERTEMPLATE_RANDOM_POOL - 0x3fffffff);
+	CHECK_EQ(OnlineSeatSide(PLAYERTEMPLATE_RANDOM_POOL, 0), (Int)PLAYERTEMPLATE_RANDOM);
+	CHECK_EQ(OnlineSeatSide(PLAYERTEMPLATE_RANDOM_POOL - 0x40000000LL, 0), (Int)PLAYERTEMPLATE_RANDOM);
+	CHECK_EQ(OnlineSeatSide(2, 0), (Int)PLAYERTEMPLATE_RANDOM);
+	CHECK_EQ(OnlineSeatSide(2, 5), 2); // concrete wire bounds still come from the explicit argument
+	CHECK(!IsValidPlayerTemplatePick(PLAYERTEMPLATE_RANDOM_POOL - 0x9)); // admission requires a real roster
+	CHECK(!IsValidPlayerTemplatePick(2));
+	CHECK(IsValidPlayerTemplatePick(PLAYERTEMPLATE_RANDOM));
+	CHECK(IsValidPlayerTemplatePick(PLAYERTEMPLATE_OBSERVER));
+	std::vector<Int> candidates(1, 99);
+	GetRandomPoolCandidates(candidates);
+	CHECK(candidates.empty());
+	ThePlayerTemplateStore = saved;
 }

@@ -35,6 +35,7 @@
 #include "strtok_r.h"
 #include "Common/EarlyCommandLine.h"
 #include "Common/GameEngine.h"
+#include "Common/ClassicContent.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
@@ -304,7 +305,8 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 		 handed the same switches, so DN= and SP= go into every options string alike.  Without -gamespeed
 		 the room keeps a LAN room's own pace. */
 	game->setDayNight( TheGlobalData->m_dayNight );
-	game->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );	// RG=0 in every copy's string alike
+	game->setSupplyRegrow( FALSE );
+	ApplyCommandLineMatchRules( game ); // this negotiation-free harness requires identical flags on each peer
 	Int speed = theAutomatedGameSpeed;
 	if (speed <= 0)
 		speed = findEarlyCommandLineOption( L"-gamespeed" ) != NULL ? TheGlobalData->m_autoSkirmishGameSpeedPercent : RETAIL_GAME_SPEED_PERCENT;
@@ -321,13 +323,6 @@ Bool LANAPI::StartAutomatedGame( AsciiString mapName, Int seed, const UnsignedIn
 		game->setMapCRC( md->m_CRC );
 		game->setMapSize( md->m_filesize );
 	}
-
-	// a Direct Strike island is seated the way its lobby seats it: seat parity is the team, the seat the start
-	if (IsDirectStrikeMap( mapName ))
-		FitDirectStrikeRoom( game );
-	// and an Apocalypse one the way its room seats it: on starts 1..n in seat order, every copy alike
-	if (IsApocalypseMap( mapName ))
-		FitApocalypseRoom( game );
 
 	m_currentGame = game;
 	addGame( game );
@@ -389,8 +384,7 @@ void LANAPI::OnGameStart( void )
 		pref["PlayerTemplate"] = PlayerTemplatePreference(m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
 		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 		pref["Color"] = option;
-		// a Direct Strike or Apocalypse room's map and its switched-off rules are not the host's next classic room
-		if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap()))
+		if (m_currentGame->amIHost())
     {
     	pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
       pref.setSuperweaponRestriction( m_currentGame->getSuperweaponRestriction() );
@@ -398,7 +392,8 @@ void LANAPI::OnGameStart( void )
       pref.setInt( "ProRules", m_currentGame->getProRules() ? 1 : 0 );
       pref.setInt( "DayNight", m_currentGame->getDayNight() ? 1 : 0 );
       pref.setInt( "SupplyRegrow", m_currentGame->getSupplyRegrow() ? 1 : 0 );
-      pref.setInt( "AodLevel", m_currentGame->getAodLevel() );
+      pref.setInt( "AutomaticTunnelRouting", m_currentGame->getAutomaticTunnelRouting() ? 1 : 0 );
+      pref.setInt( "EnhancedRules", m_currentGame->getEnhancedRulesMask() );
       pref.setInt( "IncomeSharing", m_currentGame->getIncomeSharing() );
       pref.setInt( "TechRespawn", m_currentGame->getTechRespawn() );
       pref.setInt( "SupplyPileLimit", m_currentGame->getSupplyPileLimit() );
@@ -617,20 +612,7 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 				else if (key == "StartPos" && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
 				{
 						
-					// a Direct Strike seat is its start: a player moves to an open seat or swaps with a computer
-					if (IsDirectStrikeMap(m_currentGame->getMap()))
-					{
-						if (DirectStrikeTakeSeat(m_currentGame, playerSlot, val))
-						{
-							change = true;
-							shouldUnaccept = true;
-						}
-						else
-						{
-							DEBUG_LOG(("Rejecting Direct Strike seat %d for slot %d\n", val, playerSlot));
-						}
-					}
-					else if (val >= -1 && val < MAX_SLOTS && val != slot->getStartPos())
+					if (val >= -1 && val < CLASSIC_MAX_PLAYERS && val != slot->getStartPos())
 					{
 						Bool startPosAvailable = TRUE;
 						if(val != -1)
@@ -811,7 +793,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 			pref["PlayerTemplate"] = PlayerTemplatePreference(m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
 			option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 			pref["Color"] = option;
-			if (m_currentGame->amIHost() && !IsDirectStrikeMap(m_currentGame->getMap()) && !IsApocalypseMap(m_currentGame->getMap()) && !IsAodMap(m_currentGame->getMap()))
+			if (m_currentGame->amIHost())
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
 			pref.write();
 		}

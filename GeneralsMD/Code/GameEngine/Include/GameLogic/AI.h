@@ -2009,6 +2009,7 @@ public:
 class AIGroup : public MemoryPoolObject, public Snapshot
 {
 private:
+	void groupMoveToPositionClassic(const Coord3D *pos, Bool addWaypoint, CommandSourceType cmdSource);
 	void groupAttackObjectPrivate( Bool forced, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
 
 public:

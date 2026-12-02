@@ -46,6 +46,7 @@
 //         Includes                                                      
 //----------------------------------------------------------------------------
 
+#include <algorithm>
 #include "PreRTS.h"
 #include "Common/ArchiveFile.h"
 #include "Common/ArchiveFileSystem.h"
@@ -174,6 +175,8 @@ Bool ArchiveFileSystem::reforgedArchiveWanted(const AsciiString& path, Bool clas
 	// the model it draws), which cannot ship in the public source.  The options screen's pictures
 	// (OptPreview_<Stem>_<value>) are shots of the game, shown whatever the look
 	const char *name = archiveBaseName(path);
+	if (strcasecmp(name, "ReforgedTurkiye.big") == 0)
+		return FALSE;
 	if (strcasecmp(name, "ReforgedSkins.big") == 0 || strcasecmp(name, "ReforgedFracture.big") == 0
 		|| strcasecmp(name, "ReforgedOptionPreviews.big") == 0) {
 		return TRUE;
@@ -198,6 +201,8 @@ Bool ArchiveFileSystem::isForkArchive(const AsciiString& path)
 
 void ArchiveFileSystem::mountOverRetail(ArchiveFile *archiveFile, const AsciiString& archiveFilename)
 {
+	if (strcasecmp(archiveBaseName(archiveFilename), "ReforgedTurkiye.big") == 0)
+		return;
 	FilenameList models;
 	archiveFile->getFileListInDirectory(AsciiString(""), AsciiString(""), AsciiString("*.w3d"), models, TRUE);
 	for (FilenameListIter it = models.begin(); it != models.end(); ++it) {
@@ -361,6 +366,9 @@ void ArchiveFileSystem::keepRetailTextures()
 
 void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, const AsciiString& archiveFilename, Bool overwrite)
 {
+	if (strcasecmp(archiveBaseName(archiveFilename), "ReforgedTurkiye.big") == 0)
+		return;
+	const Bool artOnly = isForkArchive(archiveFilename);
 
 	FilenameList filenameList;
 
@@ -372,6 +380,25 @@ void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, co
 		// add this filename to the directory tree.
 		AsciiString path = *it;
 		path.toLower();
+		if (artOnly) {
+			// Optional artwork must never supply gameplay INIs, scripts, maps or layouts. Language
+			// archives may carry Data/<language>/Art as well as the ordinary Art root.
+			std::string member(path.str());
+			std::replace(member.begin(), member.end(), '\\', '/');
+			Bool artRoot = member.compare(0, 4, "art/") == 0;
+			if (member.compare(0, 5, "data/") == 0) {
+				const size_t languageEnd = member.find('/', 5);
+				artRoot = languageEnd != std::string::npos && languageEnd > 5
+					&& member.compare(languageEnd + 1, 4, "art/") == 0;
+			}
+			const size_t dot = member.rfind('.');
+			const std::string extension = dot == std::string::npos ? "" : member.substr(dot);
+			if (!artRoot || member.find("/../") != std::string::npos || member.find("/./") != std::string::npos
+				|| (extension != ".w3d" && extension != ".dds" && extension != ".tga" && extension != ".bmp" && extension != ".png")) {
+				++it;
+				continue;
+			}
+		}
 		AsciiString token;
 		AsciiString debugpath;
 
@@ -595,7 +622,19 @@ void ArchiveFileSystem::getFileListInDirectory(const AsciiString& currentDirecto
 {
 	ArchiveFileMap::const_iterator it = m_archiveFileMap.begin();
 	while (it != m_archiveFileMap.end()) {
-		it->second->getFileListInDirectory(currentDirectory, originalDirectory, searchName, filenameList, searchSubdirectories);
+		if (!isForkArchive(it->first)) {
+			it->second->getFileListInDirectory(currentDirectory, originalDirectory, searchName, filenameList, searchSubdirectories);
+		} else {
+			// The raw archive also lists members rejected at mount time. Enumerate only names
+			// with a mounted provider, just as openFile/getFileInfo/doesFileExist do. A normal
+			// archive may legitimately provide a name rejected from this art archive.
+			FilenameList candidates;
+			it->second->getFileListInDirectory(currentDirectory, originalDirectory, searchName, candidates, searchSubdirectories);
+			for (FilenameListIter file = candidates.begin(); file != candidates.end(); ++file) {
+				if (getArchiveFilenameForFile(*file).getLength() > 0)
+					filenameList.insert(*file);
+			}
+		}
 		it++;
 	}
 }

@@ -572,6 +572,24 @@ void Mouse::parseIni(void)
 	INI ini;
 	ini.load( AsciiString( "Data\\INI\\Mouse.ini" ), INI_LOAD_OVERWRITE, NULL );
 
+	// Stock Mouse.ini deliberately defines only the original 37 cursor blocks. The appended
+	// fork actions keep stable indices but borrow their original order's art when no map/mod
+	// has supplied a cursor. Copy definitions, never SDL cursor handles (which are owned).
+	static const MouseCursor fallbacks[][2] =
+	{
+		{ BUILD_PLACEMENT, ARROW }, { INVALID_BUILD_PLACEMENT, GENERIC_INVALID },
+		{ GUARD, ATTACKMOVETO }, { GARRISON, ENTER_FRIENDLY }, { BOARD, ENTER_FRIENDLY },
+		{ UNLOAD, ENTER_AGGRESSIVELY }, { HIJACK, CAPTUREBUILDING },
+		{ SABOTAGE, ENTER_AGGRESSIVELY }, { CAR_BOMB, ENTER_AGGRESSIVELY },
+		{ SELL, ARROW }, { SELL_INVALID, GENERIC_INVALID }
+	};
+	for( Int i = 0; i < ARRAY_SIZE( fallbacks ); ++i )
+	{
+		CursorInfo &info = m_cursorInfo[ fallbacks[i][0] ];
+		if( info.textureName.isEmpty() )
+			info = m_cursorInfo[ fallbacks[i][1] ];
+	}
+
 	// The drag threshold is the player's now.  Options.ini was read into GlobalData long before
 	// this mouse existed, so this is where the DragTolerance line above gives way to it.
 	m_dragTolerance = (UnsignedInt)TheGlobalData->m_dragTolerance;

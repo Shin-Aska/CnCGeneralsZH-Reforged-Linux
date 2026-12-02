@@ -819,7 +819,7 @@ void ControlBar::updateSidebarGeneralKey( void )
 	Player *player = ThePlayerList ? ThePlayerList->getLocalPlayer() : NULL;
 	if( win == NULL || player == NULL )
 		return;
-	const Bool spend = player->getSciencePurchasePoints() > 0 || player->hasTalentWaiting();
+	const Bool spend = player->getSciencePurchasePoints() > 0;
 	if( spend == win->winIsHidden() )
 		win->winHide( !spend );
 }

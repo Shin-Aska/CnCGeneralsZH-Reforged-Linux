@@ -63,13 +63,10 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/DayNightCycle.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeStats.h"
 #include "GameLogic/Locomotor.h"
 
 #include "GameLogic/Module/AIUpdate.h"
@@ -105,7 +102,6 @@
 #include "GameLogic/Module/SubdualDamageHelper.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/TempWeaponBonusHelper.h"
-#include "GameLogic/Module/MarkAndRainBehavior.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/UpgradeModule.h"
@@ -2140,32 +2136,6 @@ Bool Object::isUnknownTo( Int playerIndex ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-// A shot out of the fog gives its shooter away: the victim's side sees a small circle round the
-// attacker for a moment, enough to see what hit it and not the ground around it.
-#define FOG_ATTACKER_REVEAL_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_GAME_SECOND * 5 / 2))
-static const Real FOG_ATTACKER_REVEAL_MARGIN = 15.0f;	///< past the attacker's own footprint, about a shroud cell and a half
-
-static void Object_revealAttackerInFog( const Object *victim, ObjectID attackerID )
-{
-	const Object *attacker = TheGameLogic->findObjectByID( attackerID );
-	if( attacker == NULL || victim->getRelationship( attacker ) != ENEMIES )
-		return;
-
-	// an unseen stealth unit stays unseen; the same test the reveal-to-all range makes
-	if( attacker->testStatus( OBJECT_STATUS_STEALTHED ) && !attacker->testStatus( OBJECT_STATUS_DETECTED ) &&
-			!attacker->testStatus( OBJECT_STATUS_DISGUISED ) )
-		return;
-
-	const Int victimIndex = victim->getControllingPlayer()->getPlayerIndex();
-	if( ThePartitionManager->getShroudStatusForPlayer( victimIndex, attacker->getPosition() ) == CELLSHROUD_CLEAR )
-		return;
-
-	// the victim's allies share its sight everywhere else, so they share this too
-	PlayerMaskType revealMask = ThePlayerList->getPlayersWithRelationship( victimIndex, ALLOW_SAME_PLAYER | ALLOW_ALLIES );
-	Real radius = attacker->getGeometryInfo().getBoundingCircleRadius() + FOG_ATTACKER_REVEAL_MARGIN;
-	ThePartitionManager->doTimedShroudReveal( attacker->getPosition(), radius, revealMask, FOG_ATTACKER_REVEAL_FRAMES );
-}
-
 //-------------------------------------------------------------------------------------------------
 /** Something is attempting to damage this object */
 //-------------------------------------------------------------------------------------------------
@@ -2231,10 +2201,7 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			getControllingPlayer() == ThePlayerList->getLocalPlayer() )
 		TheRadar->tryUnderAttackEvent( this );
 
-	if( damageInfo->out.m_actualDamageDealt > 0.0f &&
-			damageInfo->in.m_damageType != DAMAGE_PENALTY &&
-			damageInfo->in.m_damageType != DAMAGE_HEALING )
-		Object_revealAttackerInFog( this, damageInfo->in.m_sourceID );
+
 
 }
 
@@ -3365,6 +3332,7 @@ static Object *giveKillExperience( Object *source, const Object *victim, Int exp
 		nothing, which is also where a Battle Drone repairing its own vehicle ends up. */
 void Object::scoreTheHeal( const Object *patient, Real restored, Real maxHealth )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_EXPERIENCE_HEALING)) return;
 	if (isKindOf( KINDOF_STRUCTURE ) || patient->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ))
 		return;
 
@@ -3404,17 +3372,7 @@ void Object::scoreTheKill( const Object *victim )
 	Player* victimController = victim->getControllingPlayer();
 	// if the other player is not a playable side (i.e. they are civilian, observer, whatever)
 	// we shouldn't count the kill.
-	// An Apocalypse zombie is the one civilian that counts: the killer's player gets the kill on the
-	// score screen and the general's points for it, but no cash bounty (thousands walk in a match, an
-	// income nobody designed), nothing goes on the civilians' own books, and the unit takes no
-	// veterancy, as before.
-	const Bool zombie = TheApocalypseDirector->isZombie( victim );
-	/* An Art of Defense wave unit is the other: the waves belong to the civilian player too, and a kill used to stop
-		 here, so nothing on the rim ever ranked (a player's request, 2026-11-29).  Its killers take the experience as
-		 in any game; the score screen, the general's points and the bounty stay out, since the director pays the kill
-		 itself and the mode's verdict is the waves held. */
-	const Bool wave = TheAodDirector->isWaveUnit( victim );
-	if (victimController->isPlayableSide() == FALSE && !zombie && !wave)
+	if (victimController->isPlayableSide() == FALSE)
 	{
 		return;
 	}
@@ -3426,7 +3384,7 @@ void Object::scoreTheKill( const Object *victim )
 
 	Player* controller = getControllingPlayer();
 
-	if (victimController && !zombie && !wave)
+	if (victimController)
 	{
 		victimController->getScoreKeeper()->addObjectLost(victim);
 		victimController->onUnitLost(victim);
@@ -3442,19 +3400,14 @@ void Object::scoreTheKill( const Object *victim )
 		return;
 	}
 
-	// a Direct Strike wave unit's kill, for the match's record
-	TheDirectStrikeStats->onKill( this, victim );
 
-	if (controller && !wave)
+	if (controller)
 	{
 		controller->getScoreKeeper()->addObjectDestroyed(victim);
 		controller->addSkillPointsForKill(this, victim);
-		if (!zombie)
-			controller->doBountyForKill(this, victim);
+		controller->doBountyForKill(this, victim);
 	}
 
-	if (zombie)
-		return;
 
 	/* Now handle experience, if we can gain any.
 
@@ -3475,6 +3428,14 @@ void Object::scoreTheKill( const Object *victim )
 	// srj sez: per dustin, no experience (et al) for killing things under construction.
 	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
+
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_SHARED_EXPERIENCE))
+	{
+		// Improved-original behavior: only the killing object receives its normal kill value.
+		if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints())
+			m_experienceTracker->addExperiencePoints(victim->getExperienceTracker()->getExperienceValue(this));
+		return;
+	}
 
 	const ExperienceTracker *victimTracker = victim->getExperienceTracker();
 	const KillXPDamager *damagers = victimTracker->getDamagers();
@@ -5426,8 +5387,6 @@ void Object::onDie( DamageInfo *damageInfo )
 				die->onDie(damageInfo);
 		}
 
-		// Turkiye's guns: a kill an eye saw starts a burst on the guns that reach it
-		MarkAndRainBehavior::onDeath( this );
 	}
 
 	// When objects die we remove from the radar as they're really not interesting anymore
@@ -5844,19 +5803,8 @@ void Object::look()
 			// garrisoned buildings weren't looking, we were just seeing the leftover last look of the guy inside.
 			// Otherwise we'd just have enclosingContainer control looking which is the 'correct' answer.
 
-			// applied here and not in getShroudClearingRange, so the sight bonuses that multiply the
-			// stored range and later divide it back out never bake the weapon cap into it.  A dozer or
-			// a worker carries a mine-clearing weapon a few feet long, and capped by it the builder
-			// was blind: it keeps its template's sight.  So does a spotter, whose sight is its job and
-			// whose carbine is for show
+			// Stock sight is independent of lighting, weapon range and local graphics settings.
 			Real shroudClearingRange = getShroudClearingRange();
-			if( !isKindOf( KINDOF_STRUCTURE ) && !isKindOf( KINDOF_DOZER ) && !isSpotter() )
-				shroudClearingRange = Object_armedShroudClearingRange( shroudClearingRange, getLargestWeaponRange() );
-			// night clears the fog less far (DayNightCycle.h); a reveal ability (INERT) opens its whole circle
-			if( !isKindOf( KINDOF_INERT ) )
-				shroudClearingRange *= DayNight_sightScaleFor( getID(), TheGameLogic->getFrame() );
-			if( isSightJammed() )
-				shroudClearingRange = min( shroudClearingRange, JAMMED_SHROUD_CLEARING_RANGE );
 
 			if( shroudClearingRange > 0.0f )
 			{
@@ -5880,44 +5828,15 @@ void Object::look()
 						}
 					}
 					
-					/* Single-player test hook: a base with nobody driving it - a Human seat from the
-						 skirmish screen, or a player taken over with Shift-Ctrl-T - shares its eyes with
-						 whoever is at the keyboard, so you can watch it without switching to it.  Both
-						 ways round: switch to that base and your first one keeps feeding you its sight.
-						 "Whoever is at the keyboard" is the logic's keyboard player, not the local player: a
-						 playback's local player is the ReplayObserver, and every human unit's looks came out
-						 different from the recording's.  NULL in a network game, where the logic must not
-						 depend on who is looking. */
-					Player *keyboardPlayer = ThePlayerList->getKeyboardPlayer();
-					if( getControllingPlayer()->getPlayerType() == PLAYER_HUMAN && keyboardPlayer )
-					{
-						lookingMask |= keyboardPlayer->getPlayerMask();
-					}
-
 					// Other players can also be looking through our eyes.
 					lookingMask |= m_visionSpiedMask;
 				}
 
-				// the eye is at the top of the object, so an aircraft looks over the hill a tank cannot
-				Coord3D eye = *getPosition();
-				eye.z += getGeometryInfo().getMaxHeightAbovePosition();
-
-				m_partitionLastLook->m_where = eye;
+				Coord3D pos = *getPosition();
+				ThePartitionManager->doShroudReveal( pos.x, pos.y, shroudClearingRange, lookingMask );
+				m_partitionLastLook->m_where = pos;
 				m_partitionLastLook->m_forWhom = lookingMask;
-
-				// the spy satellite, the radar van scan, the spy drone and the superweapon pings are INERT:
-				// a reveal ability opens its whole circle, behind hills and buildings too
-				if( isKindOf( KINDOF_INERT ) )
-				{
-					m_partitionLastLook->m_howFar = shroudClearingRange;
-					ThePartitionManager->doShroudReveal( eye.x, eye.y, shroudClearingRange, lookingMask );
-				}
-				else
-				{
-					// out to the furthest the high ground could carry it; each cell is cut back to its own height
-					m_partitionLastLook->m_howFar = Weapon_elevatedRange( this, shroudClearingRange, -FLT_MAX );
-					ThePartitionManager->doBlockedShroudReveal( m_partitionLastLook, this, shroudClearingRange );
-				}
+				m_partitionLastLook->m_howFar = shroudClearingRange;
 
 	//			DEBUG_LOG(( "A %s looks at %f, %f for %x at range %f\n",
 	//									getTemplate()->getName().str(),
@@ -6075,7 +5994,11 @@ void Object::setVisionRange( Real newVisionRange )
 //-------------------------------------------------------------------------------------------------
 Bool Object_isAwaitingBuilder( Bool underConstruction, Real constructionPercent )
 {
-	return underConstruction && constructionPercent <= 0.0f;
+	// The blueprint mechanics belong to supported historical Reforged records.
+	// An active versioned match uses a real stock foundation immediately. Standalone
+	// helper callers keep their historical contract when no world has been bound.
+	return (TheGameLogic == NULL || TheGameLogic->getMatchRulesVersion() == 0)
+		&& underConstruction && constructionPercent <= 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6092,12 +6015,15 @@ Bool Object_constructionFootprintGoesDown( Bool underConstruction, Real wasPerce
 }
 
 //-------------------------------------------------------------------------------------------------
-/** EA held a structure going up to its own footprint, so a base built out into the fog stood blind
-	* until the last percent went in and a builder on the site saw further than the site did.  Once
-	* the work has started it sees what it will see finished. */
+/** New matches keep the reference construction footprint reveal. Historical records retain
+	* their blueprint/no-sight and started/full-sight behavior. */
 //-------------------------------------------------------------------------------------------------
-Real Object_shroudClearingRange( Real ownRange, Bool underConstruction, Real constructionPercent )
+Real Object_shroudClearingRange( Real ownRange, Bool underConstruction, Real constructionPercent, Real constructionRadius )
 {
+	// Improved-original Object::getShroudClearingRange uses the geometry footprint for
+	// the entire construction interval, including zero percent. Only completion restores sight.
+	if (TheGameLogic && TheGameLogic->getMatchRulesVersion() >= 1)
+		return underConstruction ? constructionRadius : ownRange;
 	if( Object_isAwaitingBuilder( underConstruction, constructionPercent ) )
 		return 0.0f;
 
@@ -6162,7 +6088,7 @@ Real Object::getShroudClearingRange() const
 {
 	Real shroudClearingRange = Object_shroudClearingRange( m_shroudClearingRange,
 																												 getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ),
-																												 m_constructionPercent );
+																												 m_constructionPercent, getGeometryInfo().getBoundingCircleRadius() );
 
 #if defined(_DEBUG) || defined(_INTERNAL)
 	if (TheGlobalData->m_debugVisibility) 

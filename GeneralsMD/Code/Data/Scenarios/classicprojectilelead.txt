@@ -1,0 +1,15 @@
+# Same crossing infantry and Stinger firing window for ER=0 and ER=400 (hex bit10).
+# Keep speed100, grid/group/AI/aircraft bits off, same map and seed. Run on Twilight Flame,
+# two driverless seats (USA/GLA), -maxframes900. Compare SCENARIO PROJECTILE launch counts
+# BEFORE comparing health tallies. Unequal launch counts are inconclusive, never a parity pass.
+# The fixed health-zero cutoff ends the site's attack window; do not extend it until victims die.
+# Original scattered shots keep their ground point; enhanced shots lead the moving infantry.
+# No expected damage number is hardcoded: the new unit test independently checks the actual
+# consumer's intercept offset, while this fixture exercises real Stinger weapons and collisions.
+30    spawn   1  GLAStingerSite        1  2400 3000
+30    spawn   0  AmericaInfantryRanger 12 2150 3100 18
+60    move    0  AmericaInfantryRanger     2800 3100
+60    tally   0  AmericaInfantryRanger
+150   health  1  GLAStingerSite        0
+450   tally   0  AmericaInfantryRanger
+850   tally   0  AmericaInfantryRanger

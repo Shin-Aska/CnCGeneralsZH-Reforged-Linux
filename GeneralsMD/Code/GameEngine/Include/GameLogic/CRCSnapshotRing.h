@@ -72,7 +72,7 @@ struct CRCPlayerEntry
 	Int m_skillPoints;
 	Int m_sciencePurchasePoints;
 	/* The rest of Player::crc, which the v4.3.2 reports split on with the three above equal: the battle
-		 plan bonuses (its kind-of masks left out), the lobby handicap and the talent count. */
+		 plan bonuses (its kind-of masks left out), the lobby handicap. */
 	Bool m_battlePlan;							///< FALSE: no bonuses, and the fields below are 0
 	Real m_armorScalar;
 	Real m_sightRangeScalar;
@@ -80,7 +80,6 @@ struct CRCPlayerEntry
 	Int m_holdTheLine;
 	Int m_searchAndDestroy;
 	Real m_handicap;								///< 1 means none, and Player::crc then leaves it out
-	Int m_talents;
 };
 
 /* The partition section is every cell's shroud for every player, so a split there with the objects
@@ -135,7 +134,7 @@ public:
 	void setSectionCRC( CRCSection section, UnsignedInt runningCRC );	///< record the world CRC at a section's end
 	void addPlayer( UnsignedInt money, Int skillPoints, Int sciencePurchasePoints );	///< record the next player's numbers
 	void setLastPlayerDetail( Bool battlePlan, Real armorScalar, Real sightRangeScalar, Int bombardment,
-														Int holdTheLine, Int searchAndDestroy, Real handicap, Int talents );	///< the rest of the player addPlayer just recorded
+														Int holdTheLine, Int searchAndDestroy, Real handicap );	///< the rest of the player addPlayer just recorded
 	UnsignedInt *beginShroudBands( Int playerCount, Int rowsPerBand );	///< CRC_SHROUD_BANDS slots a player to fill; NULL before beginSnapshot
 	void endSnapshot( UnsignedInt totalCRC, UnsignedInt randomSeed );	///< close the slot being filled
 	void addCommand( UnsignedInt frame, Int player, Int type, UnsignedInt argHash );	///< one executed command, for the next snapshot

@@ -28,6 +28,7 @@
 // Author: Matthew D. Campbell, Sept 2002
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/ClassicContent.h"
 
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/NetworkDefs.h"
@@ -232,10 +233,11 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 	* SlotState order and read the choice back as SlotState(position), so a seat appended to the enum
 	* - the takeover seat - could not be offered there at all.  Every entry now carries the state it
 	* stands for and the position it sits at means nothing. */
-void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers)
+void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers, Bool enhancedAI)
 {
 	if (!comboBox)
 		return;
+	allowTakeover = FALSE; // takeover remains a reserved legacy state, outside the ordinary lobby
 
 	// the order the ladder climbs in, the levels above Hard last (SlotPickOf); what each one is called
 	// is SlotStateName's business
@@ -264,6 +266,8 @@ void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeo
 		--numSeats;
 	if (!allowComputers)
 		numSeats -= ladder;
+	else if (!enhancedAI)
+		numSeats -= AI_LEVELS_ABOVE_HARD;
 	GameWindow *listBox = GadgetComboBoxGetListBox(comboBox);
 	if (listBox)
 	{
@@ -279,6 +283,8 @@ void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeo
 		if (seats[i] == SLOT_TAKEOVER && !allowTakeover)
 			continue;
 		if (i >= firstComputer && !allowComputers)
+			continue;
+		if (seats[i] > SLOT_TAKEOVER && !enhancedAI)
 			continue;
 		const UnicodeString name = seats[i] > SLOT_TAKEOVER ? SlotStateName(SLOT_BRUTAL_AI, seats[i]) : SlotStateName((SlotState)seats[i]);
 		GadgetComboBoxAddEntry(comboBox, name, color);
@@ -330,8 +336,7 @@ void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myG
 			continue;
 
 		colorName = TheGameText->fetch(def->getTooltipName().str());
-		// a colour's name is words in that colour; the swatch beside it keeps the colour itself
-		newIndex = GadgetComboBoxAddEntry(comboArray[comboBox], colorName, UIStyle::readable(def->getColor()));
+		newIndex = GadgetComboBoxAddEntry(comboArray[comboBox], colorName, def->getColor());
 		GadgetComboBoxSetItemData(comboArray[comboBox], newIndex, (void *)(intptr_t)c);
 	}
 	if (wasObserver)
@@ -411,7 +416,7 @@ void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], Game
 
 void PopulateTeamComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver)
 {
-	Int numTeams = MAX_SLOTS/2;
+	Int numTeams = CLASSIC_MAX_PLAYERS/2;
 	UnicodeString teamName;
 
 	GadgetComboBoxReset(comboArray[comboBox]);
@@ -572,6 +577,23 @@ void UpdateSuperweaponComboBox(GameWindow *comboBox, GameInfo *myGame, Bool host
   comboBox->winEnable( hostMayEdit );
 
   Int restriction = myGame->getSuperweaponRestriction();
+  GameWindow *root = comboBox;
+  while (root->winGetParent()) root = root->winGetParent();
+  AsciiString checkboxName = TheNameKeyGenerator->keyToName((NameKeyType)comboBox->winGetWindowId());
+  // All three installed rooms use this exact spelling (Checkbox, rather than CheckBox).
+  const char *colon = strchr(checkboxName.str(), ':');
+  if (colon)
+  {
+    AsciiString prefix;
+    prefix.format("%.*s:CheckboxLimitSuperweapons", (Int)(colon - checkboxName.str()), checkboxName.str());
+    if (GameWindow *checkbox = TheWindowManager->winGetWindowFromId(root, NAMEKEY(prefix)))
+    {
+      checkbox->winEnable(hostMayEdit);
+      // Projection only: SetChecked sends GBM_SELECTED and would turn NONE into LIMIT (or recurse).
+      if (restriction != SUPERWEAPONS_ALLOW) BitSet(checkbox->winGetInstanceData()->m_state, WIN_STATE_SELECTED);
+      else BitClear(checkbox->winGetInstanceData()->m_state, WIN_STATE_SELECTED);
+    }
+  }
   Int itemCount = GadgetComboBoxGetLength(comboBox);
   for ( Int index = 0; index < itemCount; index++ )
   {
@@ -644,6 +666,63 @@ void UpdateSupplyRegrowCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hos
   const Bool regrow = myGame->getSupplyRegrow();
   if ( GadgetCheckBoxIsChecked( checkBox ) != regrow )
     GadgetCheckBoxSetChecked( checkBox, regrow );
+}
+void UpdateAutomaticTunnelRoutingCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit)
+{
+  checkBox->winEnable( hostMayEdit );
+
+  const Bool regrow = myGame->getAutomaticTunnelRouting();
+  if ( GadgetCheckBoxIsChecked( checkBox ) != regrow )
+    GadgetCheckBoxSetChecked( checkBox, regrow );
+}
+
+namespace {
+struct EnhancedRuleControl { const char *name; MatchRuleFlag flag; };
+static const EnhancedRuleControl enhancedRuleControls[] = {
+  { "CheckBoxEnhancedGridPath", MATCH_RULE_ENHANCED_GRID_PATH },
+  { "CheckBoxEnhancedGroupSteering", MATCH_RULE_ENHANCED_GROUP_STEERING },
+  { "CheckBoxEnhancedStrategicAI", MATCH_RULE_ENHANCED_STRATEGIC_AI },
+  { "CheckBoxEnhancedAIEarnings", MATCH_RULE_ENHANCED_AI_EARNINGS },
+  { "CheckBoxWorkerReturnToSupply", MATCH_RULE_WORKER_RETURN_TO_SUPPLY },
+  { "CheckBoxCashTransfer", MATCH_RULE_CASH_TRANSFER },
+  { "CheckBoxSharedExperience", MATCH_RULE_SHARED_EXPERIENCE },
+  { "CheckBoxExperienceHealing", MATCH_RULE_EXPERIENCE_HEALING },
+  { "CheckBoxNormalizedTunnelHealing", MATCH_RULE_NORMALIZED_TUNNEL_HEALING },
+  { "CheckBoxEnhancedRallyOrders", MATCH_RULE_ENHANCED_RALLY_ORDERS },
+  { "CheckBoxEnhancedProjectileFlight", MATCH_RULE_ENHANCED_PROJECTILE_FLIGHT },
+  { "CheckBoxEnhancedAircraftFlight", MATCH_RULE_ENHANCED_AIRCRAFT_FLIGHT }
+};
+}
+void UpdateEnhancedRulesControls(GameWindow *parent, const char *layoutFilename, GameInfo *game, Bool hostMayEdit)
+{
+  if (!game) return;
+  for (Int i = 0; i < (Int)ARRAY_SIZE(enhancedRuleControls); ++i)
+  {
+    AsciiString name;
+    name.format("%s:%s", layoutFilename, enhancedRuleControls[i].name);
+    GameWindow *control = TheWindowManager->winGetWindowFromId(parent, TheNameKeyGenerator->nameToKey(name));
+    if (!control) continue;
+    control->winEnable(hostMayEdit);
+    const Bool enabled = game->isMatchRuleEnabled(enhancedRuleControls[i].flag);
+    if (GadgetCheckBoxIsChecked(control) != enabled) GadgetCheckBoxSetChecked(control, enabled);
+  }
+}
+Bool HandleEnhancedRuleSelection(GameWindow *control, GameInfo *game, Bool hostMayEdit)
+{
+  if (!game || !control || !hostMayEdit) return FALSE;
+  const AsciiString name = TheNameKeyGenerator->keyToName((NameKeyType)control->winGetWindowId());
+  for (Int i = 0; i < (Int)ARRAY_SIZE(enhancedRuleControls); ++i)
+  {
+    AsciiString suffix(":");
+    suffix.concat(enhancedRuleControls[i].name);
+    if (!name.endsWith(suffix)) continue;
+    const Bool enabled = GadgetCheckBoxIsChecked(control);
+    if (game->isMatchRuleEnabled(enhancedRuleControls[i].flag) == enabled) return FALSE;
+    game->setMatchRuleEnabled(enhancedRuleControls[i].flag, enabled);
+    game->resetAccepted();
+    return TRUE;
+  }
+  return FALSE;
 }
 
 // -----------------------------------------------------------------------------
@@ -879,6 +958,9 @@ Int GameSpeedFromComboBox(GameWindow *comboBox, GameInfo *myGame)
 // -----------------------------------------------------------------------------
 // The lobby tab strip.
 static GameWindow *theLobbySettingsPage = NULL;
+static GameWindow *theLobbyAdvancedPage = NULL;
+static GameWindow *theLobbyAdvancedTab = NULL;
+static NameKeyType theLobbyAdvancedTabID = NAMEKEY_INVALID;
 static GameWindow *theLobbyOtherWindow = NULL;
 static GameWindow *theLobbySettingsTab = NULL;
 static GameWindow *theLobbyOtherTab = NULL;
@@ -887,13 +969,193 @@ static NameKeyType theLobbyOtherTabID = NAMEKEY_INVALID;
 static GameWindow *theLobbyChatEntry = NULL;
 static GameWindow *theLobbyChatSend = NULL;
 
+// Extend the installed room, rather than replacing EA's eight-seat layout.  Controls on this
+// full-screen child use the room's existing IDs and forward selections to its system callback.
+// It covers the whole room while open, so clicks cannot reach the controls behind it.
+static NameKeyType theLobbyAdvancedCloseID = NAMEKEY_INVALID;
+
+static void showClassicAdvanced(Bool show)
+{
+  if (!theLobbyAdvancedPage) return;
+  TheWindowManager->winSetLoneWindow(NULL);
+  theLobbyAdvancedPage->winHide(!show);
+  if (show) theLobbyAdvancedPage->winBringToTop();
+  TheWindowManager->winSetFocus(show ? theLobbyAdvancedPage : theLobbyAdvancedPage->winGetParent());
+}
+
+static WindowMsgHandledType classicAdvancedInput(GameWindow *, UnsignedInt msg,
+                                                 WindowMsgData mData1, WindowMsgData mData2)
+{
+  if (msg == GWM_CHAR && mData1 == KEY_ESC && BitTest(mData2, KEY_STATE_DOWN))
+    showClassicAdvanced(FALSE);
+  return MSG_HANDLED;
+}
+
+static void drawClassicAdvanced(GameWindow *window, WinInstanceData *)
+{
+  Int x, y, w, h;
+  window->winGetScreenPosition(&x, &y);
+  window->winGetSize(&w, &h);
+  TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, 245));
+  TheDisplay->drawOpenRect(x + w / 20, y + h / 15, w * 9 / 10, h * 13 / 15,
+                           1.0f, GameMakeColor(160, 170, 140, 255));
+}
+
+void CreateClassicLobbyControls(GameWindow *parent, const char *layoutFilename)
+{
+  if (!parent) return;
+  AsciiString full;
+  full.format("%s:PageAdvancedRules", layoutFilename);
+  if (TheWindowManager->winGetWindowFromId(parent, NAMEKEY(full))) return;
+  Int width, height;
+  parent->winGetSize(&width, &height);
+  const Real sx = width / 800.0f, sy = height / 600.0f;
+  full.format("%s:ComboBoxPlayerTemplate0", layoutFilename);
+  GameWindow *sample = TheWindowManager->winGetWindowFromId(parent, NAMEKEY(full));
+  GameFont *font = sample ? sample->winGetFont() : parent->winGetFont();
+  const UnsignedInt status = WIN_STATUS_ENABLED | WIN_STATUS_IMAGE;
+  WinInstanceData pageData;
+  pageData.m_style = GWS_USER_WINDOW;
+  full.format("%s:PageAdvancedRules", layoutFilename);
+  pageData.m_id = NAMEKEY(full);
+  pageData.m_decoratedNameString = full;
+  GameWindow *page = TheWindowManager->winCreate(parent, WIN_STATUS_ENABLED | WIN_STATUS_HIDDEN,
+      0, 0, width, height, PassMessagesToParentSystem, &pageData);
+  page->winSetInputFunc(classicAdvancedInput);
+  page->winSetDrawFunc(drawClassicAdvanced);
+
+  // All coordinates are in the stock room's 800x600 design space, scaled exactly as its WND.
+  const auto makeControl = [&](GameWindow *owner, const char *name, const UnicodeString &text,
+                                UnsignedInt style, Int x, Int y, Int w, Int h) -> GameWindow * {
+    WinInstanceData data;
+    full.format("%s:%s", layoutFilename, name);
+    data.m_id = NAMEKEY(full);
+    data.m_decoratedNameString = full;
+    data.m_style = style | GWS_MOUSE_TRACK;
+    data.m_font = font;
+    data.setText(text);
+    GameWindow *control = NULL;
+    if (style == GWS_PUSH_BUTTON)
+      control = TheWindowManager->gogoGadgetPushButton(owner, status, x*sx, y*sy, w*sx, h*sy, &data, font, TRUE);
+    else if (style == GWS_CHECK_BOX)
+      control = TheWindowManager->gogoGadgetCheckbox(owner, status, x*sx, y*sy, w*sx, h*sy, &data, font, TRUE);
+    else if (style == GWS_COMBO_BOX)
+    {
+      ComboBoxData combo = {};
+      combo.maxDisplay = 8;
+      combo.maxChars = 64;
+      combo.entryData = NEW EntryData;
+      memset(combo.entryData, 0, sizeof(EntryData));
+      combo.entryData->maxTextLen = combo.maxChars;
+      combo.listboxData = NEW ListboxData;
+      memset(combo.listboxData, 0, sizeof(ListboxData));
+      combo.listboxData->listLength = 10;
+      combo.listboxData->columns = 1;
+      combo.listboxData->scrollBar = TRUE;
+      combo.listboxData->forceSelect = TRUE;
+      control = TheWindowManager->gogoGadgetComboBox(owner, status, x*sx, y*sy, w*sx, h*sy, &data, &combo, font, TRUE);
+      // Keep the list inside the dialog, including boxes near its foot.
+      GadgetComboBoxSetDropDownPitch(control, max(1, (Int)(28*sy)), (515-y-h)*sy, (y-75)*sy);
+    }
+    else
+    {
+      TextData label = {};
+      label.centeredVertically = TRUE;
+      control = TheWindowManager->gogoGadgetStaticText(owner, WIN_STATUS_ENABLED | WIN_STATUS_NO_INPUT,
+          x*sx, y*sy, w*sx, h*sy, &data, &label, font, TRUE);
+      GadgetStaticTextSetText(control, text);
+      control->winSetEnabledColor(0, WIN_COLOR_UNDEFINED);
+      control->winSetEnabledBorderColor(0, WIN_COLOR_UNDEFINED);
+    }
+    return control;
+  };
+  // The stock army dropdown brings its containing panel to the front when it closes.
+  // Keep the open button inside that panel so the panel cannot intercept its clicks.
+  GameWindow *roomPanel = sample ? sample->winGetParent() : parent;
+  while (roomPanel != parent && roomPanel->winGetParent() != parent)
+    roomPanel = roomPanel->winGetParent();
+  GameWindow *advanced = makeControl(roomPanel, "TabAdvancedRules", TheGameText->fetch("GUI:AdvancedMatchRules"),
+                                     GWS_PUSH_BUTTON, 580, 48, 168, 28);
+  Int roomX, roomY, panelX, panelY, tabX, tabY;
+  parent->winGetScreenPosition(&roomX, &roomY);
+  roomPanel->winGetScreenPosition(&panelX, &panelY);
+  advanced->winGetPosition(&tabX, &tabY);
+  advanced->winSetPosition(tabX + roomX - panelX, tabY + roomY - panelY);
+  advanced->winSetOwner(parent);
+  makeControl(page, "ButtonAdvancedClose", TheGameText->fetch("GUI:Close"), GWS_PUSH_BUTTON, 590, 522, 150, 30);
+  makeControl(page, "LabelAdvancedRules", TheGameText->fetch("GUI:AdvancedMatchRules"), GWS_STATIC_TEXT, 60, 48, 500, 26);
+
+  static const char *const checkNames[] = {
+    "UnitLimit", "DayNight", "SupplyRegrow", "AutomaticTunnelRouting", "ProRules",
+    "EnhancedGridPath", "EnhancedGroupSteering", "EnhancedStrategicAI", "EnhancedAIEarnings",
+    "WorkerReturnToSupply", "CashTransfer", "SharedExperience", "ExperienceHealing",
+    "NormalizedTunnelHealing", "EnhancedRallyOrders", "EnhancedProjectileFlight", "EnhancedAircraftFlight"
+  };
+  // Seventeen checks fit above the footer at 800x600; each retains its 24-pixel hit area.
+  // Scale both positions and sizes with the stock WND at other resolutions.
+  const Int checkPitch = min(28, (510 - 82 - 24) / ((Int)ARRAY_SIZE(checkNames) - 1));
+  for (Int i = 0; i < (Int)ARRAY_SIZE(checkNames); ++i)
+  {
+    AsciiString name("CheckBox"), caption("GUI:"), tip("TOOLTIP:");
+    name.concat(checkNames[i]); caption.concat(checkNames[i]); tip.concat(checkNames[i]);
+    GameWindow *check = makeControl(page, name.str(), TheGameText->fetch(caption), GWS_CHECK_BOX, 60, 82+i*checkPitch, 325, 24);
+    check->winSetTooltip(TheGameText->fetch(tip));
+  }
+  static const char *const comboNames[] = { "Superweapons", "IncomeSharing", "TechRespawn", "SupplyPileLimit", "GameSpeed", "PeaceTime" };
+  Int row = 0;
+  for (Int i = 0; i < (Int)ARRAY_SIZE(comboNames); ++i)
+  {
+    if (strcmp(comboNames[i], "PeaceTime") == 0 && strcmp(layoutFilename, "SkirmishGameOptionsMenu.wnd") == 0) continue;
+    AsciiString name("ComboBox"), caption("GUI:"), label("Label");
+    name.concat(comboNames[i]); caption.concat(comboNames[i]); label.concat(comboNames[i]);
+    if (i == 5) caption = "GUI:PeaceTimeLabel";
+    makeControl(page, label.str(), TheGameText->fetch(caption), GWS_STATIC_TEXT, 400, 82+row*28, 158, 24);
+    makeControl(page, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 560, 82+row*28, 180, 24);
+    ++row;
+  }
+  makeControl(page, "LabelAdvancedPlayers", TheGameText->fetch("GUI:Players"), GWS_STATIC_TEXT, 400, 82+row*28, 60, 24);
+  makeControl(page, "LabelAdvancedPersonality", TheGameText->fetch("GUI:AIPersona"), GWS_STATIC_TEXT, 464, 82+row*28, 164, 24);
+  makeControl(page, "LabelAdvancedHandicap", TheGameText->fetch("GUI:Handicap"), GWS_STATIC_TEXT, 640, 82+row*28, 100, 24);
+  ++row;
+  for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; ++seat, ++row)
+  {
+    AsciiString name, label, handicap;
+    name.format("ComboBoxAIPersona%d", seat);
+    label.format("LabelAIPersona%d", seat);
+    handicap.format("ComboBoxHandicap%d", seat);
+    UnicodeString text;
+    text.format(u"%d", seat + 1);
+    makeControl(page, label.str(), text, GWS_STATIC_TEXT, 400, 82+row*28, 60, 24);
+    makeControl(page, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 464, 82+row*28, 164, 24);
+    makeControl(page, handicap.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 640, 82+row*28, 100, 24);
+  }
+}
+
+// The stock two-state checkbox edits the same recorded restriction as Advanced's three-state list.
+Bool ClassicLobbySuperweaponClicked(GameWindow *control, GameWindow *combo)
+{
+  if (!control || !combo || !control->winGetEnabled()) return FALSE;
+  const AsciiString name = TheNameKeyGenerator->keyToName((NameKeyType)control->winGetWindowId());
+  if (!name.endsWith(":CheckboxLimitSuperweapons")) return FALSE;
+  const Int restriction = GadgetCheckBoxIsChecked(control) ? SUPERWEAPONS_LIMIT : SUPERWEAPONS_ALLOW;
+  for (Int i = 0; i < GadgetComboBoxGetLength(combo); ++i)
+    if ((Int)(intptr_t)GadgetComboBoxGetItemData(combo, i) == restriction)
+    {
+      GadgetComboBoxSetSelectedPos(combo, i, TRUE);
+      break;
+    }
+  return TRUE;
+}
+
 static void showLobbySettings( Bool settings )
 {
   if ( theLobbySettingsPage == NULL )
     return;
 
   theLobbySettingsPage->winHide( !settings );
-  theLobbyOtherWindow->winHide( settings );
+  if (theLobbyAdvancedPage) theLobbyAdvancedPage->winHide(TRUE);
+  if (theLobbyAdvancedTab) theLobbyAdvancedTab->winEnable(TRUE);
+  if (theLobbyOtherWindow) theLobbyOtherWindow->winHide( settings );
   // the chat's line to write in and its SEND go with it
   if ( theLobbyChatEntry )
     theLobbyChatEntry->winHide( settings );
@@ -902,13 +1164,19 @@ static void showLobbySettings( Bool settings )
   // the tab you are on is the disabled one, which is the only tab feedback there is without
   // artwork nobody drew
   theLobbySettingsTab->winEnable( !settings );
-  theLobbyOtherTab->winEnable( settings );
+  if (theLobbyOtherTab) theLobbyOtherTab->winEnable( settings );
 }
 
 void InitLobbyTabs(GameWindow *parent, const char *layoutFilename,
                    const char *otherTabName, const char *otherWindowName)
 {
   AsciiString name;
+
+  name.format("%s:PageAdvancedRules", layoutFilename);
+  theLobbyAdvancedPage = TheWindowManager->winGetWindowFromId(parent, TheNameKeyGenerator->nameToKey(name));
+  name.format("%s:TabAdvancedRules", layoutFilename);
+  theLobbyAdvancedTabID = TheNameKeyGenerator->nameToKey(name);
+  theLobbyAdvancedTab = TheWindowManager->winGetWindowFromId(parent, theLobbyAdvancedTabID);
 
   name.format( "%s:%s", layoutFilename, "PageLobbySettings" );
   theLobbySettingsPage = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( name ) );
@@ -930,22 +1198,39 @@ void InitLobbyTabs(GameWindow *parent, const char *layoutFilename,
 
   // A player whose Window/Menus copy is older than his exe gets a lobby without the tabs rather
   // than one he cannot click; layouts are not in the multiplayer checksum, so that copy joins games.
-  if ( theLobbySettingsPage == NULL || theLobbySettingsTab == NULL
-       || theLobbyOtherTab == NULL || theLobbyOtherWindow == NULL )
+  if ( theLobbySettingsPage == NULL || theLobbySettingsTab == NULL )
   {
     DEBUG_LOG(("InitLobbyTabs: %s has no tab strip; the settings stay where the layout put them\n",
                layoutFilename));
-    ShutdownLobbyTabs();
+    name.format("%s:ButtonAdvancedClose", layoutFilename);
+    theLobbyAdvancedCloseID = NAMEKEY(name);
     return;
   }
 
-  showLobbySettings( FALSE );
+  showLobbySettings( theLobbyOtherWindow == NULL );
 }
 
 Bool LobbyTabClicked(NameKeyType controlID)
 {
-  if ( theLobbySettingsPage == NULL )
+  if (theLobbySettingsPage == NULL)
+  {
+    if (theLobbyAdvancedPage && (controlID == theLobbyAdvancedTabID || controlID == theLobbyAdvancedCloseID))
+    {
+      showClassicAdvanced(controlID == theLobbyAdvancedTabID);
+      return TRUE;
+    }
     return FALSE;
+  }
+
+  if (controlID == theLobbyAdvancedTabID && theLobbyAdvancedPage && theLobbyAdvancedTab)
+  {
+    showLobbySettings(TRUE);
+    theLobbySettingsPage->winHide(TRUE);
+    theLobbySettingsTab->winEnable(TRUE);
+    theLobbyAdvancedPage->winHide(FALSE);
+    theLobbyAdvancedTab->winEnable(FALSE);
+    return TRUE;
+  }
 
   if ( controlID == theLobbySettingsTabID )
   {
@@ -965,6 +1250,10 @@ Bool LobbyTabClicked(NameKeyType controlID)
 void ShutdownLobbyTabs(void)
 {
   theLobbySettingsPage = NULL;
+  theLobbyAdvancedPage = NULL;
+  theLobbyAdvancedTab = NULL;
+  theLobbyAdvancedTabID = NAMEKEY_INVALID;
+  theLobbyAdvancedCloseID = NAMEKEY_INVALID;
   theLobbyOtherWindow = NULL;
   theLobbySettingsTab = NULL;
   theLobbyOtherTab = NULL;
@@ -1110,16 +1399,17 @@ void UpdateAIPersonaComboBoxes(GameInfo *myGame, GameWindow *comboPersona[])
 			continue;
 		const GameSlot *slot = myGame->getConstSlot(i);
 		// a takeover seat has no AI behind it, so nothing for a personality to steer
-		const Bool computer = slot->isAI() && !slot->isTakeover();
+		const Bool computer = slot->isAI() && !slot->isTakeover() && myGame->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI);
 		// the personality goes with the seat's army box, which ShowUnderlyingGUIElements hides while a
 		// map list lies over the seats, so a network update then cannot bring it back through the list
 		GameWindow *army = personaArmyBox(comboPersona[i]);
-		comboPersona[i]->winHide(!computer || (army && army->winIsHidden()));
+    const Bool advanced = comboPersona[i]->winGetParent() == theLobbyAdvancedPage;
+    comboPersona[i]->winHide(!advanced && (!computer || (army && army->winIsHidden())));
+    comboPersona[i]->winEnable(computer && myGame->amIHost());
 		// the room lays the player box out over the personality itself (the room look); a Direct
 		// Strike lobby lies over both
 		if (!computer)
 			continue;
-		comboPersona[i]->winEnable(myGame->amIHost());
 		Int pos = -1;
 		GadgetComboBoxGetSelectedPos(comboPersona[i], &pos);
 		const Int want = personaComboPos(comboPersona[i], slot->getAIPersonality());
@@ -1140,7 +1430,8 @@ Bool HandleAIPersonaSelection(GameInfo *myGame, GameWindow *comboPersona[], Name
 		GameSlot *slot = myGame->getSlot(i);
 		// Random goes into the slot as Random; the AI draws the real one from the logic stream
 		const Int persona = (Int)(intptr_t)GadgetComboBoxGetItemData(comboPersona[i], pos);
-		if (!myGame->amIHost() || !slot->isAI() || persona == slot->getAIPersonality())
+		if (!myGame->amIHost() || !slot->isAI() || !myGame->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI)
+			|| persona == slot->getAIPersonality())
 			return FALSE;
 		const Int was = slot->getAIPersonality();
 		slot->setAIPersonality(persona);
@@ -1846,47 +2137,14 @@ static Int directStrikeTeamOfSeat(Int seat) { return DirectStrikeLobby_team(seat
 
 void DirectStrikeSeats(const GameInfo *game, Int seatOf[], Int slotAt[])
 {
-	Int start[DSLOBBY_SEATS];
-	for (Int i = 0; i < DSLOBBY_SEATS; ++i)
-	{
-		const GameSlot *slot = game->getConstSlot(i);
-		start[i] = slot != NULL && slot->isOccupied() ? slot->getStartPos() : -1;
-	}
-	DirectStrikeLobby_seats(start, seatOf, slotAt);
+	for (Int i = 0; i < DSLOBBY_SEATS; ++i) seatOf[i] = slotAt[i] = -1;
 }
 
 Bool DirectStrikeCanTakeSeat(const GameInfo *game, Int slot, Int seat)
-{
-	if (seat < 0 || seat >= DSLOBBY_SEATS || slot < 0 || slot >= DSLOBBY_SEATS)
-		return FALSE;
-	const GameSlot *mover = game->getConstSlot(slot);
-	if (mover == NULL || !mover->isOccupied() || mover->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
-		return FALSE;
-	Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-	DirectStrikeSeats(game, seatOf, slotAt);
-	const GameSlot *there = slotAt[seat] != slot ? game->getConstSlot(slotAt[seat]) : NULL;
-	return there != NULL && (there->getState() == SLOT_OPEN || there->isAI());
-}
+{ return FALSE; }
 
 Bool DirectStrikeTakeSeat(GameInfo *game, Int slot, Int seat)
-{
-	if (!DirectStrikeCanTakeSeat(game, slot, seat))
-		return FALSE;
-	Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-	DirectStrikeSeats(game, seatOf, slotAt);
-	GameSlot *there = game->getSlot(slotAt[seat]);
-	// a computer takes the seat the player left; an open slot has no start and keeps showing where it is free
-	if (there->isAI())
-	{
-		there->setStartPos(seatOf[slot]);
-		there->setTeamNumber(directStrikeTeamOfSeat(seatOf[slot]));
-	}
-	GameSlot *mover = game->getSlot(slot);
-	mover->setStartPos(seat);
-	mover->setTeamNumber(directStrikeTeamOfSeat(seat));
-	DEBUG_LOG(("Direct Strike: slot %d takes seat %d from slot %d, which goes to seat %d\n", slot, seat, slotAt[seat], seatOf[slot]));
-	return TRUE;
-}
+{ return FALSE; }
 
 Bool IsDirectStrikeMap(const AsciiString &map)
 {
@@ -1895,222 +2153,24 @@ Bool IsDirectStrikeMap(const AsciiString &map)
 }
 
 Bool SetDirectStrikeMap(GameInfo *game)
-{
-	static UnsignedInt theDirectStrikeRolls = 0;
-	RandomMapSettings settings;
-	// the client choosing a map, not the simulation: every other machine rebuilds it from the name
-	settings.m_seed = (Int)((Clock_Milliseconds() + 7919u * ++theDirectStrikeRolls) & 0x7fffffff);
-	settings.m_style = RandomMapGenerator::styleNamed("lane");
-	settings.m_numPlayers = DIRECT_STRIKE_SEATS;
-	AsciiString map;
-	if (!stageRandomMap(settings, map))
-		return FALSE;
-	map.toLower();
-	TheMapCache->updateCache();
-	const MapMetaData *md = TheMapCache->findMap(map);
-	if (md == NULL)
-		return FALSE;
-	game->setMap(map);
-	game->setMapCRC(md->m_CRC);
-	game->setMapSize(md->m_filesize);
-	game->getSlot(0)->setMapAvailability(TRUE);
-	DEBUG_LOG(("Direct Strike: seed %d, map '%s'\n", settings.m_seed, map.str()));
-	return TRUE;
-}
+{ return FALSE; }
 
 /// a seat's army as the mode allows it: Turkiye and the observer become Random, a pool loses Turkiye
-static Int directStrikeArmy(Int pick)
-{
-	if (pick == PLAYERTEMPLATE_OBSERVER)
-		return PLAYERTEMPLATE_RANDOM;
-	if (pick >= 0)
-	{
-		const PlayerTemplate *fac = ThePlayerTemplateStore->getNthPlayerTemplate(pick);
-		return fac && notInDirectStrike(fac) ? (Int)PLAYERTEMPLATE_RANDOM : pick;
-	}
-	if (pick >= PLAYERTEMPLATE_RANDOM_POOL)
-		return pick;	// plain Random keeps Turkiye out already (RandomExcluded)
-	std::vector<Int> candidates;
-	GetRandomPoolCandidates(candidates);
-	UnsignedInt mask = DecodeRandomPool(pick);
-	for (size_t n = 0; n < candidates.size() && n < RANDOM_POOL_BITS; ++n)
-		if (notInDirectStrike(ThePlayerTemplateStore->getNthPlayerTemplate(candidates[n])))
-			mask &= ~(1u << n);
-	return EncodeRandomPool(mask);
-}
-
 Bool FitDirectStrikeRoom(GameInfo *game)
-{
-	Bool changed = FALSE;
-	// where every slot shows, read once before anything below moves a start
-	Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-	DirectStrikeSeats(game, seatOf, slotAt);
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		GameSlot *slot = game->getSlot(i);
-		if (slot == NULL)
-			continue;
-		if (i >= DIRECT_STRIKE_SEATS)
-		{
-			// a human is never thrown out; seven players cannot start (the map has six starts)
-			if (!slot->isHuman() && slot->getState() != SLOT_CLOSED)
-			{
-				slot->setState(SLOT_CLOSED);
-				changed = TRUE;
-			}
-			continue;
-		}
-		if (!slot->isOccupied())
-		{
-			if (slot->getStartPos() != -1)
-			{
-				slot->setStartPos(-1);
-				changed = TRUE;
-			}
-			continue;
-		}
-
-		const Int army = directStrikeArmy(slot->getPlayerTemplate());
-		if (army != slot->getPlayerTemplate())
-		{
-			slot->setPlayerTemplate(army);
-			changed = TRUE;
-		}
-
-		// The seat is the place: seats 1, 3, 5 are team 1's, on the left, and 2, 4, 6 team 2's, on the
-		// right, and seat n is start n, which is how the director reads the teams (DirectStrike_teamOfStart:
-		// start 1 is team A's first, start 2 team B's first, start 3 A's second).  A player who moved
-		// keeps the start he took; one with none yet (a joiner, a new AI) takes the seat he was shown at.
-		const Int seat = seatOf[i];
-		const Int team = directStrikeTeamOfSeat(seat);
-		if (team != slot->getTeamNumber())
-		{
-			slot->setTeamNumber(team);
-			changed = TRUE;
-		}
-		if (seat != slot->getStartPos())
-		{
-			slot->setStartPos(seat);
-			changed = TRUE;
-		}
-	}
-
-	if (game->getUnitLimit()) { game->setUnitLimit(FALSE); changed = TRUE; }
-	if (game->getPeaceTime() != 0) { game->setPeaceTime(0); changed = TRUE; }
-	if (game->getIncomeSharing() != INCOME_SHARING_OFF) { game->setIncomeSharing(INCOME_SHARING_OFF); changed = TRUE; }
-	if (game->getTechRespawn() != 0) { game->setTechRespawn(0); changed = TRUE; }
-	if (game->getSupplyPileLimit() != 0) { game->setSupplyPileLimit(0); changed = TRUE; }
-	if (game->getProRules()) { game->setProRules(FALSE); changed = TRUE; }
-	if (game->getDayNight()) { game->setDayNight(FALSE); changed = TRUE; }	// the lane runs its own light
-	if (!game->getSupplyRegrow()) { game->setSupplyRegrow(TRUE); changed = TRUE; }
-	// the speed is the host's pick on the lobby's own chip, 1.0x when the room opens (the owner, 2026-11-23);
-	// the director's clock is game time, so every speed plays the same match
-	return changed;
-}
+{ return FALSE; }
 
 // Apocalypse ---------------------------------------------------------------------------------
 
 /// a fresh map of a mode's generator style for `players`, staged and set as the room's map
-static Bool stageModeMap(GameInfo *game, const char *style, Int players, const char *logTag)
-{
-	static UnsignedInt theModeRolls = 0;
-	RandomMapSettings settings;
-	// the client choosing a map, as for Direct Strike: the replay rebuilds it from the name
-	settings.m_seed = (Int)((Clock_Milliseconds() + 7919u * ++theModeRolls) & 0x7fffffff);
-	settings.m_style = RandomMapGenerator::styleNamed(style);
-	settings.m_numPlayers = players;
-	AsciiString map;
-	if (!stageRandomMap(settings, map))
-		return FALSE;
-	map.toLower();
-	TheMapCache->updateCache();
-	const MapMetaData *md = TheMapCache->findMap(map);
-	if (md == NULL)
-		return FALSE;
-	game->setMap(map);
-	game->setMapCRC(md->m_CRC);
-	game->setMapSize(md->m_filesize);
-	game->getSlot(0)->setMapAvailability(TRUE);
-	DEBUG_LOG(("%s: seed %d, map '%s'\n", logTag, settings.m_seed, map.str()));
-	return TRUE;
-}
-
 Bool SetApocalypseMap(GameInfo *game, Bool allSeats)
-{
-	// a network room opens on four starts so adjustSlotsForMap leaves four seats open; Start makes it again
-	// for the seats taken (FitRandomMapToRoom)
-	return stageModeMap(game, "apocalypse", allSeats ? (Int)APOCALYPSE_SEATS : min((Int)APOCALYPSE_SEATS, roomRandomMapPlayers(game)), "Apocalypse");
-}
+{ return FALSE; }
 
 /// the humans seated to play, observers not counted
-static Int roomHumans(const GameInfo *game)
-{
-	Int humans = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-		if (game->getConstSlot(i) != NULL && game->getConstSlot(i)->isHuman() && game->getConstSlot(i)->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
-			++humans;
-	return humans;
-}
-
 Bool SetAodMap(GameInfo *game, Bool allSeats)
-{
-	// six starts open six seats in a network room; the room makes it again for the humans seated (FitRandomMapToRoom)
-	return stageModeMap(game, "aod", allSeats ? (Int)AOD_SEATS : max(1, min((Int)AOD_SEATS, roomHumans(game))), "Art of Defense");
-}
+{ return FALSE; }
 
 Bool FitAodRoom(GameInfo *game, Int seats)
-{
-	// humans only (the owner, 2026-11-28): a computer seat opens, a seat past the room's closes
-	Bool changed = FALSE;
-	Int nextStart = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		GameSlot *slot = game->getSlot(i);
-		if (slot == NULL)
-			continue;
-		const SlotState fit = (SlotState)ApocalypseSeatState(i, seats, slot->getState());
-		if (slot->getState() != fit)
-		{
-			slot->setState(fit);
-			changed = TRUE;
-		}
-		/* The seats stand on starts 1..n in seat order.  Lane n is start n's (AodDirector::seatOfLane) and the map
-			 has one start more, the waves': a seat left to the random draw stood there half the time, and its lane
-			 paid nobody, neither the start money's stipends nor its kills. */
-		const Bool seated = slot->isOccupied() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER;
-		const Int start = seated ? nextStart++ : -1;
-		if (slot->getStartPos() != start)
-		{
-			slot->setStartPos(start);
-			changed = TRUE;
-		}
-		/* Every seat is one team at full health (the owner, 2026-11-29: "zaten herkes takım olacak"): the room shows no
-			 team or handicap box, so a saved slot list, a joiner's pick or an old options string carries none in. */
-		if (seated && slot->getTeamNumber() != AOD_ROOM_TEAM)
-		{
-			slot->setTeamNumber(AOD_ROOM_TEAM);
-			changed = TRUE;
-		}
-		if (seated && slot->getHandicap() != HANDICAP_FULL)
-		{
-			slot->setHandicap(HANDICAP_FULL);
-			changed = TRUE;
-		}
-	}
-	/* The rules the room hides (FitLobbyRoomMap) go to their plain values: the waves come on the director's clock,
-		 the map has no piles or tech, the seed picks the hour, and the director pays its own start money.  The
-		 starting cash is left alone; the director takes it back at the first frame. */
-	if (game->getSuperweaponRestriction() != 0) { game->setSuperweaponRestriction(0); changed = TRUE; }
-	if (game->getIncomeSharing() != INCOME_SHARING_OFF) { game->setIncomeSharing(INCOME_SHARING_OFF); changed = TRUE; }
-	if (game->getPeaceTime() != 0) { game->setPeaceTime(0); changed = TRUE; }
-	if (game->getSupplyPileLimit() != 0) { game->setSupplyPileLimit(0); changed = TRUE; }
-	if (game->getTechRespawn() != 0) { game->setTechRespawn(0); changed = TRUE; }
-	if (game->getUnitLimit()) { game->setUnitLimit(FALSE); changed = TRUE; }
-	if (game->getProRules()) { game->setProRules(FALSE); changed = TRUE; }
-	if (game->getDayNight()) { game->setDayNight(FALSE); changed = TRUE; }
-	if (!game->getSupplyRegrow()) { game->setSupplyRegrow(TRUE); changed = TRUE; }
-	return changed;
-}
+{ return FALSE; }
 
 Int ApocalypseSeatState(Int seat, Int seats, Int state)
 {
@@ -2126,48 +2186,10 @@ Int ApocalypseSeatState(Int seat, Int seats, Int state)
 }
 
 Bool FitApocalypseRoom(GameInfo *game, Int seats)
-{
-	Bool changed = FALSE;
-	Int nextStart = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		GameSlot *slot = game->getSlot(i);
-		if (slot == NULL)
-			continue;
-		const SlotState fit = (SlotState)ApocalypseSeatState(i, seats, slot->getState());
-		if (slot->getState() != fit)
-		{
-			slot->setState(fit);
-			changed = TRUE;
-		}
-		/* The seats stand on starts 1, 2, 3 in seat order.  The day waves rotate over as many fronts as
-			 there are seats and the first front faces start 1, so a player alone on start 2 watched them
-			 walk into an empty lobe. */
-		const Bool seated = slot->isOccupied() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER;
-		const Int start = seated ? nextStart++ : -1;
-		if (slot->getStartPos() != start)
-		{
-			slot->setStartPos(start);
-			changed = TRUE;
-		}
-	}
-	// every seat holds out together (the director allies them), so the rules that set players apart go
-	if (game->getUnitLimit()) { game->setUnitLimit(FALSE); changed = TRUE; }
-	if (game->getPeaceTime() != 0) { game->setPeaceTime(0); changed = TRUE; }
-	if (game->getTechRespawn() != 0) { game->setTechRespawn(0); changed = TRUE; }
-	if (game->getSupplyPileLimit() != 0) { game->setSupplyPileLimit(0); changed = TRUE; }
-	if (game->getProRules()) { game->setProRules(FALSE); changed = TRUE; }
-	if (game->getDayNight()) { game->setDayNight(FALSE); changed = TRUE; }	// the mode runs its own day and night
-	if (!game->getSupplyRegrow()) { game->setSupplyRegrow(TRUE); changed = TRUE; }
-	return changed;
-}
+{ return FALSE; }
 
 Int ApocalypseNightFallsAt(Int night)
-{
-	// the phases run day, dusk, night, dawn from the start (Apocalypse_phaseAt)
-	const Int cycle = APOCALYPSE_DAY_SECONDS + APOCALYPSE_DUSK_SECONDS + APOCALYPSE_NIGHT_SECONDS + APOCALYPSE_DAWN_SECONDS;
-	return APOCALYPSE_DAY_SECONDS + APOCALYPSE_DUSK_SECONDS + max(0, night - 1) * cycle;
-}
+{ return 0; }
 
 Int ApocalypseWallSeconds(Int gameSeconds, Int speedPercent)
 {
@@ -2175,38 +2197,11 @@ Int ApocalypseWallSeconds(Int gameSeconds, Int speedPercent)
 }
 
 Int ApocalypseNewKindsOfNight(Int night, Int kinds[], Int most)
-{
-	Int count = 0;
-	for (Int k = 0; k < Apocalypse_kindCount(); ++k)
-	{
-		const ApocalypseKind &kind = Apocalypse_kind(k);
-		Bool rolled = FALSE;
-		for (Int phase = 0; phase < APOCALYPSE_PHASES; ++phase)
-			rolled = rolled || kind.weight[phase] > 0;
-		if (!rolled || (kind.flags & APOCALYPSE_KIND_BOSS) || kind.firstNight != night)
-			continue;
-		if (count < most)
-			kinds[count] = k;
-		++count;
-	}
-	return count;
-}
+{ return 0; }
 
 void ApocalypsePlanRoom(Int count, Int mostShown, LobbyRoomPlan &plan, Int seats)
 {
-	count = max(0, min(min(count, seats), mostShown));
-	const LobbyRoomItem head = { TRUE, LOBBY_GROUP_ALONE, -1, count, 0, LOBBY_ROW_HEAD };
-	plan.items[0] = head;
-	plan.itemCount = 1;
-	for (Int i = 0; i < count; ++i)
-	{
-		const LobbyRoomItem row = { FALSE, LOBBY_GROUP_ALONE, i, 1, LOBBY_ROW_HEAD + i * LOBBY_ROW_SEAT, LOBBY_ROW_SEAT };
-		plan.items[plan.itemCount++] = row;
-		plan.order[i] = i;
-	}
-	plan.orderCount = count;
-	plan.scroll = plan.maxScroll = 0;
-	plan.above = plan.below = 0;
+	plan = LobbyRoomPlan();
 }
 
 UnicodeString ModeNameWithVersion(const char *nameKey, const char *versionKey)
@@ -2282,390 +2277,18 @@ Bool IsAodMap(const AsciiString &map)
 	return tail.compareNoCase("aod") == 0 || tail.compareNoCase("aod.map") == 0;
 }
 
-/// what AskGameMode's box answers with; GameModeBoxSystem deletes it with the box
-struct GameModeBoxData
+// Reserved layout callbacks cannot open or operate removed mode selectors.
+WindowMsgHandledType GameModeBoxSystem(GameWindow *, UnsignedInt, WindowMsgData, WindowMsgData)
 {
-	void (*answer)(Int mode);
-};
-
-// GameModeBox.wnd's system callback (FunctionLexicon): a mode button answers and closes the box, Cancel closes it
-WindowMsgHandledType GameModeBoxSystem(GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2)
-{
-	switch (msg)
-	{
-		case GWM_DESTROY:
-			delete (GameModeBoxData *)window->winGetUserData();
-			window->winSetUserData(NULL);
-			break;
-		case GWM_INPUT_FOCUS:
-			if (mData1 == TRUE)
-				*(Bool *)mData2 = TRUE;
-			break;
-		case GBM_SELECTED:
-		{
-			const Int controlID = ((GameWindow *)mData1)->winGetWindowId();
-			static const NameKeyType classicID = NAMEKEY("GameModeBox.wnd:ButtonClassic");
-			static const NameKeyType directStrikeID = NAMEKEY("GameModeBox.wnd:ButtonDirectStrike");
-			static const NameKeyType apocalypseID = NAMEKEY("GameModeBox.wnd:ButtonApocalypse");
-			static const NameKeyType aodID = NAMEKEY("GameModeBox.wnd:ButtonAod");
-			static const NameKeyType cancelID = NAMEKEY("GameModeBox.wnd:ButtonCancel");
-			const Int mode = controlID == classicID ? HOST_MODE_CLASSIC : controlID == directStrikeID ? HOST_MODE_DIRECT_STRIKE
-				: controlID == apocalypseID ? HOST_MODE_APOCALYPSE : controlID == aodID ? HOST_MODE_AOD : -1;
-			if (mode < 0 && controlID != cancelID)
-				return MSG_IGNORED;
-			GameModeBoxData *data = (GameModeBoxData *)window->winGetUserData();
-			void (*answer)(Int) = data ? data->answer : NULL;
-			// the box goes first: an answer opens the next screen or a popup over where it stood
-			TheWindowManager->winDestroy(window);
-			if (answer && mode >= 0)
-				answer(mode);
-			break;
-		}
-		default:
-			return MSG_IGNORED;
-	}
-	return MSG_HANDLED;
-}
-
-/* The mode question's face, a box in the menu language (README-classic-room.md, "The box pattern";
-	 mode.py draws it).  GameModeBox.wnd (Tools/gamemode_layout.py) brings the windows: the modal root,
-	 its panel, and four buttons whose clicks GameModeBoxSystem answers.  Nothing of EA's message box is
-	 drawn: the panel is the box (frame A on its glass, the title with its question after it, the lit
-	 rule), the three mode buttons are cards 340 by 300 (40 over Cancel) with the mode's painting (a drawn emblem without it), the name and its version
-	 tag, a line and the seats, the default one lit as Enter's key, and Cancel is a key at the foot's
-	 right with the hint at its left.  Every number is at 1080 on the menu board. */
-namespace
-{
-	enum
-	{
-		PICKER_CARD_W = 340, PICKER_CARD_H = 300, PICKER_GAP = 24, PICKER_PAD = 32, PICKER_CARDS_TOP = 106,
-		PICKER_INSET = 14, PICKER_PICTURE_H = 176, PICKER_KEY_W = 220, PICKER_KEY_H = 48,
-		PICKER_PANEL_H = 514,
-	};
-	/// the box round `cards` cards in a row
-	Int pickerPanelW(Int cards) { return 2 * PICKER_PAD + cards * PICKER_CARD_W + (cards - 1) * PICKER_GAP; }
-	Bool thePickerModsOnly = TRUE;		///< the box up now is the Mods buttons' (no Classic card)
-	Bool thePickerSolo = FALSE;				///< Solo Play's words
-	/// `picture` is the card's painting (ReforgedModeArt.ini); the drawn emblem stands in when it is missing
-	struct PickerCard { const char *button, *nameKey, *versionKey, *lineKey, *seatsKey, *soloKey, *picture; Int mode; };
-	const PickerCard thePickerCards[] =
-	{
-		{ "GameModeBox.wnd:ButtonClassic", "GUI:GameModeClassic", NULL, "GUI:GameModeClassicFact", "GUI:GameModeClassicSeats", "GUI:GameModeClassicSolo", "ReforgedModeClassic", HOST_MODE_CLASSIC },
-		{ "GameModeBox.wnd:ButtonDirectStrike", "GUI:GameModeDirectStrike", "GUI:DirectStrikeVersion", "GUI:GameModeDirectStrikeFact", "GUI:GameModeDirectStrikeSeats", "GUI:GameModeDirectStrikeSolo", "ReforgedModeDirectStrike", HOST_MODE_DIRECT_STRIKE },
-		{ "GameModeBox.wnd:ButtonApocalypse", "GUI:GameModeApocalypse", "GUI:ApocalypseVersion", "GUI:GameModeApocalypseFact", "GUI:GameModeApocalypseSeats", "GUI:GameModeApocalypseSolo", "ReforgedModeApocalypse", HOST_MODE_APOCALYPSE },
-		{ "GameModeBox.wnd:ButtonAod", "GUI:GameModeAod", "GUI:AodVersion", "GUI:GameModeAodFact", "GUI:GameModeAodSeats", "GUI:GameModeAodSolo", "ReforgedModeAod", HOST_MODE_AOD },
-	};
-	enum { PICKER_CARD_COUNT = ARRAY_SIZE(thePickerCards) };
-	/// the card Enter picks: Classic, or Direct Strike when the box has no Classic card
-	Int pickerLitMode(void) { return thePickerModsOnly ? HOST_MODE_DIRECT_STRIKE : HOST_MODE_CLASSIC; }
-	enum { PICKER_TEXTS = 3 + 4 * PICKER_CARD_COUNT + 1 };	// title, question, hint; four a card; Cancel last
-	DisplayString *thePickerTexts[PICKER_TEXTS];
-	DisplayString *pickerText(Int key, const UnicodeString &text, GameFont *font)
-	{
-		DisplayString *&s = thePickerTexts[key];
-		if (s == NULL)
-			s = TheDisplayStringManager->newDisplayString();
-		if (s->getFont() != font)
-			s->setFont(font);
-		if (s->getText().compare(text) != 0)
-			s->setText(text);
-		return s;
-	}
-	/// words centred on x and y, or from x when left; their width
-	Int pickerDraw(Int key, const UnicodeString &text, GameFont *font, Int x, Int y, Color color, Bool left = FALSE)
-	{
-		DisplayString *s = pickerText(key, text, font);
-		Int w, h;
-		s->getSize(&w, &h);
-		s->draw(left ? x : x - w / 2, y - h / 2, color, GameMakeColor(0, 0, 0, 160));
-		return w;
-	}
-
-	Real pickerScale(void)
-	{
-		return TheDisplay ? UIStyle::boardFit(TheDisplay->getWidth(), TheDisplay->getHeight()).scale : 1.0f;
-	}
-	Int px(Int v1080)
-	{
-		return REAL_TO_INT(v1080 * pickerScale() + 0.5f);
-	}
-	DirectStrikeHudBox screenBox(GameWindow *window)
-	{
-		DirectStrikeHudBox b;
-		window->winGetScreenPosition(&b.x, &b.y);
-		window->winGetSize(&b.w, &b.h);
-		return b;
-	}
-	DirectStrikeHudBox inset(const DirectStrikeHudBox &b, Int by)
-	{
-		DirectStrikeHudBox r = { b.x + by, b.y + by, b.w - 2 * by, b.h - 2 * by };
-		return r;
-	}
-	void fill(Int x, Int y, Int w, Int h, Color color)
-	{
-		TheDisplay->drawFillRect(x, y, w, h, color);
-	}
-
-	/// a picture of the mode from flat shapes: four bases round a field, a lane between two forts, a walled basin in red fog
-	void drawModeEmblem(Int mode, const DirectStrikeHudBox &b)
-	{
-		const Color blue = GameMakeColor(70, 120, 220, 255), red = GameMakeColor(210, 60, 50, 255);
-		const Color green = GameMakeColor(80, 170, 80, 255), gold = GameMakeColor(230, 190, 60, 255);
-		const Int u = max(1, min(b.w, b.h) / 12);
-		const Int cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-		if (mode == HOST_MODE_DIRECT_STRIKE)
-		{
-			fill(b.x, b.y, b.w, b.h, GameMakeColor(18, 38, 64, 255));					// sea
-			fill(b.x + u, cy - 2 * u, b.w - 2 * u, 4 * u, GameMakeColor(92, 104, 70, 255));	// the island's lane
-			fill(b.x + 2 * u, cy - 2 * u, 3 * u, 4 * u, blue);							// the two fortresses
-			fill(b.x + b.w - 5 * u, cy - 2 * u, 3 * u, 4 * u, red);
-			for (Int i = 0; i < 3; ++i)																	// a wave down each side
-			{
-				fill(cx - (4 - i) * u * 3 / 2, cy - u / 2, u, u, blue);
-				fill(cx + (2 + i) * u * 3 / 2 - u, cy - u / 2, u, u, red);
-			}
-		}
-		else if (mode == HOST_MODE_APOCALYPSE)
-		{
-			fill(b.x, b.y, b.w, b.h, GameMakeColor(96, 20, 18, 255));					// the red fog
-			const Int r = min(b.w, b.h) / 3;
-			fill(cx - r, cy - r, 2 * r, 2 * r, GameMakeColor(58, 54, 48, 255));		// the walled basin
-			TheDisplay->drawOpenRect(cx - r, cy - r, 2 * r, 2 * r, (Real)max(2, u / 2), GameMakeColor(28, 24, 22, 255));
-			const Int s = max(2, u);
-			fill(cx - u - s / 2, cy - u - s / 2, s, s, blue);							// four seats together
-			fill(cx + u - s / 2, cy - u - s / 2, s, s, gold);
-			fill(cx - u - s / 2, cy + u - s / 2, s, s, green);
-			fill(cx + u - s / 2, cy + u - s / 2, s, s, GameMakeColor(200, 200, 200, 255));
-			for (Int i = 0; i < 6; ++i)																	// the dead at the edge
-			{
-				const Int ex = b.x + u + (i % 3) * (b.w - 3 * u) / 2, ey = i < 3 ? b.y + u : b.y + b.h - 2 * u;
-				fill(ex, ey, s, s, GameMakeColor(30, 6, 6, 255));
-			}
-		}
-		else if (mode == HOST_MODE_AOD)
-		{
-			fill(b.x, b.y, b.w, b.h, GameMakeColor(78, 84, 60, 255));					// the high ground
-			const Color trench = GameMakeColor(36, 32, 26, 255);
-			const Int lane = max(2, u * 3 / 2);
-			for (Int i = 0; i < 4; ++i)																	// a switchback trench, edge to edge
-			{
-				const Int y = b.y + 2 * u + i * (b.h - 5 * u) / 3;
-				fill(b.x + (i == 0 ? 0 : 2 * u), y, b.w - (i == 0 || i == 3 ? 2 * u : 4 * u), lane, trench);
-				if (i < 3)
-					fill(i % 2 == 0 ? b.x + b.w - 2 * u - lane : b.x + 2 * u, y, lane, (b.h - 5 * u) / 3 + lane, trench);
-			}
-			const Int s = max(2, u);
-			for (Int i = 0; i < 3; ++i)																	// guns on the rims, a wave in the lane
-			{
-				fill(b.x + 4 * u + i * (b.w - 8 * u) / 2, b.y + 2 * u + (b.h - 5 * u) / 6 + lane / 2 - s / 2, s, s, blue);
-				fill(b.x + 5 * u + i * 2 * s, b.y + 2 * u + (b.h - 5 * u) / 3 + lane / 2 - s / 2, s, s, red);
-			}
-		}
-		else
-		{
-			fill(b.x, b.y, b.w, b.h, GameMakeColor(52, 60, 44, 255));					// open ground
-			TheDisplay->drawLine(b.x + 3 * u, b.y + 3 * u, b.x + b.w - 3 * u, b.y + b.h - 3 * u, (Real)max(1, u / 3), GameMakeColor(120, 112, 90, 255));
-			TheDisplay->drawLine(b.x + b.w - 3 * u, b.y + 3 * u, b.x + 3 * u, b.y + b.h - 3 * u, (Real)max(1, u / 3), GameMakeColor(120, 112, 90, 255));
-			const Int s = 3 * u;
-			fill(b.x + u, b.y + u, s, s, blue);												// four bases, a corner each
-			fill(b.x + b.w - u - s, b.y + u, s, s, red);
-			fill(b.x + u, b.y + b.h - u - s, s, s, green);
-			fill(b.x + b.w - u - s, b.y + b.h - u - s, s, s, gold);
-		}
-	}
-
-	IRegion2D windowRegion(GameWindow *window)
-	{
-		IRegion2D r;
-		Int w, h;
-		window->winGetScreenPosition(&r.lo.x, &r.lo.y);
-		window->winGetSize(&w, &h);
-		r.hi.x = r.lo.x + w;
-		r.hi.y = r.lo.y + h;
-		return r;
-	}
-
-	void drawPickerRoot(GameWindow *, WinInstanceData *)
-	{
-		// boxShell steps the screen back itself
-	}
-
-	void drawPickerPanel(GameWindow *window, WinInstanceData *)
-	{
-		const IRegion2D box = windowRegion(window);
-		DisplayString *title = pickerText(0, UIStyle::capitals(TheGameText->fetch(thePickerModsOnly ? "GUI:Mods" : thePickerSolo ? "GUI:GameModeSoloTitle" : "GUI:GameModeTitle")),
-			UIStyle::menuFont(UIStyle::MENU_TEXT_BOX_TITLE, TRUE));
-		UIStyle::boxShell(box, title, FALSE);
-		// the question after the title on its line, MUTED
-		Int titleW, titleH;
-		title->getSize(&titleW, &titleH);
-		if (!thePickerModsOnly)
-			pickerDraw(1, TheGameText->fetch(thePickerSolo ? "GUI:GameModeSoloQuestion" : "GUI:GameModeBody"), UIStyle::menuFont(UIStyle::MENU_TEXT_BODY),
-				box.lo.x + px(PICKER_PAD) + titleW + px(18), box.lo.y + px(46), UIStyle::MUTED, TRUE);
-		UIStyle::boxFootRule(box);
-		pickerDraw(2, TheGameText->fetch("GUI:GameModeHint"), UIStyle::menuFont(UIStyle::MENU_TEXT_HINT),
-			box.lo.x + px(PICKER_PAD), box.hi.y - px(44), UIStyle::MUTED, TRUE);
-	}
-
-	void drawPickerCard(GameWindow *window, WinInstanceData *instData)
-	{
-		const PickerCard *card = NULL;
-		Int index = 0;
-		for (Int i = 0; i < (Int)ARRAY_SIZE(thePickerCards); ++i)
-			if (window->winGetWindowId() == NAMEKEY(thePickerCards[i].button))
-			{
-				card = &thePickerCards[i];
-				index = i;
-			}
-		if (card == NULL)
-			return;
-		const Bool hot = BitTest(instData->getState(), WIN_STATE_HILITED);
-		const Bool pressed = BitTest(instData->getState(), WIN_STATE_SELECTED);
-		const Bool lit = card->mode == pickerLitMode();
-		const IRegion2D box = windowRegion(window);
-		const Int w = box.hi.x - box.lo.x, h = box.hi.y - box.lo.y;
-		// the card: a FRAME line, the lit one the primary key's light, the pointer's a white lift
-		TheDisplay->drawFillRect(box.lo.x, box.lo.y, w, h, GameMakeColor(0, 0, 0, 150));
-		if (lit)
-		{
-			TheDisplay->drawFillRect(box.lo.x, box.lo.y, w, h, UIStyle::withAlpha(UIStyle::EDGE, pressed ? 110 : 60));
-			UIStyle::litEdge(box, UIStyle::EDGE_LIT);
-		}
-		else
-			TheDisplay->drawOpenRect(box.lo.x, box.lo.y, w, h, 1.0f, hot ? UIStyle::EDGE_LIT : UIStyle::FRAME);
-		if (hot)
-			TheDisplay->drawFillRect(box.lo.x, box.lo.y, w, h, GameMakeColor(255, 255, 255, 14));
-		const DirectStrikeHudBox picture = { box.lo.x + px(PICKER_INSET), box.lo.y + px(PICKER_INSET), w - 2 * px(PICKER_INSET), px(PICKER_PICTURE_H) };
-		if (const Image *painting = TheMappedImageCollection ? TheMappedImageCollection->findImageByName(card->picture) : NULL)
-			UIStyle::coverImage(painting, picture.x, picture.y, picture.w, picture.h);
-		else
-			drawModeEmblem(card->mode, picture);
-		TheDisplay->drawOpenRect(picture.x, picture.y, picture.w, picture.h, 1.0f, UIStyle::withAlpha(UIStyle::EDGE, 160));
-		if (pressed)
-			fill(picture.x, picture.y, picture.w, picture.h, GameMakeColor(0, 0, 0, 90));
-
-		// the name in spaced capitals with its version tag small after it, the two centred together
-		GameFont *nameFont = UIStyle::menuFont(UIStyle::MENU_TEXT_BOX_TITLE, TRUE);
-		GameFont *tagFont = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-		Bool tagged = FALSE;
-		const UnicodeString tag = card->versionKey ? TheGameText->fetch(card->versionKey, &tagged) : UnicodeString::TheEmptyString;
-		DisplayString *name = pickerText(3 + 4 * index, TheGameText->fetch(card->nameKey), nameFont);
-		Int nameW, nameH;
-		name->getSize(&nameW, &nameH);
-		Int tagW = 0, tagH = 0;
-		DisplayString *tagText = NULL;
-		if (tagged && !tag.isEmpty())
-		{
-			tagText = pickerText(4 + 4 * index, tag, tagFont);
-			tagText->getSize(&tagW, &tagH);
-		}
-		const Int pairW = nameW + (tagW > 0 ? px(10) + tagW : 0);
-		const Int nameY = box.lo.y + px(221);
-		const Int left = box.lo.x + (w - pairW) / 2;
-		name->draw(left, nameY - nameH / 2, UIStyle::INK, GameMakeColor(0, 0, 0, 160));
-		if (tagText)
-			tagText->draw(left + nameW + px(10), nameY - tagH / 2 + px(2), UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		const Int centre = box.lo.x + w / 2;
-		pickerDraw(5 + 4 * index, TheGameText->fetch(card->lineKey), UIStyle::menuFont(UIStyle::MENU_TEXT_BODY), centre, box.lo.y + px(257), UIStyle::INK);
-		pickerDraw(6 + 4 * index, TheGameText->fetch(thePickerSolo ? card->soloKey : card->seatsKey), UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE),
-			centre, box.lo.y + px(284), UIStyle::EDGE_LIT);
-	}
-
-	void drawPickerCancel(GameWindow *window, WinInstanceData *instData)
-	{
-		const Bool hot = BitTest(instData->getState(), WIN_STATE_HILITED);
-		const Bool pressed = BitTest(instData->getState(), WIN_STATE_SELECTED);
-		DisplayString *words = pickerText(PICKER_TEXTS - 1, UIStyle::capitals(TheGameText->fetch("GUI:Cancel")), UIStyle::menuFont(UIStyle::MENU_TEXT_KEY, TRUE));
-		UIStyle::menuKey(windowRegion(window), words, pressed ? UIStyle::KEY_PRESSED : hot ? UIStyle::KEY_HOVER : UIStyle::KEY_NORMAL, FALSE);
-	}
-
-	/// the card Enter picks, by its mode
-	GameWindow *pickerCard(GameWindow *box, Int mode)
-	{
-		for (Int i = 0; i < (Int)ARRAY_SIZE(thePickerCards); ++i)
-			if (thePickerCards[i].mode == mode)
-				return TheWindowManager->winGetWindowFromId(box, NAMEKEY(thePickerCards[i].button));
-		return NULL;
-	}
-
-	// Escape closes the question unanswered, as Cancel does; Enter picks the lit card
-	WindowMsgHandledType pickerInput(GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2)
-	{
-		if (msg == GWM_CHAR && mData1 == KEY_ESC)
-		{
-			if (BitTest(mData2, KEY_STATE_UP) && window->winGetParent())
-				TheWindowManager->winDestroy(window->winGetParent());
-			return MSG_HANDLED;
-		}
-		if (msg == GWM_CHAR && (mData1 == KEY_ENTER || mData1 == KEY_KPENTER))
-		{
-			GameWindow *root = window->winGetParent();
-			GameWindow *card = root ? pickerCard(root, pickerLitMode()) : NULL;
-			if (BitTest(mData2, KEY_STATE_UP) && card)
-				TheWindowManager->winSendSystemMsg(root, GBM_SELECTED, (WindowMsgData)card, card->winGetWindowId());
-			return MSG_HANDLED;
-		}
-		return MSG_IGNORED;
-	}
+  return MSG_IGNORED;
 }
 
 void AskGameMode(void (*answer)(Int mode), Bool modsOnly, Bool solo)
 {
-	thePickerModsOnly = modsOnly;
-	thePickerSolo = solo && !modsOnly;
-	GameWindow *box = TheWindowManager->winCreateFromScript(AsciiString("Menus/GameModeBox.wnd"));
-	if (box == NULL)
-		return;
-	GameWindow *panel = TheWindowManager->winGetWindowFromId(box, NAMEKEY("GameModeBox.wnd:MessageBoxParent"));
-	static const char *const keys[] = { "GameModeBox.wnd:ButtonClassic", "GameModeBox.wnd:ButtonDirectStrike",
-		"GameModeBox.wnd:ButtonApocalypse", "GameModeBox.wnd:ButtonAod", "GameModeBox.wnd:ButtonCancel" };
-	const Int count = (Int)ARRAY_SIZE(keys);
-	const Int cards = count - 1;		// Cancel last
-	GameWindow *buttons[ARRAY_SIZE(keys)];
-	for (Int i = 0; i < count; ++i)
-	{
-		buttons[i] = TheWindowManager->winGetWindowFromId(box, NAMEKEY(keys[i]));
-		if (buttons[i] == NULL || panel == NULL)
-		{
-			TheWindowManager->winDestroy(box);
-			return;
-		}
-	}
-	GameModeBoxData *data = NEW GameModeBoxData;
-	data->answer = answer;
-	box->winSetUserData(data);
-	TheWindowManager->winSetModal(box);
-	TheWindowManager->winSetFocus(NULL);
-	TheWindowManager->winSetFocus(panel);
-	// the layout's own text and header band stay hidden; the plate, the cards and Cancel are drawn
-	for (GameWindow *child = panel->winGetChild(); child; child = child->winGetNext())
-		child->winHide(TRUE);
-	box->winSetDrawFunc(drawPickerRoot);
-	panel->winSetDrawFunc(drawPickerPanel);
-	panel->winSetInputFunc(pickerInput);
-
-	// the box centred on the board, the cards in a row (the Mods buttons' without Classic), Cancel at the foot's right
-	Int rootW, rootH;
-	box->winGetSize(&rootW, &rootH);
-	const Int first = modsOnly ? 1 : 0;
-	const Int panelW = px(pickerPanelW(cards - first)), panelH = px(PICKER_PANEL_H);
-	panel->winSetSize(panelW, panelH);
-	panel->winSetPosition((rootW - panelW) / 2, (rootH - panelH) / 2);
-	const Int cardsY = px(PICKER_CARDS_TOP);
-	for (Int i = first; i < cards; ++i)
-	{
-		buttons[i]->winSetSize(px(PICKER_CARD_W), px(PICKER_CARD_H));
-		buttons[i]->winSetPosition(px(PICKER_PAD + (i - first) * (PICKER_CARD_W + PICKER_GAP)), cardsY);
-		buttons[i]->winSetDrawFunc(drawPickerCard);
-		buttons[i]->winHide(FALSE);
-	}
-	GameWindow *cancel = buttons[cards];
-	cancel->winSetSize(px(PICKER_KEY_W), px(PICKER_KEY_H));
-	cancel->winSetPosition(panelW - px(PICKER_PAD + PICKER_KEY_W), panelH - px(20 + PICKER_KEY_H));
-	cancel->winSetDrawFunc(drawPickerCancel);
-	cancel->winHide(FALSE);
-	panel->winHide(FALSE);
-	panel->winBringToTop();
+	// Retain the callback API for room callers without exposing removed mode selectors.
+	TheHostGameMode = HOST_MODE_CLASSIC;
+	if (answer)
+		answer(HOST_MODE_CLASSIC);
 }
 
 /* The online room's seats name each human with his ladder rating after the nick, MUTED, read from the
@@ -2858,2473 +2481,15 @@ void LobbyPlanRoom(const LobbySeatState seats[], Int count, Int scroll, Int heig
 	lobbyLayRoom(seats, plan.order, group, count, plan.scroll, height, mostShown, &plan);
 }
 
-namespace
-{
-	enum RoomKind { ROOM_NONE, ROOM_SKIRMISH, ROOM_LAN, ROOM_ONLINE };
-	struct RoomRow
-	{
-		GameWindow *player, *name, *persona, *army, *colour, *team, *handicap, *ping;
-	};
-	RoomKind theRoomKind = ROOM_NONE;
-	GameWindow *theRoomParent = NULL;
-	GameWindow *theRoomContainer = NULL;
-	GameWindow *theRoomTitle = NULL;
-	GameWindow *theRoomMap = NULL;
-	GameWindow *theRoomMapName = NULL;
-	GameWindow *theRoomSelectMap = NULL;
-	GameWindow *theRoomPresets = NULL;
-	GameWindow *theRoomStats[4];					///< the skirmish record's wins, losses, streak, best streak
-	RoomRow theRoomRows[MAX_SLOTS];
-	Int theRoomRowCount = 0;
-	GameInfo *theRoomGame = NULL;
-	LobbyRoomPlan theRoomPlan;
-	Int theRoomScroll = 0;
-	Int theRoomSortTeam[MAX_SLOTS];
-	Bool theRoomHeld = FALSE;							///< a team change waits for its list to close
-	Bool theRoomDirty = FALSE;
-	Int theRoomMoved = -1;								///< the seat that just changed group, lit for a second
-	UnsignedInt theRoomMovedUntil = 0;
-	Int theRoomBound[MAX_SLOTS];					///< the seats the binder last got
-	Int theRoomBoundCount = -1;
-	LobbyRowBinder theRoomBinder = NULL;
-	GameWindow *theRoomChat = NULL;
-	Int theRoomChatSeen = 0;
-	const Int ROOM_SORT_UNSET = -99;
-	const Int ROOM_SEAT_COLUMN_RIGHT = 1294;
-	const Int ROOM_CELLS_RIGHT = 1262;
-	const Int ROOM_COLUMN_LEFT = 1318;
-	const Int ROOM_RIGHT = 1860;
-	const Int ROOM_LEFT = 60;
-	const char *theRoomLayout = NULL;
-	GameWinDrawFunc theRoomMapDraw = NULL;		///< the map window's own draw, under the Apocalypse fog edge
-
-	// The Apocalypse room (README-apocalypse-room.md): the nights band under the seats, the chat under it
-	// in a network room, the rules the mode pins read only in the right column's foot
-	const Int APOC_CELL_LEFT = 152;
-	const Int APOC_RIGHT = 1270;							///< the seat rows' and the band's right edge
-	const Color APOC_BLOOD_TEXT = GameMakeColor(236, 92, 78, 255);	///< the Blood Moon's red lifted for words on the glass
-	const Int APOC_NIGHT_CELLS = 10;					///< nights 1 to 9, then the twelfth and on
-	// the nights band stands 14 under the four seats' rows, whatever a row's height; the chat under it takes the rest
-	const Int APOC_NIGHTS_TOP = LOBBY_SEATS_TOP + LOBBY_ROW_HEAD + APOCALYPSE_SEATS * LOBBY_ROW_SEAT + 14;
-	const Int APOC_DAY_TOP = APOC_NIGHTS_TOP + 40, APOC_DAY_BOTTOM = APOC_NIGHTS_TOP + 82;
-	const Int APOC_TABLE_TOP = APOC_NIGHTS_TOP + 98;
-	const Int APOC_CHAT_TOP = APOC_NIGHTS_TOP + 218;
-	const Int APOC_RULES_TOP = 542;
-	const Int APOC_MODE_TOP = 804;
-	const Color APOC_BLOOD = GameMakeColor(184, 38, 31, 255);	///< BRAND.md's red, the Blood Moon's only
-
-	// one display string a place on the screen, so a string's texture is rebuilt only when its words change
-	enum
-	{
-		TEXT_HEADS = 0, TEXT_TITLE = 8, TEXT_SUBTITLE, TEXT_TENANT, TEXT_TENANT_NAME, TEXT_TENANT_SEATS,
-		TEXT_FOOT = 16, TEXT_STRIPS = 28, TEXT_MAP = 32, TEXT_TAB = 36, TEXT_GROUPS = 40, TEXT_ROWS = 120,
-		// a seat's words: its number, the portrait's "?", the rating, the state, the name fitted before them
-		TEXT_ROW_NUMBER = 0, TEXT_ROW_UNKNOWN, TEXT_ROW_RATING, TEXT_ROW_STATE, TEXT_ROW_NAME, TEXT_ROW_KEYS,
-		TEXT_APOCALYPSE = TEXT_ROWS + TEXT_ROW_KEYS * MAX_SLOTS,
-		// the Apocalypse room's own words, from TEXT_APOCALYPSE on
-		APOC_HEAD = 0,				///< survivors, their count, then three facts as a word and a note each
-		APOC_OPEN_SEAT = 8,		///< one a row
-		APOC_NIGHTS = 12,			///< the band's head, the clock's speed, the Blood Moon's key and note
-		APOC_DAY = 16,				///< ONE DAY, then four phase words, four lengths, the first wave and its time
-		APOC_LABELS = 28,			///< the table's row words, DAY 1 and the walker
-		APOC_CELLS = 36,			///< night numbers, falls at, new dead, boss: ten cells each
-		APOC_NAMES = 76,			///< the skirmish table's names, six a cell
-		APOC_MAP = 136,				///< the map's two facts and its four key lines
-		APOC_MODE = 142,			///< SET BY THE MODE, its eight pairs
-		APOC_FOOT = 159,			///< what the mode counts, the RULES head
-		APOC_COUNT = 162,
-		// the rules' keys: RULE_WORDS a control, its label then a word a key
-		TEXT_RULES = TEXT_APOCALYPSE + APOC_COUNT,
-		RULE_CONTROLS = 28, RULE_WORDS = 6,		///< the online room's fourteen rules and eight labels, the Direct Strike and Art of Defense ones with them
-		// a Direct Strike room's TAKE SEAT on each open seat's row
-		TEXT_DS_TAKE = TEXT_RULES + RULE_CONTROLS * RULE_WORDS,
-
-		TEXT_COUNT = TEXT_DS_TAKE + DSLOBBY_SEATS
-	};
-	DisplayString *theRoomTexts[TEXT_COUNT];
-
-	DisplayString *roomText(Int key, const UnicodeString &text, GameFont *font)
-	{
-		if (key < 0 || key >= TEXT_COUNT)
-			return NULL;
-		DisplayString *&s = theRoomTexts[key];
-		if (s == NULL)
-			s = TheDisplayStringManager->newDisplayString();
-		if (s->getFont() != font)
-			s->setFont(font);
-		if (s->getText().compare(text) != 0)
-			s->setText(text);
-		return s;
-	}
-
-	Int roomX(Int x) { return UIStyle::boardRect(x, 0, x, 0).lo.x; }
-	Int roomY(Int y) { return UIStyle::boardRect(0, y, 0, y).lo.y; }
-	Int roomPx(Int length) { return UIStyle::pxOn((Real)length, TheDisplay->getWidth(), TheDisplay->getHeight()); }
-	void roomFill(Int l, Int t, Int r, Int b, Color color)
-	{
-		const IRegion2D box = UIStyle::boardRect(l, t, r, b);
-		TheDisplay->drawFillRect(box.lo.x, box.lo.y, max(1, box.hi.x - box.lo.x), max(1, box.hi.y - box.lo.y), color);
-	}
-
-	/// words at board x (left, centre or right by align 0, 1, 2), centred on board y; their width on screen
-	Int roomDraw(Int key, const UnicodeString &text, GameFont *font, Int x, Int middle, Color color, Int align = 0)
-	{
-		DisplayString *s = roomText(key, text, font);
-		if (s == NULL || text.isEmpty())
-			return 0;
-		Int w, h;
-		s->getSize(&w, &h);
-		Int left = roomX(x);
-		if (align == 1)
-			left -= w / 2;
-		else if (align == 2)
-			left -= w;
-		s->draw(left, roomY(middle) - h / 2, color, GameMakeColor(0, 0, 0, 160));
-		return w;
-	}
-
-	Bool roomComboOpen(GameWindow *combo)
-	{
-		GameWindow *list = combo ? GadgetComboBoxGetListBox(combo) : NULL;
-		return list != NULL && !list->winIsHidden();
-	}
-
-	/// a combo at a size: its caret block 28 wide (narrower than the box, so a team's or a handicap's
-	/// narrow box keeps room for its value), the field the rest
-	void roomSizeCombo(GameWindow *combo, Int width, Int height)
-	{
-		const Int caret = min(height, roomPx(28));
-		combo->winSetSize(width, height);
-		if (GameWindow *button = GadgetComboBoxGetDropDownButton(combo))
-		{
-			button->winSetSize(caret, height);
-			button->winSetPosition(width - caret, 0);
-		}
-		if (GameWindow *edit = GadgetComboBoxGetEditBox(combo))
-		{
-			edit->winSetSize(width - caret, height);
-			edit->winSetPosition(0, 0);
-		}
-	}
-
-	/// a window on a board rectangle, its parent's offset taken off
-	void roomPlace(GameWindow *window, Int l, Int t, Int r, Int b)
-	{
-		if (window == NULL)
-			return;
-		const IRegion2D box = UIStyle::boardRect(l, t, r, b);
-		Int parentX = 0, parentY = 0;
-		if (GameWindow *parent = window->winGetParent())
-			parent->winGetScreenPosition(&parentX, &parentY);
-		Int x, y, w, h;
-		/* An open combo is its box plus the list it dropped (placeOpenList grows the window, and one that
-			 opened upward is moved up by the list, its field moved down), and HideListBox undoes exactly
-			 that.  Moved or sized while open, it was left a list's height taller than its box, or a list's
-			 height off its row once the list closed: an unseen window over the seats that took their
-			 clicks.  Its field stands where the closed box does, so a combo whose field is already on
-			 the rectangle keeps its list open; any other closes it first. */
-		if (BitTest(window->winGetStyle(), GWS_COMBO_BOX) && roomComboOpen(window))
-		{
-			GameWindow *field = GadgetComboBoxGetEditBox(window);
-			Int fx = 0, fy = 0, fw = 0, fh = 0;
-			if (field)
-			{
-				field->winGetScreenPosition(&fx, &fy);
-				field->winGetSize(&fw, &fh);
-			}
-			window->winGetSize(&w, &h);
-			if (field == NULL || fx != box.lo.x || fy != box.lo.y || fh != box.hi.y - box.lo.y || w != box.hi.x - box.lo.x)
-				GadgetComboBoxHideList(window);
-			else
-				return;
-		}
-		window->winGetPosition(&x, &y);
-		if (x != box.lo.x - parentX || y != box.lo.y - parentY)
-			window->winSetPosition(box.lo.x - parentX, box.lo.y - parentY);
-		window->winGetSize(&w, &h);
-		const Int width = box.hi.x - box.lo.x, height = box.hi.y - box.lo.y;
-		if (w == width && h == height)
-			return;
-		if (BitTest(window->winGetStyle(), GWS_COMBO_BOX))
-			roomSizeCombo(window, width, height);
-		else
-			window->winSetSize(width, height);
-	}
-
-	/// ponytail: a row out of the window is parked off the board rather than hidden, so the hidden
-	/// states the room's own code keeps (a computer's personality, a map list over the seats) stay its own
-	void roomPark(GameWindow *window)
-	{
-		if (window == NULL)
-			return;
-		if (BitTest(window->winGetStyle(), GWS_COMBO_BOX))
-			GadgetComboBoxHideList(window);
-		Int x, y;
-		window->winGetPosition(&x, &y);
-		if (x != -20000)
-			window->winSetPosition(-20000, -20000);
-	}
-
-	GameWindow *roomWindow(const char *layoutFilename, const char *name);
-	/// the Art of Defense room's map is the mode's: no Select Map, no presets, and none of the rules the mode
-	/// sets itself (FitAodRoom pins them, the director pays its own money); game speed is left, with the online
-	/// room's Record Stats and Original Armies.  The room refresh and the map fit both ask it
-	void hideAodRoomParts(void)
-	{
-		if (theRoomGame == NULL || !IsAodMap(theRoomGame->getMap()))
-			return;
-		if (theRoomSelectMap && !theRoomSelectMap->winIsHidden())
-			theRoomSelectMap->winHide(TRUE);
-		if (theRoomPresets && !theRoomPresets->winIsHidden())
-			theRoomPresets->winHide(TRUE);
-		static const char *const pinned[] = { "StartingCashLabel", "ComboBoxStartingCash", "LabelSuperweapons", "ComboBoxSuperweapons",
-			"LabelIncomeSharing", "ComboBoxIncomeSharing", "LabelPeaceTime", "ComboBoxPeaceTime", "LabelSupplyPileLimit",
-			"ComboBoxSupplyPileLimit", "LabelTechRespawn", "ComboBoxTechRespawn", "CheckBoxUnitLimit", "CheckBoxProRules", "CheckBoxDayNight",
-			"CheckBoxSupplyRegrow" };
-		for (Int i = 0; theRoomLayout != NULL && i < (Int)ARRAY_SIZE(pinned); ++i)
-			roomPark(roomWindow(theRoomLayout, pinned[i]));
-	}
-
-	void roomFont(GameWindow *window, Int px1080, Bool bold = FALSE)
-	{
-		if (window == NULL)
-			return;
-		GameFont *font = UIStyle::menuFont(px1080, bold);
-		if (BitTest(window->winGetStyle(), GWS_COMBO_BOX))
-		{
-			// GadgetComboBoxSetFont leaves the combo's own font as the layout had it: ask its field
-			GameWindow *edit = GadgetComboBoxGetEditBox(window);
-			if (edit == NULL || edit->winGetFont() != font)
-				GadgetComboBoxSetFont(window, font);
-			return;
-		}
-		if (window->winGetFont() == font)
-			return;
-		if (BitTest(window->winGetStyle(), GWS_COMBO_BOX))
-			GadgetComboBoxSetFont(window, font);
-		else if (BitTest(window->winGetStyle(), GWS_ENTRY_FIELD))
-			GadgetTextEntrySetFont(window, font);
-		else if (BitTest(window->winGetStyle(), GWS_SCROLL_LISTBOX))
-			GadgetListBoxSetFont(window, font);
-		else if (BitTest(window->winGetStyle(), GWS_STATIC_TEXT))
-			GadgetStaticTextSetFont(window, font);
-		else
-			window->winSetFont(font);
-	}
-
-	const GameSlot *roomSlot(Int seat)
-	{
-		return theRoomGame && seat >= 0 && seat < MAX_SLOTS ? theRoomGame->getConstSlot(seat) : NULL;
-	}
-
-	/// the row a seat's combo is on, and which of its boxes it is: 0 colour, 1 team, 2 player, -1 none
-	Int roomFieldOf(GameWindow *combo, Int *seat)
-	{
-		*seat = -1;
-		for (Int row = 0; row < theRoomRowCount; ++row)
-		{
-			const RoomRow &w = theRoomRows[row];
-			const Int kind = combo == w.colour ? 0 : combo == w.team ? 1 : combo == w.player ? 2 : -1;
-			if (kind < 0)
-				continue;
-			for (Int s = 0; s < MAX_SLOTS; ++s)
-				if (theSeatRow[s] == row)
-					*seat = s;
-			return kind;
-		}
-		return -1;
-	}
-
-	/// a combo's field, the room's way: its words in body type, a colour's swatch before them, the local
-	/// player's name in gold; nothing of EA's art (the team's flag went on the owner's word, 2026-11-28)
-	void drawRoomField(GameWindow *window, WinInstanceData *)
-	{
-		EntryData *e = (EntryData *)window->winGetUserData();
-		if (e == NULL || e->text == NULL)
-			return;
-		GameWindow *combo = window->winGetParent();
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		Int seat = -1;
-		const Int kind = combo ? roomFieldOf(combo, &seat) : -1;
-		const GameSlot *slot = roomSlot(seat);
-		Int left = x + roomPx(10);
-		if (kind == 0 && slot && slot->isOccupied())
-		{
-			const Int side = roomPx(16);
-			const Int top = y + (h - side) / 2;
-			TheDisplay->drawFillRect(left, top, side, side, LobbySeatColor(slot));
-			TheDisplay->drawOpenRect(left, top, side, side, 1.0f, GameMakeColor(0, 0, 0, 200));
-			left += roomPx(26);
-		}
-		GameFont *font = window->winGetFont();
-		if (e->text->getFont() != font)
-			e->text->setFont(font);
-		IRegion2D clip;
-		clip.lo.x = x;
-		clip.lo.y = y;
-		clip.hi.x = x + w;
-		clip.hi.y = y + h;
-		e->text->setClipRegion(&clip);
-		Int textW, textH;
-		e->text->getSize(&textW, &textH);
-		const Bool local = kind == 2 && theRoomGame && seat >= 0 && seat == theRoomGame->getLocalSlotNum();
-		const Color ink = local ? UIStyle::GOLD : UIStyle::INK;
-		if (kind != 2 || slot == NULL || !slot->isHuman() || theRoomKind == ROOM_SKIRMISH)
-		{
-			e->text->draw(left, y + (h - textH) / 2, ink, GameMakeColor(0, 0, 0, 160));
-			return;
-		}
-
-		/* A network player's one line: his name, then at the field's right his rating (online) and the
-			 seat's state (HOST, READY with its tick, NOT READY), the name cut with an ellipsis before them. */
-		const Int key = TEXT_ROWS + TEXT_ROW_KEYS * (seat % MAX_SLOTS);
-		const Int middle = y + h / 2;
-		Int right = x + w - roomPx(10);
-		const Bool ready = seat != 0 && slot->isAccepted();
-		const char *state = seat == 0 ? "GUI:RoomHost" : ready ? "GUI:RoomReady" : "GUI:RoomNotReady";
-		DisplayString *words = roomText(key + TEXT_ROW_STATE, TheGameText->fetch(state), UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE));
-		Int sw, sh;
-		words->getSize(&sw, &sh);
-		right -= sw;
-		words->draw(right, middle - sh / 2, ready ? UIStyle::ACTIVE : UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		if (ready)
-		{
-			// the tick before READY
-			const Int size = roomPx(10);
-			const Int tx = right - roomPx(6) - size;
-			const Real line = (Real)max(1, roomPx(2));
-			TheDisplay->drawLine(tx, middle, tx + size / 3, middle + size / 3, line, UIStyle::ACTIVE);
-			TheDisplay->drawLine(tx + size / 3, middle + size / 3, tx + size, middle - size / 2, line, UIStyle::ACTIVE);
-			right = tx;
-		}
-		if (theRoomKind == ROOM_ONLINE)
-		{
-			AsciiString nick;
-			nick.translate(slot->getName());
-			OnlinePlayerInfo card;
-			if (OnlineGetPlayerInfo(nick, card) && card.hasRating)
-			{
-				DisplayString *rating = roomText(key + TEXT_ROW_RATING, UIStyle::ladderText(card.shown(), card.hasElo),
-					UIStyle::menuFont(UIStyle::MENU_TEXT_HINT));
-				Int rw, rh;
-				rating->getSize(&rw, &rh);
-				right -= roomPx(10) + rw;
-				rating->draw(right, middle - rh / 2, UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-			}
-		}
-		const UnicodeString name = UIStyle::fitName(e->text->getText(), font, max(0, right - roomPx(10) - left));
-		DisplayString *fitted = roomText(key + TEXT_ROW_NAME, name, font);
-		Int nw, nh;
-		fitted->getSize(&nw, &nh);
-		fitted->draw(left, middle - nh / 2, ink, GameMakeColor(0, 0, 0, 160));
-	}
-
-	/// the skirmish room's own name, a text entry: the field's box and the name in gold
-	void drawRoomNameEntry(GameWindow *window, WinInstanceData *instData)
-	{
-		const Bool focused = window == TheWindowManager->winGetFocus();
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, 120));
-		TheDisplay->drawOpenRect(x, y, w, h, 1.0f, focused ? UIStyle::EDGE_LIT : UIStyle::FRAME);
-		EntryData *e = (EntryData *)window->winGetUserData();
-		if (e == NULL || e->text == NULL)
-			return;
-		if (e->text->getFont() != window->winGetFont())
-			e->text->setFont(window->winGetFont());
-		Int textW, textH;
-		e->text->getSize(&textW, &textH);
-		const Int left = x + roomPx(10);
-		e->text->draw(left, y + (h - textH) / 2, UIStyle::GOLD, GameMakeColor(0, 0, 0, 160));
-		// the caret while it is being typed in, blinking as EA's did
-		if (focused && ((Clock_Milliseconds() / 400) & 1))
-			TheDisplay->drawFillRect(left + e->text->getWidth() + roomPx(2), y + roomPx(8), max(1, roomPx(2)), h - 2 * roomPx(8), UIStyle::GOLD);
-	}
-
-	/// a combo nobody here may change is pinned (its value as plain words, no box and no caret); its
-	/// field is the room's own, with a colour's swatch, a team's pennant and the local player's gold
-	void styleRoomCombo(GameWindow *combo, Int px1080)
-	{
-		if (combo == NULL)
-			return;
-		UIStyle::setMenuComboBoxPinned(combo);
-		if (GameWindow *edit = GadgetComboBoxGetEditBox(combo))
-			edit->winSetDrawFunc(drawRoomField);
-		roomFont(combo, px1080);
-		// the room's narrow caret from the start, whatever the layout made it
-		Int w, h;
-		combo->winGetSize(&w, &h);
-		roomSizeCombo(combo, w, h);
-	}
-
-	/* The rules as keys, the owner's pick of 2026-11-28 (v3, "every choice on show"): a short list is a row
-		 of segmented keys, a long one a stepper with an arrow either side, one click either way and no list
-		 to open.  The windows stay EA's combos and check boxes: a key sets the combo's pick or the box's tick
-		 the way the list did (GCM_SELECTED, GBM_SELECTED to the menu), so the menus' own handlers write the
-		 options string as before, and a rule nobody here may change is a disabled window as before. */
-	GameWindow *theRules[RULE_CONTROLS];
-	Int theRuleCount = 0;
-	GameWindow *theRuleSuperweapons = NULL, *theRuleIncome = NULL, *theRulePeace = NULL;
-	const Int RULE_ARROW = 40;		///< a stepper's arrow key, at 1080
-
-	Int ruleKey(GameWindow *window, Int word)
-	{
-		for (Int i = 0; i < theRuleCount; ++i)
-			if (theRules[i] == window)
-				return TEXT_RULES + i * RULE_WORDS + min(word, (Int)RULE_WORDS - 1);
-		return -1;
-	}
-
-	/// the item a segmented combo's key shows: superweapons read Off, Limit, On, the others in list order
-	Int ruleItem(GameWindow *combo, Int key, Int count)
-	{
-		return combo == theRuleSuperweapons ? count - 1 - key : key;
-	}
-
-	/// a rule's value in a word or two: the three lists whose entries are long say it short
-	UnicodeString ruleWord(GameWindow *combo, Int item)
-	{
-		const Int data = (Int)(intptr_t)GadgetComboBoxGetItemData(combo, item);
-		if (combo == theRuleSuperweapons)
-			return TheGameText->fetch(data == SUPERWEAPONS_ALLOW ? "GUI:RoomRuleOn" : data == SUPERWEAPONS_NONE ? "GUI:RoomRuleOff" : "GUI:RoomRuleLimit");
-		if (combo == theRuleIncome)
-			return TheGameText->fetch(item == INCOME_SHARING_OFF ? "GUI:RoomRuleOff" : item == INCOME_SHARING_ALL ? "GUI:RoomRuleAll" : "GUI:RoomRuleOil");
-		if (combo == theRulePeace)
-		{
-			if (data == 0)
-				return TheGameText->fetch("GUI:RoomRuleOff");
-			UnicodeString minutes;
-			minutes.format(TheGameText->fetch("GUI:RoomRuleMinutes").str(), data);
-			return minutes;
-		}
-		GameWindow *list = GadgetComboBoxGetListBox(combo);
-		return list ? GadgetListBoxGetText(list, item) : UnicodeString::TheEmptyString;
-	}
-
-	/// the mouse over this window and no other in front of it
-	Bool ruleHovered(GameWindow *window, Int *mouseX)
-	{
-		const MouseIO *mouse = TheMouse ? TheMouse->getMouseStatus() : NULL;
-		if (mouse == NULL || !BitTest(window->winGetStatus(), WIN_STATUS_ENABLED))
-			return FALSE;
-		*mouseX = mouse->pos.x;
-		return TheWindowManager->getWindowUnderCursor(mouse->pos.x, mouse->pos.y) == window;
-	}
-
-	/// a rule's label in the 14 px capitals, centred on middle
-	void drawRuleLabel(GameWindow *window, const UnicodeString &text, Int left, Int middle)
-	{
-		const Int key = ruleKey(window, 0);
-		if (key >= 0 && !text.isEmpty())
-			UIStyle::columnHeadAt(roomText(key, UIStyle::capitals(text), UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE)), left, middle, UIStyle::MUTED);
-	}
-
-	/// one key: the picked one an EDGE wash edged cyan (a joiner's dimmer), a hovered one lifted
-	void drawRuleKey(Int x, Int y, Int w, Int h, Bool picked, Bool hovered, Bool enabled)
-	{
-		TheDisplay->drawFillRect(x, y, w, h, picked ? UIStyle::withAlpha(UIStyle::EDGE, enabled ? 120 : 64) : GameMakeColor(0, 0, 0, 150));
-		if (hovered && !picked)
-			TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(255, 255, 255, 18));
-		const Color edge = picked ? (enabled ? UIStyle::EDGE_LIT : UIStyle::FRAME) : hovered ? UIStyle::EDGE_LIT : UIStyle::withAlpha(UIStyle::FRAME, enabled ? 255 : 150);
-		TheDisplay->drawOpenRect(x, y, w, h, 1.0f, edge);
-	}
-
-	/// the keys' boxes over a w wide control: count of them edge to edge, each sharing its edge line
-	/// with the next, the last one's right edge the control's
-	Int ruleKeyLeft(Int x, Int w, Int count, Int key)
-	{
-		return x + (w - 1) * key / max(1, count);
-	}
-
-	void drawRuleWords(Int key, const UnicodeString &text, GameFont *font, Int centre, Int middle, Color color)
-	{
-		DisplayString *s = roomText(key, text, font);
-		if (s == NULL || text.isEmpty())
-			return;
-		Int w, h;
-		s->getSize(&w, &h);
-		s->draw(centre - w / 2, middle - h / 2, color, GameMakeColor(0, 0, 0, 160));
-	}
-
-	/* The Direct Strike room is the classic one since 2026-11-28 (the owner: "like the classic rooms"), and its
-		 two rules of its own stand in the rules column as keys: the team size and Mixed (lobbyroom_layout.py's
-		 DS_TEAMS and DS_MIXED).  No menu handles either window, so they act here and draw what the game holds:
-		 the team size opens and closes seats through each seat's own box, as a click on it would, so a network
-		 room sends it as a seat change; Mixed sets the game's MX option and sends it as the rooms' own boxes do. */
-	GameWindow *theDsTeams = NULL, *theDsTeamsLabel = NULL, *theDsMixed = NULL;
-
-	Bool roomDirectStrike(void)
-	{
-		return theRoomGame != NULL && IsDirectStrikeMap(theRoomGame->getMap());
-	}
-
-	Bool roomHost(void)
-	{
-		return theRoomGame != NULL && (theRoomKind == ROOM_SKIRMISH || theRoomGame->amIHost());
-	}
-
-	/// a team's seats that are not closed
-	Int dsTeamSeats(Int team)
-	{
-		Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-		DirectStrikeSeats(theRoomGame, seatOf, slotAt);
-		Int size = 0;
-		for (Int row = 0; row < DSLOBBY_ROWS; ++row)
-		{
-			const GameSlot *s = theRoomGame->getConstSlot(slotAt[DirectStrikeLobby_seat(team, row)]);
-			size += s != NULL && s->getState() != SLOT_CLOSED ? 1 : 0;
-		}
-		return size;
-	}
-
-	/// the team size key lit: n v n is the item n - 1, and teams of two sizes light none
-	Int dsTeamsPicked(void)
-	{
-		if (!roomDirectStrike())
-			return -1;
-		const Int a = dsTeamSeats(0), b = dsTeamSeats(1);
-		return a == b && a >= 1 ? a - 1 : -1;
-	}
-
-	/// `size` seats a team: rows past it close and rows within it open, through each seat's own box.  A seat
-	/// within keeps whoever holds it, and a human outside it stays, since closing him would be a kick.  The
-	/// room hears each pick at once and may move a computer or leave, so the seats are read again every time
-	void dsChooseSize(Int size)
-	{
-		for (Int pass = 0; pass < 2; ++pass)
-			for (Int at = 0; at < DSLOBBY_SEATS; ++at)
-			{
-				if (!roomDirectStrike())
-					return;
-				Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-				DirectStrikeSeats(theRoomGame, seatOf, slotAt);
-				const Int slot = slotAt[at];
-				const GameSlot *s = theRoomGame->getConstSlot(slot);
-				const Int row = theSeatRow[slot];
-				GameWindow *combo = s != NULL && slot != theRoomGame->getLocalSlotNum() && row >= 0 && row < theRoomRowCount
-					? theRoomRows[row].player : NULL;
-				if (combo == NULL || !BitTest(combo->winGetStyle(), GWS_COMBO_BOX))
-					continue;
-				const Bool within = DirectStrikeLobby_row(at) < size;
-				const Int state = !within && !s->isHuman() && s->getState() != SLOT_CLOSED ? (Int)SLOT_CLOSED
-					: within && s->getState() == SLOT_CLOSED ? (Int)SLOT_OPEN : -1;
-				for (Int i = 0; state >= 0 && i < GadgetComboBoxGetLength(combo); ++i)
-					if ((Int)(intptr_t)GadgetComboBoxGetItemData(combo, i) == state)
-					{
-						GadgetComboBoxSetSelectedPos(combo, i);
-						break;
-					}
-			}
-	}
-
-	/// a rule this file owns changed on the host: a network room sends its options, as the rooms' own boxes do
-	void roomRuleChanged(void)
-	{
-		GameInfo *game = theRoomGame;
-		if (game == NULL || theRoomKind == ROOM_SKIRMISH)
-			return;
-		game->resetAccepted();
-		if (theRoomKind == ROOM_LAN)
-		{
-			TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);
-			lanUpdateSlotList();
-		}
-		else if (TheGameSpyInfo != NULL)
-		{
-			TheGameSpyInfo->setGameOptions();
-			WOLDisplaySlotList();
-		}
-	}
-
-	/// the host ticks Mixed: the game takes it and a network room sends its options
-	void dsSetMixed(Bool on)
-	{
-		if (theRoomGame == NULL || theRoomGame->getDirectStrikeMixed() == on)
-			return;
-		theRoomGame->setDirectStrikeMixed(on);
-		DEBUG_LOG(("Direct Strike room: mixed %d\n", (Int)on));
-		roomRuleChanged();
-	}
-
-	/* The Art of Defense room's difficulty (lobbyroom_layout.py's AOD_LEVEL): a stepper over the skirmish AI's seven
-		 rungs in the rules column, the host's to pick and a joiner's to read.  No menu handles the window: it draws the
-		 game's AL and a pick sets it and sends the options, as Mixed does. */
-	GameWindow *theAodLevel = NULL, *theAodLevelLabel = NULL;
-
-	Int aodLevelPicked(void)
-	{
-		return theRoomGame != NULL ? Aod_clampLevel(theRoomGame->getAodLevel()) : -1;
-	}
-
-	void aodSetLevel(Int level)
-	{
-		level = Aod_clampLevel(level);
-		if (theRoomGame == NULL || theRoomGame->getAodLevel() == level)
-			return;
-		theRoomGame->setAodLevel(level);
-		DEBUG_LOG(("Art of Defense room: level %d\n", level));
-		roomRuleChanged();
-	}
-
-	/// the seat a press at a screen pixel takes the local player to in a Direct Strike room, as the steel
-	/// lobby's seat cards and team heads did: an open seat's row he may take, or the other team's head (its
-	/// first open seat, else its first computer's, who swaps with him); -1 for anything else
-	Int dsMoveAt(Int screenX, Int screenY)
-	{
-		if (!roomDirectStrike() || theSeatsUnderPicker)
-			return -1;
-		const Int local = theRoomGame->getLocalSlotNum();
-		if (local < 0 || local >= DSLOBBY_SEATS)
-			return -1;
-		Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-		DirectStrikeSeats(theRoomGame, seatOf, slotAt);
-		for (Int i = 0; i < theRoomPlan.itemCount; ++i)
-		{
-			const LobbyRoomItem &item = theRoomPlan.items[i];
-			const IRegion2D r = UIStyle::boardRect(ROOM_LEFT, LOBBY_SEATS_TOP + item.top, ROOM_CELLS_RIGHT, LOBBY_SEATS_TOP + item.top + item.height);
-			if (screenX < r.lo.x || screenX >= r.hi.x || screenY < r.lo.y || screenY >= r.hi.y)
-				continue;
-			if (!item.head)
-			{
-				const GameSlot *slot = item.slot >= 0 && item.slot < DSLOBBY_SEATS ? theRoomGame->getConstSlot(item.slot) : NULL;
-				return slot && slot->isOpen() && DirectStrikeCanTakeSeat(theRoomGame, local, seatOf[item.slot]) ? seatOf[item.slot] : -1;
-			}
-			if (item.group < 0 || item.group >= DSLOBBY_TEAMS || item.group == DirectStrikeLobby_team(seatOf[local]))
-				return -1;
-			for (Int pass = 0; pass < 2; ++pass)
-				for (Int row = 0; row < DSLOBBY_ROWS; ++row)
-				{
-					const Int at = DirectStrikeLobby_seat(item.group, row);
-					const GameSlot *there = theRoomGame->getConstSlot(slotAt[at]);
-					if (DirectStrikeCanTakeSeat(theRoomGame, local, at) && (pass == 1 || (there && there->isOpen())))
-						return at;
-				}
-			return -1;
-		}
-		return -1;
-	}
-
-	/// the move to `seat`: its start spot pressed, as a click on the map would, so the room's own handler seats
-	/// the host or a skirmish's player at once and sends a joiner's request (DirectStrikeTakeSeat)
-	void dsMoveTo(Int seat)
-	{
-		AsciiString name;
-		name.format("%s:ButtonMapStartPosition%d", theRoomLayout, seat);
-		GameWindow *spot = theRoomLayout ? TheWindowManager->winGetWindowFromId(theRoomParent, NAMEKEY(name)) : NULL;
-		DEBUG_LOG(("Direct Strike room: slot %d to seat %d\n", theRoomGame->getLocalSlotNum(), seat));
-		if (spot)
-			TheWindowManager->winSendSystemMsg(theRoomParent, GBM_SELECTED, (WindowMsgData)spot, spot->winGetWindowId());
-	}
-
-	void drawRuleSegments(GameWindow *window, WinInstanceData *)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Bool enabled = BitTest(window->winGetStatus(), WIN_STATUS_ENABLED);
-		Int mouseX = 0;
-		const Bool hovered = ruleHovered(window, &mouseX);
-		const Int count = min(GadgetComboBoxGetLength(window), (Int)RULE_WORDS - 1);
-		Int picked = -1;
-		if (window == theDsTeams)
-			picked = dsTeamsPicked();
-		else
-			GadgetComboBoxGetSelectedPos(window, &picked);
-		// the picked key last, so its cyan edge stands over the neighbours' shared line
-		for (Int pass = 0; pass < 2; ++pass)
-			for (Int k = 0; k < count; ++k)
-			{
-				const Int item = ruleItem(window, k, count);
-				if ((item == picked) != (pass == 1))
-					continue;
-				const Int left = ruleKeyLeft(x, w, count, k), right = ruleKeyLeft(x, w, count, k + 1);
-				drawRuleKey(left, y, right - left + 1, h, item == picked, hovered && mouseX >= left && mouseX < right, enabled);
-				const Color ink = item == picked ? UIStyle::INK : enabled ? UIStyle::MUTED : UIStyle::withAlpha(UIStyle::MUTED, 150);
-				drawRuleWords(ruleKey(window, 1 + k), ruleWord(window, item), UIStyle::menuFont(UIStyle::MENU_TEXT_BODY, item == picked), (left + right) / 2, y + h / 2, ink);
-			}
-	}
-
-	/// an arrow either side of the value; a joiner reads the value alone
-	void drawRuleStepper(GameWindow *window, WinInstanceData *)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Bool enabled = BitTest(window->winGetStatus(), WIN_STATUS_ENABLED);
-		Int mouseX = 0;
-		const Bool hovered = ruleHovered(window, &mouseX);
-		const Int count = GadgetComboBoxGetLength(window);
-		Int picked = -1;
-		if (window == theAodLevel)
-			picked = aodLevelPicked();
-		else
-			GadgetComboBoxGetSelectedPos(window, &picked);
-		TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, enabled ? 150 : 90));
-		TheDisplay->drawOpenRect(x, y, w, h, 1.0f, UIStyle::withAlpha(UIStyle::FRAME, enabled ? 255 : 150));
-		const Int arrow = min(w / 4, roomPx(RULE_ARROW));
-		if (enabled)
-			for (Int side = 0; side < 2; ++side)
-			{
-				const Int left = side == 0 ? x : x + w - arrow;
-				const Bool can = side == 0 ? picked > 0 : picked >= 0 && picked < count - 1;
-				const Bool over = can && hovered && mouseX >= left && mouseX < left + arrow;
-				if (over)
-				{
-					TheDisplay->drawFillRect(left, y, arrow, h, GameMakeColor(255, 255, 255, 18));
-					TheDisplay->drawOpenRect(left, y, arrow, h, 1.0f, UIStyle::EDGE_LIT);
-				}
-				else
-					TheDisplay->drawFillRect(side == 0 ? left + arrow - 1 : left, y, 1, h, UIStyle::FRAME);
-				// a chevron, ‹ or ›, dim where it would step past the list's end
-				const Int cx = left + arrow / 2, cy = y + h / 2, s = max(3, roomPx(7));
-				const Int tip = side == 0 ? cx - s / 2 : cx + s / 2, back = side == 0 ? cx + s / 2 : cx - s / 2;
-				const Real line = (Real)max(1, roomPx(2));
-				const Color ink = can ? UIStyle::INK : UIStyle::withAlpha(UIStyle::MUTED, 110);
-				TheDisplay->drawLine(back, cy - s, tip, cy, line, ink);
-				TheDisplay->drawLine(tip, cy, back, cy + s, line, ink);
-			}
-		if (picked >= 0)
-			drawRuleWords(ruleKey(window, 1), ruleWord(window, picked), UIStyle::menuFont(UIStyle::MENU_TEXT_KEY), x + w / 2, y + h / 2, enabled ? UIStyle::INK : UIStyle::MUTED);
-	}
-
-	/// a check box as Off and On, its own words the label over it
-	void drawRuleSwitch(GameWindow *window, WinInstanceData *instData)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		drawRuleLabel(window, window->winGetText(), x, y - roomPx(11));
-		const Bool enabled = BitTest(window->winGetStatus(), WIN_STATUS_ENABLED);
-		Int mouseX = 0;
-		const Bool hovered = ruleHovered(window, &mouseX);
-		const Bool on = window == theDsMixed ? theRoomGame != NULL && theRoomGame->getDirectStrikeMixed()
-			: BitTest(instData->getState(), WIN_STATE_SELECTED);
-		for (Int pass = 0; pass < 2; ++pass)
-			for (Int k = 0; k < 2; ++k)
-			{
-				const Bool picked = (k == 1) == on;
-				if (picked != (pass == 1))
-					continue;
-				const Int left = ruleKeyLeft(x, w, 2, k), right = ruleKeyLeft(x, w, 2, k + 1);
-				drawRuleKey(left, y, right - left + 1, h, picked, hovered && mouseX >= left && mouseX < right, enabled);
-				const Color ink = picked ? UIStyle::INK : enabled ? UIStyle::MUTED : UIStyle::withAlpha(UIStyle::MUTED, 150);
-				drawRuleWords(ruleKey(window, 1 + k), TheGameText->fetch(k == 0 ? "GUI:RoomRuleOff" : "GUI:RoomRuleOn"), UIStyle::menuFont(UIStyle::MENU_TEXT_BODY, picked),
-					(left + right) / 2, y + h / 2, ink);
-			}
-	}
-
-	/// a combo's label window: the capitals at its left, whatever its height (an Apocalypse room's
-	/// labels stand beside their keys)
-	void drawRuleLabelWindow(GameWindow *window, WinInstanceData *)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		drawRuleLabel(window, GadgetStaticTextGetText(window), x, y + h / 2);
-	}
-
-	/// a press picks: a key its item, an arrow the next or the one before; the rest is the gadget's own
-	WindowMsgHandledType ruleComboInput(GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2)
-	{
-		if (msg == GWM_LEFT_UP || msg == GWM_LEFT_DRAG)
-			return MSG_HANDLED;
-		if (msg != GWM_LEFT_DOWN)
-			return msg == GWM_MOUSE_ENTERING || msg == GWM_MOUSE_LEAVING ? GadgetComboBoxInput(window, msg, mData1, mData2) : MSG_IGNORED;
-		if (!BitTest(window->winGetStatus(), WIN_STATUS_ENABLED))
-			return MSG_HANDLED;
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Int mouseX = (Short)LOLONGTOSHORT(mData1);
-		const Int count = GadgetComboBoxGetLength(window);
-		Int picked = -1;
-		if (window == theDsTeams)
-			picked = dsTeamsPicked();
-		else if (window == theAodLevel)
-			picked = aodLevelPicked();
-		else
-			GadgetComboBoxGetSelectedPos(window, &picked);
-		Int pick = picked;
-		if (window->winGetDrawFunc() == drawRuleSegments)
-		{
-			const Int keys = min(count, (Int)RULE_WORDS - 1);
-			for (Int k = 0; k < keys; ++k)
-				if (mouseX >= ruleKeyLeft(x, w, keys, k) && mouseX < ruleKeyLeft(x, w, keys, k + 1))
-					pick = ruleItem(window, k, keys);
-		}
-		else
-		{
-			const Int arrow = min(w / 4, roomPx(RULE_ARROW));
-			if (mouseX < x + arrow)
-				pick = max(0, picked - 1);
-			else if (mouseX >= x + w - arrow)
-				pick = min(count - 1, picked + 1);
-		}
-		if (pick >= 0 && pick != picked && window == theDsTeams)
-			dsChooseSize(pick + 1);
-		else if (pick >= 0 && pick != picked && window == theAodLevel)
-			aodSetLevel(pick);
-		else if (pick >= 0 && pick != picked)
-			GadgetComboBoxSetSelectedPos(window, pick);
-		return MSG_HANDLED;
-	}
-
-	WindowMsgHandledType ruleSwitchInput(GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2)
-	{
-		if (msg == GWM_LEFT_UP || msg == GWM_LEFT_DRAG)
-			return MSG_HANDLED;
-		if (msg != GWM_LEFT_DOWN)
-			return msg == GWM_MOUSE_ENTERING || msg == GWM_MOUSE_LEAVING ? GadgetCheckBoxInput(window, msg, mData1, mData2) : MSG_IGNORED;
-		if (!BitTest(window->winGetStatus(), WIN_STATUS_ENABLED))
-			return MSG_HANDLED;
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Bool on = (Short)LOLONGTOSHORT(mData1) >= x + w / 2;
-		if (window == theDsMixed)
-			dsSetMixed(on);
-		else if (on != GadgetCheckBoxIsChecked(window))
-			GadgetCheckBoxSetChecked(window, on);
-		return MSG_HANDLED;
-	}
-
-	/// a rule's window in the room's keys: the combos with a short list segmented, the long ones
-	/// steppers, a check box Off and On, a label its capitals
-	void styleRoomRule(GameWindow *window)
-	{
-		if (window == NULL)
-			return;
-		if (ruleKey(window, 0) < 0)
-		{
-			if (theRuleCount >= RULE_CONTROLS)
-				return;
-			theRules[theRuleCount++] = window;
-		}
-		if (BitTest(window->winGetStyle(), GWS_CHECK_BOX))
-		{
-			window->winSetDrawFunc(drawRuleSwitch);
-			window->winSetInputFunc(ruleSwitchInput);
-			return;
-		}
-		if (BitTest(window->winGetStyle(), GWS_STATIC_TEXT))
-		{
-			window->winSetDrawFunc(drawRuleLabelWindow);
-			return;
-		}
-		if (!BitTest(window->winGetStyle(), GWS_COMBO_BOX))
-			return;
-		// the field and the caret stay, hidden, so the combo keeps its pick, its list and its messages
-		GameWindow *parts[] = { GadgetComboBoxGetEditBox(window), GadgetComboBoxGetDropDownButton(window) };
-		for (Int p = 0; p < (Int)ARRAY_SIZE(parts); ++p)
-			if (parts[p] && !parts[p]->winIsHidden())
-				parts[p]->winHide(TRUE);
-		AsciiString name = TheNameKeyGenerator->keyToName((NameKeyType)window->winGetWindowId());
-		const Bool segmented = name.endsWith(":ComboBoxGameSpeed") || name.endsWith(":ComboBoxSuperweapons") || name.endsWith(":ComboBoxIncomeSharing")
-			|| name.endsWith(":ComboBoxDirectStrikeTeams");
-		if (name.endsWith(":ComboBoxSuperweapons"))
-			theRuleSuperweapons = window;
-		else if (name.endsWith(":ComboBoxIncomeSharing"))
-			theRuleIncome = window;
-		else if (name.endsWith(":ComboBoxPeaceTime"))
-			theRulePeace = window;
-		window->winSetDrawFunc(segmented ? drawRuleSegments : drawRuleStepper);
-		window->winSetInputFunc(ruleComboInput);
-	}
-
-	/// a rule's cell: its label in the band over its keys (a check box draws its own), RULE_BAND tall
-	const Int RULE_BAND = 22, RULE_BOX = 48, RULE_ROW = RULE_BAND + RULE_BOX + 12, RULE_CELL_GAP = 16;
-	GameWindow *roomWindow(const char *layoutFilename, const char *name);
-	void placeRuleCell(const char *label, const char *control, Int left, Int top, Int right)
-	{
-		if (theRoomLayout == NULL)
-			return;
-		if (label)
-			roomPlace(roomWindow(theRoomLayout, label), left, top, right, top + RULE_BAND);
-		roomPlace(roomWindow(theRoomLayout, control), left, top + RULE_BAND, right, top + RULE_BAND + RULE_BOX);
-	}
-
-	/// the Art of Defense room keeps game speed alone of the classic rules (FitLobbyRoomMap parks the rest): across
-	/// the column's first row, its difficulty across the second, the online room's Record Stats and Original Armies
-	/// the row under it
-	void placeAodRules(void)
-	{
-		const Int top = 542;
-		placeRuleCell("LabelGameSpeed", "ComboBoxGameSpeed", ROOM_COLUMN_LEFT, top, ROOM_RIGHT);
-		placeRuleCell("LabelAodLevel", "ComboBoxAodLevel", ROOM_COLUMN_LEFT, top + RULE_ROW, ROOM_RIGHT);
-		const Int split = ROOM_COLUMN_LEFT + (ROOM_RIGHT - ROOM_COLUMN_LEFT - RULE_CELL_GAP) / 2;
-		placeRuleCell(NULL, "CheckBoxUseStats", ROOM_COLUMN_LEFT, top + 2 * RULE_ROW, split);
-		placeRuleCell(NULL, "CheckBoxLimitArmies", split + RULE_CELL_GAP, top + 2 * RULE_ROW, ROOM_RIGHT);
-	}
-
-	/// the difficulty shows in an Art of Defense room alone, the host's to change; every refresh asks, and places the
-	/// room's rules, since a room that never fits its map preview (a headless one, a joiner's before the map is in)
-	/// never reached placeAodRules through FitLobbyRoomMap and left the row on its cloned place over game speed
-	void aodLevelParts(void)
-	{
-		const Bool aod = theRoomGame != NULL && IsAodMap(theRoomGame->getMap());
-		GameWindow *own[] = { theAodLevelLabel, theAodLevel };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(own); ++i)
-			if (own[i] && own[i]->winIsHidden() == aod)
-				own[i]->winHide(!aod);
-		if (!aod)
-			return;
-		placeAodRules();
-		if (theAodLevel && (BitTest(theAodLevel->winGetStatus(), WIN_STATUS_ENABLED) != 0) != roomHost())
-			theAodLevel->winEnable(roomHost());
-	}
-
-	/* What a Direct Strike room shows of the classic one, on every refresh.  Its map is the mode's island: no
-		 Select Map, no presets.  Its rules are what the steel lobby offered: game speed across the column's first
-		 row, the team size and Mixed under it; the rules FitDirectStrikeRoom pins, the ones it leaves alone (cash,
-		 superweapons) and the online room's Record Stats and Original Armies stay off it, as they did.  A seat's
-		 team is its seat's, so the team boxes read only; a player moves by an open seat's row, a team's head or
-		 the map's start spots.  Any other room keeps the two Direct Strike rules hidden. */
-	void directStrikeRoomParts(void)
-	{
-		const Bool ds = roomDirectStrike();
-		GameWindow *own[] = { theDsTeamsLabel, theDsTeams, theDsMixed };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(own); ++i)
-			if (own[i] && own[i]->winIsHidden() == ds)
-				own[i]->winHide(!ds);
-		if (!ds || theRoomLayout == NULL)
-			return;
-		const Bool host = roomHost();
-		GameWindow *keys[] = { theDsTeams, theDsMixed };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(keys); ++i)
-			if (keys[i] && BitTest(keys[i]->winGetStatus(), WIN_STATUS_ENABLED) != host)
-				keys[i]->winEnable(host);
-		if (theRoomSelectMap && !theRoomSelectMap->winIsHidden())
-			theRoomSelectMap->winHide(TRUE);
-		if (theRoomPresets && !theRoomPresets->winIsHidden())
-			theRoomPresets->winHide(TRUE);
-		static const char *const off[] = { "StartingCashLabel", "ComboBoxStartingCash", "LabelSuperweapons", "ComboBoxSuperweapons",
-			"LabelIncomeSharing", "ComboBoxIncomeSharing", "LabelPeaceTime", "ComboBoxPeaceTime", "LabelSupplyPileLimit",
-			"ComboBoxSupplyPileLimit", "LabelTechRespawn", "ComboBoxTechRespawn", "CheckBoxUnitLimit", "CheckBoxProRules", "CheckBoxDayNight",
-			"CheckBoxSupplyRegrow", "CheckBoxUseStats", "CheckBoxLimitArmies" };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(off); ++i)
-			roomPark(roomWindow(theRoomLayout, off[i]));
-		const Int top = 542;
-		const Int split = ROOM_COLUMN_LEFT + (ROOM_RIGHT - ROOM_COLUMN_LEFT - RULE_CELL_GAP) / 2;
-		placeRuleCell("LabelGameSpeed", "ComboBoxGameSpeed", ROOM_COLUMN_LEFT, top, ROOM_RIGHT);
-		placeRuleCell("LabelDirectStrikeTeams", "ComboBoxDirectStrikeTeams", ROOM_COLUMN_LEFT, top + RULE_ROW, split);
-		placeRuleCell(NULL, "CheckBoxDirectStrikeMixed", split + RULE_CELL_GAP, top + RULE_ROW, ROOM_RIGHT);
-		for (Int row = 0; row < theRoomRowCount; ++row)
-			if (theRoomRows[row].team && BitTest(theRoomRows[row].team->winGetStatus(), WIN_STATUS_ENABLED))
-				theRoomRows[row].team->winEnable(FALSE);
-		const UnicodeString island = TheGameText->fetch("GUI:DirectStrikeMap");
-		if (theRoomMapName && GadgetStaticTextGetText(theRoomMapName) != island)
-			GadgetStaticTextSetText(theRoomMapName, island);
-	}
-
-	/// the skirmish room's PRESET field in the header: a combo's look over the presets key
-	void drawRoomPresetField(GameWindow *window, WinInstanceData *instData)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Bool enabled = BitTest(window->winGetStatus(), WIN_STATUS_ENABLED);
-		const Bool hovered = enabled && BitTest(instData->getState(), WIN_STATE_HILITED);
-		TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, 120));
-		TheDisplay->drawOpenRect(x, y, w, h, 1.0f, hovered ? UIStyle::EDGE_LIT : UIStyle::FRAME);
-		IRegion2D caret;
-		caret.lo.x = x + w - h;
-		caret.lo.y = y;
-		caret.hi.x = x + w;
-		caret.hi.y = y + h;
-		UIStyle::caretBlock(caret, hovered);
-		DisplayString *words = instData->getTextDisplayString();
-		if (words && words->getTextLength())
-		{
-			if (words->getFont() != UIStyle::menuFont(UIStyle::MENU_TEXT_BODY))
-				words->setFont(UIStyle::menuFont(UIStyle::MENU_TEXT_BODY));
-			Int tw, th;
-			words->getSize(&tw, &th);
-			words->draw(x + roomPx(10), y + (h - th) / 2, enabled ? UIStyle::INK : UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		}
-	}
-
-	/// a record or presets box over the room: frame A on its glass
-	void drawRoomBox(GameWindow *window, WinInstanceData *)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		IRegion2D box;
-		box.lo.x = x;
-		box.lo.y = y;
-		box.hi.x = x + w;
-		box.hi.y = y + h;
-		UIStyle::glass(box, 220);
-		UIStyle::frameA(box);
-	}
-
-	/// RULES and CHAT: the open one is the disabled one (showLobbySettings), drawn lit; CHAT closed
-	/// counts the lines it has not shown
-	void drawRoomTab(GameWindow *window, WinInstanceData *instData)
-	{
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		IRegion2D box;
-		box.lo.x = x;
-		box.lo.y = y;
-		box.hi.x = x + w;
-		box.hi.y = y + h;
-		const Bool open = !BitTest(window->winGetStatus(), WIN_STATUS_ENABLED);
-		DisplayString *label = instData->getTextDisplayString();
-		// the chat's own tab while the chat is closed counts the lines that came since it was open
-		Int unread = 0;
-		if (theRoomChat && open != theRoomChat->winIsHidden() && label && !open)
-			unread = max(0, GadgetListBoxGetNumEntries(theRoomChat) - theRoomChatSeen);
-		if (theRoomChat && !theRoomChat->winIsHidden())
-			theRoomChatSeen = GadgetListBoxGetNumEntries(theRoomChat);
-		UIStyle::menuTab(box, label, open, !open && BitTest(instData->getState(), WIN_STATE_HILITED), unread);
-	}
-
-	void drawRoomChevrons(Int x, Int middle, Bool up)
-	{
-		const Int size = roomPx(8);
-		const Int cx = roomX(x), cy = roomY(middle);
-		const Real line = (Real)max(1, roomPx(2));
-		for (Int i = 0; i < 2; ++i)
-		{
-			const Int left = cx + i * (size + roomPx(3));
-			const Int tip = up ? cy - size / 2 : cy + size / 2;
-			const Int base = up ? cy + size / 2 : cy - size / 2;
-			TheDisplay->drawLine(left, base, left + size / 2, tip, line, UIStyle::EDGE_LIT);
-			TheDisplay->drawLine(left + size / 2, tip, left + size, base, line, UIStyle::EDGE_LIT);
-		}
-	}
-
-	UnicodeString roomCountText(const char *key, Int count)
-	{
-		UnicodeString words;
-		words.format(TheGameText->fetch(key).str(), count);
-		return words;
-	}
-
-	/// a group's head: TEAM n or the no-team words, the seat count, a faint rule
-	void drawRoomHead(Int index, const LobbyRoomItem &item, Int top)
-	{
-		const Int middle = top + item.height / 2 + 2;
-		UnicodeString name;
-		if (item.group >= 0)
-			name = roomCountText("GUI:RoomTeam", item.group + 1);
-		else if (IsAodMap(theRoomGame->getMap()))
-			name = TheGameText->fetch("GUI:RoomAodTeam");	// every seat plays together
-		else
-			name = TheGameText->fetch(item.group == LOBBY_GROUP_ALONE ? "GUI:RoomNoTeam" : "GUI:RoomNoTeamYet");
-		GameFont *label = UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE);
-		const Int nameX = ROOM_LEFT + 8;
-		const Int nameW = roomDraw(TEXT_GROUPS + 2 * index, name, label, nameX, middle, UIStyle::INK);
-		const UnicodeString seats = roomCountText(item.count == 1 ? "GUI:RoomSeat" : "GUI:RoomSeats", item.count);
-		const Int seatsX = roomX(nameX) + nameW + roomPx(14);
-		DisplayString *s = roomText(TEXT_GROUPS + 2 * index + 1, seats, label);
-		Int w, h;
-		s->getSize(&w, &h);
-		s->draw(seatsX, roomY(middle) - h / 2, UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		const Int ruleX = seatsX + w + roomPx(16);
-		TheDisplay->drawFillRect(ruleX, roomY(middle), max(0, roomX(ROOM_CELLS_RIGHT) - ruleX), 1, UIStyle::withAlpha(UIStyle::FRAME, 110));
-	}
-
-	/* A seat's row, one line of boxes whatever sits there, its gaps on the 8 px grid down the whole list:
-		 every box 40 tall from +8 (16 to the next row's, 48 across a team's head), all in body type; a
-		 computer's level and its personality side by side in the player cell; the portrait at the row's
-		 left, the online ping light in its corner.  Board pixels at 1080. */
-	const Int ROW_BOX_TOP = 8, ROW_BOX_HEIGHT = 40;
-	const Int ROW_PORTRAIT_LEFT = 96, ROW_PORTRAIT_SIZE = 44;
-	const Int ROW_PING_SIZE = 18;
-	const Int ROOM_PLAYER_LEFT = 152, ROOM_PLAYER_RIGHT = 444;
-	const Int ROOM_LEVEL_RIGHT = 292;	///< a computer's level; its personality from 8 after it to the cell's right
-	const Int AOD_ROW_COLOUR_LEFT = 912;	///< the Art of Defense row: army to 16 before it, colour from it to the row's right
-
-	/// a seat's row: its wash, the slot's number, the army's portrait or an open seat's empty frame
-	void drawRoomSeat(Int index, const LobbyRoomItem &item, Int top)
-	{
-		const GameSlot *slot = roomSlot(item.slot);
-		if (slot == NULL)
-			return;
-		const Bool network = theRoomKind != ROOM_SKIRMISH;
-		const Bool local = item.slot == theRoomGame->getLocalSlotNum();
-		const Bool ready = network && slot->isHuman() && item.slot != 0 && slot->isAccepted();
-		const IRegion2D row = UIStyle::boardRect(ROOM_LEFT, top + 3, ROOM_SEAT_COLUMN_RIGHT - 24, top + item.height - 3);
-		if (ready)
-			TheDisplay->drawFillRect(row.lo.x, row.lo.y, row.hi.x - row.lo.x, row.hi.y - row.lo.y, GameMakeColor(22, 74, 40, 150));
-		const Bool moved = item.slot == theRoomMoved && Clock_Milliseconds() < theRoomMovedUntil;
-		UIStyle::menuRow(row, local ? UIStyle::ROW_LOCAL : moved ? UIStyle::ROW_HOVER : UIStyle::ROW_PLAIN, index % 2 == 1);
-
-		const Int middle = top + item.height / 2;
-		UnicodeString number;
-		number.format(u"%d", item.slot + 1);
-		const Int key = TEXT_ROWS + TEXT_ROW_KEYS * (item.slot % MAX_SLOTS);
-		roomDraw(key + TEXT_ROW_NUMBER, number, UIStyle::menuFont(UIStyle::MENU_TEXT_BODY), ROOM_LEFT + 17, middle, UIStyle::MUTED, 1);
-
-		// the portrait, 44 square and on the row's middle: the army's picture with the seat's colour under
-		// it, a "?" for a random army, an empty dashed frame for an open or closed seat
-		const IRegion2D picture = UIStyle::boardRect(ROW_PORTRAIT_LEFT, middle - ROW_PORTRAIT_SIZE / 2,
-			ROW_PORTRAIT_LEFT + ROW_PORTRAIT_SIZE, middle + ROW_PORTRAIT_SIZE / 2);
-		const Int pw = picture.hi.x - picture.lo.x, ph = picture.hi.y - picture.lo.y;
-		if (!slot->isOccupied())
-		{
-			const Color dash = UIStyle::withAlpha(UIStyle::FRAME, slot->isOpen() ? 200 : 90);
-			const Int on = max(2, roomPx(4)), period = on + max(2, roomPx(4));
-			for (Int d = 0; d < pw; d += period)
-			{
-				TheDisplay->drawFillRect(picture.lo.x + d, picture.lo.y, min(on, pw - d), 1, dash);
-				TheDisplay->drawFillRect(picture.lo.x + d, picture.hi.y - 1, min(on, pw - d), 1, dash);
-			}
-			for (Int d = 0; d < ph; d += period)
-			{
-				TheDisplay->drawFillRect(picture.lo.x, picture.lo.y + d, 1, min(on, ph - d), dash);
-				TheDisplay->drawFillRect(picture.hi.x - 1, picture.lo.y + d, 1, min(on, ph - d), dash);
-			}
-			return;
-		}
-		const Int pick = slot->getPlayerTemplate();
-		const PlayerTemplate *army = pick >= 0 && pick < ThePlayerTemplateStore->getPlayerTemplateCount()
-			? ThePlayerTemplateStore->getNthPlayerTemplate(pick) : NULL;
-		const Image *portrait = army ? UIStyle::factionPortrait(army) : NULL;
-		TheDisplay->drawFillRect(picture.lo.x, picture.lo.y, pw, ph, GameMakeColor(0, 0, 0, 170));
-		if (portrait)
-			UIStyle::coverImage(portrait, picture.lo.x, picture.lo.y, pw, ph);
-		else
-		{
-			TheDisplay->drawOpenRect(picture.lo.x, picture.lo.y, pw, ph, 1.0f, UIStyle::FRAME);
-			roomDraw(key + TEXT_ROW_UNKNOWN, UnicodeString(u"?"), UIStyle::menuFont(UIStyle::MENU_TEXT_ROW_FIGURE),
-				ROW_PORTRAIT_LEFT + ROW_PORTRAIT_SIZE / 2, middle - 1, UIStyle::INK, 1);
-		}
-		const Int stripe = max(2, roomPx(3));
-		TheDisplay->drawFillRect(picture.lo.x, picture.hi.y - stripe, pw, stripe, LobbySeatColor(slot));
-		// the online ping light sits in the portrait's top right corner on a dark square of its own
-		if (theRoomKind == ROOM_ONLINE && slot->isHuman())
-			roomFill(ROW_PORTRAIT_LEFT + ROW_PORTRAIT_SIZE - ROW_PING_SIZE - 2, middle - ROW_PORTRAIT_SIZE / 2,
-				ROW_PORTRAIT_LEFT + ROW_PORTRAIT_SIZE, middle - ROW_PORTRAIT_SIZE / 2 + ROW_PING_SIZE + 2, GameMakeColor(0, 0, 0, 200));
-		// a network player's rating and state stand in his name's box (drawRoomField)
-	}
-
-	// ---- the Apocalypse room's own parts (README-apocalypse-room.md) ----
-
-	GameWindow *roomWindow(const char *layoutFilename, const char *name);
-
-	Bool roomApocalypse(void)
-	{
-		return theRoomGame != NULL && IsApocalypseMap(theRoomGame->getMap());
-	}
-
-	/// the seats an Apocalypse room lists: the player alone in a skirmish, four in a network room
-	Int apocRoomSeats(void)
-	{
-		return theRoomKind == ROOM_SKIRMISH ? (Int)APOCALYPSE_SKIRMISH_SEATS : (Int)APOCALYPSE_SEATS;
-	}
-
-	/// words from a screen x, centred on board y; their width on screen
-	Int roomDrawAt(Int key, const UnicodeString &text, GameFont *font, Int screenX, Int middle, Color color)
-	{
-		DisplayString *s = roomText(key, text, font);
-		if (s == NULL || text.isEmpty())
-			return 0;
-		Int w, h;
-		s->getSize(&w, &h);
-		s->draw(screenX, roomY(middle) - h / 2, color, GameMakeColor(0, 0, 0, 160));
-		return w;
-	}
-
-	Int roomTextWidth(Int key, const UnicodeString &text, GameFont *font)
-	{
-		DisplayString *s = roomText(key, text, font);
-		Int w = 0, h = 0;
-		if (s && !text.isEmpty())
-			s->getSize(&w, &h);
-		return w;
-	}
-
-	void roomFrame(Int l, Int t, Int r, Int b, Color color)
-	{
-		const IRegion2D box = UIStyle::boardRect(l, t, r, b);
-		TheDisplay->drawOpenRect(box.lo.x, box.lo.y, max(1, box.hi.x - box.lo.x), max(1, box.hi.y - box.lo.y), 1.0f, color);
-	}
-
-	/// the seats the waves size for: humans and computers, the watchers left out
-	Int apocSeated(void)
-	{
-		Int seated = 0;
-		for (Int i = 0; i < MAX_SLOTS; ++i)
-		{
-			const GameSlot *slot = theRoomGame->getConstSlot(i);
-			if (slot && slot->isOccupied() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
-				++seated;
-		}
-		return seated;
-	}
-
-	/// game seconds as the room's speed plays them on the wall, m:ss
-	UnicodeString apocClock(Int gameSeconds)
-	{
-		Int speed = theRoomGame->getGameSpeedPercent();
-		if (speed <= 0)
-			speed = theRoomGame->getDefaultGameSpeedPercent();
-		const Int wall = ApocalypseWallSeconds(gameSeconds, speed);
-		UnicodeString clock;
-		clock.format(u"%d:%02d", wall / 60, wall % 60);
-		return clock;
-	}
-
-	/// a roster row's name as the game's strings give it, its template's name without one
-	UnicodeString apocKindName(Int kind)
-	{
-		const ApocalypseKind &row = Apocalypse_kind(kind);
-		const ThingTemplate *thing = TheThingFactory ? TheThingFactory->findTemplate(AsciiString(row.name), FALSE) : NULL;
-		if (thing && !thing->getDisplayName().isEmpty())
-			return thing->getDisplayName();
-		UnicodeString name;
-		name.translate(AsciiString(row.name));
-		return name;
-	}
-
-	/// capitals tracked as the designs set them (14 px labels at 1.2), from a screen x, centred on board y; their width
-	Int apocCaps(const UnicodeString &text, Int screenX, Int middle, Color color, Int px1080 = UIStyle::MENU_TEXT_LABEL,
-		Real tracking = UIStyle::MENU_LABEL_TRACKING)
-	{
-		if (text.isEmpty())
-			return 0;
-		GameFont *font = UIStyle::menuFont(px1080, TRUE);
-		const Int h = TheWindowManager->winFontHeight(font);
-		return UIStyle::drawTracked(text, font, screenX, roomY(middle) - h / 2, color, tracking);
-	}
-
-	Int apocCapsWidth(const UnicodeString &text, Int px1080 = UIStyle::MENU_TEXT_LABEL, Real tracking = UIStyle::MENU_LABEL_TRACKING)
-	{
-		return text.isEmpty() ? 0 : UIStyle::trackedWidth(text, UIStyle::menuFont(px1080, TRUE), tracking);
-	}
-
-	/// a section's mark: the short lit bar before its head
-	void apocMark(Int middle, Int height)
-	{
-		roomFill(ROOM_LEFT + 6, middle - height / 2, ROOM_LEFT + 9, middle + height / 2, UIStyle::EDGE);
-	}
-
-	/// SURVIVORS n / 4, then what the seats change, right-aligned on the rows' edge
-	void drawApocalypseHead(Int top)
-	{
-		const Int middle = top + LOBBY_ROW_HEAD / 2 + 2;
-		const Int key = TEXT_APOCALYPSE + APOC_HEAD;
-		GameFont *note = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-		const Int seated = apocSeated();
-		apocMark(middle, 16);
-		const Int nameW = apocCaps(TheGameText->fetch("GUI:ApocalypseSurvivors"), roomX(ROOM_LEFT + 24), middle, UIStyle::INK);
-		UnicodeString count;
-		count.format(u"%d / %d", seated, apocRoomSeats());
-		const Int countX = roomX(ROOM_LEFT + 24) + nameW + roomPx(12);
-		const Int countW = roomDrawAt(key + 1, count, UIStyle::menuFont(UIStyle::MENU_TEXT_BODY), countX, middle, UIStyle::INK);
-		const Int health = Apocalypse_bossHealthPercent(max(1, seated));
-		UnicodeString times;
-		times.format(u"\x00D7%d.%d", health / 100, (health % 100) / 10);
-		const UnicodeString words[3] = { TheGameText->fetch("GUI:ApocalypseAllied"), TheGameText->fetch("GUI:ApocalypseWaves"),
-			TheGameText->fetch("GUI:ApocalypseBossHealth") };
-		const UnicodeString notes[3] = { TheGameText->fetch("GUI:ApocalypseAlliedNote"),
-			roomCountText("GUI:ApocalypseWavesNote", max(1, seated)), times };
-		Int x = roomX(APOC_RIGHT);
-		for (Int f = 2; f >= 0; --f)
-		{
-			x -= roomTextWidth(key + 3 + 2 * f, notes[f], note);
-			roomDrawAt(key + 3 + 2 * f, notes[f], note, x, middle, UIStyle::INK);
-			x -= roomPx(8) + apocCapsWidth(words[f]);
-			apocCaps(words[f], x, middle, UIStyle::MUTED);
-			x -= roomPx(26);
-		}
-		const Int ruleX = countX + countW + roomPx(16);
-		if (x > ruleX)
-			TheDisplay->drawFillRect(ruleX, roomY(middle), x - ruleX, 1, UIStyle::withAlpha(UIStyle::FRAME, 110));
-	}
-
-	/// THE NIGHTS: one day to scale, then nights 1 to 9 and the twelfth on, each with its clock, the
-	/// kinds it adds and its boss; the skirmish room, with no chat, names every kind
-	void drawApocalypseNights(Bool named)
-	{
-		const Int key = TEXT_APOCALYPSE;
-		GameFont *hint = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-		GameFont *figure = UIStyle::menuFont(UIStyle::MENU_TEXT_ROW_FIGURE);
-		const Int span = APOC_RIGHT - 2 - APOC_CELL_LEFT;
-
-		// the head, the speed every clock here is read at, the Blood Moon's key at the right
-		const Int headMiddle = APOC_NIGHTS_TOP + 15;
-		apocMark(headMiddle, 22);
-		const Int headW = apocCaps(TheGameText->fetch("GUI:ApocalypseNights"), roomX(ROOM_LEFT + 16), headMiddle, UIStyle::INK, 20, 2.4f);
-		Int speed = theRoomGame->getGameSpeedPercent();
-		if (speed <= 0)
-			speed = theRoomGame->getDefaultGameSpeedPercent();
-		UnicodeString clockAt;
-		clockAt.format(TheGameText->fetch("GUI:ApocalypseClockAt").str(), GameSpeedText(speed).str());
-		roomDrawAt(key + APOC_NIGHTS + 1, clockAt, hint, roomX(ROOM_LEFT + 16) + headW + roomPx(14), headMiddle, UIStyle::MUTED);
-		Int x = roomX(APOC_RIGHT);
-		const UnicodeString moonNote = TheGameText->fetch("GUI:ApocalypseBloodMoonNote");
-		const UnicodeString moon = TheGameText->fetch("GUI:ApocalypseBloodMoon");
-		x -= roomTextWidth(key + APOC_NIGHTS + 3, moonNote, hint);
-		roomDrawAt(key + APOC_NIGHTS + 3, moonNote, hint, x, headMiddle, UIStyle::MUTED);
-		x -= roomPx(10) + apocCapsWidth(moon);
-		apocCaps(moon, x, headMiddle, APOC_BLOOD_TEXT);
-		const Int dash = roomPx(16);
-		x -= roomPx(12) + dash;
-		TheDisplay->drawFillRect(x, roomY(headMiddle), dash, max(1, roomPx(2)), APOC_BLOOD_TEXT);
-
-		// one day to scale, the first wave's tick on it
-		const Int dayMiddle = (APOC_DAY_TOP + APOC_DAY_BOTTOM) / 2;
-		apocCaps(TheGameText->fetch("GUI:ApocalypseOneDay"), roomX(ROOM_LEFT), dayMiddle, UIStyle::MUTED);
-		static const Int seconds[APOCALYPSE_PHASES] = { APOCALYPSE_DAY_SECONDS, APOCALYPSE_DUSK_SECONDS, APOCALYPSE_NIGHT_SECONDS, APOCALYPSE_DAWN_SECONDS };
-		static const char *const phases[APOCALYPSE_PHASES] = { "GUI:ApocalypseDay", "GUI:ApocalypseDusk", "GUI:ApocalypseNight", "GUI:ApocalypseDawn" };
-		const Color fills[APOCALYPSE_PHASES] = { GameMakeColor(96, 84, 44, 190), GameMakeColor(112, 52, 34, 200),
-			GameMakeColor(22, 28, 64, 220), GameMakeColor(64, 70, 86, 190) };
-		const Int cycle = seconds[0] + seconds[1] + seconds[2] + seconds[3];
-		Int at = 0;
-		for (Int p = 0; p < APOCALYPSE_PHASES; ++p)
-		{
-			const Int l = APOC_CELL_LEFT + span * at / cycle;
-			at += seconds[p];
-			const Int r = APOC_CELL_LEFT + span * at / cycle;
-			roomFill(l, APOC_DAY_TOP, r, APOC_DAY_BOTTOM, fills[p]);
-			apocCaps(TheGameText->fetch(phases[p]), roomX(l + 8), APOC_DAY_TOP + 11, UIStyle::INK);
-			roomDraw(key + APOC_DAY + 5 + p, apocClock(seconds[p]), hint, l + 8, APOC_DAY_TOP + 29, UIStyle::INK);
-		}
-		const Int tick = APOC_CELL_LEFT + span * APOCALYPSE_FIRST_WAVE_SECONDS / cycle;
-		roomFill(tick, APOC_DAY_TOP - 2, tick + 2, APOC_DAY_BOTTOM + 2, UIStyle::INK);
-		apocCaps(TheGameText->fetch("GUI:ApocalypseFirstWave"), roomX(tick + 8), APOC_DAY_TOP + 11, UIStyle::INK);
-		roomDraw(key + APOC_DAY + 10, apocClock(APOCALYPSE_FIRST_WAVE_SECONDS), hint, tick + 8, APOC_DAY_TOP + 29, UIStyle::INK);
-
-		// the table: a row's word at the left, a night a cell; the skirmish room, with no chat, names
-		// every kind in a column under its night (README-apocalypse-room.md)
-		const Int nightMiddle = APOC_TABLE_TOP + (named ? 17 : 15);
-		const Int fallsMiddle = APOC_TABLE_TOP + (named ? 50 : 42);
-		const Int deadMiddle = APOC_TABLE_TOP + (named ? 110 : 66);
-		const Int bossMiddle = APOC_TABLE_TOP + (named ? 78 : 90);
-		const Int tableTop = APOC_TABLE_TOP - 4;
-		const Int tableBottom = named ? LOBBY_SEATS_BOTTOM : APOC_TABLE_TOP + 104;
-		static const char *const rows[4] = { "GUI:ApocalypseNight", "GUI:ApocalypseFallsAt", "GUI:ApocalypseNewDead", "GUI:ApocalypseBoss" };
-		const Int rowMiddles[4] = { nightMiddle, fallsMiddle, deadMiddle, bossMiddle };
-		for (Int r = 0; r < 4; ++r)
-			apocCaps(TheGameText->fetch(rows[r]), roomX(ROOM_LEFT), rowMiddles[r], UIStyle::MUTED);
-		Int walker[1] = { APOCALYPSE_KIND_WALKER };
-		if (named && ApocalypseNewKindsOfNight(0, walker, 1) > 0)
-		{
-			// day one sends the walker alone, under the row's word
-			apocCaps(TheGameText->fetch("GUI:ApocalypseDayOne"), roomX(ROOM_LEFT), deadMiddle + 27, UIStyle::MUTED);
-			roomDraw(key + APOC_LABELS + 5, UIStyle::fitName(apocKindName(walker[0]), hint, roomPx(APOC_CELL_LEFT - ROOM_LEFT - 8)), hint,
-				ROOM_LEFT, deadMiddle + 48, UIStyle::INK);
-		}
-		const UnicodeString none(u"\x2013");
-		for (Int i = 0; i < APOC_NIGHT_CELLS; ++i)
-		{
-			const Bool tail = i == APOC_NIGHT_CELLS - 1;
-			const Int night = tail ? (Int)APOCALYPSE_BOSS_PAIR_NIGHT : i + 1;
-			const Int l = APOC_CELL_LEFT + span * i / APOC_NIGHT_CELLS;
-			const Int r = APOC_CELL_LEFT + span * (i + 1) / APOC_NIGHT_CELLS;
-			const Int textX = l + 10;
-			const Int cellW = roomPx(r - l - 14);
-			if (night % APOCALYPSE_BLOOD_MOON_EVERY == 0)
-			{
-				roomFill(l + 1, tableTop, r - 1, tableBottom, UIStyle::withAlpha(APOC_BLOOD, 44));
-				roomFill(l + 1, tableTop, r - 1, tableTop + 2, APOC_BLOOD);
-			}
-			if (i > 0)
-				roomFill(l, tableTop, l + 1, tableBottom, UIStyle::withAlpha(UIStyle::FRAME, 90));
-			UnicodeString number;
-			if (tail)
-				number.format(u"%d, %d\x2026", night, night + APOCALYPSE_BLOOD_MOON_EVERY);	// every Blood Moon from the pair on
-			else
-				number.format(u"%d", night);
-			roomDraw(key + APOC_CELLS + i, number, figure, textX, nightMiddle, UIStyle::INK);
-			roomDraw(key + APOC_CELLS + 10 + i, apocClock(ApocalypseNightFallsAt(night)), hint, textX, fallsMiddle, UIStyle::INK);
-			Int kinds[8];
-			const Int count = ApocalypseNewKindsOfNight(night, kinds, (Int)ARRAY_SIZE(kinds));
-			if (count == 0)
-				roomDraw(key + APOC_CELLS + 20 + i, none, hint, textX, deadMiddle, UIStyle::MUTED);
-			else if (named)
-			{
-				for (Int k = 0; k < min(count, 6); ++k)
-					roomDraw(key + APOC_NAMES + 6 * i + k, UIStyle::fitName(apocKindName(kinds[k]), hint, cellW), hint, textX,
-						deadMiddle + 26 * k, UIStyle::INK);
-			}
-			else
-				roomDraw(key + APOC_CELLS + 20 + i, count == 1 ? TheGameText->fetch("GUI:ApocalypseKind") : roomCountText("GUI:ApocalypseKinds", count),
-					hint, textX, deadMiddle, UIStyle::INK);
-			Int bosses[2];
-			const Int bossCount = Apocalypse_bossesOfNight((UnsignedInt)night, 0, bosses);
-			if (bossCount > 0)
-				roomDraw(key + APOC_CELLS + 30 + i, bossCount > 1 ? TheGameText->fetch("GUI:ApocalypseBossPair")
-					: UIStyle::fitName(apocKindName(bosses[0]), hint, cellW), hint, textX, bossMiddle, APOC_BLOOD_TEXT);
-		}
-	}
-
-	/// the generated map's facts beside its preview, and what its marks mean
-	void drawApocalypseMapFacts(const MapMetaData *md)
-	{
-		const Int key = TEXT_APOCALYPSE + APOC_MAP;
-		GameFont *hint = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-		const Int left = ROOM_COLUMN_LEFT + 348;
-		const Int starts = md ? md->m_numPlayers : apocSeated();
-		UnicodeString facts = TheGameText->fetch("GUI:ApocalypseRandom");
-		facts.concat(UIStyle::HEADER_JOINER);
-		facts.concat(starts == 1 ? TheGameText->fetch("GUI:ApocalypseStart") : roomCountText("GUI:ApocalypseStarts", starts));
-		roomDraw(key, facts, hint, left, 201, UIStyle::MUTED);
-		roomDraw(key + 1, TheGameText->fetch("GUI:ApocalypseNewEveryMatch"), hint, left, 223, UIStyle::MUTED);
-		// the key: a start in its seat's ring, the basin's floor, the wilderness, the fog's red edge
-		static const char *const lines[4] = { "GUI:ApocalypseKeyStart", "GUI:ApocalypseKeyBasin", "GUI:ApocalypseKeyWild", "GUI:ApocalypseKeyFog" };
-		const Color marks[4] = { GameMakeColor(40, 150, 64, 255), GameMakeColor(112, 104, 96, 255), GameMakeColor(206, 186, 146, 255), APOC_BLOOD };
-		const Int mark = roomPx(16);
-		for (Int i = 0; i < 4; ++i)
-		{
-			const Int middle = 274 + 32 * i;
-			const Int mx = roomX(left + 2), my = roomY(middle) - mark / 2;
-			TheDisplay->drawFillRect(mx, my, mark, mark, marks[i]);
-			TheDisplay->drawOpenRect(mx, my, mark, mark, 1.0f, GameMakeColor(0, 0, 0, 200));
-			roomDraw(key + 2 + i, UIStyle::fitKey(lines[i], hint, roomPx(ROOM_RIGHT - left - 28)), hint, left + 28, middle, UIStyle::INK);
-		}
-	}
-
-	/// what the mode pins, read only: eight pairs, two to a line
-	void drawApocalypseModeSet(void)
-	{
-		const Int key = TEXT_APOCALYPSE + APOC_MODE;
-		GameFont *hint = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-		apocCaps(TheGameText->fetch("GUI:ApocalypseModeSet"), roomX(ROOM_COLUMN_LEFT + 2), APOC_MODE_TOP + 11, UIStyle::MUTED);
-		roomFill(ROOM_COLUMN_LEFT, APOC_MODE_TOP + 26, ROOM_RIGHT, APOC_MODE_TOP + 27, UIStyle::withAlpha(UIStyle::FRAME, 150));
-		static const char *const names[8] = { "GUI:ApocalypseDifficulty", "GUI:ApocalypseTeams", "GUI:DayNight", "GUI:PeaceTimeLabel",
-			"GUI:UnitLimit", "GUI:SupplyPileLimit", "GUI:TechRespawn", "GUI:ProRules" };
-		static const char *const values[8] = { "GUI:ApocalypseAdapts", "GUI:ApocalypseAllAllied", "GUI:ApocalypseItsOwn", "GUI:ApocalypseNone",
-			"GUI:ApocalypseOff", "GUI:SupplyPileLimitOff", "GUI:TechRespawnOff", "GUI:ApocalypseOff" };
-		// two columns 259 wide with a gap of 24: the word at a column's left, its value against its right
-		const Int columnW = 259;
-		for (Int i = 0; i < 8; ++i)
-		{
-			const Int l = ROOM_COLUMN_LEFT + (i % 2) * (columnW + 24);
-			const Int middle = APOC_MODE_TOP + 47 + 28 * (i / 2);
-			const UnicodeString value = UIStyle::fitKey(values[i], hint, roomPx(columnW / 2));
-			const Int valueW = roomDraw(key + 2 + 2 * i, value, hint, l + columnW, middle, UIStyle::INK, 2);
-			roomDraw(key + 1 + 2 * i, UIStyle::fitKey(names[i], hint, roomPx(columnW) - valueW - roomPx(12)), hint, l, middle, UIStyle::MUTED);
-		}
-	}
-
-	/// the preview with the fog ring's deadly red round its edge
-	void drawRoomMap(GameWindow *window, WinInstanceData *instData)
-	{
-		if (theRoomMapDraw)
-			theRoomMapDraw(window, instData);
-		if (!roomApocalypse())
-			return;
-		Int x, y, w, h;
-		window->winGetScreenPosition(&x, &y);
-		window->winGetSize(&w, &h);
-		const Int band = max(4, roomPx(16));
-		const Int step = max(1, band / 4);
-		for (Int i = 0; i < 4; ++i)
-		{
-			const Color red = UIStyle::withAlpha(APOC_BLOOD, 150 - 35 * i);
-			const Int in = i * step;
-			TheDisplay->drawFillRect(x + in, y + in, max(1, w - 2 * in), step, red);
-			TheDisplay->drawFillRect(x + in, y + h - in - step, max(1, w - 2 * in), step, red);
-			TheDisplay->drawFillRect(x + in, y + in + step, step, max(1, h - 2 * in - 2 * step), red);
-			TheDisplay->drawFillRect(x + w - in - step, y + in + step, step, max(1, h - 2 * in - 2 * step), red);
-		}
-	}
-
-	/// the windows where the Apocalypse room's design puts them: the rules the mode pins and the map's
-	/// choice parked (SET BY THE MODE says them), the four the host sets from the RULES head down, the
-	/// chat always open under the nights in a network room, no tabs
-	void placeApocalypseRoom(void)
-	{
-		if (theRoomLayout == NULL)
-			return;
-		static const char *const pinned[] = { "LabelPeaceTime", "ComboBoxPeaceTime", "LabelSupplyPileLimit", "ComboBoxSupplyPileLimit",
-			"LabelTechRespawn", "ComboBoxTechRespawn", "CheckBoxUnitLimit", "CheckBoxProRules", "CheckBoxDayNight", "CheckBoxSupplyRegrow", "TabLobbySettings", "TabChat" };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(pinned); ++i)
-			roomPark(roomWindow(theRoomLayout, pinned[i]));
-		roomPark(theRoomSelectMap);
-		roomPark(theRoomPresets);
-		/* The preview square at the column's left, the mode's name and the map's facts beside it.  The
-			 generated basin is square, while the room's map fit reads the shape of the shipped map the
-			 generator borrows its look from (a wide one stretched the basin to twice its width). */
-		roomPlace(theRoomMap, ROOM_COLUMN_LEFT, LOBBY_SEATS_TOP, ROOM_COLUMN_LEFT + 324, LOBBY_SEATS_TOP + 324);
-		roomPlace(theRoomMapName, ROOM_COLUMN_LEFT + 348, LOBBY_SEATS_TOP, ROOM_RIGHT, LOBBY_SEATS_TOP + 30);
-		const UnicodeString mode = TheGameText->fetch("GUI:ApocalypseLower");
-		if (theRoomMapName && GadgetStaticTextGetText(theRoomMapName).compare(mode) != 0)
-			GadgetStaticTextSetText(theRoomMapName, mode);
-
-		static const char *const rules[4][2] = { { "LabelGameSpeed", "ComboBoxGameSpeed" }, { "StartingCashLabel", "ComboBoxStartingCash" },
-			{ "LabelSuperweapons", "ComboBoxSuperweapons" }, { "LabelIncomeSharing", "ComboBoxIncomeSharing" } };
-		// two to a row as the room's other rules stand; the online room's two rules it pins itself (Record
-		// Stats, Original Armies) a third row, which ends at 776 over SET BY THE MODE
-		static const char *const checks[2] = { "CheckBoxUseStats", "CheckBoxLimitArmies" };
-		const Int half = (ROOM_RIGHT - ROOM_COLUMN_LEFT - RULE_CELL_GAP) / 2;
-		const Int split = ROOM_COLUMN_LEFT + half;
-		Bool moved = FALSE;
-		for (Int r = 0; r < 6; ++r)
-		{
-			const Int top = APOC_RULES_TOP + (r / 2) * RULE_ROW;
-			const Int left = r % 2 == 0 ? ROOM_COLUMN_LEFT : split + RULE_CELL_GAP;
-			const Int right = r % 2 == 0 ? split : ROOM_RIGHT;
-			GameWindow *control = roomWindow(theRoomLayout, r < 4 ? rules[r][1] : checks[r - 4]);
-			Int was = 0, wasY = 0;
-			if (control)
-				control->winGetScreenPosition(&was, &wasY);
-			placeRuleCell(r < 4 ? rules[r][0] : NULL, r < 4 ? rules[r][1] : checks[r - 4], left, top, right);
-			Int now = 0, nowY = 0;
-			if (control)
-				control->winGetScreenPosition(&now, &nowY);
-			moved = moved || nowY != wasY;
-		}
-		// the rules page ends over SET BY THE MODE, which the room draws under it and the page's glass dimmed
-		GameWindow *page = roomWindow(theRoomLayout, "PageLobbySettings");
-		if (page)
-		{
-			Int was = 0, wasH = 0;
-			page->winGetSize(&was, &wasH);
-			roomPlace(page, ROOM_COLUMN_LEFT, APOC_RULES_TOP, ROOM_RIGHT, APOC_MODE_TOP - 14);
-			Int now = 0, nowH = 0;
-			page->winGetSize(&now, &nowH);
-			moved = moved || nowH != wasH;
-			if (page->winIsHidden())
-				page->winHide(FALSE);
-		}
-		if (moved && theRoomParent)
-			SnapLobbyRulesLists(theRoomParent, theRoomLayout);	// the lists end on the rows where they now stand
-
-		if (theRoomChat == NULL)
-			return;
-		// the chat box 60,784 to 1270,952: its lines, then the line to write in and SEND 8 in from its edges
-		const Int entryTop = LOBBY_SEATS_BOTTOM - 8 - 38;
-		roomPlace(theRoomChat, ROOM_LEFT + 8, APOC_CHAT_TOP + 6, APOC_RIGHT - 8, entryTop - 8);
-		GameWindow *entry = roomWindow(theRoomLayout, "TextEntryChat");
-		GameWindow *send = roomWindow(theRoomLayout, "ButtonEmote");
-		roomPlace(entry, ROOM_LEFT + 8, entryTop, APOC_RIGHT - 8 - 122 - 8, entryTop + 38);
-		roomPlace(send, APOC_RIGHT - 8 - 122, entryTop, APOC_RIGHT - 8, entryTop + 38);
-		GameWindow *shown[] = { theRoomChat, entry, send };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(shown); ++i)
-			if (shown[i] && shown[i]->winIsHidden())
-				shown[i]->winHide(FALSE);
-	}
-
-	/// the room's own look, on its container under every window it holds
-	void drawRoom(GameWindow *window, WinInstanceData *)
-	{
-		if (theRoomGame == NULL)
-			return;
-		const IRegion2D panel = UIStyle::boardRect(UIStyle::MENU_PANEL_LEFT, UIStyle::MENU_PANEL_TOP, UIStyle::MENU_PANEL_RIGHT, UIStyle::MENU_PANEL_BOTTOM);
-		UIStyle::glass(panel, 168);
-		UIStyle::frameA(panel);
-
-		// the title, the map and the format after it, the header's tenant at the right
-		UnicodeString title = theRoomTitle ? GadgetStaticTextGetText(theRoomTitle) : UnicodeString::TheEmptyString;
-		if (theRoomKind != ROOM_ONLINE)
-			title = UIStyle::capitals(title);
-		UnicodeString subtitle;
-		const MapMetaData *md = TheMapCache ? TheMapCache->findMap(theRoomGame->getMap()) : NULL;
-		const Bool apocalypse = roomApocalypse();
-		if (apocalypse)
-		{
-			// the mode's name in the title and its version quiet at the subtitle's head, as the design sets
-			// them (an online room's title is its own name); then the Create Game card's two lines
-			if (theRoomKind != ROOM_ONLINE)
-			{
-				title = UIStyle::capitals(TheGameText->fetch("GUI:Apocalypse"));
-				subtitle = TheGameText->fetch("GUI:ApocalypseVersion");
-				subtitle.concat(u"   ");
-			}
-			subtitle.concat(TheGameText->fetch("GUI:GameModeApocalypseFact"));
-			subtitle.concat(UIStyle::HEADER_JOINER);
-			subtitle.concat(TheGameText->fetch("GUI:GameModeApocalypseSeats"));
-		}
-		else if (roomDirectStrike())
-		{
-			// the mode in the title and its version at the subtitle's head, as in an Apocalypse room (an online
-			// room's title is its own name and the mode after it); the island, then the format
-			if (theRoomKind != ROOM_ONLINE)
-			{
-				title = UIStyle::capitals(TheGameText->fetch("GUI:DirectStrike"));
-				subtitle = TheGameText->fetch("GUI:DirectStrikeVersion");
-				subtitle.concat(u"   ");
-			}
-			subtitle.concat(TheGameText->fetch("GUI:DirectStrikeMap"));
-		}
-		else if (IsAodMap(theRoomGame->getMap()))
-		{
-			// as an Apocalypse room: the mode in the title, its version quiet at the subtitle's head, then the card's lines
-			if (theRoomKind != ROOM_ONLINE)
-			{
-				title = UIStyle::capitals(TheGameText->fetch("GUI:RandomMapAod"));
-				subtitle = TheGameText->fetch("GUI:AodVersion");
-				subtitle.concat(u"   ");
-			}
-			subtitle.concat(TheGameText->fetch("GUI:GameModeAodFact"));
-			subtitle.concat(UIStyle::HEADER_JOINER);
-			subtitle.concat(TheGameText->fetch("GUI:GameModeAodSeats"));
-		}
-		else if (md)
-			subtitle = md->m_displayName;
-		if (!apocalypse && !IsAodMap(theRoomGame->getMap()))	// every Art of Defense seat plays together: no "1 v 1"
-		{
-			// the format: each team's seated count, a player with no team on his own
-			Int sizes[MAX_SLOTS], teams[MAX_SLOTS], groups = 0;
-			for (Int i = 0; i < MAX_SLOTS; ++i)
-			{
-				const GameSlot *slot = theRoomGame->getConstSlot(i);
-				if (slot == NULL || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
-					continue;
-				Int g = 0;
-				while (slot->getTeamNumber() >= 0 && g < groups && teams[g] != slot->getTeamNumber())
-					++g;
-				if (slot->getTeamNumber() < 0 || g == groups)
-				{
-					teams[groups] = slot->getTeamNumber();
-					sizes[groups++] = 0;
-					g = groups - 1;
-				}
-				++sizes[g];
-			}
-			std::sort(sizes, sizes + groups);
-			UnicodeString format;
-			for (Int g = 0; g < groups; ++g)
-			{
-				UnicodeString one;
-				one.format(u"%d", sizes[g]);
-				if (g > 0)
-				{
-					// the string file trims a value's spaces, so the joiner's are the code's
-					format.concat(u" ");
-					format.concat(TheGameText->fetch("GUI:RoomVersus"));
-					format.concat(u" ");
-				}
-				format.concat(one);
-			}
-			if (groups > 1)
-			{
-				if (!subtitle.isEmpty())
-					subtitle.concat(UIStyle::HEADER_JOINER);
-				subtitle.concat(format);
-			}
-		}
-		UIStyle::menuHeader(roomText(TEXT_TITLE, title, UIStyle::menuFont(UIStyle::MENU_TEXT_TITLE, TRUE)),
-			roomText(TEXT_SUBTITLE, subtitle, UIStyle::menuFont(UIStyle::MENU_TEXT_BODY)));
-		GameFont *label = UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL, TRUE);
-		if (theRoomKind == ROOM_SKIRMISH)
-		{
-			if (theRoomPresets && !theRoomPresets->winIsHidden() && !apocalypse)
-				roomDraw(TEXT_TENANT, TheGameText->fetch("GUI:RoomPreset"), label, 1486, 71, UIStyle::MUTED, 2);
-		}
-		else
-		{
-			const GameSlot *host = theRoomGame->getConstSlot(0);
-			roomDraw(TEXT_TENANT, TheGameText->fetch("GUI:RoomHost"), label, 1440, 59, UIStyle::MUTED);
-			if (host && host->isHuman())
-				roomDraw(TEXT_TENANT_NAME, UIStyle::fitName(host->getName(), UIStyle::menuFont(UIStyle::MENU_TEXT_KEY), roomPx(240)),
-					UIStyle::menuFont(UIStyle::MENU_TEXT_KEY), 1440, 82, theRoomGame->amIHost() ? UIStyle::GOLD : UIStyle::INK);
-			Int taken = 0, open = 0;
-			for (Int i = 0; i < theRoomRowCount; ++i)
-			{
-				const GameSlot *slot = theRoomGame->getConstSlot(i);
-				if (slot && slot->isOccupied())
-					++taken;
-				if (slot && (slot->isOccupied() || slot->isOpen()))
-					++open;
-			}
-			UnicodeString seats;
-			seats.format(TheGameText->fetch("GUI:RoomSeatsTaken").str(), taken, open);
-			roomDraw(TEXT_TENANT_SEATS, seats, UIStyle::menuFont(UIStyle::MENU_TEXT_BODY), ROOM_RIGHT, 82, UIStyle::MUTED, 2);
-		}
-
-		// the column heads and the rule under them
-		static const char *const heads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomTeamHead", "GUI:RoomHandicap", "GUI:RoomMap" };
-		static const Int headX[] = { ROOM_PLAYER_LEFT + 2, 462, 798, 994, 1122, ROOM_COLUMN_LEFT + 2 };
-		// the Apocalypse room has no team column (the director allies every seat); its army and colour grow
-		static const char *const apocalypseHeads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomHandicap", "GUI:RoomMap" };
-		static const Int apocalypseHeadX[] = { ROOM_PLAYER_LEFT + 2, 462, 874, 1122, ROOM_COLUMN_LEFT + 2 };
-		// the Direct Strike room has no handicap column; its army and colour grow the same way
-		static const char *const directStrikeHeads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomTeamHead", "GUI:RoomMap" };
-		// the Art of Defense room has neither: one team at full health (FitAodRoom)
-		static const char *const aodHeads[] = { "GUI:RoomPlayer", "GUI:RoomArmy", "GUI:RoomColour", "GUI:RoomMap" };
-		static const Int aodHeadX[] = { ROOM_PLAYER_LEFT + 2, 462, AOD_ROW_COLOUR_LEFT + 2, ROOM_COLUMN_LEFT + 2 };
-		const Bool directStrike = roomDirectStrike();
-		const Bool aod = IsAodMap(theRoomGame->getMap());
-		const char *const *headKeys = aod ? aodHeads : apocalypse ? apocalypseHeads : directStrike ? directStrikeHeads : heads;
-		const Int *headAt = aod ? aodHeadX : apocalypse || directStrike ? apocalypseHeadX : headX;
-		const Int headCount = aod ? (Int)ARRAY_SIZE(aodHeads) : apocalypse || directStrike ? (Int)ARRAY_SIZE(apocalypseHeads) : (Int)ARRAY_SIZE(heads);
-		// a map picker over the seats has the seat column to itself
-		for (Int h = theSeatsUnderPicker ? headCount - 1 : 0; h < headCount; ++h)
-		{
-			// MAP heads the right column's section in its green, as RULES does under it
-			UIStyle::columnHeadAt(roomText(TEXT_HEADS + h, TheGameText->fetch(headKeys[h]), label), roomX(headAt[h]), roomY(137),
-				h == headCount - 1 ? UIStyle::ACTIVE : UIStyle::INK);
-		}
-		roomFill(ROOM_COLUMN_LEFT, 152, ROOM_RIGHT, 153, UIStyle::withAlpha(UIStyle::FRAME, 150));
-
-		// the seats as the plan lays them, the strips and the track
-		Int seatIndex = 0, headIndex = 0;
-		if (!theSeatsUnderPicker)
-			roomFill(ROOM_LEFT, 152, ROOM_CELLS_RIGHT, 153, UIStyle::withAlpha(UIStyle::FRAME, 150));
-		for (Int i = 0; i < (theSeatsUnderPicker ? 0 : theRoomPlan.itemCount); ++i)
-		{
-			const LobbyRoomItem &item = theRoomPlan.items[i];
-			const Int top = LOBBY_SEATS_TOP + item.top;
-			if (item.head && apocalypse)
-				drawApocalypseHead(top);
-			else if (item.head)
-				drawRoomHead(min(headIndex++, (Int)(TEXT_ROWS - TEXT_GROUPS) / 2 - 1), item, top);
-			else
-			{
-				drawRoomSeat(seatIndex++, item, top);
-				const GameSlot *slot = roomSlot(item.slot);
-				if (directStrike && slot && slot->isOpen() && theRoomGame->getLocalSlotNum() >= 0 && theRoomGame->getLocalSlotNum() < DSLOBBY_SEATS)
-				{
-					// an open seat the player may take says so, lit under the pointer; a press on the row takes it
-					Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-					DirectStrikeSeats(theRoomGame, seatOf, slotAt);
-					const Int at = item.slot < DSLOBBY_SEATS ? seatOf[item.slot] : -1;
-					if (at >= 0 && DirectStrikeCanTakeSeat(theRoomGame, theRoomGame->getLocalSlotNum(), at))
-					{
-						const MouseIO *mouse = TheMouse ? TheMouse->getMouseStatus() : NULL;
-						const Bool over = mouse && dsMoveAt(mouse->pos.x, mouse->pos.y) == at;
-						roomDraw(TEXT_DS_TAKE + at, TheGameText->fetch("GUI:DirectStrikeTakeSeat"), label, 470, top + item.height / 2,
-							over ? UIStyle::EDGE_LIT : UIStyle::MUTED);
-					}
-				}
-				if (apocalypse && slot && !slot->isOccupied())
-				{
-					// an open seat says what it adds; its empty frame is drawRoomSeat's, as in every room
-					const Int middle = top + item.height / 2;
-					if (slot->isOpen())
-						roomDraw(TEXT_APOCALYPSE + APOC_OPEN_SEAT + item.slot % 4, roomCountText("GUI:ApocalypseOpenSeat", APOCALYPSE_WAVE_PER_SEAT),
-							UIStyle::menuFont(UIStyle::MENU_TEXT_HINT), 470, middle, UIStyle::MUTED);
-				}
-			}
-		}
-		if (apocalypse && !theSeatsUnderPicker)
-		{
-			drawApocalypseNights(theRoomChat == NULL);
-			if (theRoomChat)
-				roomFrame(ROOM_LEFT, APOC_CHAT_TOP, APOC_RIGHT, LOBBY_SEATS_BOTTOM, UIStyle::withAlpha(UIStyle::FRAME, 160));
-		}
-		if (apocalypse)
-			drawApocalypseModeSet();
-		if (theRoomPlan.above > 0 && !theSeatsUnderPicker)
-		{
-			drawRoomChevrons(ROOM_LEFT + 12, LOBBY_SEATS_TOP + 13, TRUE);
-			roomDraw(TEXT_STRIPS, roomCountText(theRoomPlan.above == 1 ? "GUI:RoomSeatAbove" : "GUI:RoomSeatsAbove", theRoomPlan.above), label, ROOM_LEFT + 44, LOBBY_SEATS_TOP + 13, UIStyle::EDGE_LIT);
-		}
-		if (theRoomPlan.below > 0 && !theSeatsUnderPicker)
-		{
-			// the rows under the window fade out over its foot
-			for (Int step = 0; step < 7; ++step)
-				roomFill(ROOM_LEFT, LOBBY_SEATS_BOTTOM - 54 + 4 * step, ROOM_CELLS_RIGHT, LOBBY_SEATS_BOTTOM - 50 + 4 * step, GameMakeColor(0, 0, 0, 12 * step));
-			drawRoomChevrons(ROOM_LEFT + 12, LOBBY_SEATS_BOTTOM - 13, FALSE);
-			roomDraw(TEXT_STRIPS + 1, roomCountText(theRoomPlan.below == 1 ? "GUI:RoomSeatBelow" : "GUI:RoomSeatsBelow", theRoomPlan.below), label, ROOM_LEFT + 44, LOBBY_SEATS_BOTTOM - 13, UIStyle::EDGE_LIT);
-		}
-		if (theRoomPlan.maxScroll > 0 && theRoomPlan.orderCount > 0 && !theSeatsUnderPicker)
-		{
-			const Int span = LOBBY_SEATS_BOTTOM - LOBBY_SEATS_TOP;
-			const Int shown = theRoomPlan.orderCount - theRoomPlan.above - theRoomPlan.below;
-			const Int thumbTop = LOBBY_SEATS_TOP + span * theRoomPlan.above / theRoomPlan.orderCount;
-			const Int thumbBottom = thumbTop + max(24, span * shown / theRoomPlan.orderCount);
-			roomFill(1286, LOBBY_SEATS_TOP, 1288, LOBBY_SEATS_BOTTOM, UIStyle::withAlpha(UIStyle::FRAME, 160));
-			roomFill(1282, thumbTop, 1292, thumbBottom, UIStyle::withAlpha(UIStyle::EDGE, 200));
-			const IRegion2D thumb = UIStyle::boardRect(1282, thumbTop, 1292, thumbBottom);
-			UIStyle::litLine(thumb.lo.x, thumb.lo.y, thumb.hi.x - thumb.lo.x, 1, UIStyle::EDGE_LIT);
-			UIStyle::litLine(thumb.lo.x, thumb.hi.y - 1, thumb.hi.x - thumb.lo.x, 1, UIStyle::EDGE_LIT);
-			roomFill(1284, (thumbTop + thumbBottom) / 2 - 3, 1290, (thumbTop + thumbBottom) / 2 - 2, UIStyle::EDGE_LIT);
-			roomFill(1284, (thumbTop + thumbBottom) / 2 + 2, 1290, (thumbTop + thumbBottom) / 2 + 3, UIStyle::EDGE_LIT);
-		}
-
-		// the map's facts under its name; a joiner reads who picks it.  A map picker over the room says
-		// its own map's words in that band, and its legend and hint in the foot
-		if (apocalypse)
-			drawApocalypseMapFacts(md);
-		// an Art of Defense map is made for the humans seated, so its count would only repeat the seat rows
-		else if (md && theRoomMapName && !theSeatsUnderPicker && !IsAodMap(theRoomGame->getMap()))
-		{
-			Int x, y, w, h;
-			theRoomMapName->winGetScreenPosition(&x, &y);
-			theRoomMapName->winGetSize(&w, &h);
-			UnicodeString players;
-			players.format(TheGameText->fetch("GUI:RoomMapPlayers").str(), (Int)md->m_numPlayers);
-			DisplayString *s = roomText(TEXT_MAP, players, UIStyle::menuFont(UIStyle::MENU_TEXT_HINT));
-			Int sw, sh;
-			s->getSize(&sw, &sh);
-			s->draw(x, y + h + roomPx(2), UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		}
-		if (theRoomSelectMap && theRoomSelectMap->winIsHidden() && !apocalypse && !theSeatsUnderPicker && !IsAodMap(theRoomGame->getMap()) && !directStrike)
-		{
-			Int x, y, w, h;
-			theRoomSelectMap->winGetScreenPosition(&x, &y);
-			theRoomSelectMap->winGetSize(&w, &h);
-			DisplayString *s = roomText(TEXT_MAP + 1, TheGameText->fetch("GUI:RoomHostPicksMap"), UIStyle::menuFont(UIStyle::MENU_TEXT_HINT));
-			Int sw, sh;
-			s->getSize(&sw, &sh);
-			s->draw(x + w - sw, y + (h - sh) / 2, UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		}
-		// the network rooms' RULES is a tab, but in an Apocalypse room the chat is always open under the nights
-		if (theRoomKind == ROOM_SKIRMISH || apocalypse)
-		{
-			UIStyle::columnHeadAt(roomText(TEXT_MAP + 2, TheGameText->fetch("GUI:RoomRules"), label), roomX(ROOM_COLUMN_LEFT + 2), roomY(517), UIStyle::ACTIVE);
-			roomFill(ROOM_COLUMN_LEFT, 532, ROOM_RIGHT, 533, UIStyle::withAlpha(UIStyle::FRAME, 150));
-		}
-
-		// the foot: its rule, then the record (skirmish) or who is ready (network) beside the keys
-		roomFill(ROOM_LEFT, 962, ROOM_RIGHT, 963, UIStyle::withAlpha(UIStyle::FRAME, 110));
-		GameFont *figure = UIStyle::menuFont(UIStyle::MENU_TEXT_ROW_FIGURE);
-		if (apocalypse)
-		{
-			// Apocalypse never counts a win or a loss (ScoreScreen.cpp); the foot says what it counts instead,
-			// after the second key (the rows say who is ready)
-			GameFont *hint = UIStyle::menuFont(UIStyle::MENU_TEXT_HINT);
-			roomDraw(TEXT_APOCALYPSE + APOC_FOOT, UIStyle::fitKey("GUI:ApocalypseScore", hint, roomPx(ROOM_COLUMN_LEFT - 20 - 580)), hint,
-				580, 1002, UIStyle::MUTED);
-		}
-		else if (theSeatsUnderPicker)
-		{
-			// the map picker's legend and hint take the foot (MapPicker.cpp)
-		}
-		else if (theRoomKind == ROOM_SKIRMISH)
-		{
-			static const char *const words[] = { "GUI:RoomWins", "GUI:RoomLosses", "GUI:RoomStreak", "GUI:RoomBestStreak" };
-			static const Int at[] = { 588, 765, 940, 1116 };
-			for (Int i = 0; i < 4; ++i)
-			{
-				if (theRoomStats[i] == NULL)
-					continue;
-				const Int w = roomDraw(TEXT_FOOT + 2 * i, GadgetStaticTextGetText(theRoomStats[i]), figure, at[i], 1002, UIStyle::INK);
-				DisplayString *s = roomText(TEXT_FOOT + 2 * i + 1, TheGameText->fetch(words[i]), label);
-				Int sw, sh;
-				s->getSize(&sw, &sh);
-				s->draw(roomX(at[i]) + w + roomPx(10), roomY(1002) - sh / 2, UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-			}
-		}
-		else
-		{
-			Int humans = 0, ready = 0;
-			for (Int i = 1; i < theRoomRowCount; ++i)
-			{
-				const GameSlot *slot = theRoomGame->getConstSlot(i);
-				if (slot && slot->isHuman())
-				{
-					++humans;
-					ready += slot->isAccepted() ? 1 : 0;
-				}
-			}
-			UnicodeString count;
-			count.format(u"%d / %d", ready, humans);
-			const Int w = roomDraw(TEXT_FOOT, count, figure, 588, 1002, UIStyle::INK);
-			DisplayString *s = roomText(TEXT_FOOT + 1, TheGameText->fetch("GUI:RoomPlayersReady"), label);
-			Int sw, sh;
-			s->getSize(&sw, &sh);
-			s->draw(roomX(588) + w + roomPx(12), roomY(1002) - sh / 2, UIStyle::MUTED, GameMakeColor(0, 0, 0, 160));
-		}
-	}
-
-	/// a seat's row's windows round its top, one line: a computer's level beside its personality, a
-	/// player's name (a network player's rating and state inside its box), an open or closed seat's one box
-	void placeRoomRow(Int row, Int seat, Int top)
-	{
-		const GameSlot *slot = roomSlot(seat);
-		RoomRow &w = theRoomRows[row];
-		roomPark(w.name);
-		if (slot == NULL)
-			return;
-		const Bool seated = slot->isOccupied();
-		// a takeover seat ("Human" on a skirmish seat past the first) counts as AI to the lobby but has no
-		// AI and no personality (UpdateAIPersonaComboBoxes hides it): it is laid out as a player's row
-		const Bool computer = slot->isAI() && !slot->isTakeover();
-		const Bool apocalypse = roomApocalypse();
-		const Int boxTop = top + ROW_BOX_TOP, boxBottom = boxTop + ROW_BOX_HEIGHT;
-		roomFont(w.player, UIStyle::MENU_TEXT_BODY);
-		if (!seated)
-		{
-			roomPlace(w.player, ROOM_PLAYER_LEFT, boxTop, ROOM_PLAYER_RIGHT, boxBottom);
-			GameWindow *rest[] = { w.persona, w.army, w.colour, w.team, w.handicap, w.ping };
-			for (Int i = 0; i < (Int)ARRAY_SIZE(rest); ++i)
-				roomPark(rest[i]);
-			return;
-		}
-		// a Direct Strike computer has a level and no personality, as the steel lobby offered it
-		const Bool directStrike = roomDirectStrike();
-		if (computer && !directStrike)
-		{
-			roomPlace(w.player, ROOM_PLAYER_LEFT, boxTop, ROOM_LEVEL_RIGHT, boxBottom);
-			roomPlace(w.persona, ROOM_LEVEL_RIGHT + 8, boxTop, ROOM_PLAYER_RIGHT, boxBottom);
-		}
-		else
-		{
-			roomPlace(w.player, ROOM_PLAYER_LEFT, boxTop, ROOM_PLAYER_RIGHT, boxBottom);
-			roomPark(w.persona);
-		}
-		roomFont(w.persona, UIStyle::MENU_TEXT_HINT);
-		if (w.ping && theRoomKind == ROOM_ONLINE && slot->isHuman())
-		{
-			const Int pingRight = ROW_PORTRAIT_LEFT + ROW_PORTRAIT_SIZE - 1;
-			const Int pingTop = top + (LOBBY_ROW_SEAT - ROW_PORTRAIT_SIZE) / 2 + 1;
-			roomPlace(w.ping, pingRight - ROW_PING_SIZE, pingTop, pingRight, pingTop + ROW_PING_SIZE);
-		}
-		else
-			roomPark(w.ping);
-		if (apocalypse)
-		{
-			// no team box: the director allies every seat whatever it says (README-apocalypse-room.md, A)
-			roomPlace(w.army, 460, boxTop, 856, boxBottom);
-			roomPlace(w.colour, 872, boxTop, 1104, boxBottom);
-			roomPark(w.team);
-			roomPlace(w.handicap, 1120, boxTop, 1262, boxBottom);
-			return;
-		}
-		if (IsAodMap(theRoomGame->getMap()))
-		{
-			// no team and no handicap box: one team at full health (FitAodRoom); army and colour share the row
-			roomPlace(w.army, 460, boxTop, AOD_ROW_COLOUR_LEFT - 16, boxBottom);
-			roomPlace(w.colour, AOD_ROW_COLOUR_LEFT, boxTop, 1262, boxBottom);
-			roomPark(w.team);
-			roomPark(w.handicap);
-			return;
-		}
-		if (directStrike)
-		{
-			// no handicap: the mode never offered one; the team box reads the seat's team (directStrikeRoomParts)
-			roomPlace(w.army, 460, boxTop, 856, boxBottom);
-			roomPlace(w.colour, 872, boxTop, 1104, boxBottom);
-			roomPlace(w.team, 1120, boxTop, 1262, boxBottom);
-			roomPark(w.handicap);
-			return;
-		}
-		roomPlace(w.army, 460, boxTop, 780, boxBottom);
-		roomPlace(w.colour, 796, boxTop, 976, boxBottom);
-		roomPlace(w.team, 992, boxTop, 1104, boxBottom);
-		roomPlace(w.handicap, 1120, boxTop, 1262, boxBottom);
-	}
-
-	void parkRoomRow(Int row)
-	{
-		RoomRow &w = theRoomRows[row];
-		GameWindow *all[] = { w.player, w.name, w.persona, w.army, w.colour, w.team, w.handicap, w.ping };
-		for (Int i = 0; i < (Int)ARRAY_SIZE(all); ++i)
-			roomPark(all[i]);
-	}
-
-	/// the order, the window, the binding and the rows' places from the game as it stands
-	void roomRefresh(void)
-	{
-		theRoomDirty = FALSE;
-		if (theRoomGame == NULL || theRoomParent == NULL || theRoomRowCount == 0)
-			return;
-		Int count = theRoomRowCount;
-		if (theRoomKind == ROOM_SKIRMISH)
-		{
-			// the seats the map holds, and any seat past them someone sits in or left open; the closed
-			// tail of the 32 is not listed (README-classic-room.md: the list shows what the map allows)
-			count = 0;
-			for (Int i = 0; i < MAX_SLOTS; ++i)
-			{
-				const GameSlot *slot = theRoomGame->getConstSlot(i);
-				if (slot && slot->getState() != SLOT_CLOSED)
-					count = i + 1;
-			}
-			const MapMetaData *md = TheMapCache ? TheMapCache->findMap(theRoomGame->getMap()) : NULL;
-			if (md)
-				count = max(count, min((Int)MAX_SLOTS, md->m_numPlayers));
-		}
-		/* The Apocalypse room lists its seats always, four in a network room and the player's own alone in
-			 the skirmish room.  Its skirmish map is made for the seats taken, so the count above (the last seat
-			 not closed, or the map's starts) dropped a seat closed at the end of the four off the list, and
-			 nothing could open it again: its row was parked and the walker's picks on it went nowhere. */
-		if (IsApocalypseMap(theRoomGame->getMap()))
-			count = min(theRoomRowCount, apocRoomSeats());
-		// an Art of Defense map counts the waves' start among its players: the room lists its own seats only
-		if (IsAodMap(theRoomGame->getMap()))
-			count = min(theRoomRowCount, theRoomKind == ROOM_SKIRMISH ? (Int)AOD_SKIRMISH_SEATS : (Int)AOD_SEATS);
-		// a Direct Strike room has six seats, closed or not; the slots past them are closed (FitDirectStrikeRoom)
-		const Bool directStrike = roomDirectStrike();
-		if (directStrike)
-			count = min(theRoomRowCount, (Int)DSLOBBY_SEATS);
-		hideAodRoomParts();
-		aodLevelParts();
-		directStrikeRoomParts();
-		Bool listOpen = FALSE;
-		for (Int row = 0; row < theRoomRowCount; ++row)
-			listOpen = listOpen || roomComboOpen(theRoomRows[row].team);
-		LobbySeatState seats[MAX_SLOTS];
-		Int moved = -1, movedCount = 0;
-		theRoomHeld = FALSE;
-		for (Int i = 0; i < count; ++i)
-		{
-			const GameSlot *slot = theRoomGame->getConstSlot(i);
-			const Int team = slot ? slot->getTeamNumber() : -1;
-			if (theRoomSortTeam[i] != team)
-			{
-				if (listOpen && theRoomSortTeam[i] != ROOM_SORT_UNSET)
-					theRoomHeld = TRUE;		// the seat goes to its new group when the list closes
-				else
-				{
-					if (theRoomSortTeam[i] != ROOM_SORT_UNSET)
-					{
-						moved = i;
-						++movedCount;
-					}
-					theRoomSortTeam[i] = team;
-				}
-			}
-			seats[i].team = theRoomSortTeam[i];
-			seats[i].seated = slot && slot->isOccupied();
-		}
-		// a joiner reads who picks the map where Select Map would be (drawRoom); an Art of Defense room has none
-		const Bool aodRoom = IsAodMap(theRoomGame->getMap()) || directStrike;
-		if (theRoomSelectMap && theRoomKind != ROOM_SKIRMISH && theRoomSelectMap->winIsHidden() != (aodRoom || !theRoomGame->amIHost()))
-			theRoomSelectMap->winHide(aodRoom || !theRoomGame->amIHost());
-		const Int height = LOBBY_SEATS_BOTTOM - LOBBY_SEATS_TOP;
-		// the skirmish room's first row is the local seat's, wherever it shows
-		const Int mostShown = theRoomBinder ? theRoomRowCount - 1 : theRoomRowCount;
-		// one seat's team change is followed and lit; a preset or a host's options that move many are not
-		if (movedCount != 1)
-			moved = -1;
-		const Bool apocalypse = IsApocalypseMap(theRoomGame->getMap());
-		if (apocalypse)
-		{
-			// four seats in seat order under the survivors' head: there are no teams to group by
-			ApocalypsePlanRoom(count, mostShown, theRoomPlan);
-			moved = -1;
-			placeApocalypseRoom();
-		}
-		else if (IsAodMap(theRoomGame->getMap()))
-		{
-			// one team (FitAodRoom): the seats in seat order under one head that counts the players seated
-			ApocalypsePlanRoom(count, mostShown, theRoomPlan, AOD_SEATS);
-			theRoomPlan.items[0].count = roomHumans(theRoomGame);
-			moved = -1;
-		}
-		else if (directStrike)
-		{
-			// the two teams in seat order, open and closed seats under their team's head too: the plan is made
-			// over the seats and read back as the slots that show at them (DirectStrikeSeats)
-			Int seatOf[DSLOBBY_SEATS], slotAt[DSLOBBY_SEATS];
-			DirectStrikeSeats(theRoomGame, seatOf, slotAt);
-			LobbySeatState bySeat[DSLOBBY_SEATS];
-			for (Int at = 0; at < count; ++at)
-			{
-				const GameSlot *slot = theRoomGame->getConstSlot(slotAt[at]);
-				bySeat[at].team = DirectStrikeLobby_team(at);
-				bySeat[at].seated = slot && slot->isOccupied();
-			}
-			LobbyPlanRoom(bySeat, count, 0, height, mostShown, theRoomPlan);
-			for (Int k = 0; k < theRoomPlan.orderCount; ++k)
-				theRoomPlan.order[k] = slotAt[theRoomPlan.order[k]];
-			for (Int i = 0; i < theRoomPlan.itemCount; ++i)
-				if (!theRoomPlan.items[i].head)
-					theRoomPlan.items[i].slot = slotAt[theRoomPlan.items[i].slot];
-		}
-		else
-			LobbyPlanRoom(seats, count, theRoomScroll, height, mostShown, theRoomPlan);
-		if (moved >= 0)
-		{
-			Bool shown = FALSE;
-			for (Int i = 0; i < theRoomPlan.itemCount; ++i)
-				shown = shown || (!theRoomPlan.items[i].head && theRoomPlan.items[i].slot == moved);
-			if (!shown)
-			{
-				// the window follows the seat to its new group
-				for (Int k = 0; k < theRoomPlan.orderCount; ++k)
-					if (theRoomPlan.order[k] == moved)
-						LobbyPlanRoom(seats, count, k, height, mostShown, theRoomPlan);
-			}
-			theRoomMoved = moved;
-			theRoomMovedUntil = Clock_Milliseconds() + 1000;
-		}
-		theRoomScroll = theRoomPlan.scroll;
-
-		if (theRoomBinder)
-		{
-			Int visible[MAX_SLOTS], n = 0;
-			for (Int i = 0; i < theRoomPlan.itemCount; ++i)
-				if (!theRoomPlan.items[i].head)
-					visible[n++] = theRoomPlan.items[i].slot;
-			Bool same = n == theRoomBoundCount;
-			for (Int i = 0; same && i < n; ++i)
-				same = visible[i] == theRoomBound[i];
-			if (!same)
-			{
-				for (Int i = 0; i < n; ++i)
-					theRoomBound[i] = visible[i];
-				theRoomBoundCount = n;
-				theRoomBinder(visible, n);
-			}
-		}
-
-		Bool placed[MAX_SLOTS];
-		for (Int row = 0; row < MAX_SLOTS; ++row)
-			placed[row] = FALSE;
-		for (Int i = 0; i < theRoomPlan.itemCount; ++i)
-		{
-			const LobbyRoomItem &item = theRoomPlan.items[i];
-			if (item.head)
-				continue;
-			const Int row = theSeatRow[item.slot];
-			if (row < 0 || row >= theRoomRowCount)
-				continue;
-			placeRoomRow(row, item.slot, LOBBY_SEATS_TOP + item.top);
-			placed[row] = TRUE;
-		}
-		for (Int row = 0; row < theRoomRowCount; ++row)
-			if (!placed[row])
-				parkRoomRow(row);
-	}
-
-	GameWindow *roomWindow(const char *layoutFilename, const char *name)
-	{
-		AsciiString full;
-		full.format("%s:%s", layoutFilename, name);
-		return TheWindowManager->winGetWindowFromId(theRoomParent, NAMEKEY(full));
-	}
-
-	void initRoomLook(GameWindow *parent, const char *layoutFilename)
-	{
-		theRoomParent = parent;
-		theSeatsUnderPicker = FALSE;
-		theRoomKind = strcmp(layoutFilename, "SkirmishGameOptionsMenu.wnd") == 0 ? ROOM_SKIRMISH
-			: strcmp(layoutFilename, "LanGameOptionsMenu.wnd") == 0 ? ROOM_LAN : ROOM_ONLINE;
-		static const char *const containers[] = { "SubParent", "GadgetParent", "FadeParent" };
-		theRoomContainer = roomWindow(layoutFilename, containers[theRoomKind - ROOM_SKIRMISH]);
-		theRoomTitle = roomWindow(layoutFilename, theRoomKind == ROOM_ONLINE ? "StaticTextGameName" : "StaticTextTitle");
-		theRoomLayout = layoutFilename;
-		theRoomMap = roomWindow(layoutFilename, "MapWindow");
-		// the Apocalypse room's fog edge goes over the preview; a second init finds the map hooked already
-		if (theRoomMap && theRoomMap->winGetDrawFunc() != drawRoomMap)
-		{
-			theRoomMapDraw = theRoomMap->winGetDrawFunc();
-			theRoomMap->winSetDrawFunc(drawRoomMap);
-		}
-		theRoomMapName = roomWindow(layoutFilename, "TextEntryMapDisplay");
-		theRoomSelectMap = roomWindow(layoutFilename, "ButtonSelectMap");
-		theRoomPresets = theRoomKind == ROOM_SKIRMISH ? roomWindow(layoutFilename, "ButtonPresets") : NULL;
-		static const char *const stats[] = { "StaticTextWinsValue", "StaticTextLossesValue", "StaticTextStreakValue", "StaticTextBestStreakValue" };
-		for (Int i = 0; i < 4; ++i)
-			theRoomStats[i] = theRoomKind == ROOM_SKIRMISH ? roomWindow(layoutFilename, stats[i]) : NULL;
-		theRoomGame = NULL;
-		theRoomScroll = 0;
-		theRoomHeld = FALSE;
-		theRoomDirty = FALSE;
-		theRoomMoved = -1;
-		theRoomBoundCount = -1;
-		theRoomBinder = NULL;
-		theRoomChat = NULL;
-		theRoomChatSeen = 0;
-		theRoomPlan.itemCount = 0;
-		theRoomPlan.orderCount = 0;
-		theRoomPlan.maxScroll = 0;
-		theRoomPlan.above = theRoomPlan.below = 0;
-		for (Int i = 0; i < MAX_SLOTS; ++i)
-			theRoomSortTeam[i] = ROOM_SORT_UNSET;
-
-		// the rows the layout has, each row's windows by its number
-		theRoomRowCount = 0;
-		while (theRoomRowCount < MAX_SLOTS && findSeatWindow(parent, layoutFilename, "ComboBoxColor", theRoomRowCount))
-		{
-			const Int row = theRoomRowCount++;
-			RoomRow &w = theRoomRows[row];
-			w.player = findSeatWindow(parent, layoutFilename, "ComboBoxPlayer", row);
-			if (theRoomKind == ROOM_SKIRMISH && row == 0)
-				w.player = roomWindow(layoutFilename, "TextEntryPlayerName");
-			w.name = findSeatWindow(parent, layoutFilename, "StaticTextPlayer", row);
-			w.persona = findSeatWindow(parent, layoutFilename, "ComboBoxAIPersona", row);
-			w.army = findSeatWindow(parent, layoutFilename, "ComboBoxPlayerTemplate", row);
-			w.colour = findSeatWindow(parent, layoutFilename, "ComboBoxColor", row);
-			w.team = findSeatWindow(parent, layoutFilename, "ComboBoxTeam", row);
-			w.handicap = findSeatWindow(parent, layoutFilename, "ComboBoxHandicap", row);
-			w.ping = findSeatWindow(parent, layoutFilename, "GenericPing", row);
-			GameWindow *combos[] = { w.persona, w.army, w.colour, w.team, w.handicap };
-			for (Int c = 0; c < (Int)ARRAY_SIZE(combos); ++c)
-				styleRoomCombo(combos[c], combos[c] == w.persona ? UIStyle::MENU_TEXT_HINT : UIStyle::MENU_TEXT_BODY);
-			if (w.player && BitTest(w.player->winGetStyle(), GWS_COMBO_BOX))
-				styleRoomCombo(w.player, UIStyle::MENU_TEXT_BODY);
-			else if (w.player)
-			{
-				w.player->winSetDrawFunc(drawRoomNameEntry);
-				roomFont(w.player, UIStyle::MENU_TEXT_BODY);
-			}
-			// a seat's list opens over the seats around it, as far as the seat column goes
-			GameWindow *lists[] = { w.player, w.persona, w.army, w.colour, w.team, w.handicap };
-			for (Int c = 0; c < (Int)ARRAY_SIZE(lists); ++c)
-				if (lists[c] && BitTest(lists[c]->winGetStyle(), GWS_COMBO_BOX))
-					GadgetComboBoxSetDropDownPitch(lists[c], 1, roomPx(300), roomPx(300));
-		}
-		if (theRoomContainer)
-			theRoomContainer->winSetDrawFunc(drawRoom);
-		if (theRoomTitle && !theRoomTitle->winIsHidden())
-			theRoomTitle->winHide(TRUE);
-
-		// the rules: every combo and check box on the page as keys, its labels in the 14 px capitals
-		theRuleCount = 0;
-		theRuleSuperweapons = theRuleIncome = theRulePeace = NULL;
-		if (GameWindow *page = roomWindow(layoutFilename, "PageLobbySettings"))
-			for (GameWindow *child = page->winGetChild(); child; child = child->winGetNext())
-				styleRoomRule(child);
-		// the Direct Strike rules: the team size's three keys, n v n with n as the item's data
-		theDsTeamsLabel = roomWindow(layoutFilename, "LabelDirectStrikeTeams");
-		theDsTeams = roomWindow(layoutFilename, "ComboBoxDirectStrikeTeams");
-		theDsMixed = roomWindow(layoutFilename, "CheckBoxDirectStrikeMixed");
-		if (theDsTeams)
-		{
-			GadgetComboBoxReset(theDsTeams);
-			for (Int size = 1; size <= DSLOBBY_ROWS; ++size)
-			{
-				UnicodeString words;
-				words.format(TheGameText->fetch("GUI:DirectStrikeTeamSize").str(), size, size);
-				GadgetComboBoxSetItemData(theDsTeams, GadgetComboBoxAddEntry(theDsTeams, words, UIStyle::INK), (void *)(intptr_t)size);
-			}
-		}
-		// the Art of Defense difficulty: the AI ladder's seven names, item n the level n
-		theAodLevelLabel = roomWindow(layoutFilename, "LabelAodLevel");
-		theAodLevel = roomWindow(layoutFilename, "ComboBoxAodLevel");
-		if (theAodLevel)
-		{
-			GadgetComboBoxReset(theAodLevel);
-			for (Int level = 0; level < AOD_LEVEL_COUNT; ++level)
-				GadgetComboBoxSetItemData(theAodLevel, GadgetComboBoxAddEntry(theAodLevel, TheGameText->fetch(AodLevelNameKey(level)), UIStyle::INK), (void *)(intptr_t)level);
-			aodLevelParts();
-		}
-		roomFont(theRoomMapName, UIStyle::MENU_TEXT_ROW_FIGURE);
-
-		// the keys: Play / Start the one lit, the rest outlined; the presets key is the header's field
-		static const char *const keys[] = { "ButtonBack", "ButtonRecord", "ButtonCommunicator", "ButtonSelectMap", "ButtonEmote",
-			"ButtonRecordClose", "ButtonPresetsClose", "ButtonPresetLoad", "ButtonPresetSave", "ButtonPresetClear" };
-		for (Int k = 0; k < (Int)ARRAY_SIZE(keys); ++k)
-			UIStyle::setMenuKey(roomWindow(layoutFilename, keys[k]), FALSE);
-		UIStyle::setMenuKey(roomWindow(layoutFilename, "ButtonStart"), TRUE);
-		if (theRoomPresets)
-			theRoomPresets->winSetDrawFunc(drawRoomPresetField);
-		static const char *const boxes[] = { "RecordPopover", "PresetPopover" };
-		for (Int b = 0; b < (Int)ARRAY_SIZE(boxes); ++b)
-			if (GameWindow *box = roomWindow(layoutFilename, boxes[b]))
-				box->winSetDrawFunc(drawRoomBox);
-
-		// the chat's tabs sized to their words, its lines and the line to write in body type
-		static const char *const chats[] = { "ListboxChatWindowLanGame", "ListboxChatWindowGameSpyGameSetup" };
-		for (Int c = 0; c < (Int)ARRAY_SIZE(chats) && theRoomChat == NULL; ++c)
-			theRoomChat = roomWindow(layoutFilename, chats[c]);
-		roomFont(theRoomChat, UIStyle::MENU_TEXT_HINT);
-		roomFont(roomWindow(layoutFilename, "TextEntryChat"), UIStyle::MENU_TEXT_HINT);
-		Int tabLeft = ROOM_COLUMN_LEFT;
-		static const char *const tabs[] = { "TabLobbySettings", "TabChat" };
-		for (Int t = 0; t < (Int)ARRAY_SIZE(tabs); ++t)
-		{
-			GameWindow *tab = roomWindow(layoutFilename, tabs[t]);
-			if (tab == NULL)
-				continue;
-			tab->winSetDrawFunc(drawRoomTab);
-			DisplayString *words = roomText(TEXT_TAB + 1 + t, tab->winGetText(), UIStyle::menuFont(UIStyle::MENU_TEXT_LABEL + 2, TRUE));
-			Int w, h;
-			words->getSize(&w, &h);
-			const Int width = REAL_TO_INT(w / UIStyle::boardFit(TheDisplay->getWidth(), TheDisplay->getHeight()).scale) + 36 + 28;
-			roomPlace(tab, tabLeft, 506, tabLeft + width, 536);
-			tabLeft += width + 8;
-		}
-	}
-
-	void shutdownRoomLook(void)
-	{
-		for (Int i = 0; i < TEXT_COUNT; ++i)
-		{
-			if (theRoomTexts[i])
-				TheDisplayStringManager->freeDisplayString(theRoomTexts[i]);
-			theRoomTexts[i] = NULL;
-		}
-		theRoomParent = theRoomContainer = theRoomTitle = theRoomMap = theRoomMapName = theRoomSelectMap = theRoomPresets = NULL;
-		theRoomChat = NULL;
-		theRoomLayout = NULL;
-		theRuleCount = 0;
-		theRuleSuperweapons = theRuleIncome = theRulePeace = NULL;
-		theDsTeams = theDsTeamsLabel = theDsMixed = NULL;
-		theAodLevel = theAodLevelLabel = NULL;
-		for (Int i = 0; i < 4; ++i)
-			theRoomStats[i] = NULL;
-		theRoomRowCount = 0;
-		theRoomGame = NULL;
-		theRoomBinder = NULL;
-		theRoomKind = ROOM_NONE;
-	}
-}
-
-void SetLobbyRowBinder(LobbyRowBinder binder)
-{
-	theRoomBinder = binder;
-	theRoomBoundCount = -1;
-}
-
-void LobbyRoomUpdate(void)
-{
-	if (theRoomParent == NULL)
-		return;
-	Bool listOpen = FALSE;
-	for (Int row = 0; row < theRoomRowCount; ++row)
-		listOpen = listOpen || roomComboOpen(theRoomRows[row].team);
-	if (theRoomDirty || (theRoomHeld && !listOpen))
-		roomRefresh();
-}
-
-/// the board pixels between the pointer and the top of the seat track's thumb while it is dragged, -1 when not
-static Int theRoomThumbGrip = -1;
-
-Bool LobbyRoomInput(UnsignedInt msg, UnsignedIntPtr mData1)
-{
-	const Bool dragging = theRoomThumbGrip >= 0;
-	if (msg == GWM_LEFT_UP || msg == GWM_LEFT_DRAG)
-	{
-		// the thumb's drag: the press that took it made the room the window the pointer is held by, so
-		// the moves and the release come here wherever the pointer goes
-		if (!dragging)
-			return FALSE;
-		if (msg == GWM_LEFT_UP)
-		{
-			theRoomThumbGrip = -1;
-			return TRUE;
-		}
-	}
-	// a Direct Strike room's open seat row or the other team's head takes the player there
-	if (msg == GWM_LEFT_DOWN && !dragging && theRoomParent != NULL)
-	{
-		const Int at = dsMoveAt((Short)LOLONGTOSHORT(mData1), (Short)HILONGTOSHORT(mData1));
-		if (at >= 0)
-		{
-			dsMoveTo(at);
-			return TRUE;
-		}
-	}
-	if (theRoomParent == NULL || theRoomGame == NULL || theRoomPlan.maxScroll == 0 || theSeatsUnderPicker)
-	{
-		theRoomThumbGrip = -1;
-		return dragging;
-	}
-	const Int mouseX = (Short)LOLONGTOSHORT(mData1), mouseY = (Short)HILONGTOSHORT(mData1);
-	const UIStyle::BoardFit fit = UIStyle::boardFit(TheDisplay->getWidth(), TheDisplay->getHeight());
-	const Int boardY = fit.scale > 0.0f ? REAL_TO_INT((mouseY - fit.y) / fit.scale) : mouseY;
-	const Int span = LOBBY_SEATS_BOTTOM - LOBBY_SEATS_TOP;
-	const Int count = max(1, theRoomPlan.orderCount);
-	const Int thumbTop = LOBBY_SEATS_TOP + span * theRoomPlan.above / count;
-	if (msg == GWM_LEFT_DRAG)
-	{
-		// the seat whose share of the track the thumb's top stands on is the first one shown
-		const Int top = boardY - theRoomThumbGrip;
-		const Int seat = max(0, min(theRoomPlan.maxScroll, (Int)((top - LOBBY_SEATS_TOP) * count + span / 2) / span));
-		if (seat != theRoomScroll)
-		{
-			TheWindowManager->winSetLoneWindow(NULL);
-			theRoomScroll = seat;
-			roomRefresh();
-		}
-		return TRUE;
-	}
-	const IRegion2D seats = UIStyle::boardRect(ROOM_LEFT, LOBBY_SEATS_TOP, ROOM_SEAT_COLUMN_RIGHT, LOBBY_SEATS_BOTTOM);
-	if (mouseX < seats.lo.x || mouseX >= seats.hi.x || mouseY < seats.lo.y || mouseY >= seats.hi.y)
-		return FALSE;
-	if (msg == GWM_LEFT_DOWN && mouseX >= UIStyle::boardRect(1276, 0, 1276, 0).lo.x)
-	{
-		// a press on the thumb takes it; the drag moves it a seat at a time
-		const Int shown = max(1, theRoomPlan.orderCount - theRoomPlan.above - theRoomPlan.below);
-		const Int thumbBottom = thumbTop + max(24, span * shown / count);
-		if (boardY >= thumbTop && boardY < thumbBottom)
-		{
-			theRoomThumbGrip = boardY - thumbTop;
-			return TRUE;
-		}
-	}
-	Int step = 0;
-	if (msg == GWM_WHEEL_UP || msg == GWM_WHEEL_DOWN)
-		step = msg == GWM_WHEEL_UP ? -1 : 1;
-	else if (msg == GWM_LEFT_DOWN)
-	{
-		// a strip moves a seat; the track a window's worth above or below its thumb
-		const Int shown = max(1, theRoomPlan.orderCount - theRoomPlan.above - theRoomPlan.below);
-		const IRegion2D above = UIStyle::boardRect(ROOM_LEFT, LOBBY_SEATS_TOP, ROOM_CELLS_RIGHT, LOBBY_SEATS_TOP + LOBBY_ROW_STRIP);
-		const IRegion2D below = UIStyle::boardRect(ROOM_LEFT, LOBBY_SEATS_BOTTOM - LOBBY_ROW_STRIP, ROOM_CELLS_RIGHT, LOBBY_SEATS_BOTTOM);
-		if (theRoomPlan.above > 0 && mouseY < above.hi.y && mouseX < above.hi.x)
-			step = -1;
-		else if (theRoomPlan.below > 0 && mouseY >= below.lo.y && mouseX < below.hi.x)
-			step = 1;
-		else if (mouseX >= UIStyle::boardRect(1276, 0, 1276, 0).lo.x)
-			step = boardY < thumbTop ? -shown : shown;
-	}
-	if (step == 0)
-		return FALSE;
-	// an open list goes with the scroll: its box moves to another seat's row or off the board
-	TheWindowManager->winSetLoneWindow(NULL);
-	theRoomScroll = max(0, min(theRoomPlan.maxScroll, theRoomScroll + step));
-	roomRefresh();
-	return TRUE;
-}
-
+// Archive room layouts own their rows and map geometry. Legacy reflow APIs stay inert.
+void SetLobbyRowBinder(LobbyRowBinder) {}
+void LobbyRoomUpdate(void) {}
+Bool LobbyRoomInput(UnsignedInt, UnsignedIntPtr) { return FALSE; }
 void FitLobbyRoomMap(GameWindow *mapWindow, const MapMetaData *map)
 {
-	// a map picker's preview stands where the room's does, by the same rule
-	if (MapPickerFitPreview(mapWindow, map))
-		return;
-	if (mapWindow == NULL || mapWindow != theRoomMap)
-		return;
-	if (roomApocalypse())
-	{
-		placeApocalypseRoom();	// its square preview, whatever shipped map the generator borrowed its look from
-		return;
-	}
-	if (theRoomGame != NULL && IsAodMap(theRoomGame->getMap()))
-		placeAodRules();
-	Real ratio = 542.0f / 278.0f;
-	if (map)
-	{
-		const Real w = map->m_extent.hi.x - map->m_extent.lo.x;
-		const Real h = map->m_extent.hi.y - map->m_extent.lo.y;
-		if (w > 0.0f && h > 0.0f)
-			ratio = w / h;
-	}
-	if (ratio >= 1.3f)
-	{
-		// wide: the column's width at its own shape, at most 278 tall, the name under it
-		const Int height = min(278, REAL_TO_INT(542.0f / ratio + 0.5f));
-		roomPlace(mapWindow, ROOM_COLUMN_LEFT, LOBBY_SEATS_TOP, ROOM_RIGHT, LOBBY_SEATS_TOP + height);
-		roomPlace(theRoomMapName, ROOM_COLUMN_LEFT, 448, ROOM_RIGHT - 208, 478);
-		roomPlace(theRoomSelectMap, ROOM_RIGHT - 200, 448, ROOM_RIGHT, 494);
-	}
-	else
-	{
-		// squarer: 324 tall at the left, its name and Select Map beside it
-		const Int width = min(324, REAL_TO_INT(324.0f * ratio + 0.5f));
-		roomPlace(mapWindow, ROOM_COLUMN_LEFT, LOBBY_SEATS_TOP, ROOM_COLUMN_LEFT + width, LOBBY_SEATS_TOP + 324);
-		// two lines for a long name beside the picture, Select Map under it on the same left edge, 24
-		// from the 324 square (they stood 2 apart, 1662 and 1660)
-		roomPlace(theRoomMapName, ROOM_COLUMN_LEFT + 348, LOBBY_SEATS_TOP, ROOM_RIGHT, LOBBY_SEATS_TOP + 64);
-		roomPlace(theRoomSelectMap, ROOM_COLUMN_LEFT + 348, LOBBY_SEATS_TOP + 278, ROOM_RIGHT, LOBBY_SEATS_TOP + 324);
-	}
-	hideAodRoomParts();
-	aodLevelParts();
-	directStrikeRoomParts();
+  MapPickerFitPreview(mapWindow, map);
 }
-
-void InitLobbySeatVisuals(GameWindow *parent, const char *layoutFilename)
-{
-	theRoomThumbGrip = -1;
-	resetSeatRows();
-	attachSeatRatings(parent, layoutFilename);
-	initRoomLook(parent, layoutFilename);
-	GameWindow **const windows[] = { theSeatCard, theSeatBar, theSeatSwatch, theSeatTeam };
-	const char *const names[] = { "SeatCard", "SeatBar", "SeatSwatch", "SeatTeam" };
-	for (Int kind = 0; kind < (Int)ARRAY_SIZE(names); ++kind)
-		for (Int i = 0; i < MAX_SLOTS; ++i)
-		{
-			AsciiString name;
-			name.format("%s:%s%d", layoutFilename, names[kind], i);
-			windows[kind][i] = TheWindowManager->winGetWindowFromId(parent, NAMEKEY(name));
-		}
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		if (theSeatSwatch[i])
-			theSeatSwatch[i]->winSetDrawFunc(drawSwatch);
-		if (theSeatTeam[i])
-			theSeatTeam[i]->winSetDrawFunc(drawSwatch);
-	}
-	theSeatsShowReady = strcmp(layoutFilename, "SkirmishGameOptionsMenu.wnd") != 0;
-	FactionPickerAttach(parent, layoutFilename);
-}
+void InitLobbySeatVisuals(GameWindow *, const char *) { resetSeatRows(); }
 
 // A rules row is 38 pixels at 1080 and a list row 23, so four entries used to end halfway down the
 // third box under the open one.  Each box's list now grows to whole rows, down to the page's foot;
@@ -5376,10 +2541,7 @@ void SnapLobbyRulesLists(GameWindow *parent, const char *layoutFilename)
 void ShutdownLobbySeatVisuals(void)
 {
 	detachSeatRatings();
-	shutdownRoomLook();
 	FactionPickerDetach();
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-		theSeatCard[i] = theSeatBar[i] = theSeatSwatch[i] = theSeatTeam[i] = NULL;
 	resetSeatRows();
 }
 
@@ -5389,38 +2551,9 @@ static void showColor(GameWindow *window, Color color)
 		window->winSetEnabledColor(0, color);
 }
 
-void UpdateLobbySeatVisuals(GameInfo *myGame)
+void UpdateLobbySeatVisuals(GameInfo *)
 {
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		const GameSlot *slot = myGame->getConstSlot(i);
-		const Bool occupied = slot->isOccupied();
-		const Color color = LobbySeatColor(slot);
-		if (theSeatPlayer[i])
-		{
-			if (slot->isHuman())
-				theSeatNick[i].translate(slot->getName());
-			else
-				theSeatNick[i].clear();
-		}
-		const Int row = theSeatRow[i];
-		if (row < 0)
-			continue;
-		showColor(theSeatBar[row], color);
-		showColor(theSeatSwatch[row], color);
-		showColor(theSeatTeam[row], occupied ? LobbyTeamColor(slot->getTeamNumber()) : theSeatEmptyColor);
-
-		if (theSeatCard[row] == NULL || !theSeatsShowReady)
-			continue;
-		// the host always sits in the first seat of a network room and is never asked to ready up
-		const Bool host = i == 0 && slot->isHuman();
-		const Bool ready = slot->isHuman() && !host && slot->isAccepted();
-		theSeatCard[row]->winSetEnabledColor(0, ready ? theCardReadyColor : UIStyle::PANEL);
-		theSeatCard[row]->winSetEnabledBorderColor(0, host ? UIStyle::GOLD : UIStyle::FRAME);
-	}
-	// the room's order, window and rows from the slots as they now stand
-	theRoomGame = myGame;
-	roomRefresh();
+  // Original color and ready widgets are updated by UpdateSlotList; no seat sorting/reflow.
 }
 
 // -----------------------------------------------------------------------------
@@ -5453,6 +2586,23 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 		for( int i =0; i < MAX_SLOTS; i++ )
 		{
 			GameSlot * slot = myGame->getSlot(i);
+			if (comboPlayer[i])
+			{
+				Bool hasExtra = FALSE, hasComputers = FALSE, hasTakeover = FALSE;
+				for (Int n = 0; n < GadgetComboBoxGetLength(comboPlayer[i]); ++n)
+				{
+					const Int pick = (Int)(intptr_t)GadgetComboBoxGetItemData(comboPlayer[i], n);
+					hasExtra = hasExtra || pick > SLOT_TAKEOVER;
+					hasComputers = hasComputers || pick == SLOT_BRUTAL_AI;
+					hasTakeover = hasTakeover || pick == SLOT_TAKEOVER;
+				}
+				const Bool enhanced = myGame->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI);
+				if (hasComputers && hasExtra != enhanced)
+				{
+					GadgetComboBoxReset(comboPlayer[i]);
+					PopulatePlayerSlotComboBox(comboPlayer[i], GameMakeColor(255,255,255,255), hasTakeover, TRUE, enhanced);
+				}
+			}
 			// if i'm host, enable the controls for AI
 			if(myGame->amIHost() && slot && slot->isAI())
 			{
@@ -5573,7 +2723,8 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 			}
 
 			if (comboPlayerTemplate[i] != NULL) {
-				FactionPickerSyncRandom(comboPlayerTemplate[i], slot->getPlayerTemplate());
+				// The stock Random entry keeps its original item data; no custom-pool picker.
+
 				max = GadgetComboBoxGetLength(comboPlayerTemplate[i]);
 				for (idx=0; idx<max; ++idx)
 				{

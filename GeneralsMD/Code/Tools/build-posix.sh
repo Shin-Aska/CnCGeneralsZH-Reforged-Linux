@@ -161,7 +161,12 @@ echo "[build] tree:   $BUILD ($GENERATOR)"
 
 # --- third-party sources the repository does not carry and the upscaled art. Fetches whatever is
 # missing and is a no-op once it is there. ---
-"$SRC/Tools/vendor.sh" || fail "fetching the third-party sources failed."
+if [ "$PLATFORM" = linux ] && [ "$TARGET" = generals ]; then
+  # The thin executable uses its destination's art. Building it only needs code dependencies.
+  "$SRC/Tools/vendor.sh" --no-art
+else
+  "$SRC/Tools/vendor.sh"
+fi || fail "fetching the third-party sources failed."
 
 # --- configure ---
 # Ninja is single-config, so unlike build.bat the configuration is baked in at configure time and

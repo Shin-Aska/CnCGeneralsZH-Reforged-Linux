@@ -51,6 +51,11 @@
 
 const Real BIGNUM = 99999.0f;
 
+static Bool enhancedAircraftFlight()
+{
+	return TheGameLogic && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_AIRCRAFT_FLIGHT);
+}
+
 /*
 	A runway is flown, not followed point to point. Taking off, the jet rolls down the centre line at
 	full throttle, the wheels leave at JET_LIFTOFF_SHARE of the runway and the climb builds up over
@@ -895,6 +900,100 @@ public:
 
 	virtual StateReturnType onEnter()
 	{
+		if (!enhancedAircraftFlight())
+		{
+			Object* jet = getMachineOwner();
+			JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+			if (!jetAI)
+				return STATE_FAILURE;
+
+			if (jet->isEffectivelyDead())
+				return STATE_FAILURE;
+
+			jetAI->friend_setTakeoffInProgress(!m_landing);
+			jetAI->friend_setLandingInProgress(m_landing);
+			jetAI->friend_setAllowAirLoco(true);
+			jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+			Locomotor* loco = jetAI->getCurLocomotor();
+			DEBUG_ASSERTCRASH(loco, ("no loco"));
+			loco->setMaxLift(BIGNUM);
+			BodyDamageType bdt = jet->getBodyModule()->getDamageState();
+			// Lift is recovered from the template at every update, including after save/load.
+			m_maxSpeed = loco->getMaxSpeedForCondition(bdt);
+			m_landingSoundPlayed = FALSE;
+			if (m_landing)
+			{
+				loco->setMaxSpeed(loco->getMinSpeed());
+			}
+			else
+			{
+				loco->setMaxLift(0);
+			}
+			loco->setUsePreciseZPos(true);
+			loco->setUltraAccurate(true);
+			jetAI->ignoreObstacleID(jet->getProducerID());
+
+			ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+			if (pp == nullptr)
+				return STATE_FAILURE; // retained missing-airfield guard
+
+			ParkingPlaceBehaviorInterface::PPInfo ppinfo;
+			if (!pp->reserveSpace(jet->getID(), jetAI->friend_getParkingOffset(), &ppinfo))
+			{
+				// it's full.
+				return STATE_FAILURE;
+			}
+
+			// only check this for landing; we might have already given up the reservation to the guy behind us for takeoff
+			if (m_landing)
+			{
+				if (!pp->reserveRunway(jet->getID(), m_landing))
+				{
+					DEBUG_CRASH(("we should never get to this state unless we have a runway available"));
+					return STATE_FAILURE;
+				}
+			}
+
+			std::vector<Coord3D> path;
+			if (m_landing)
+			{
+	#ifdef CIRCLE_FOR_LANDING
+				m_circleForLandingPos = ppinfo.runwayApproach;
+				m_circleForLandingPos.z = (ppinfo.runwayEnd.z + ppinfo.runwayApproach.z)*0.5f;
+	#else
+				path.push_back(ppinfo.runwayApproach);
+	#endif
+				if( jet->testStatus( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+				{
+					//Assigned to an aircraft carrier which has separate landing strips.
+					path.push_back( ppinfo.runwayLandingStart );
+					path.push_back( ppinfo.runwayLandingEnd );
+				}
+				else
+				{
+					//Assigned to an airstrip -- land the same way we took off but in reverse.
+					path.push_back(ppinfo.runwayEnd);
+					path.push_back(ppinfo.runwayStart);
+				}
+			}
+			else
+			{
+				ppinfo.runwayEnd.z = ppinfo.runwayApproach.z;
+				path.push_back(ppinfo.runwayEnd);
+				path.push_back(ppinfo.runwayExit);
+			}
+
+			setAdjustsDestination(false);	// precision is necessary
+			setAdjustFinalDestination(false); // especially at the endpoint!
+
+			jetAI->friend_setGoalPath( &path );
+
+			StateReturnType ret = AIFollowPathState::onEnter();
+
+			return ret;
+
+		}
+
 		Object* jet = getMachineOwner();
 		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
 		if (!jetAI)
@@ -991,6 +1090,88 @@ public:
 
 	virtual StateReturnType update()
 	{
+		if (!enhancedAircraftFlight())
+		{
+			Object* jet = getMachineOwner();
+			if (jet->isEffectivelyDead())
+				return STATE_FAILURE;
+
+			JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+			if( !jetAI )
+				return STATE_FAILURE;
+
+			if (m_landing)
+			{
+	#ifdef CIRCLE_FOR_LANDING
+				if (jet->getPosition()->z > m_circleForLandingPos.z)
+				{
+					const Real THRESH = 4.0f;
+					jetAI->getCurLocomotor()->setAltitudeChangeThresholdForCircling(THRESH);
+					jetAI->setLocomotorGoalPositionExplicit(m_circleForLandingPos);
+					return STATE_CONTINUE;
+				}
+				else
+	#endif
+				{
+					jetAI->getCurLocomotor()->setMaxLift(BIGNUM);
+	#ifdef CIRCLE_FOR_LANDING
+					jetAI->getCurLocomotor()->setAltitudeChangeThresholdForCircling(0);
+	#endif
+				}
+
+				if( !m_landingSoundPlayed )
+				{
+					ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+					Real zPos = jet->getPosition()->z;
+					Real zSlop = 0.25f;
+					PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination( jet->getPosition() );
+					Real groundZ = TheTerrainLogic->getLayerHeight( jet->getPosition()->x, jet->getPosition()->y, layer );
+					if( pp )
+					{
+						groundZ += pp->getLandingDeckHeightOffset();
+					}
+
+					if( zPos - zSlop <= groundZ )
+					{
+						m_landingSoundPlayed = TRUE;
+						AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_aircraftWheelScreech;
+						soundToPlay.setPosition( jet->getPosition() );
+						TheAudio->addAudioEvent( &soundToPlay );
+					}
+				}
+			}
+			else
+			{
+				ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+				if (pp)
+					pp->transferRunwayReservationToNextInLineForTakeoff(jet->getID());
+
+				//Calculate the distance of the jet from the end of the runway as a ratio from the start.
+				//As it approaches the end of the runway, the plane will gain more lift, even if it's already
+				//going quickly. Using speed for lift is bad in the case of the aircraft carrier, because
+				//we don't want it to take off quickly.
+				ParkingPlaceBehaviorInterface::PPInfo ppinfo;
+				if (pp == NULL)
+					return STATE_FAILURE; // the airfield may have been destroyed
+				pp->calcPPInfo( jet->getID(), &ppinfo );
+				Coord3D vector = ppinfo.runwayEnd;
+				vector.sub( jet->getPosition() );
+				Real dist = vector.length();
+
+				Real ratio = 1.0f - (dist / ppinfo.runwayTakeoffDist);
+				ratio *= ratio; //dampen it....
+				if (ratio < 0.0f) ratio = 0.0f;
+				if (ratio > 1.0f) ratio = 1.0f;
+				Locomotor *loco = jetAI->getCurLocomotor();
+				loco->setMaxLift(BIGNUM);
+				loco->setMaxLift(loco->getMaxLift(jet->getBodyModule()->getDamageState()) * ratio);
+			}
+
+			StateReturnType ret = AIFollowPathState::update();
+			return ret;
+
+		}
+
 		Object* jet = getMachineOwner();
 		if (jet->isEffectivelyDead())
 			return STATE_FAILURE;

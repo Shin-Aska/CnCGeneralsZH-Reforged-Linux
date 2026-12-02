@@ -429,7 +429,8 @@ install_gamespy_unix_patch() {
 #
 # ReforgedNormals.big, the generated normal maps, is left out: the game stopped reading them on
 # 2026-10-06, and a channel release from before that still lists the archive.
-art_pattern='Reforged(?!Normals).*\.big$'
+# Retired exclusive art stays on disk if already installed, but is never downloaded again.
+art_pattern='(?i)Reforged(?!(?:Normals|Turkiye)\.big$).*\.big$'
 art_release='https://github.com/olcayseygan/CnCGeneralsZH-Reforged/releases/download/art-latest'
 
 # --- SDL3 3.4.16, the whole repository: the window, the events, the entry point and the GPU API on

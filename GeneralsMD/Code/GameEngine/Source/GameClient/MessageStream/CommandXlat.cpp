@@ -99,7 +99,6 @@
 #include "GameLogic/Module/ContainModule.h"
 
 #include "GameNetwork/NetworkInterface.h"
-#include "GameClient/DirectStrikeHud.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/GameSpy/BuddyThread.h"
@@ -988,9 +987,6 @@ static void viewCommandCenter( void )
 	if (!localPlayer)
 		return;
 
-	// Direct Strike has no base: home is the player's plot
-	if (DirectStrikeHud_viewHome())
-		return;
 
 	CommandCenterLocator ccl;
 	localPlayer->iterateObjects(findCommandCenterOrMostExpensiveBuilding, &ccl);
@@ -3884,9 +3880,6 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 			if( Sidebar_cancelCursorMode() )
 				cancelledSomething = TRUE;
 
-			// a Direct Strike unit armed, picked up or for sale, or the abilities panel
-			if( DirectStrikeHud_escape() )
-				cancelledSomething = TRUE;
 
 			// a watcher looking through one player's eyes gets the whole map back, menu shut first
 			if( cancelledSomething == FALSE && !TheInGameUI->isQuitMenuVisible() && TheObserverCamera.stopLooking() )

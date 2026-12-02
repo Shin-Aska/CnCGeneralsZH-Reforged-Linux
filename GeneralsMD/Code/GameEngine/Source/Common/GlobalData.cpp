@@ -1068,7 +1068,7 @@ GlobalData::GlobalData()
 	m_healthBarMode = HEALTH_BAR_SELECTION;
 	m_healthBarColors = 0;
 	// no Options.ini is the Classic bar across the whole screen
-	m_hudLayout = HUD_LAYOUT_CLASSIC;
+	m_hudLayout = HUD_LAYOUT_RETAIL;
 	m_hudWidth = HUD_WIDTH_FULL;
 	m_hotkeyScheme = HOTKEY_SCHEME_CLASSIC;
 	m_gridKeys = FALSE;
@@ -1303,7 +1303,7 @@ GlobalData::GlobalData()
 	m_incomeReadout = 0;		// INCOME_READOUT_OFF: the money alone, as retail
 	m_minimapSize = 100;
 	m_showEmptyBuildingPips = TRUE;
-	m_showAllyViews = TRUE;		// the owner's call (todo 848): on unless a player turns it off
+	m_showAllyViews = FALSE;		// optional allied camera/cursor broadcast and display
 	m_hitFlash = FALSE;
 	m_damageNumbers = FALSE;
 	m_idleWorkerCamera = TRUE;		// retail's: the camera goes to the worker; off is what the fork added
@@ -1642,7 +1642,7 @@ void GlobalData::computeExeCRC( void )
 	// Add in MP scripts to the EXE CRC, since the game will go out of sync if they change,
 	// and EA's own SkirmishScripts.scb, which a player's own map runs (SidesList::prepareForMP_or_Skirmish)
 	const char *scripts[] = { "Data\\Scripts\\SkirmishScripts.scb", "Data\\Scripts\\MultiplayerScripts.scb",
-		"Data\\Scripts\\SkirmishScriptsRetail.scb" };
+		"Data\\Scripts\\SkirmishScriptsRetail.scb", "Data\\Scripts\\SkirmishScriptsEnhanced.scb" };
 	for (size_t s = 0; s < ARRAY_SIZE( scripts ); ++s)
 	{
 		File *fp = TheFileSystem->openFile( scripts[s], File::READ | File::BINARY );

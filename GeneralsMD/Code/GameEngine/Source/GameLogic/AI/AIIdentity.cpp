@@ -21,6 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 #include "Common/Xfer.h"
+#include "Common/Errors.h"
 #include "GameLogic/AIIdentity.h"
 #include "GameLogic/LogicRandomValue.h"
 
@@ -40,7 +41,6 @@ static const struct { const char *side; AIGeneral general; } AI_GENERAL_SIDES[] 
 	{ "GLAToxinGeneral",						AIGENERAL_GLA_TOXIN },
 	{ "GLADemolitionGeneral",				AIGENERAL_GLA_DEMOLITION },
 	{ "GLAStealthGeneral",					AIGENERAL_GLA_STEALTH },
-	{ "Turkiye",										AIGENERAL_TURKIYE },
 };
 
 AIGeneral AIIdentity::generalOfSide( const AsciiString &side )
@@ -53,6 +53,8 @@ AIGeneral AIIdentity::generalOfSide( const AsciiString &side )
 
 AIIdentity *AIIdentity::create( AIPlayer *ai, const AsciiString &side )
 {
+	if (side.compareNoCase("Turkiye") == 0)
+		throw ERROR_UNSUPPORTED_CONTENT;
 	const AIGeneral general = generalOfSide( side );
 	AIIdentity *identity = NULL;
 	if( general >= AIGENERAL_USA && general <= AIGENERAL_USA_AIR_FORCE )
@@ -61,8 +63,6 @@ AIIdentity *AIIdentity::create( AIPlayer *ai, const AsciiString &side )
 		identity = createChinaIdentity( ai, general );
 	else if( general >= AIGENERAL_GLA && general <= AIGENERAL_GLA_STEALTH )
 		identity = createGLAIdentity( ai, general );
-	else if( general == AIGENERAL_TURKIYE )
-		identity = createTurkiyeIdentity( ai, general );
 	return identity ? identity : new AIIdentity( ai, general );
 }
 
@@ -83,6 +83,8 @@ void AIIdentity::xfer( Xfer *xfer )
 	{
 		Int general = (Int)m_general;
 		xfer->xferInt( &general );
+		if (xfer->getXferMode() == XFER_LOAD && general == AIGENERAL_TURKIYE)
+			throw ERROR_UNSUPPORTED_CONTENT;
 		if( xfer->getXferMode() == XFER_LOAD && general != (Int)m_general )
 		{
 			DEBUG_CRASH(( "AIIdentity::xfer - saved general %d, the side makes %d", general, (Int)m_general ));

@@ -163,7 +163,7 @@ void RankInfoStore::friend_parseRankDefinition( INI* ini )
 		} 
 		else if (ini->getLoadType() == INI_LOAD_MULTIFILE && rank >= 1 && rank <= (Int)TheRankInfoStore->m_rankInfos.size())
 		{
-			// RankReforged.ini edits a loaded rank in place, and its fields win
+			// A map override edits a loaded rank in place, and its fields win
 			ini->initFromINI(TheRankInfoStore->m_rankInfos[rank-1], myFieldParse);
 		}
 		else

@@ -32,6 +32,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 
 #include "Lib/BaseType.h"
 #include "Common/crc.h"
@@ -484,6 +485,9 @@ static void drawLanPanel( GameWindow *window, WinInstanceData *instData )
 /// the players under the picked game, or the whole column while nothing is picked
 static void placeLanPlayers( Bool picked )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	s_playersTop = picked ? 752 : 130;
 	LobbyPlaceOnBoard( listboxPlayers, 1334, s_playersTop + 34, 1860, 944 );		// 32 over the foot's keys at 976
 }
@@ -492,6 +496,9 @@ static void placeLanPlayers( Bool picked )
 	 Game takes any game, lit for one it can take, else Create Game is the lit key. */
 static void syncLanPicked( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	if (TheLAN == NULL || listboxGames == NULL || buttonJoin == NULL || buttonHost == NULL)
 		return;
 	Int selected = -1;
@@ -527,6 +534,9 @@ static void syncLanPicked( void )
 /// the look on the master's windows, from init
 static void initLanLook( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	GameWindow *panel = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "LanLobbyMenu.wnd:GadgetParent" ) );
 	if (panel && panel->winGetDrawFunc() != drawLanPanel)
 	{

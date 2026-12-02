@@ -165,8 +165,8 @@ enum CrushSquishTestType
  * @todo Create an ObjectInterface class.
  */
 //-------------------------------------------------------------------------------------------------
-/** Has a structure been planned but not started?  It is on the map, at zero percent, waiting for a
-	* builder to walk over to it. */
+/** Historical Reforged blueprint state. New matches use a stock foundation immediately;
+	* supported legacy records retain their zero-percent blueprint semantics. */
 //-------------------------------------------------------------------------------------------------
 extern Bool Object_isAwaitingBuilder( Bool underConstruction, Real constructionPercent );
 
@@ -175,7 +175,8 @@ extern Bool Object_constructionFootprintGoesDown( Bool underConstruction, Real w
 																								  Real nowPercent );
 
 ///< how far a structure clears shroud, given where it is in its construction
-extern Real Object_shroudClearingRange( Real ownRange, Bool underConstruction, Real constructionPercent );
+extern Real Object_shroudClearingRange( Real ownRange, Bool underConstruction, Real constructionPercent,
+	Real constructionRadius = 0.0f );
 
 ///< how far an armed unit clears shroud: no further than half as far again as its longest weapon reaches
 extern Real Object_armedShroudClearingRange( Real clearingRange, Real largestWeaponRange );

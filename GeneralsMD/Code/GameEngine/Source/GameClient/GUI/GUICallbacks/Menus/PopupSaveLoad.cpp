@@ -47,6 +47,8 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 #include "zhio.h"
 
 #include "Common/GameEngine.h"
@@ -471,6 +473,9 @@ static void saveNothingDraw( GameWindow *, WinInstanceData * )
 /// the windows the language draws, the keys outline only
 static void dressSaveLoad( WindowLayout *layout )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	if( parent == NULL || listboxGames == NULL )
 		return;
 	parent->winSetDrawFunc( isPopup ? saveBoxDraw : saveScreenDraw );
@@ -495,6 +500,9 @@ static void dressSaveLoad( WindowLayout *layout )
 /// the code draws the rows; each takes its height from an empty picture
 static void saveRowHeights( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	// a cell added to a row drops the list's pick, so the one populate made is put back
 	const Int picked = SPP::selectedRow( listboxGames );
 	const Int rows = SPP::rowCount( listboxGames );

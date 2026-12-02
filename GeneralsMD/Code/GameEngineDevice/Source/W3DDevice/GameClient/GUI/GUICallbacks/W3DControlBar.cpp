@@ -1092,8 +1092,8 @@ static void drawSidebarBackground( void )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Each panel wears a plate of its own now - see ControlBarPlateForSide in ControlBar.cpp for what
-	* a plate is and why the scheme's one-piece painting is not drawn at all. */
+/** Retail draws the archive scheme's background and foreground layers. The other layouts use
+	* their panel plates or ControlBar Pro's painting. */
 //-------------------------------------------------------------------------------------------------
 void W3DCommandBarBackgroundDraw( GameWindow *window, WinInstanceData *instData )
 {
@@ -1124,6 +1124,14 @@ void W3DCommandBarBackgroundDraw( GameWindow *window, WinInstanceData *instData 
 		frame->winGetScreenPosition( &now.x, &now.y );
 		offset.x = now.x - TheControlBar->getPanelOrigin()->x;
 		offset.y = now.y - TheControlBar->getPanelOrigin()->y;
+	}
+
+	// The stock scheme owns the entire console, including its radar and command frames.
+	// It is not a Pro scheme: that flag also selects the fork's observer controls.
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		man->drawBackground( offset );
+		return;
 	}
 
 	// the bar is ControlBar Pro's painting, not our plates
@@ -1160,7 +1168,7 @@ void W3DCommandBarForegroundDraw( GameWindow *window, WinInstanceData *instData 
 {
 	// the scheme's foreground layers, moved with the bar the same way as W3DCommandBarBackgroundDraw's
 	ControlBarSchemeManager *man = TheControlBar ? TheControlBar->getControlBarSchemeManager() : NULL;
-	if( man == NULL || TheDisplay == NULL || !man->isCurrentSchemePainted() || sidebarLayoutOn() )
+	if( man == NULL || TheDisplay == NULL || sidebarLayoutOn() )
 		return;
 
 	ICoord2D offset;
@@ -1173,7 +1181,10 @@ void W3DCommandBarForegroundDraw( GameWindow *window, WinInstanceData *instData 
 		offset.x = now.x - TheControlBar->getPanelOrigin()->x;
 		offset.y = now.y - TheControlBar->getPanelOrigin()->y;
 	}
-	man->drawPainting( offset, TRUE );
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		man->drawForeground( offset );
+	else if( man->isCurrentSchemePainted() )
+		man->drawPainting( offset, TRUE );
 }
 
 void W3DNoDraw( GameWindow *window, WinInstanceData *instData )
@@ -1416,6 +1427,121 @@ void drawSkinnyBorder( Int x, Int y, Int width, Int height)
 //-------------------------------------------------------------------------------------------------
 void W3DCommandBarHelpPopupDraw( GameWindow *window, WinInstanceData *instData )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+
+	static const Image *endBar = TheMappedImageCollection->findImageByName("Helpbox-top");
+	static const Image *beginBar = TheMappedImageCollection->findImageByName("Helpbox-bottom");
+	static const Image *centerBar = TheMappedImageCollection->findImageByName("Helpbox-middle");
+
+	ICoord2D pos, size;
+	window->winGetScreenPosition( &pos.x, &pos.y );
+	window->winGetSize( &size.x, &size.y );
+
+
+
+	if( !endBar || !beginBar || !centerBar)
+		return;
+
+
+//	Int range;
+//	range = size.y;
+
+
+	// get image sizes for the ends
+	ICoord2D topSize, bottomSize, start, end;
+	bottomSize.x = beginBar->getImageWidth();
+	bottomSize.y = beginBar->getImageHeight();
+	topSize.x = endBar->getImageWidth();
+	topSize.y = endBar->getImageHeight();
+
+	// get two key points used in the end drawing
+	ICoord2D bottomEnd, topStart;
+	bottomEnd.x = pos.x + size.x;
+	bottomEnd.y = pos.y + size.y - bottomSize.y;
+	topStart.x = pos.x;
+	topStart.y = pos.y +size.y - topSize.y;
+
+	// draw the center repeating bar
+	Int centerWidth, pieces;
+
+	// get width we have to draw our repeating center in
+	centerWidth = size.y - topSize.y - bottomSize.y;
+
+	if( centerWidth <= 0)
+	{
+		// draw left end
+		start.x = pos.x;
+		start.y = pos.y + size.y - bottomSize.y;
+		end.y = pos.y + size.y;
+		end.x = pos.x + size.x;
+		TheWindowManager->winDrawImage(beginBar, start.x, start.y, end.x, end.y);
+
+		// draw right end
+		start.y = pos.y + size.y - bottomSize.y - topSize.y;
+		start.x = pos.x;
+		end.x = pos.x + size.x;
+		end.y = start.y + topSize.y;
+		TheWindowManager->winDrawImage(endBar, start.x, start.y, end.x, end.y);
+	}
+	else
+	{
+
+		// how many whole repeating pieces will fit in that width
+		pieces = centerWidth / centerBar->getImageHeight();
+
+		// draw the pieces
+		start.x = pos.x;
+		start.y = pos.y + topSize.y ;
+		end.x = start.x + size.x; //centerImage->getImageHeight() + yOffset;
+		for( Int i = 0; i < pieces; i++ )
+		{
+
+			end.y = start.y + centerBar->getImageHeight();
+			TheWindowManager->winDrawImage( centerBar,
+																			start.x, start.y,
+																			end.x, end.y );
+			start.y += centerBar->getImageHeight();
+
+		}
+
+		// we will draw the image but clip the parts we don't want to show
+		IRegion2D reg;
+		reg.lo.x = start.x;
+		reg.lo.y = start.y;
+		reg.hi.x = pos.x + size.x;
+		reg.hi.y = pos.y + size.y - bottomSize.y;
+		centerWidth = pos.y + size.y - bottomSize.y - start.y;
+		if( centerWidth > 0)
+		{
+			TheDisplay->setClipRegion(&reg);
+			end.y = start.y + centerBar->getImageHeight();
+			TheWindowManager->winDrawImage( centerBar,
+																			start.x, start.y,
+																			end.x, end.y );
+			TheDisplay->enableClipping(FALSE);
+		}
+
+		// draw left end
+		end.x = pos.x + size.x;
+		end.y = pos.y + size.y;
+		start.x = pos.x;
+		start.y = pos.y + size.y - bottomSize.y;
+		TheWindowManager->winDrawImage(beginBar, start.x, start.y, end.x, end.y);
+
+		// draw right end
+		start.x = pos.x;
+		start.y = pos.y ;
+		end.x = pos.x + size.x;
+		end.y = pos.y + topSize.y;
+		TheWindowManager->winDrawImage(endBar, start.x, start.y, end.x, end.y);
+	}
+
+
+
+		return;
+	}
+
 	const ControlBarTooltipImages &art = TheControlBar->getControlBarSchemeManager()->getTooltipImages();
 	IRegion2D card;
 	window->winGetScreenPosition( &card.lo.x, &card.lo.y );

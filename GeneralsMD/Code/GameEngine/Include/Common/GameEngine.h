@@ -64,6 +64,10 @@ Int GameEngine_framesPerSecondForSpeed( Int percent );
 	the match on its own (GameEngine_appendNewGameRates). */
 Int GameEngine_matchFramesPerSecond( void );
 
+// A rejected unattended start survives engine teardown as a failing process result.
+void GameEngine_markFailedStart( void );
+Int GameEngine_exitStatus( void );
+
 /** MSG_NEW_GAME's last two arguments, after its mode, difficulty and rank points: the frames a second
 	(GameEngine_matchFramesPerSecond) and the game speed in percent, which GameLogicDispatch hands to
 	GameSpeed_set before the map loads.  A start that appends neither plays the native speed; a LAN or

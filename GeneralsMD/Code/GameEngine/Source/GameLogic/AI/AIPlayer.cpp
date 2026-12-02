@@ -37,8 +37,6 @@
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
-#include "GameLogic/DirectStrikeDirector.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/SpecialPower.h"
 #include "Common/Team.h" 
@@ -2628,20 +2626,17 @@ Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 	// An enemy building that cannot shoot is no danger to a dozer. A turtle's power plants round his outer
 	// ring, 350 to 400 from a China's base, made its plan spots and every ring spot facing him unsafe for the
 	// whole match: 13 of the 44 defences it wanted, no War Factory, 100,000 in the bank at the push.  Only
-	// inside its own base's edge: a dock in the enemy's base stays unsafe for a supply center.  An Apocalypse
-	// seat plays as it did.
+	// inside its own base's edge: a dock in the enemy's base stays unsafe for a supply center.
 	KindOfMaskType armedStructure = MAKE_KINDOF_MASK(KINDOF_FS_BASE_DEFENSE);
 	armedStructure.set(KINDOF_TECH_BASE_DEFENSE);
 	PartitionFilterRejectByKindOf filterHarmless(MAKE_KINDOF_MASK(KINDOF_STRUCTURE), armedStructure);
-	if (runsOwnAI() && m_baseCenterSet && !(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) &&
+	if (runsOwnAI() && m_baseCenterSet &&
 			sqr(pos->x - m_baseCenter.x) + sqr(pos->y - m_baseCenter.y) <= sqr(BASE_EDGE_REACH * m_baseRadius))
 		filters[numFilters++] = &filterHarmless;
 	// Nor is a marker: an America's Spy Satellite, aimed at a China's start from frame 1 and every 30 seconds after,
 	// left its INERT ping there and made the China's own plan spots unsafe while it showed (seed 306, 2026-11-24).
-	// Apocalypse and Direct Strike seats keep counting it, as they did.
 	PartitionFilterRejectByKindOf filterInert(MAKE_KINDOF_MASK(KINDOF_INERT), KINDOFMASK_NONE);
-	if (runsOwnAI() && !(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) &&
-			!(TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive()))
+	if (runsOwnAI())
 		filters[numFilters++] = &filterInert;
 	filters[numFilters] = NULL;
 
@@ -6452,7 +6447,8 @@ Int AIPlayer::computeStructureDelay( void )
 //----------------------------------------------------------------------------------------------------------
 Bool AIPlayer::runsOwnAI( void )
 {
-	return isSkirmishAI() && TheSidesList->forkAIMap() && !TheSidesList->skirmishScriptsFromMap();
+	return isSkirmishAI() && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI)
+		&& TheSidesList->forkAIMap() && !TheSidesList->skirmishScriptsFromMap();
 }
 
 Int AIPlayer::knowledgeObserver( void )
@@ -6923,7 +6919,7 @@ void AIPlayer::doUpgradesAndSkills( void )
 		}
 		const Bool saves = runsOwnAI() && getSkillProfile()->m_savesSciencePoints;
 		// a Sneaky AI's points go first on whatever unlocks a unit that goes invisible
-		if (m_persona == AIPERSONA_SNEAKY) {
+		if (runsOwnAI() && m_persona == AIPERSONA_SNEAKY) {
 			for (Int s = 0; s < skillset->m_numSkills; ++s) {
 				const ScienceType science = skillset->m_skills[s];
 				if (unlocksStealthUnit(m_player, science) && m_player->isCapableOfPurchasingScience(science))
@@ -7093,8 +7089,7 @@ void AIPlayer::update( void )
 	// its base, its attacks and its superweapon by the map script, which is the whole of its difficulty:
 	// run on top of that, Kwai's $30000 stood three nuclear silos a minute into the match.  So is a
 	// skirmish seat on a map that scripts it: an Art of Defense GLA left its wave paths for a base.
-	// A Direct Strike seat has no base and its units are the director's wave copies, which it alone drives.
-	if( runsOwnAI() && !TheDirectStrikeDirector->isActive() )
+	if( runsOwnAI() )
 	{
 		if( !m_identityStarted )
 		{
@@ -8140,13 +8135,10 @@ static const Real ROUTE_BONUS = 1.0f;
 	* nothing goes up within twice the safe radius of an enemy's start either, or within ENEMY_START_KEEP_OUT
 	* of the way to it where the starts stand closer than that: a generated map that put the two command
 	* centers 30 apart left no ground at all under the plain radius.  That second test changes nothing where
-	* the starts stand 625 or more apart.  A seat in Apocalypse or Direct Strike builds as it did. */
+	* the starts stand 625 or more apart. */
 static const Real ENEMY_START_KEEP_OUT = 0.8f;
 static Bool onEnemySide( const Coord3D *pos, const Coord3D *base, const Coord3D *threats, Int threatCount )
 {
-	if( (TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) ||
-			(TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive()) )
-		return FALSE;
 	const Real ownSqr = sqr( pos->x - base->x ) + sqr( pos->y - base->y );
 	const Real keepOutSqr = sqr( 2.0f * TheAI->getAiData()->m_supplyCenterSafeRadius );
 	for( Int t = 0; t < threatCount; ++t )
@@ -9932,6 +9924,8 @@ Object *AIPlayer::ambushTunnel( void )
 	* the ambush when a gatherer of his is near it and his army is not.  TRUE when the ambush took the raiders' turn. */
 Bool AIPlayer::doTunnelAmbush( Int keep )
 {
+	if( !TheGameLogic->isAutomaticTunnelRouting() )
+		return FALSE;
 	Object *mouth = ambushTunnel();
 	if( mouth == NULL )
 		return FALSE;
@@ -10328,6 +10322,8 @@ static Int incomeStrength( Player *player )
 //----------------------------------------------------------------------------------------------------------
 void AIPlayer::stepIncomeBonus( void )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_AI_EARNINGS))
+		return;
 	// the living sides in the match that are this player, its allies or its enemies, in player list order
 	Player *seat[ MAX_PLAYER_COUNT ];
 	Int worth[ MAX_PLAYER_COUNT ];
@@ -10543,7 +10539,6 @@ static Bool aiIsStrikePower( SpecialPowerType type )
 		case SPECIAL_ARTILLERY_BARRAGE: case SPECIAL_PARTICLE_UPLINK_CANNON: case SUPW_SPECIAL_PARTICLE_UPLINK_CANNON:
 		case LAZR_SPECIAL_PARTICLE_UPLINK_CANNON: case SPECIAL_SPECTRE_GUNSHIP: case AIRF_SPECIAL_SPECTRE_GUNSHIP:
 		case SPECIAL_EMP_PULSE: case SUPR_SPECIAL_CRUISE_MISSILE: case SPECIAL_BATTLESHIP_BOMBARDMENT:
-		case SPECIAL_TURKIYE_KARGU_SWARM:
 			return TRUE;
 		default:
 			return FALSE;
@@ -10589,11 +10584,8 @@ static Bool aiOwnFightAim( const std::vector<Object *> &owned, Int enemyNdx, Rea
 
 void AIPlayer::doReadySpecialPowers( void )
 {
-	// Only below Medium: the curve alone falls through Medium at 30 seconds. An Apocalypse seat below Medium
-	// fires none, as before the wait, since that mode plays as it did.
+	// Only below Medium: the curve alone falls through Medium at 30 seconds.
 	const Bool belowMedium = !aiRatingReaches( m_rating, AISKILL_MEDIUM );
-	if( belowMedium && TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() )
-		return;
 	const UnsignedInt wait = belowMedium ? (UnsignedInt)( aiRatingLerp( m_rating, POWER_WAIT_SECONDS ) * LOGICFRAMES_PER_GAME_SECOND ) : 0;
 	const Int phase = computeUpdatePhase( m_player->getPlayerIndex(), SPECIAL_POWER_CHECK_RATE );
 	if( (TheGameLogic->getFrame() + phase) % SPECIAL_POWER_CHECK_RATE != 0 )
@@ -10770,9 +10762,7 @@ Bool AIPlayer::queueExtraFactory( Object *dozer, KindOfType kind, Bool doctrine 
 	// An Elo 4200 seat banked a median 19,960 between frames 4000 and 9000 against Hard's 6,142 and
 	// failed to place 2,854 War Factories in 40 ladder games: its income outgrew the ground inside two
 	// base radii, and every factory it had stayed full.
-	// An Apocalypse seat holds a basin with its allies and builds as it did
-	if( (Int)m_player->getMoney()->countMoney() < FACTORY_STRETCH_BANKS * bankTarget() ||
-			(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) )
+	if( (Int)m_player->getMoney()->countMoney() < FACTORY_STRETCH_BANKS * bankTarget() )
 		return FALSE;
 	return placeNear( tmpl, &m_baseCenter, m_baseRadius, TRUE, NULL, TRUE, SUPERWEAPON_REACH_SCALE );
 }
@@ -11075,9 +11065,7 @@ static const Bool HARASS_PLAYS = FALSE;
 
 Bool AIPlayer::harassHere( void )
 {
-	// an Apocalypse seat fights the director's night, with no economy of the enemy's to raid
-	return HARASS_PLAYS && runsOwnAI() && !( knobsOffHere() && ( TheGlobalData->m_aiKnobsOffMask & AIKNOB_HARASS ) != 0 ) &&
-		!( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() );
+	return HARASS_PLAYS && runsOwnAI() && !( knobsOffHere() && ( TheGlobalData->m_aiKnobsOffMask & AIKNOB_HARASS ) != 0 );
 }
 
 /** The owner, 2026-11-26: every general's computer player plays in its own style, under whatever personality the
@@ -11100,9 +11088,6 @@ Bool AIPlayer::identityOn( void ) const
 	* out: Elo 3400 and 4200 lost half again as much to defences for each kill and won no more. */
 Bool AIPlayer::pressureHere( void ) const
 {
-	// an Apocalypse seat holds a basin against the dead with its allies and plays as it did
-	if( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() )
-		return FALSE;
 	return !( knobsOffHere() && ( TheGlobalData->m_aiKnobsOffMask & AIKNOB_PRESSURE ) != 0 );
 }
 
@@ -12161,10 +12146,7 @@ void AIPlayer::defendHome( void )
 	// bench sent 248 at one scout Helix, met the human's 154-unit push in the open away from its guns and lost
 	// its base two minutes after the landing.  A ground push is still met by everything that can shoot it:
 	// capped by what had been seen of it, the first Crusaders over the wall drew 5 of 36 defenders, the rest
-	// came in handfuls and that base fell where it used to hold.  Apocalypse and Direct Strike seats play as
-	// they did: everything idle goes, in the list's order.
-	const Bool asBefore = (TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) ||
-		(TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive());
+	// came in handfuls and that base fell where it used to hold.
 	const Bool capped = intruder->isKindOf( KINDOF_AIRCRAFT );
 	Real worth = aiRatingLerp( m_rating, DEFEND_ODDS ) * intruderWorth;
 	std::vector<SquatterHunter> hunters;
@@ -12175,17 +12157,6 @@ void AIPlayer::defendHome( void )
 				!isAtHome( obj->getPosition() ) || !leavesToFinish( obj ) )
 			continue;
 		const StateID state = obj->getAI()->getCurrentStateID();
-		if( asBefore )
-		{
-			if( state == AI_IDLE || state == AI_GUARD || state == AI_GUARD_RETALIATE || state == AI_MOVE_AND_TIGHTEN )
-			{
-				SquatterHunter hunter;
-				hunter.unit = obj;
-				hunter.distSqr = 0.0f;
-				hunters.push_back( hunter );
-			}
-			continue;
-		}
 		if( state != AI_IDLE && state != AI_GUARD && state != AI_GUARD_RETALIATE && state != AI_MOVE_AND_TIGHTEN )
 		{
 			if( obj->getAI()->getGoalObject() == intruder || obj->getAI()->getCurrentVictim() == intruder )
@@ -12199,10 +12170,9 @@ void AIPlayer::defendHome( void )
 		hunter.distSqr = sqr( obj->getPosition()->x - intruder->getPosition()->x ) + sqr( obj->getPosition()->y - intruder->getPosition()->y );
 		hunters.push_back( hunter );
 	}
-	if( !asBefore )
-		std::sort( hunters.begin(), hunters.end(), nearerHunter );
+	std::sort( hunters.begin(), hunters.end(), nearerHunter );
 	Int sent = 0;
-	for( size_t h = 0; h < hunters.size() && (asBefore || !capped || worth > 0.0f); ++h )
+	for( size_t h = 0; h < hunters.size() && (!capped || worth > 0.0f); ++h )
 	{
 		hunters[ h ].unit->getAI()->aiAttackMoveToPosition( intruder->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 		worth -= aiCombatPower( hunters[ h ].unit );
@@ -12247,7 +12217,6 @@ static const AIRungReal REPAIR_HEALTH = { { 0.5f, 0.65f, 0.8f }, AIKNOB_SHARE };
 Bool AIPlayer::buildersHere( void )
 {
 	return runsOwnAI() && aiRatingReaches( m_rating, AISKILL_BRUTAL ) &&
-		!(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) &&
 		!( knobsOffHere() && ( TheGlobalData->m_aiKnobsOffMask2 & AIKNOB2_BUILDERS ) != 0 );
 }
 
@@ -12872,10 +12841,8 @@ void AIPlayer::doSpending( void )
 
 	// a base being hit is defendHome's, unless the bank has piled past the targets an extra factory waits
 	// for: an Elo 4200 GLA held at home by one Ranger kept one War Factory all match, full on every pass,
-	// with 43,535 in the bank.  The modes' seats spend as they did
-	if( isBaseUnderAttack() && ( bank < FACTORY_STRETCH_BANKS * bankTarget() ||
-			(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) ||
-			(TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive()) ) )
+	// with 43,535 in the bank.
+	if( isBaseUnderAttack() && bank < FACTORY_STRETCH_BANKS * bankTarget() )
 		return;
 	addProductionForQueues();
 	if( m_persona != AIPERSONA_NORMAL )
@@ -13209,9 +13176,7 @@ void AIPlayer::trainSurplus( Int budget )
 	Int depth = 1;
 	// a bank piled past a few targets queues deeper on every personality, by rating: one unit a factory a
 	// pass left an Elo 4200 seat on 19,960 where its Hard opponent held 6,142
-	// (not in an Apocalypse match, whose seats spend as they did)
-	if( (Int)m_player->getMoney()->countMoney() > RICH_SURPLUS_BANKS * bankTarget() &&
-			!(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) )
+	if( (Int)m_player->getMoney()->countMoney() > RICH_SURPLUS_BANKS * bankTarget() )
 		depth = aiRatingLerp( m_rating, RICH_SURPLUS_DEPTH );
 	if( persona )
 	{
@@ -14786,8 +14751,7 @@ void AIPlayer::doWaves( void )
 	{
 		Real intruderWorth = 0.0f;
 		Real staying = 0.0f;
-		const Bool asBefore = !runsOwnAI() || (TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) ||
-			(TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive());
+		const Bool asBefore = !runsOwnAI();
 		if( !asBefore )
 		{
 			Int intruders = 0;
@@ -15768,7 +15732,7 @@ void AIPlayer::sendWave( AIGroup *wave, const AsciiString &approach, Int pathSuf
 	// that had taken a GLA command centre beside its base re-sent the same teams 4,005 times and ran the
 	// match out with 267,000 of army never in a fight.  It hunts instead, which takes it to whatever of the
 	// enemy is nearest, and with nothing it can find it stays where it is without an order
-	if( way && !(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) )
+	if( way )
 	{
 		const Waypoint *end = way;
 		for( Int i = 0; i < WAVE_PATH_MAX_POINTS && end->getNumLinks() > 0; ++i )
@@ -17607,8 +17571,6 @@ static Object *nearestKnownSuperweapon( const Player *player, const Coord3D *fro
 	* runway. */
 void AIPlayer::huntSuperweapon( void )
 {
-	if( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() )
-		return;		// an Apocalypse seat plays as it did
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt rate = max<UnsignedInt>( 1, (UnsignedInt)( aiRatingLerp( m_rating, SUPERWEAPON_AIR_SECONDS ) * LOGICFRAMES_PER_GAME_SECOND ) );
 	if( !m_baseCenterSet || (now + computeUpdatePhase( m_player->getPlayerIndex(), rate )) % rate != 0 )
@@ -23958,8 +23920,7 @@ AIFireAnswer AIPlayer::answerHit( Object *obj, Object *shooter, Object *gun )
 		// hit, an Elo 4200 China's Red Guards at home, 1000 from a Gattling Cannon whose reach is a fifth of
 		// that, left for "quiet ground" off the map's edge: 126 of its 164 units stood in a move order at home
 		// when the tank push came, and the base fell two minutes later
-		// (not in an Apocalypse match, which plays as it did)
-		if( distance > gunTriple[ 2 ] + INFLUENCE_CELL_SIZE && !(TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) )
+		if( distance > gunTriple[ 2 ] + INFLUENCE_CELL_SIZE )
 			return AIFIRE_CARRY_ON;
 		Coord3D spot;
 		// with nothing quiet near, one with an order stays on it and one standing idle under the shells still goes
@@ -26187,6 +26148,7 @@ Bool AIPlayer::knobsOffHere( void ) const
 	* m_measuredProfile, so another seat's matchup may ask it of this one (a personality never moves it). */
 Int AIPlayer::unitAbilitiesRung( void ) const
 {
+	if (!const_cast<AIPlayer *>(this)->runsOwnAI()) return 0;
 	if( knobsOffHere() && (TheGlobalData->m_aiKnobsOffMask & AIKNOB_ABILITIES) != 0 )
 		return 0;
 	return ratedProfile()->m_unitAbilities;
@@ -26875,6 +26837,7 @@ static const AIRungInt SHARE_CAP = { { 1000, 2000, 3000 }, AIKNOB_OPEN };
 
 void AIPlayer::shareSurplusWithAllies( Int bank, Int target )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_CASH_TRANSFER)) return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if( m_shareFrame != 0 && now - m_shareFrame < SHARE_EVERY_FRAMES )
 		return;

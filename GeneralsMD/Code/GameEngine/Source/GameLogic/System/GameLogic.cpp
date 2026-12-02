@@ -38,13 +38,16 @@
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
+#include "Common/ClassicContent.h"
 #include "Common/CopyProtection.h"
 #include "Common/CRCDebug.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
+#include "Common/EarlyCommandLine.h"
 #include "Common/GameLOD.h"
 #include "Common/GameState.h"
 #include "Common/INI.h"
+#include "Common/INIException.h"
 #include "Common/LatchRestore.h"
 #include "Common/MapObject.h"
 #include "Common/MatchHistory.h"
@@ -367,7 +370,10 @@ GameLogic::GameLogic( void )
 	m_techRespawnDelay = 0;
 	m_supplyPileLimit = 0;
 	m_dayNight = FALSE;
-	m_supplyRegrow = TRUE;
+	m_supplyRegrow = FALSE;
+	m_automaticTunnelRouting = FALSE;
+	m_matchRulesVersion = 1;
+	m_enhancedRulesMask = 0;
 	m_loadedRandomPending = FALSE;
 	m_loadedSleepyPending = FALSE;
 	m_gamePaused = FALSE;
@@ -569,7 +575,10 @@ void GameLogic::reset( void )
 	TheApocalypseDirector->reset();
 	TheAodDirector->reset();
 	m_dayNight = FALSE;	// a load sets it from the save before its objects, a new game from its options
-	m_supplyRegrow = TRUE;	// the same
+	m_supplyRegrow = FALSE;
+	m_automaticTunnelRouting = FALSE;
+	m_matchRulesVersion = 1;
+	m_enhancedRulesMask = 0;	// the same
 	DayNight_resetPicture();	// the shadow's darkness back; the next map keeps its own light
 
 	// a load that failed part way must not hand its stream or heap order to the next one
@@ -1038,7 +1047,7 @@ static void populateRandomStartPosition( GameInfo *game )
 		return;
 
 	Int i;
-	Int numPlayers = MAX_SLOTS;
+	Int numPlayers = CLASSIC_MAX_PLAYERS;
 	const MapMetaData *md = TheMapCache->findMap( game->getMap() );
   DEBUG_ASSERTCRASH( md , ("Could not find map %s in the mapcache", game->getMap().str()));
 	/* The map cache is this machine's own.  Without the map it deals over all MAX_SLOTS spots where a
@@ -1050,7 +1059,7 @@ static void populateRandomStartPosition( GameInfo *game )
 		throw ERROR_CORRUPT_FILE_FORMAT;
 	}
 	if (md)
-		numPlayers = min(md->m_numPlayers, (Int)MAX_SLOTS);	// every array below is MAX_SLOTS long
+		numPlayers = min(md->m_numPlayers, (Int)CLASSIC_MAX_PLAYERS);	// every array below is MAX_SLOTS long
 	else
 		DEBUG_LOG(("populateRandomStartPosition: no map %s, start spots are dealt without distances\n", game->getMap().str()));
 
@@ -1389,10 +1398,13 @@ void GameLogic::endRejoinScreen( void )
 /** startNewGame threw ERROR_CORRUPT_FILE_FORMAT part-way through the map.  Take down what the start
 	* had put up, as a failed save load does, and say why on the menu it was started from. */
 // ------------------------------------------------------------------------------------------------
-void GameLogic::refuseCorruptMap( void )
+void GameLogic::refuseCorruptMap( const char *unsupportedReason )
 {
 	DEBUG_LOG(("GameLogic::refuseCorruptMap - '%s' does not load, back to the menus\n", TheGlobalData->m_mapName.str()));
 
+	const Bool unattended = isUnattendedProcess() || TheGlobalData->m_headless || TheGlobalData->m_autoSkirmishPlayers > 0
+		|| !TheGlobalData->m_netGameHosts.isEmpty() || TheGlobalData->m_directorRecord
+		|| contentRequestedByCommandLine();
 	UnicodeString mapName;
 	mapName.translate( TheGlobalData->m_mapName );
 
@@ -1404,14 +1416,51 @@ void GameLogic::refuseCorruptMap( void )
 	if( TheRecorder->getMode() == RECORDERMODETYPE_RECORD )
 		TheRecorder->stopRecording();
 
+	// clearGameData resets every subsystem and rolls map.ini overrides back before returning.
 	clearGameData( FALSE );
+	if (unattended)
+	{
+		DEBUG_LOG(("START FAILED: %s (map %s)\n", unsupportedReason ? unsupportedReason : "The map is corrupt or cannot be loaded.",
+			WideCharAsUtf8(mapName.str()).str()));
+		GameEngine_markFailedStart();
+		return;
+	}
 	TheShell->showShell( TRUE );
 
 	UnicodeString msg;
-	msg.format( TheGameText->fetch( "GUI:MapCorrupt" ), mapName.str() );
+	if (unsupportedReason)
+		msg.translate(unsupportedReason);
+	else
+		msg.format( TheGameText->fetch( "GUI:MapCorrupt" ), mapName.str() );
 	MessageBoxOk( TheGameText->fetch( "GUI:Error" ), msg, NULL );
 
 }  // end refuseCorruptMap
+
+// Match the directors' complete activation contracts. A coincidentally named custom waypoint
+// alone must never classify an ordinary authored map as a removed mode.
+static Bool classicMapRequiresRemovedDirector()
+{
+	Bool lane = TheTerrainLogic->getTriggerAreaByName("LaneWar_MiddleArea") != NULL;
+	for (Int team = 0; lane && team < 2; ++team)
+	{
+		AsciiString name;
+		name.format("LaneWar_Spawn%c", 'A' + team);
+		lane = TheTerrainLogic->getWaypointByName(name) != NULL;
+		for (Int seat = 1; lane && seat <= 3; ++seat)
+		{
+			name.format("LaneWar_Build%c%d", 'A' + team, seat);
+			const PolygonTrigger *area = TheTerrainLogic->getTriggerAreaByName(name);
+			lane = area && area->getNumPoints() >= 3;
+		}
+	}
+	if (lane)
+		return TRUE;
+	const Bool civilian = TheSidesList->findSideInfo("PlyrCivilian") != NULL;
+	return civilian && ((TheTerrainLogic->getWaypointByName("Apocalypse_Centre")
+		&& TheTerrainLogic->getWaypointByName("Apocalypse_Spawn_1"))
+		|| (TheTerrainLogic->getTriggerAreaByName("AOD_Exit")
+		&& TheTerrainLogic->getWaypointByName("AOD_Entry_1")));
+}
 
 // ------------------------------------------------------------------------------------------------
 /** A map object whose originalOwner reads "StartOwner:1,3,5" belongs to the playable player standing
@@ -1623,6 +1672,41 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 		}
 	}
 
+	if (ClassicRemovedMapName(TheGlobalData->m_mapName) || (game && ClassicRemovedMapName(game->getMap())))
+	{
+		DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+		throw ERROR_UNSUPPORTED_CONTENT;
+	}
+	if (game && !isChallengeCampaign)
+		for (Int slot = 0; slot < MAX_SLOTS; ++slot)
+			if (game->getSlot(slot)->isOccupied() && (slot >= CLASSIC_MAX_PLAYERS || !IsValidPlayerTemplatePick(game->getSlot(slot)->getPlayerTemplate())
+				|| game->getSlot(slot)->getColor() >= TheMultiplayerSettings->getNumColors()
+				|| game->getSlot(slot)->getStartPos() >= CLASSIC_MAX_PLAYERS))
+			{
+				DEBUG_LOG(("UNSUPPORTED CONTENT: army in slot %d. %s\n", slot, ClassicUnsupportedContentMessage()));
+				throw ERROR_UNSUPPORTED_CONTENT;
+			}
+
+  if (game && !isChallengeCampaign && game->getMatchRulesVersion() >= 1
+      && !game->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI))
+    for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; ++seat)
+      if (game->getSlot(seat)->isAI() && !game->getSlot(seat)->isTakeover() && (game->getSlot(seat)->getAIRating() != AI_RATING_NONE
+          || game->getSlot(seat)->getAIPersonality() != AIPERSONA_NORMAL))
+      {
+        DEBUG_LOG(("UNSUPPORTED MATCH SETTINGS: %s\n", ClassicUnsupportedMatchRulesMessage()));
+        throw ERROR_UNSUPPORTED_MATCH_RULES;
+      }
+
+  // GameStateMap restores SkirmishGameInfo before calling this on a load. Side/script preparation
+  // happens before CHUNK_GameLogic, so it must see that saved provenance already. Campaign and
+  // Challenge use their authored defaults, and the later logic chunk restores the remaining state.
+  const Int rulesMode = (TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK)
+                        ? TheRecorder->getGameMode() : m_gameMode;
+  initializeMatchRules(TheGameInfo, rulesMode);
+  if (loadingSaveGame)
+    DEBUG_LOG(("MATCH RULES pre-map reload version=%d enhanced=%X automaticTunnels=%d\n",
+      m_matchRulesVersion, m_enhancedRulesMask, m_automaticTunnelRouting));
+
   // On a NEW game, we need to copy the superweapon restrictions from the game info to here
   // (because TheGameInfo is not always saved and doesn't carry over to replays). On a save
   // game, we save the superweapon restrictions in GameLogic::xfer()
@@ -1641,8 +1725,6 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
          from the host's string.  -daynight reaches it as TheSkirmishGameInfo's box for an
          -autoskirmish run and as every copy's own string in a -netgame, never in a lobby game. */
       m_dayNight = TheGameInfo->getDayNight();
-      // the host's box, read from the options every seat and the replay share; no switch reaches it
-      m_supplyRegrow = TheGameInfo->getSupplyRegrow();
     }
     else
     {
@@ -1654,17 +1736,8 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
       m_techRespawnDelay = 0;
       m_supplyPileLimit = 0;
       m_dayNight = FALSE;
-      m_supplyRegrow = TRUE;
     }
 
-    /* Pro Rules hold in the modes people play each other in, when the lobby's check box is ticked,
-       and never in a skirmish, which has no box.  A replay asks the mode it was recorded in, or a
-       LAN game that refused an Aurora would play back as a skirmish that built it; the box itself
-       travels in the replay's options string as PR. */
-    const Int proRulesMode = (TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK)
-                             ? TheRecorder->getGameMode() : m_gameMode;
-    m_proRules = (proRulesMode == GAME_LAN || proRulesMode == GAME_INTERNET)
-                 && TheGameInfo && TheGameInfo->getProRules();
     /* -unitlimit is the lobby's check box for an -autoskirmish run, which has no lobby to tick it
        in.  A network game reads the host's options string instead, and the switch is cleared for
        one above. */
@@ -1752,6 +1825,18 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 
 	// load a map
 	TheTerrainLogic->loadMap( TheGlobalData->m_mapName, false );
+	if (classicMapRequiresRemovedDirector())
+	{
+		DEBUG_LOG(("UNSUPPORTED CONTENT: directed map '%s'. %s\n", TheGlobalData->m_mapName.str(), ClassicUnsupportedContentMessage()));
+		throw ERROR_UNSUPPORTED_CONTENT;
+	}
+	for (Int side = 0; side < TheSidesList->getNumSides(); ++side)
+		if (ClassicRemovedTemplateName(TheSidesList->getSideInfo(side)->getDict()->getAsciiString(TheKey_playerFaction)))
+			throw ERROR_UNSUPPORTED_CONTENT;
+	for (MapObject *placed = MapObject::getFirstMapObject(); placed; placed = placed->getNext())
+		if (ClassicRemovedTemplateName(placed->getName()))
+			throw ERROR_UNSUPPORTED_CONTENT;
+	ScenarioDrill_validateContent();
 	// anytime the world's size changes, must reset the partition mgr
 	//ThePartitionManager->init();
 
@@ -2301,15 +2386,6 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	/* The cycle off before the map's own objects are made on a map that carries either mode's marker, the
-		 ones the directors' newMap first looks for below: a drawable made while the cycle reads on takes no
-		 NIGHT state (Drawable's time of day, Object's objectTime 2), so a night Apocalypse or Direct Strike map
-		 with the box ticked kept its placed objects on day models after the latch below turned it off.
-		 The waypoints and trigger areas are the map file's, read by TerrainLogic::loadMap. */
-	if (!loadingSaveGame && m_dayNight
-			&& (TheTerrainLogic->getTriggerAreaByName( "LaneWar_MiddleArea" ) != NULL
-					|| TheTerrainLogic->getWaypointByName( "Apocalypse_Centre" ) != NULL))
-		m_dayNight = FALSE;
 
 	#ifdef DUMP_PERF_STATS
 	GetPrecisionTimer(&endTime64);
@@ -2492,27 +2568,10 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 	DEBUG_LOG(("%s", Buf));
 	#endif
 
-	// a Direct Strike map turns the mode on (DirectStrikeDirector.h): no starting base, and only the fortresses
-	// decide the match
-	TheDirectStrikeDirector->newMap( loadingSaveGame );
-	if (TheDirectStrikeDirector->isActive())
-		TheVictoryConditions->setVictoryConditions(VICTORY_DIRECTSTRIKE);
-
-	// an Apocalypse map turns that mode on (ApocalypseDirector.h): the seats lose together, the dead never
-	TheApocalypseDirector->newMap( loadingSaveGame );
-	if (TheApocalypseDirector->isActive())
-		TheVictoryConditions->setVictoryConditions(VICTORY_NOUNITS | VICTORY_NOBUILDINGS | VICTORY_APOCALYPSE);
-
-	// an Art of Defense map turns that mode on (AodDirector.h): the seats win together once every wave is seen off
-	TheAodDirector->newMap( loadingSaveGame );
-	if (TheAodDirector->isActive())
-		TheVictoryConditions->setVictoryConditions(VICTORY_NOUNITS | VICTORY_NOBUILDINGS | VICTORY_AOD);
-
-	/* The day and night cycle stands down under both modes, which run their own light through the same
-		 tables.  Settled once here, so DayNight_isOn reads one saved Bool and nothing a load fills in
-		 later; the objects placed so far looked on frame 0, which is day either way. */
-	if (!loadingSaveGame)
-		m_dayNight = m_dayNight && !TheDirectStrikeDirector->isActive() && !TheApocalypseDirector->isActive();
+	// Keep lifecycle and old snapshot readers intact, but no removed director may activate.
+	TheDirectStrikeDirector->reset();
+	TheApocalypseDirector->reset();
+	TheAodDirector->reset();
 
 	progressCount = LOAD_PROGRESS_LOOP_INITIAL_NETWORK_BUILDINGS;
 	// place initial network buildings/units
@@ -2575,8 +2634,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 
 
 
-				if (!TheDirectStrikeDirector->isActive())
-					placeNetworkBuildingsForPlayer(i, slot, player, pt);
+				placeNetworkBuildingsForPlayer(i, slot, player, pt);
 			}
 
 			updateLoadProgress(progressCount++);
@@ -3012,6 +3070,27 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+static Bool loadMapRulesFile(const char *directory, const char *filename)
+{
+	AsciiString path;
+	path.format("%s\\%s", directory, filename);
+	if (!TheFileSystem->doesFileExist(path.str()))
+		return FALSE;
+
+	DEBUG_LOG(("Loading %s\n", filename));
+	INI ini;
+	ini.setSkipUnknownFields(TRUE);
+	try {
+		ini.load(path, INI_LOAD_CREATE_OVERRIDES, NULL);
+	} catch (const UnsupportedContentINIException &error) {
+		fprintf(stderr, "%s\n", error.mFailureMessage);
+		throw ERROR_UNSUPPORTED_CONTENT;
+	} catch (...) {
+		DEBUG_LOG(("%s does not parse, the rest of it is ignored\n", path.str()));
+	}
+	return TRUE;
+}
+
 void GameLogic::loadMapINI( AsciiString mapName )
 {
 	s_mapINILoaded = FALSE;
@@ -3076,30 +3155,8 @@ void GameLogic::loadMapINI( AsciiString mapName )
 		s_waterSettingsSaved = TRUE;
 	}
 
-	snprintf(fullFledgeFilename, _MAX_PATH, "%s\\map.ini", filename); fullFledgeFilename[_MAX_PATH-1] = 0;
-	s_mapINILoaded = TheFileSystem->doesFileExist(fullFledgeFilename);
-	if (s_mapINILoaded) {
-		DEBUG_LOG(("Loading map.ini\n"));
-		INI ini;
-		ini.setSkipUnknownFields( TRUE );
-		try {
-			ini.load( AsciiString(fullFledgeFilename), INI_LOAD_CREATE_OVERRIDES, NULL );
-		} catch (...) {
-			DEBUG_LOG(("%s does not parse, the rest of it is ignored\n", fullFledgeFilename));
-		}
-	}
-
-	snprintf(fullFledgeFilename, _MAX_PATH, "%s\\solo.ini", filename); fullFledgeFilename[_MAX_PATH-1] = 0;
-	if (TheFileSystem->doesFileExist(fullFledgeFilename)) {
-		DEBUG_LOG(("Loading solo.ini\n"));
-		INI ini;
-		ini.setSkipUnknownFields( TRUE );
-		try {
-			ini.load( AsciiString(fullFledgeFilename), INI_LOAD_CREATE_OVERRIDES, NULL );
-		} catch (...) {
-			DEBUG_LOG(("%s does not parse, the rest of it is ignored\n", fullFledgeFilename));
-		}
-	}
+	s_mapINILoaded = loadMapRulesFile(filename, "map.ini");
+	loadMapRulesFile(filename, "solo.ini");
 
 	// A weapon's projectile and OCLs are names until the store's post-process pass turns them into
 	// pointers, and that pass ran once at startup, before any map. A weapon a map.ini made or edited
@@ -3534,7 +3591,7 @@ void GameLogic::writeMismatchDump( Int numPlayers, UnsignedInt crcFrame )
 	{
 		"objects",
 		"partition (logic random seed, shroud)",
-		"players (battle plans, skill points, science points, money, handicap, talents)",
+		"players (battle plans, skill points, science points, money, handicap)",
 		"AI (pathfinder, AI data, AI groups)",
 		"scripts (and the Direct Strike director on a lane map)",
 	};
@@ -3543,8 +3600,8 @@ void GameLogic::writeMismatchDump( Int numPlayers, UnsignedInt crcFrame )
 		fprintf( fp, "  0x%8.8X after %s\n", snap->m_sectionCRC[s], sectionNames[s] );
 
 	// plan is "-" without battle plan bonuses, else armor/sight scalars and the bombard/hold/search counts
-	fprintf( fp, "\nPlayers on that frame:\n%7s %12s %12s %15s %8s %7s %39s  %s\n",
-		"player", "money", "skillPoints", "sciencePoints", "handicap", "talents", "plan (armor sight bomb hold search)", "name" );
+	fprintf( fp, "\nPlayers on that frame:\n%7s %12s %12s %15s %8s %39s  %s\n",
+		"player", "money", "skillPoints", "sciencePoints", "handicap", "plan (armor sight bomb hold search)", "name" );
 	for( size_t i = 0; i < snap->m_players.size(); ++i )
 	{
 		const CRCPlayerEntry &p = snap->m_players[i];
@@ -3555,8 +3612,8 @@ void GameLogic::writeMismatchDump( Int numPlayers, UnsignedInt crcFrame )
 		AsciiString plan( "-" );
 		if( p.m_battlePlan )
 			plan.format( "%.9g %.9g %d %d %d", p.m_armorScalar, p.m_sightRangeScalar, p.m_bombardment, p.m_holdTheLine, p.m_searchAndDestroy );
-		fprintf( fp, "%7d %12u %12d %15d %8.9g %7d %39s  %s\n", (Int)i, p.m_money, p.m_skillPoints, p.m_sciencePurchasePoints,
-			p.m_handicap, p.m_talents, plan.str(), name.str() );
+		fprintf( fp, "%7d %12u %12d %15d %8.9g %39s  %s\n", (Int)i, p.m_money, p.m_skillPoints, p.m_sciencePurchasePoints,
+			p.m_handicap, plan.str(), name.str() );
 	}
 	fprintf( fp, "\n" );
 
@@ -5075,11 +5132,9 @@ static Bool kickVoteAgreed( Int votes, Int voters )
 	return voters >= MIN_KICK_VOTERS && votes >= voters;
 }
 
-/// a kicked player has left the game: in Direct Strike his team's buildings go to a teammate first (DirectStrikeStats.h)
+/// Apply an accepted kick vote through the ordinary player defeat path.
 static void kickPlayer( Player *player )
 {
-	if( TheDirectStrikeDirector->isActive() )
-		TheDirectStrikeStats->onPlayerLeft( player );
 	player->killPlayer();
 }
 
@@ -5744,10 +5799,11 @@ void GameLogic::update( void )
 		}
 		catch (ErrorCode ec)
 		{
-			if (ec != ERROR_CORRUPT_FILE_FORMAT)
+			if (ec != ERROR_CORRUPT_FILE_FORMAT && ec != ERROR_UNSUPPORTED_CONTENT && ec != ERROR_UNSUPPORTED_MATCH_RULES)
 				throw;
 			m_startNewGame = FALSE;
-			refuseCorruptMap();
+			refuseCorruptMap(ec == ERROR_UNSUPPORTED_MATCH_RULES ? ClassicUnsupportedMatchRulesMessage()
+				: ec == ERROR_UNSUPPORTED_CONTENT ? ClassicUnsupportedContentMessage() : NULL);
 			return;
 		}
 #ifdef _PROFILE
@@ -5850,11 +5906,6 @@ void GameLogic::update( void )
 		 happens on a render pass and making an object has to happen in here, so the two are split. */
 	ControlServer_runCommands();
 
-	// Direct Strike, after both so a unit put on a plot this frame is held this frame
-	TheDirectStrikeDirector->update();
-	TheDirectStrikeStats->update();
-	TheApocalypseDirector->update();
-	TheAodDirector->update();
 	// the day and night cycle's re-looks after a sight step (DayNightCycle.h)
 	DayNight_update();
 
@@ -6408,6 +6459,17 @@ void GameLogic::destroyObject( Object *obj )
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Bool inCRCGen = FALSE;
+void GameLogic::initializeMatchRules(const GameInfo *game, Int recordedGameMode)
+{
+  m_matchRulesVersion = game ? game->getMatchRulesVersion() : 1;
+  m_enhancedRulesMask = game ? game->getEnhancedRulesMask() : 0;
+  m_automaticTunnelRouting = game && game->getAutomaticTunnelRouting();
+  m_supplyRegrow = game && game->getSupplyRegrow();
+  m_proRules = game && game->getProRules()
+    && (recordedGameMode == GAME_LAN || recordedGameMode == GAME_INTERNET
+        || (recordedGameMode == GAME_SKIRMISH && m_matchRulesVersion >= 1));
+}
+
 UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 {
 	if (mode == CRC_CACHED)
@@ -6440,6 +6502,15 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 			crcName = "lightCRC";
 		}
 		xferCRC->open(crcName);
+	}
+
+	// The world checksum does not visit this Snapshot implicitly. Record new match rules here,
+	// before any object uses them; legacy records keep their historical checksum byte layout.
+	if (m_matchRulesVersion >= 1)
+	{
+		marker = "MARKER:MatchRules";
+		xferCRC->xferAsciiString(&marker);
+		crc(xferCRC);
 	}
 
 	// calculate CRCs
@@ -6540,8 +6611,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 			const BattlePlanBonuses *plan = player->getBattlePlanBonuses();
 			m_crcSnapshots.setLastPlayerDetail( plan != NULL, plan ? plan->m_armorScalar : 0.0f, plan ? plan->m_sightRangeScalar : 0.0f,
 																					plan ? plan->m_bombardment : 0, plan ? plan->m_holdTheLine : 0,
-																					plan ? plan->m_searchAndDestroy : 0, player->getLobbyHandicap(),
-																					player->getTalentCount() );
+																					plan ? plan->m_searchAndDestroy : 0, player->getLobbyHandicap() );
 		}
 	}
 	if (isInGameLogicUpdate())
@@ -6563,7 +6633,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	xferCRC->xferAsciiString(&marker);
 	xferCRC->xferSnapshot( TheScriptEngine );
 	// only on a Direct Strike map, so every other game's CRC is what it was
-	if (TheDirectStrikeDirector->isActive())
+	if (TheDirectStrikeDirector && TheDirectStrikeDirector->isActive())
 	{
 		marker = "MARKER:TheLaneWarDirector";
 		xferCRC->xferAsciiString(&marker);
@@ -6573,14 +6643,14 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 		xferCRC->xferSnapshot( TheDirectStrikeStats );
 	}
 	// only on an Apocalypse map, the same way
-	if (TheApocalypseDirector->isActive())
+	if (TheApocalypseDirector && TheApocalypseDirector->isActive())
 	{
 		marker = "MARKER:TheApocalypseDirector";
 		xferCRC->xferAsciiString(&marker);
 		xferCRC->xferSnapshot( TheApocalypseDirector );
 	}
 	// only on an Art of Defense map, the same way
-	if (TheAodDirector->isActive())
+	if (TheAodDirector && TheAodDirector->isActive())
 	{
 		marker = "MARKER:TheAodDirector";
 		xferCRC->xferAsciiString(&marker);
@@ -6986,7 +7056,15 @@ void GameLogic::getAIMetricsStatistics( UnsignedInt *numAI, UnsignedInt *numMovi
 // ------------------------------------------------------------------------------------------------
 void GameLogic::crc( Xfer *xfer )
 {
-
+  // Preserve supported historical replay checksums; new peers include rules before they act.
+  if (m_matchRulesVersion >= 1)
+  {
+    xfer->xferInt( &m_matchRulesVersion );
+    xfer->xferUnsignedInt( &m_enhancedRulesMask );
+    xfer->xferBool( &m_automaticTunnelRouting );
+    xfer->xferBool( &m_proRules );
+    xfer->xferBool( &m_supplyRegrow );
+  }
 }  // end crc
 
 // ------------------------------------------------------------------------------------------------
@@ -7213,13 +7291,14 @@ void GameLogic::prepareLogicForObjectLoad( void )
 	* 24: xfer m_frameObjectsChangedTriggerAreas
 	* 25: xfer TheAodDirector
 	* 26: xfer m_supplyRegrow
+	* 27: xfer m_automaticTunnelRouting
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xfer( Xfer *xfer )
 {
 
 	// version
-	const XferVersion currentVersion = 26;
+	const XferVersion currentVersion = 27;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -7336,6 +7415,9 @@ void GameLogic::xfer( Xfer *xfer )
 
 			// a block of data has begun
 			objectDataSize = xfer->beginBlock();
+
+			if (ClassicRemovedTemplateName(tocEntry->name))
+				throw ERROR_UNSUPPORTED_CONTENT;
 
 			// find matching thing template
 			thingTemplate = TheThingFactory->findTemplate( tocEntry->name );
@@ -7736,6 +7818,25 @@ void GameLogic::xfer( Xfer *xfer )
     xfer->xferSnapshot( TheAodDirector );
   else if ( xfer->getXferMode() == XFER_LOAD )
     TheAodDirector->reset();	// a save from before the mode plays as it was made
+
+  if ( version >= 27 )
+  {
+    xfer->xferBool( &m_automaticTunnelRouting );
+    xfer->xferInt( &m_matchRulesVersion );
+    xfer->xferUnsignedInt( &m_enhancedRulesMask );
+    if (m_matchRulesVersion < 0 || m_matchRulesVersion > 1 || (m_enhancedRulesMask & ~MATCH_RULE_SUPPORTED_MASK) != 0)
+      throw XFER_INVALID_VERSION;
+  }
+  else if ( xfer->getXferMode() == XFER_LOAD )
+  {
+    m_automaticTunnelRouting = TRUE; // supported historical Reforged saves
+    m_matchRulesVersion = 0;
+    m_enhancedRulesMask = MATCH_RULE_LEGACY_MASK;
+  }
+
+  if (xfer->getXferMode() == XFER_LOAD && (TheDirectStrikeDirector->isActive()
+      || TheApocalypseDirector->isActive() || TheAodDirector->isActive()))
+    throw ERROR_UNSUPPORTED_CONTENT;
 
   if ( version >= 26 )
     xfer->xferBool( &m_supplyRegrow );

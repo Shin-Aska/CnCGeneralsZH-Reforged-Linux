@@ -63,7 +63,8 @@ public:
 	static void destroyObject( Object *obj, void *userData ); ///< Callback for Iterate Contained system
 	static void healObject( Object *obj, void *frames ); ///< Callback for Iterate Contained system
 
-	void healObjects();	///< heal all objects within the tunnel network, once per frame
+	void healObjects();
+	void healObjects(Real framesForFullHeal); // original per-mouth update rate	///< heal all objects within the tunnel network, once per frame
 	
 	UnsignedInt friend_getTunnelCount() const {return m_tunnelCount;}///< TunnelContains are allowed to ask if they are the last one ahead of deletion time
 

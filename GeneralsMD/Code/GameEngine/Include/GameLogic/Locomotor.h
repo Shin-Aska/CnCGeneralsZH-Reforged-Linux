@@ -613,6 +613,8 @@ private:
 extern LocomotorStore *TheLocomotorStore;
 
 Coord3D Locomotor_groundLead(const Coord3D& toVictim, const Coord3D& victimVelocity, Real speed);
+/// Recorded-rule targeting: no lead in the original rules, intercept lead only when opted in.
+Coord3D Locomotor_projectileGroundLead(const Coord3D& toVictim, const Coord3D& victimVelocity, Real speed);
 
 #endif // __Locomotor_H_
 

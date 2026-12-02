@@ -347,12 +347,10 @@ public:
 	/** Read the map once its objects are in, before the starting buildings would go down.  A new game
 		  also gets its money, its alliances by end and its fortresses; a loaded one takes those from
 		  the save. */
-	void newMap( Bool loadingSaveGame );
 
-	Bool isActive( void ) const { return m_active; }
+	Bool isActive( void ) const { return FALSE; }
 
 	/// once a logic frame, from GameLogic::update
-	void update( void );
 
 	/// VictoryConditions under VICTORY_DIRECTSTRIKE: the player's team has lost its fortress
 	Bool hasLostFortress( const Player *player ) const;

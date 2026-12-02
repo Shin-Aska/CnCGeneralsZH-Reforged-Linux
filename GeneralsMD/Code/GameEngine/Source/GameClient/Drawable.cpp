@@ -57,7 +57,6 @@
 
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"		// for logic frame count
-#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 
@@ -5191,9 +5190,7 @@ void Drawable::drawUIText()
 	}
 
 
-	// Direct Strike puts every wave in a formation to hold it to its slowest unit's speed; the player
-	// never made it, so it wears no F there
-	if ( obj->getFormationID() != NO_FORMATION_ID && ( TheDirectStrikeDirector == NULL || !TheDirectStrikeDirector->isActive() ) )
+	if ( obj->getFormationID() != NO_FORMATION_ID )
 	{
 		//draw an F, here
 		Coord3D p;

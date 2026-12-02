@@ -52,6 +52,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 
 #include "Lib/WideCharFns.h"
 
@@ -145,12 +146,16 @@ void PopupJoinGameInit( WindowLayout *layout, void *userData )
 		s_gameName = ourRoom->getGameName();
 	}
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	// the menu language: the box drawn by code, the field and the keys on the master's windows, JOIN Enter's key
 	if (parentPopup)
 		parentPopup->winSetDrawFunc( drawJoinBox );
 	LobbyMenuEntry( textEntryGamePassword, UIStyle::MENU_TEXT_BODY, UIStyle::INK );
 	LobbyMenuKey( TheWindowManager->winGetWindowFromId( parentPopup, buttonCancelID ), FALSE );
 	LobbyMenuKey( TheWindowManager->winGetWindowFromId( parentPopup, buttonJoinID ), TRUE );
+
+	}
 
 	TheWindowManager->winSetFocus( textEntryGamePassword ? textEntryGamePassword : parentPopup );
 	TheWindowManager->winSetModal( parentPopup );

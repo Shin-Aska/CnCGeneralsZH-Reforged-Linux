@@ -38,9 +38,9 @@
 #   - more than two humans.
 #
 # THE ADDRESSES.  One port (8088, and the lobby's 8086) serves every address and the game finds its own
-# slot by address, so two copies need two addresses.  macOS configures only 127.0.0.1 on loopback (an
-# alias needs root), so the second is one of the machine's own: the first up, non-loopback IPv4 address
-# that a probe finds delivering to and from 127.0.0.1.  None: exit 77.  Both ports must be free on both.
+# slot by address, so two copies need two addresses. Linux tries 127.0.0.2 first, including in a
+# private loopback-only namespace. On macOS a loopback alias needs root, so the probe uses another
+# local IPv4 address that can exchange packets with 127.0.0.1. Both game ports must be free.
 #
 # THE FIREWALL.  A copy listening on a non-loopback address makes the macOS application firewall ask
 # "accept incoming connections?" in a dialog, when it is on.  This harness must never put that up, so on
@@ -67,7 +67,18 @@
 #
 # Usage: net-check.sh --generals <path> [--peer1 <path>] [--data <dir>] [--seed 3] [--frames <n>, default 100 s of game time]
 #          [--netai 2] [--map "Maps\Golden Oasis\Golden Oasis.map"] [--control] [--corrupt-at <frame>] [--legacy-replay]
-#          [--overshoot-control] [--keep]
+#          [--classic] [--automatic-tunnels 0|1] [--enhanced-rules <hex>] [--different-graphics]
+#          [--aidiff easy|medium|hard] [--overshoot-control] [--keep]
+#   --classic   pin alternating GLA/USA human and AI seats on the requested authored map (Golden Oasis
+#               by default), at100% pace with explicit RV1 AT/ER/PR/RG rules. Validate the replay header
+#               and actual AI sides/scripts. --aidiff defaults to hard. Two AI seats remain the default.
+#   --automatic-tunnels / --enhanced-rules
+#               explicitly record AT and ER for every peer. The negotiation-free -netgame harness
+#               needs identical flags on each peer; normal LAN/online host negotiation is separate.
+#   --different-graphics
+#               isolated local Options.ini requests Classic for copy0 and modern for copy1, including
+#               their replays. Also compare live EXE/INI CRCs. Headless remains GPU-free: this checks
+#               local preferences do not alter simulation, not rendered Vulkan output.
 #   --peer1     the executable for the second copy (default: --generals); an x86_64 build runs under
 #               Rosetta as it is
 #   --corrupt-at <frame>
@@ -121,6 +132,12 @@ LOGIC_FPS="$(sed -n 's/^[[:space:]]*LOGICFRAMES_PER_SECOND[[:space:]]*=[[:space:
 [ -n "$LOGIC_FPS" ] || { echo "net-check: no LOGICFRAMES_PER_SECOND in GameCommon.h" >&2; exit 2; }
 FRAMES=$((100 * LOGIC_FPS))		# 100 s of game time
 NETAI=2
+CLASSIC=0
+RULE_AT=""
+RULE_ER=""
+DIFFERENT_GRAPHICS=0
+AIDIFF=hard
+AIDIFF_SET=0
 MAP='Maps\Golden Oasis\Golden Oasis.map'
 CONTROL=0
 CORRUPT_AT=""
@@ -141,6 +158,11 @@ while [ $# -gt 0 ]; do
 		--frames) FRAMES="$2"; shift 2;;
 		--netai) NETAI="$2"; shift 2;;
 		--map) MAP="$2"; shift 2;;
+		--classic) CLASSIC=1; shift;;
+		--automatic-tunnels) RULE_AT="$2"; shift 2;;
+		--enhanced-rules) RULE_ER="$2"; shift 2;;
+		--different-graphics) DIFFERENT_GRAPHICS=1; shift;;
+		--aidiff) AIDIFF="$2"; AIDIFF_SET=1; shift 2;;
 		--control) CONTROL=1; shift;;
 		--corrupt-at) CORRUPT_AT="$2"; shift 2;;
 		--legacy-replay) LEGACY=1; shift;;
@@ -153,6 +175,27 @@ while [ $# -gt 0 ]; do
 		*) echo "net-check: unknown argument $1" >&2; exit 2;;
 	esac
 done
+if [ "$CLASSIC" -eq 1 ] || [ -n "$RULE_AT$RULE_ER" ]; then
+	[ -n "$RULE_AT" ] || RULE_AT=0
+	[ -n "$RULE_ER" ] || RULE_ER=0
+fi
+case "$RULE_AT" in ""|0|1) ;; *) echo "net-check: --automatic-tunnels is 0 or 1" >&2; exit 2;; esac
+case "$RULE_ER" in *[!0123456789abcdefABCDEF]*) echo "net-check: --enhanced-rules is a hexadecimal mask" >&2; exit 2;; esac
+case "$AIDIFF" in easy|medium|hard) ;; *) echo "net-check: --aidiff is easy, medium or hard" >&2; exit 2;; esac
+if [ "$CLASSIC" -eq 1 ]; then
+	case "$NETAI" in 2|4|6) ;; *) echo "net-check: --classic uses two human seats and 2, 4 or 6 alternating GLA/USA AI seats" >&2; exit 2;; esac
+fi
+RULE_ARGS=()
+[ -z "$RULE_AT" ] || RULE_ARGS=(-automatictunnels "$RULE_AT" -enhancedrules "$RULE_ER" -prorules 0 -supplyregrow 0 -gamespeed 100)
+CLASSIC_ARGS=()
+if [ "$CLASSIC" -eq 1 ]; then
+	for ((slot=0; slot<NETAI+2; ++slot)); do
+		faction=FactionGLA; [ $((slot % 2)) -eq 0 ] || faction=FactionAmerica
+		CLASSIC_ARGS+=(-side "$slot" "$faction")
+	done
+fi
+# Preserve the historical default caller while making an explicit --aidiff effective in every live mode.
+if [ "$CLASSIC" -eq 1 ] || [ "$AIDIFF_SET" -eq 1 ]; then CLASSIC_ARGS+=(-aidiff "$AIDIFF"); fi
 [ -n "$PEER1" ] || PEER1="$GENERALS"
 for exe in "$GENERALS" "$PEER1"; do
 	if [ -z "$exe" ] || [ ! -x "$exe" ]; then
@@ -269,22 +312,24 @@ def candidates():
             found = re.findall(r"inet (\d+\.\d+\.\d+\.\d+)/", text)
         except (OSError, subprocess.SubprocessError):
             pass
-    return [a for a in found if not a.startswith("127.")]
+    loopback = ["127.0.0.2"] if sys.platform.startswith("linux") else []
+    return loopback + [a for a in found if not a.startswith("127.")]
 
 def delivers(a, b):
     """A datagram each way between a and b, on ports the kernel picks."""
     try:
-        s1 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s2 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s1.bind((a, 0)); s2.bind((b, 0)); s1.settimeout(0.5); s2.settimeout(0.5)
-        s1.sendto(b"net-check a", s2.getsockname())
-        d1, f1 = s2.recvfrom(64)
-        s2.sendto(b"net-check b", s1.getsockname())
-        d2, f2 = s1.recvfrom(64)
-        return d1 == b"net-check a" and f1[0] == a and d2 == b"net-check b" and f2[0] == b
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s1, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s2:
+            s1.bind((a, 0))
+            s2.bind((b, 0))
+            s1.settimeout(0.5)
+            s2.settimeout(0.5)
+            s1.sendto(b"net-check a", s2.getsockname())
+            d1, f1 = s2.recvfrom(64)
+            s2.sendto(b"net-check b", s1.getsockname())
+            d2, f2 = s1.recvfrom(64)
+            return d1 == b"net-check a" and f1[0] == a and d2 == b"net-check b" and f2[0] == b
     except OSError:
         return False
-    finally:
-        s1.close(); s2.close()
 
 def port_free(addr, port):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -354,7 +399,7 @@ done
 case "$PROBE" in
 	"ADDR "*) SECOND="${PROBE#ADDR }";;
 	"BUSY "*) echo "skip: the game's ports stayed in use for ${PORT_WAIT} s (${PROBE#BUSY }): another copy of the game is running"; exit 77;;
-	*) echo "skip: no up, non-loopback IPv4 address delivers to and from 127.0.0.1 (tried: ${PROBE#NONE })"; exit 77;;
+	*) echo "skip: no second local IPv4 address delivers to and from 127.0.0.1 (tried: ${PROBE#NONE })"; exit 77;;
 esac
 if [ -n "$PEER" ]; then HOSTS="$HOSTS_ARG"; elif [ -z "$PLAY" ]; then HOSTS="127.0.0.1,$SECOND"; fi
 
@@ -423,6 +468,11 @@ start_copy() {
 	local exe="${EXE[$1]}" name="$2"; shift 2
 	mkdir -p "$WORK/user-$name"
 	rm -f -- "$(dirname "$exe")/${TAG}${name}DebugLogFile.txt"
+	if [ "$DIFFERENT_GRAPHICS" -eq 1 ]; then
+		local classic=Yes
+		case "$name" in live1|back1) classic=No;; esac
+		printf 'ClassicGraphics = %s\n' "$classic" > "$WORK/user-$name/Options.ini"
+	fi
 	local overshoot=0		# --overshoot-control: the live copies run past --frames, one frame and two
 	if [ "$OVERSHOOT" -eq 1 ]; then
 		case "$name" in live0) overshoot=1;; live1) overshoot=2;; esac
@@ -440,7 +490,7 @@ crc_of() { grep -a 'HEADLESS CRC: 0x' "$1" 2>/dev/null | tail -1 | sed -n 's/.*H
 limit_of() { grep -a 'HEADLESS CRC AT LIMIT: 0x' "$1" 2>/dev/null | tail -1 | sed -n 's/.*HEADLESS CRC AT LIMIT: \(0x[0-9A-Fa-f]*\) at frame \([0-9]*\).*/\1 \2/p'; }
 # wait_all <seconds> <pids...>: 0 when every copy ended by itself; 1 when the time ran out; 2 when a log
 # in WATCH_LOGS showed a CRC mismatch first; 3 when a copy held FD_ALARM descriptors or more (FD_REPORT
-# says which).  In the last three cases the copies are killed: a copy that has seen a mismatch waits on
+# says which); 4 when a copy exited unsuccessfully. In cases 1 through 3 the copies are killed: a copy that has seen a mismatch waits on
 # its disconnect screen for good, and the verdict is already known.
 WATCH_LOGS=""
 wait_all() {
@@ -466,8 +516,86 @@ wait_all() {
 		fi
 		sleep 1
 	done
-	for p in "$@"; do wait "$p" 2>/dev/null; done
-	return 0
+	for p in "$@"; do wait "$p" 2>/dev/null || why=4; done
+	return "$why"
+}
+
+# Validate what was recorded, rather than trusting that a command-line option was accepted.
+# Numeric faction IDs stay opaque: named -side must be nonrandom in the header, match the
+# runtime's chosen indices, and the real AI's side names confirm GLA/USA without renumbering IDs.
+validate_classic_fixture() { # <replay> <log> <map> <players> <AI difficulty> <AT> <ER> <human seats>
+	python3 - "$@" <<'FIXTURE_EOF'
+import re, sys
+from pathlib import Path
+replay, log, requested_map, players, difficulty, at, er, humans = sys.argv[1:]
+players, humans, expected_mask = int(players), int(humans), int(er, 16)
+try:
+    data = Path(replay).read_bytes()[:65536]
+    text = Path(log).read_text(errors="replace").replace("\r", "")
+    header = re.search(rb"US=[\x20-\x7e]+?;HZ=\d+;GS=\d+;", data)
+    if not header:
+        raise ValueError("recording has no readable versioned options/rate header")
+    options = dict(field.split("=", 1) for field in header[0].decode("ascii").split(";") if "=" in field)
+    for key, expected in {"RV": "1", "AT": at, "PR": "0", "RG": "0", "SC": "10000", "GS": "100"}.items():
+        if options.get(key) != expected:
+            raise ValueError("recorded %s=%r, expected %s" % (key, options.get(key), expected))
+    if int(options.get("ER", "-1"), 16) != expected_mask:
+        raise ValueError("recorded ER=%r, expected %X" % (options.get("ER"), expected_mask))
+    normalize = lambda value: value.replace("\\", "/").strip("/").casefold()
+    expected_map = normalize(requested_map).rsplit("/", 1)[0]
+    if normalize(options.get("M", "")[2:]) != expected_map:
+        raise ValueError("recorded map %r, expected %s" % (options.get("M"), expected_map))
+    entries = options.get("S", "").split(":")
+    code = {"easy": "CE", "medium": "CM", "hard": "CH"}[difficulty]
+    chosen = {}
+    for slot, template in re.findall(r"Player (\d+) has playerTemplate index (-?\d+)", text):
+        chosen.setdefault(int(slot), int(template))
+    factions = []
+    for slot in range(players):
+        entry = entries[slot].split(",")
+        human = slot < humans
+        if (human and not entry[0].startswith("H")) or (not human and entry[0] != code):
+            raise ValueError("slot %d is %s, expected %s" % (slot, entry[0], "human" if human else code))
+        faction = int(entry[5 if human else 2])
+        if faction < 0 or chosen.get(slot) != faction:
+            raise ValueError("slot %d did not start with its recorded, explicit faction (%d vs %r)" % (slot, faction, chosen.get(slot)))
+        factions.append(faction)
+    if any(entry and entry.split(",")[0] not in ("X", "O") for entry in entries[players:]):
+        raise ValueError("recording contains an unexpected occupied seat")
+    if humans:
+        if any(factions[slot] != factions[slot % 2] for slot in range(2, players)):
+            raise ValueError("human and AI GLA/USA seat pairs have different explicit faction IDs")
+    ai_sides = re.findall(r"AI Player side is ([^\n]+)", text)
+    expected_sides = ["GLA" if slot % 2 == 0 else "America" for slot in range(humans, players)]
+    if ai_sides[:len(expected_sides)] != expected_sides:
+        raise ValueError("actual AI sides %r, expected %r" % (ai_sides, expected_sides))
+    enhanced = bool(expected_mask & 4)
+    script = "SkirmishScriptsEnhanced.scb" if enhanced else "SkirmishScripts.scb"
+    if not re.search(r"Skirmish map using standard scripts [^\n]*" + re.escape(script) + r": fork AI " + ("on" if enhanced else "off") + r",", text):
+        raise ValueError("the requested stock/enhanced skirmish script was not selected")
+    print("fixture verified: %s, %s AI, RV=1 AT=%s ER=%X, %d explicit GLA/USA seats at 100%%" % (requested_map, difficulty, at, expected_mask, players))
+except (OSError, ValueError, IndexError, KeyError) as error:
+    print("fixture validation failed: %s" % error, file=sys.stderr)
+    sys.exit(1)
+FIXTURE_EOF
+}
+
+checksum_of() { # <log> <EXE|INI>
+	grep -a -m1 -E "$2 CRC(:| is) 0x" "$1" 2>/dev/null | sed -n 's/.*\(0x[0-9A-Fa-f]*\).*/\1/p'
+}
+graphics_profile_matches() { # <copy name> <Yes|No>
+	python3 - "$WORK/user-$1/Options.ini" "$2" <<'GRAPHICS_EOF'
+import re, sys
+from pathlib import Path
+try:
+    text = Path(sys.argv[1]).read_text(errors="replace")
+    values = re.findall(r"(?im)^\s*ClassicGraphics\s*=\s*(\S+)", text)
+    if not values or values[-1].casefold() != sys.argv[2].casefold():
+        raise ValueError("ClassicGraphics did not retain the requested local preference")
+except (OSError, ValueError) as error:
+    print("graphics profile validation failed: %s" % error, file=sys.stderr)
+    sys.exit(1)
+GRAPHICS_EOF
 }
 
 # ---- --play: another host's replay, played here ----------------------------------------------------------
@@ -492,7 +620,7 @@ if [ -n "$PEER" ]; then
 	S="$PEER"
 	echo "net-check: peer $S of $HOSTS, seed $SEED, $NETAI AI, $FRAMES frames, map $MAP"
 	started=$(date +%s)
-	start_copy 0 "live$S" -netgame "$HOSTS" -netslot "$S" -netai "$NETAI" -map "$MAP" -seed "$SEED"
+	start_copy 0 "live$S" -netgame "$HOSTS" -netslot "$S" -netai "$NETAI" -map "$MAP" -seed "$SEED" "${RULE_ARGS[@]}" "${CLASSIC_ARGS[@]}"
 	WATCH_LOGS="$(log_of 0 "live$S")"
 	wait_all "$LIVE_TIMEOUT" "$LAST_PID"; ended=$?
 	WATCH_LOGS=""
@@ -503,23 +631,32 @@ if [ -n "$PEER" ]; then
 	built=$(grep -a -c 'AI BUILT frame [1-9]' "$log" 2>/dev/null); built=${built:-0}
 	read -r crc frame <<< "$(limit_of "$log")"
 	rep="$WORK/user-live$S/Replays/00000000.rep"
-	back_crc=none; back_frame=none; aligned=""; oos=""
+	back_crc=none; back_frame=none; aligned=""; oos=""; back_ended=1
+	fixture_ok=1
+	if [ "$CLASSIC" -eq 1 ]; then
+		validate_classic_fixture "$rep" "$log" "$MAP" "$((NETAI + 2))" "$AIDIFF" "$RULE_AT" "$RULE_ER" 2 || fixture_ok=0
+	fi
 	if [ -f "$rep" ]; then
 		[ -n "$REPLAY_OUT" ] && cp -- "$rep" "$REPLAY_OUT"
 		if [ "$ended" -eq 0 ]; then
 			mkdir -p "$WORK/user-back$S/Replays"
 			cp -- "$rep" "$WORK/user-back$S/Replays/netcheck$S.rep"
 			start_copy 0 "back$S" -replay "netcheck$S"
-			wait_all "$LIVE_TIMEOUT" "$LAST_PID"
+			wait_all "$LIVE_TIMEOUT" "$LAST_PID"; back_ended=$?
 			blog="$(log_of 0 "back$S")"
 			read -r back_crc back_frame <<< "$(limit_of "$blog")"
 			aligned="$(grep -a -m1 'Replay CRCs: ' "$blog" 2>/dev/null | sed 's/.*Replay CRCs: //')"
 			oos="$(grep -a -m1 'Replay has gone out of sync' "$blog" 2>/dev/null | sed 's/.*Replay has gone //')"
 		fi
 	fi
+	if [ "$DIFFERENT_GRAPHICS" -eq 1 ]; then
+		wanted=Yes; [ "$S" -eq 0 ] || wanted=No
+		graphics_profile_matches "live$S" "$wanted" || fixture_ok=0
+		graphics_profile_matches "back$S" "$wanted" || fixture_ok=0
+	fi
 	echo "PEER-RESULT slot=$S crc=${crc:-none} frame=${frame:-none} mismatches=$mism dropped=$dropped built=$built ended=$ended back_crc=${back_crc:-none} back_frame=${back_frame:-none} aligned=\"$aligned\" oos=\"$oos\""
 	status=1
-	[ "$ended" -eq 0 ] && [ "$mism" -eq 0 ] && [ "$dropped" -eq 0 ] && [ "${frame:-}" = "$FRAMES" ] && [ "${back_crc:-none}" = "${crc:-x}" ] && [ -z "$oos" ] && status=0
+	[ "$ended" -eq 0 ] && [ "$fixture_ok" -eq 1 ] && [ "$back_ended" -eq 0 ] && [ "$mism" -eq 0 ] && [ "$dropped" -eq 0 ] && [ "$built" -gt 0 ] && [ "${frame:-}" = "$FRAMES" ] && [ "${back_frame:-}" = "$FRAMES" ] && [ "${back_crc:-none}" = "${crc:-x}" ] && [ "$aligned" = "recorded from frame 0" ] && [ -z "$oos" ] && status=0
 	verify_install || { KEEP=1; exit 99; }
 	exit $status
 fi
@@ -529,11 +666,12 @@ SEED1="$SEED"
 what="seed $SEED"
 [ "$CONTROL" -eq 1 ] && what="seed $SEED (the control: the second copy on seed $SEED1)"
 echo "net-check: $HOSTS, $what, $NETAI AI, $FRAMES frames, map $MAP"
+[ -z "$RULE_AT" ] || echo "  versioned host rules: RV=1 AT=$RULE_AT ER=$RULE_ER PR=0 RG=0, speed100%; Classic fixture=$CLASSIC, different local graphics=$DIFFERENT_GRAPHICS"
 [ "${EXE[0]}" != "${EXE[1]}" ] && echo "  copy 0: ${EXE[0]}" && echo "  copy 1: ${EXE[1]}"
 
 started=$(date +%s)
-start_copy 0 live0 -netgame "$HOSTS" -netslot 0 -netai "$NETAI" -map "$MAP" -seed "$SEED"; P0=$LAST_PID
-start_copy 1 live1 -netgame "$HOSTS" -netslot 1 -netai "$NETAI" -map "$MAP" -seed "$SEED1"; P1=$LAST_PID
+start_copy 0 live0 -netgame "$HOSTS" -netslot 0 -netai "$NETAI" -map "$MAP" -seed "$SEED" "${RULE_ARGS[@]}" "${CLASSIC_ARGS[@]}"; P0=$LAST_PID
+start_copy 1 live1 -netgame "$HOSTS" -netslot 1 -netai "$NETAI" -map "$MAP" -seed "$SEED1" "${RULE_ARGS[@]}" "${CLASSIC_ARGS[@]}"; P1=$LAST_PID
 WATCH_LOGS="$(log_of 0 live0) $(log_of 1 live1)"
 wait_all "$LIVE_TIMEOUT" "$P0" "$P1"
 ended=$?
@@ -542,29 +680,49 @@ case $ended in
 	1) how=", STOPPED after $LIVE_TIMEOUT s";;
 	2) how=", stopped at the first CRC mismatch";;
 	3) how=", STOPPED: $FD_REPORT";;
+	4) how=", a game process exited unsuccessfully";;
 	*) how="";;
 esac
 echo "  the match: $(( $(date +%s) - started )) s$how"
 
 bad=""
 [ "$ended" -eq 3 ] && bad=" DESCRIPTOR LEAK: $FD_REPORT;"
+[ "$ended" -ne 4 ] || bad="$bad a game process exited unsuccessfully;"
 LIVE_CRC0=none; LIVE_FRAME0=none; LIVE_CRC1=none; LIVE_FRAME1=none
 for s in 0 1; do
 	log="$(log_of "$s" "live$s")"
 	if [ ! -f "$log" ]; then bad="$bad copy $s wrote no log;"; continue; fi
 	grep -a -q -e '-netgame: .* we are slot' "$log" || bad="$bad copy $s did not start the network game;"
 	mism=$(grep -a -c 'CRC Mismatch' "$log")
+	dropped=$(grep -a -c 'ConnectionManager::disconnectPlayer - disconnecting slot' "$log")
+	[ "$dropped" -eq 0 ] || bad="$bad copy $s disconnected $dropped peer seats;"
 	built=$(grep -a -c 'AI BUILT frame [1-9]' "$log")
 	read -r crc frame <<< "$(limit_of "$log")"
 	read -r end_crc stopped <<< "$(crc_of "$log")"
 	eval "LIVE_CRC$s=\${crc:-none}; LIVE_FRAME$s=\${frame:-none}"
 	echo "  copy $s: HEADLESS CRC AT LIMIT ${crc:-none} at frame ${frame:-none}, stopped at frame ${stopped:-none}; $mism CRC Mismatch lines; $built AI structures after frame 0"
+	if [ "$CLASSIC" -eq 1 ]; then
+		validate_classic_fixture "$WORK/user-live$s/Replays/00000000.rep" "$log" "$MAP" "$((NETAI + 2))" "$AIDIFF" "$RULE_AT" "$RULE_ER" 2 || bad="$bad copy $s did not record the requested Classic fixture;"
+	fi
+	if [ "$DIFFERENT_GRAPHICS" -eq 1 ]; then
+		wanted=Yes; [ "$s" -eq 0 ] || wanted=No
+		graphics_profile_matches "live$s" "$wanted" || bad="$bad copy $s did not retain its graphics preference;"
+	fi
 	[ "$mism" -eq 0 ] || bad="$bad copy $s logged $mism CRC mismatches;"
 	[ "$built" -gt 0 ] || bad="$bad IDLE: copy $s saw the AI build nothing after frame 0;"
 	[ "${frame:-}" = "$FRAMES" ] || bad="$bad copy $s logged no CRC at frame $FRAMES (it stopped at frame ${stopped:-none});"
 done
 if [ "$LIVE_CRC0" != "$LIVE_CRC1" ] || [ "$LIVE_FRAME0" != "$LIVE_FRAME1" ]; then
 	bad="$bad the copies ended apart ($LIVE_CRC0 at $LIVE_FRAME0 against $LIVE_CRC1 at $LIVE_FRAME1);"
+fi
+
+if [ "$CLASSIC" -eq 1 ] || [ "$DIFFERENT_GRAPHICS" -eq 1 ]; then
+	for kind in EXE INI; do
+		crc0="$(checksum_of "$(log_of 0 live0)" "$kind")"
+		crc1="$(checksum_of "$(log_of 1 live1)" "$kind")"
+		echo "  live $kind CRC: copy0=${crc0:-none}, copy1=${crc1:-none}"
+		[ -n "$crc0" ] && [ "$crc0" = "$crc1" ] || bad="$bad live $kind CRCs differ or are missing;"
+	done
 fi
 
 # edit_replay corrupt|strip <replay> <CRC message type> <frame>: the replay's MSG_LOGIC_CRC records
@@ -622,6 +780,7 @@ for s in 0 1; do
 	case $? in
 		0) ;;
 		3) bad="$bad DESCRIPTOR LEAK in the playback of copy $s's replay: $FD_REPORT;";;
+		4) bad="$bad the playback of copy $s's replay exited unsuccessfully;";;
 		*) bad="$bad the playback of copy $s's replay was STOPPED after $LIVE_TIMEOUT s;";;
 	esac
 	log="$(log_of "$s" "back$s")"
@@ -635,6 +794,10 @@ for s in 0 1; do
 	# a replay recorded by this build carries its frame 0 CRC (Recorder.h, replayMayLackFirstCRC), and
 	# its every CRC must match
 	[ "$aligned" = "$EXPECT_ALIGN" ] || bad="$bad copy $s's replay CRCs were not \"$EXPECT_ALIGN\" (${aligned:-nothing logged});"
+	if [ "$DIFFERENT_GRAPHICS" -eq 1 ]; then
+		wanted=Yes; [ "$s" -eq 0 ] || wanted=No
+		graphics_profile_matches "back$s" "$wanted" || bad="$bad copy $s replay did not retain its graphics preference;"
+	fi
 	[ -z "$oos" ] || bad="$bad copy $s's replay: ${oos#*Replay has gone }${CORRUPTED:+ (its CRCs at frame $CORRUPTED were corrupted)};"
 done
 

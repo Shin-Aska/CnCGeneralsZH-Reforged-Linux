@@ -63,10 +63,21 @@ static const int INITIAL_WINDOW_HEIGHT = 600;
 // The window GameText's title hook names.  One window per process, as on Windows (ApplicationHWnd).
 static SDL_Window *s_titledWindow = NULL;
 
+static const char *gameWindowTitle( const char *retailTitle )
+{
+#ifdef __linux__
+	// Loading the retail language strings sets the title again after the window opens.
+	(void)retailTitle;
+	return "Command and Conquer Generals Modernized";
+#else
+	return retailTitle;
+#endif
+}
+
 static void setTitleOfWindow( const char *utf8Title )
 {
 	if (s_titledWindow != NULL)
-		SDL_SetWindowTitle( s_titledWindow, utf8Title );
+		SDL_SetWindowTitle( s_titledWindow, gameWindowTitle( utf8Title ) );
 }
 
 /** WinMain.cpp's canPostQuitMessage: a GameMessage stamps itself with the local player, so none can be
@@ -218,7 +229,7 @@ void SdlGameEngine::createWindow( void )
 		height = bounds.h;
 	}
 
-	m_window = SDL_CreateWindow( "Command and Conquer Generals Zero Hour", width, height, flags );
+	m_window = SDL_CreateWindow( gameWindowTitle( "Command and Conquer Generals Zero Hour" ), width, height, flags );
 	if (m_window == NULL)
 	{
 		char why[ 512 ];

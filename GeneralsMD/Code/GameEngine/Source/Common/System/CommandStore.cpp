@@ -67,8 +67,8 @@ void CommandStore::init( void )
 	ini.load( AsciiString( "Data\\INI\\CommandButton.ini" ), INI_LOAD_OVERWRITE, NULL );
 	ini.load( AsciiString( "Data\\INI\\CommandSet.ini" ), INI_LOAD_OVERWRITE, NULL );
 
-	// the fork's corrections to EA's buttons and sets, edited in place
-	ini.load( AsciiString( "Data\\INI\\CommandSetReforged.ini" ), INI_LOAD_MULTIFILE, NULL );
+	// Original-army corrections and metadata for optional input helpers, without added factions or talents
+	ini.load( AsciiString( "Data\\INI\\ClassicCommands.ini" ), INI_LOAD_MULTIFILE, NULL );
 
 	Int buttons = 0;
 	for( const CommandButton *b = m_commandButtons; b; b = b->getNext() )

@@ -32,6 +32,7 @@
 #ifndef __GAMEINFO_H__
 #define __GAMEINFO_H__
 
+#include "Common/MatchRules.h"
 #include "Common/GameCommon.h"	// PLAYER_GAME_SPEED_PERCENT_DEFAULT, ClampPlayerGameSpeedPercent
 #include "Common/Snapshot.h"
 #include "Common/Money.h"
@@ -325,7 +326,7 @@ public:
   void setUnitLimit( Bool unitLimit );
 
   // The lobby's Pro Rules check box (PRO-RULES.md, the list ProRulesBanThing and its neighbours in
-  // Player.h hold).  On is the default for a lobby this build made; a host too old to send it is off.
+  // Player.h hold).  New matches default off; legacy options keep their recorded value.
   inline Bool getProRules( void ) const;
   void setProRules( Bool proRules );
 
@@ -357,12 +358,23 @@ public:
   Bool getDayNight( void ) const { return m_dayNight; }
   void setDayNight( Bool on ) { m_dayNight = on; }
 
-  // Supply piles regrow (SupplyWarehouseDockUpdate::update), the fork's own rule since v0.1.0: the host's
-  // box in a skirmish, LAN or custom online room, on in a Quick Match and Play vs AI.  On is the default,
-  // so the options string carries RG=0 only when it is off and every string without it, old replays
-  // included, plays with the piles regrowing as they always did.
+  // Provenance preserves the historical multiplayer-only Pro Rules scope in old records.
+  Int getMatchRulesVersion( void ) const { return m_matchRulesVersion; }
+  void setMatchRulesVersion( Int version ) { m_matchRulesVersion = version; }
+
+  UnsignedInt getEnhancedRulesMask( void ) const { return m_enhancedRulesMask; }
+  void setEnhancedRulesMask( UnsignedInt mask );
+  Bool isMatchRuleEnabled( MatchRuleFlag flag ) const { return (m_enhancedRulesMask & flag) != 0; }
+  void setMatchRuleEnabled( MatchRuleFlag flag, Bool on ) { setEnhancedRulesMask(on ? m_enhancedRulesMask | flag : m_enhancedRulesMask & ~flag); }
+
+  // Automatic shortcuts are a host-selected simulation rule, never a local preference.
+  Bool getAutomaticTunnelRouting( void ) const { return m_automaticTunnelRouting; }
+  void setAutomaticTunnelRouting( Bool on ) { m_automaticTunnelRouting = on; m_matchRulesVersion = 1; }
+
+  // Supply regrowth is off for new classic matches. RV=1 writes RG explicitly; supported
+  // historical Reforged records without RG retain their original regrowing behavior.
   Bool getSupplyRegrow( void ) const { return m_supplyRegrow; }
-  void setSupplyRegrow( Bool on ) { m_supplyRegrow = on; }
+  void setSupplyRegrow( Bool on ) { m_supplyRegrow = on; m_matchRulesVersion = 1; }
 
   // Direct Strike's Mixed option: every seat buys from its own random draw across the three sides'
   // rosters (DirectStrikeDirector).  The host's chip in a Direct Strike room; MX=1 in the options string,
@@ -383,9 +395,9 @@ public:
   // always wrote; it reaches the engine as MSG_NEW_GAME's game speed and the replay as its GS= field.
   Int getGameSpeedPercent( void ) const { return m_gameSpeedPercent; }
   void setGameSpeedPercent( Int percent ) { m_gameSpeedPercent = ClampPlayerGameSpeedPercent( percent ); }
-  // The speed a room starts at and an options string without SP= means: native for a skirmish or a
-  // custom online room, retail's for a LAN game and a Quick Match.
-  virtual Int getDefaultGameSpeedPercent( void ) const { return NATIVE_GAME_SPEED_PERCENT; }
+  // New rooms start at retail pace. Supported unversioned historical custom/skirmish rooms
+  // retain their 150% omitted-speed meaning; LAN and Quick Match retain 100%.
+  virtual Int getDefaultGameSpeedPercent( void ) const { return m_matchRulesVersion == 0 ? NATIVE_GAME_SPEED_PERCENT : RETAIL_GAME_SPEED_PERCENT; }
 
   Bool hasAIPlayers( void ) const;									///< is any slot held by a computer player?
 
@@ -418,7 +430,10 @@ protected:
   Int m_supplyPileLimit; // players who may gather from one supply pile at once, 0 = any number
   Bool m_startShrouded; // the map starts black for every player, a ranked Quick Match
   Bool m_dayNight; // the day and night cycle runs, DN in the options string
-  Bool m_supplyRegrow; // supply piles regrow, RG=0 in the options string when not
+  UnsignedInt m_enhancedRulesMask;
+  Int m_matchRulesVersion; // 0 is historical Reforged, 1 is the explicit classic contract
+  Bool m_automaticTunnelRouting; // AT in versioned match options
+  Bool m_supplyRegrow; // explicit RG in versioned options
   Bool m_directStrikeMixed; // Direct Strike's Mixed rosters, MX in the options string
   Int m_aodLevel; // Art of Defense's difficulty, AL in the options string
   Int m_gameSpeedPercent; // the lobby's game speed, getDefaultGameSpeedPercent until someone picks another
@@ -571,5 +586,12 @@ public:
 
 extern SkirmishGameInfo *TheSkirmishGameInfo;
 extern SkirmishGameInfo *TheChallengeGameInfo;
+
+// Command-line conveniences are applied only when constructing an automated match.
+void SetCommandLineAutomaticTunnelRouting( Bool on );
+void SetCommandLineSupplyRegrow( Bool on );
+void SetCommandLineProRules( Bool on );
+void SetCommandLineEnhancedRules( UnsignedInt mask );
+void ApplyCommandLineMatchRules( GameInfo *game );
 
 #endif // __GAMEINFO_H__

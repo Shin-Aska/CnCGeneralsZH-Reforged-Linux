@@ -60,7 +60,6 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/CrowdModel.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -711,31 +710,6 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 			m_isBlockedAndStuck = FALSE;
 		}
 		return;
-	}
-	/* One of the Apocalypse dead going where the director sent it walks down the director's flow
-		 field: the route costs a walk of its cells, so it is answered now rather than from the back
-		 of the queue, and set up as computePath sets up a path the search found. */
-	if (TheApocalypseDirector->isActive() && !m_isBlockedAndStuck) {
-		Path *fieldPath = TheApocalypseDirector->fieldPath(getObject(), getObject()->getPosition(), destination);
-		if (fieldPath) {
-			m_waitingForPath = FALSE;
-			m_retryPath = false;
-			m_pathfindFoundNothing = FALSE;
-			destroyPath();
-			m_path = fieldPath;
-			setLocomotorGoalPositionOnPath();
-			if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
-				TheAI->pathfinder()->moveAllies(getObject(), fieldPath);
-			m_pathTimestamp = TheGameLogic->getFrame();
-			m_blockedFrames = 0;
-			m_isBlockedAndStuck = FALSE;
-			if (m_isFinalGoal && isDoingGroundMovement())
-				TheAI->pathfinder()->updateGoal(getObject(), m_path->getLastNode()->getPosition(), m_path->getLastNode()->getLayer());
-#ifdef SLEEPY_AI
-			wakeUpNow();		// as doPathfind does once a path is in
-#endif
-			return;
-		}
 	}
 	queueForPathOrRetry();
 
@@ -1397,7 +1371,8 @@ UpdateSleepTime AIUpdateInterface::update( void )
 	{
 		Coord3D rallyPoint = m_exitProductionRallyPoint;
 		m_hasExitProductionRallyPoint = FALSE;
-		const Bool fights = getObject()->isAbleToAttack() && hasFightingWeapon(getObject());
+		const Bool fights = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_RALLY_ORDERS) &&
+		  getObject()->isAbleToAttack() && hasFightingWeapon(getObject());
 
 		// a rally point across the map is reached through the tunnels when they are shorter
 		const Real walkX = rallyPoint.x - getObject()->getPosition()->x;
@@ -1820,7 +1795,8 @@ Bool AIUpdateInterface::blockedBy(Object *other)
 		 that kind was a Ranger shoved by a Crusader going the same way. The vehicle drives through him
 		 instead, the way infantry already walks through infantry. One standing still, or crossing, is
 		 still asked to move. */
-	if (!obj->isKindOf(KINDOF_INFANTRY) && other->isKindOf(KINDOF_INFANTRY) && otherMoving) {
+	if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) &&
+	    !obj->isKindOf(KINDOF_INFANTRY) && other->isKindOf(KINDOF_INFANTRY) && otherMoving) {
 		const Coord3D *ourDir = obj->getUnitDirectionVector2D();
 		const Coord3D *theirDir = other->getUnitDirectionVector2D();
 		if (ourDir->x*theirDir->x + ourDir->y*theirDir->y > 0.5f)
@@ -1864,7 +1840,7 @@ Bool AIUpdateInterface::blockedBy(Object *other)
 		 stood nose to nose until the rescue ladder or a step aside broke them up. Traced on 20 BattleMasters meeting 20 Crusaders in the open, the front
 		 pair sat at a speed of 0 for over 200 frames while everybody behind queued on them. This one
 		 counts on its own clock and lets the pair through each other after a quarter of a second. */
-	if (otherMoving && dotProduct <= HEAD_ON_DOT)
+	if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) && otherMoving && dotProduct <= HEAD_ON_DOT)
 	{
 		m_headOnSeen = TRUE;
 		if (m_headOnFrames > HEAD_ON_PASS_FRAMES)
@@ -2009,7 +1985,8 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 			 takes the part of his step that points into the hull away and adds a half step out from it.
 			 Asking blockedBy first made it flicker: turned along the hull, the hull is off his nose and no
 			 longer blocks him, so he turned back, and stood turning on the spot. */
-		if (getObject()->isKindOf(KINDOF_INFANTRY) && other->isKindOf(KINDOF_VEHICLE)
+		if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) &&
+		    getObject()->isKindOf(KINDOF_INFANTRY) && other->isKindOf(KINDOF_VEHICLE)
 			&& getStateMachine()->getCurrentStateID() != AI_PANIC)
 		{
 			Real ax = getObject()->getPosition()->x - other->getPosition()->x;
@@ -2046,7 +2023,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 				 and a soldier told to step aside lost his route and stood a second before the repath guard let
 				 him ask for another: 13 of the 28 Ranger stops in infconvoy.txt. One who has stopped getting
 				 anywhere is wedged, and is still told. */
-			const Bool marchingSoldier = getObject()->isKindOf(KINDOF_VEHICLE) && other->isKindOf(KINDOF_INFANTRY)
+			const Bool marchingSoldier = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) && getObject()->isKindOf(KINDOF_VEHICLE) && other->isKindOf(KINDOF_INFANTRY)
 				&& otherMoving && aiOther->m_noProgress < STUCK_PRESS_FRAMES;
 			if (marchingSoldier && getCurLocomotor())
 			{
@@ -2121,7 +2098,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 						 at a destination where nobody does; and the parked unit has to be the smaller of
 						 the two, so a mob of infantry cannot pass a tank around by taking turns to shove
 						 it. */
-					if (m_crowdQueued > CROWD_FAN_FRAMES * 2
+					if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) && m_crowdQueued > CROWD_FAN_FRAMES * 2
 								&& Crowd_remaining(getObject()) > PATHFIND_CELL_SIZE_F * 3.0f
 								&& !crowdOutranksMe(other)
 								&& !aiOther->isMovingAwayFrom(getObject())
@@ -2145,7 +2122,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 					{
 						// Deadlocked: settled by size and by who is nearer the end of his route, which is
 						// the same order the steering used all the way here
-						if (crowdOutranksMe(other))
+						if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) ? crowdOutranksMe(other) : !hasHigherPathPriority(aiOther))
 						{
 							// get out of his way.
 							aiMoveAwayFromUnit(aiOther->getObject(), CMD_FROM_AI);
@@ -3080,6 +3057,7 @@ Int AIUpdate_stuckRung( Int noProgressFrames, Int stageDone )
 
 void AIUpdateInterface::stuckRescue( void )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING)) return;
 	if (m_rescueUntil > 0)
 		return;												// already backing out; rescueSteer is driving
 
@@ -3184,6 +3162,7 @@ void AIUpdateInterface::stuckRescue( void )
 //-------------------------------------------------------------------------------------------------
 Bool AIUpdateInterface::rescueSteer( Coord3D& goalPos )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING)) return FALSE;
 	if (m_rescueUntil == 0)
 		return FALSE;
 
@@ -3292,6 +3271,7 @@ void AIUpdateInterface::crowdAskBehindToBackOff( const Coord2D& tan )
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::crowdSteer( Coord3D& goalPos, Real& speed )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING)) return;
 	Object *self = getObject();
 	Path *path = getPath();
 	if (path == NULL || m_curLocomotor == NULL)
@@ -4271,7 +4251,7 @@ UpdateSleepTime AIUpdateInterface::doLocomotor( void )
 	const Bool traceWasBlocked = m_isBlocked;	// -tracemove: the flag is cleared on the next line
 	const Coord3D tracePos = *getObject()->getPosition();	// -tracemove: where the last whole frame left it
 	m_isBlocked = FALSE;
-	const Bool sideStep = m_sideStepSeen;
+	const Bool sideStep = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING) && m_sideStepSeen;
 	const Coord2D sideAway = m_sideStep;
 	m_sideStepSeen = FALSE;
 	m_sideStep.x = m_sideStep.y = 0.0f;
@@ -4419,6 +4399,18 @@ UpdateSleepTime AIUpdateInterface::doLocomotor( void )
 
 						if (blocked && speed>m_curMaxBlockedSpeed) 
 						{
+							if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING))
+							{
+							speed = m_curMaxBlockedSpeed;
+							if (m_bumpSpeedLimit>speed) {
+								m_bumpSpeedLimit = speed;
+							}
+							m_bumpSpeedLimit *= 0.95f;
+							speed = m_bumpSpeedLimit;
+
+							}
+							else
+							{
 							speed = m_curMaxBlockedSpeed;
 							/* The bump limit used to shrink by 5% every frame of contact and never grow while
 								 contact lasted, so once a blocker had stood still for a moment it sat at zero: the
@@ -4439,6 +4431,8 @@ UpdateSleepTime AIUpdateInterface::doLocomotor( void )
 								}
 							}
 							speed = m_bumpSpeedLimit * 0.95f;
+
+							}
 						} 
 						else 
 						{
@@ -4906,7 +4900,8 @@ Bool AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* par
 	// in this const query.  Aircraft are left alone: their "exit path" is the taxi and takeoff run
 	// off a helipad or airfield, which the player is expected to be able to redirect.
 	//
-	if ( parms->m_cmdSource == CMD_FROM_PLAYER && isExitingProducer() )
+	if ( TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_RALLY_ORDERS) &&
+	     parms->m_cmdSource == CMD_FROM_PLAYER && isExitingProducer() )
 	{
 		AICommandParmsStorage order;
 		order.store( *parms );
@@ -5794,6 +5789,8 @@ Bool AIUpdateInterface::isPastLeash( const Object *victim ) const
  */
 Bool AIUpdateInterface::takeTunnelTrip( Object *entrance, const Coord3D *goal, TunnelTripEnd end, CommandSourceType cmdSource )
 {
+	if( !TheGameLogic->isAutomaticTunnelRouting() )
+		return FALSE;
 	if (!isDoingGroundMovement() || !TheActionManager->canEnterObject( getObject(), entrance, cmdSource, DONT_CHECK_CAPACITY ))
 		return FALSE;
 

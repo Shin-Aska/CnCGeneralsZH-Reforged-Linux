@@ -624,8 +624,8 @@ TEST(key_grid_scheme_keys_the_places)
 	HotKeyManager::setFixedOrderKeys( wasFixed );
 }
 
-/* Grid Keys is off by default and saved independently. An upstream preferences file has no
-   HotkeyScheme override and follows its HUD/Grid Keys pair; the fork's explicit scheme wins. */
+/* Stock layout and archive keys are the defaults, including migrated old layout preferences.
+   Grid Keys and an explicitly chosen keyboard scheme remain independent local input options. */
 TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 {
 	const OptionDef *grid = findOptionDef( "GridKeys" );
@@ -640,14 +640,18 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 	TheWritableGlobalData = NEW GlobalData;
 	CHECK( !TheGlobalData->m_gridKeys );
 	CHECK_EQ( optionDefaultValue( *grid ), 0 );
+	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
+	CHECK_EQ( TheGlobalData->m_hotkeyScheme, (Int)HOTKEY_SCHEME_CLASSIC );
+	CHECK_EQ( layout->lo, (Int)HUD_LAYOUT_RETAIL );
+	CHECK_EQ( layout->hi, (Int)HUD_LAYOUT_RETAIL );
 
 	UserPreferences pref;
 	pref[ AsciiString( "HudLayout" ) ] = AsciiString( "3" );
 	pref[ AsciiString( "GridKeys" ) ] = AsciiString( "yes" );
 	loadOptionsFromPreferences( pref );
-	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_GRID );
+	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
 	CHECK( TheGlobalData->m_gridKeys );
-	CHECK_EQ( TheGlobalData->m_hotkeyScheme, (Int)HOTKEY_SCHEME_GRID );
+	CHECK_EQ( TheGlobalData->m_hotkeyScheme, (Int)HOTKEY_SCHEME_CLASSIC );
 
 	const OptionDef *scheme = findOptionDef( "HotkeyScheme" );
 	CHECK( scheme != NULL );
@@ -662,7 +666,9 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 				upstream[ AsciiString( "HudLayout" ) ] = value;
 				upstream[ AsciiString( "GridKeys" ) ] = enabled ? "yes" : "no";
 				loadOptionsFromPreferences( upstream );
-				CHECK_EQ( TheGlobalData->m_hotkeyScheme, hotkeySchemeFor( hud, enabled != 0 ) );
+				CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
+				CHECK_EQ( TheGlobalData->m_hotkeyScheme, (Int)HOTKEY_SCHEME_CLASSIC );
+				CHECK_EQ( (Int)TheGlobalData->m_gridKeys, enabled );
 				for( Int explicitScheme = 0; explicitScheme < HOTKEY_SCHEME_COUNT; ++explicitScheme )
 				{
 					UserPreferences explicitPrefs = upstream;
@@ -670,6 +676,8 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 					explicitPrefs[ AsciiString( "HotkeyScheme" ) ] = value;
 					loadOptionsFromPreferences( explicitPrefs );
 					CHECK_EQ( TheGlobalData->m_hotkeyScheme, explicitScheme );
+					CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
+					CHECK_EQ( (Int)TheGlobalData->m_gridKeys, enabled );
 					// Catalog changes never erase a separately selected keyboard scheme.
 					grid->set( !enabled );
 					layout->set( (hud + 1) % HUD_LAYOUT_COUNT );
@@ -678,6 +686,9 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 					CHECK_STR( explicitPrefs[ AsciiString( "HotkeyScheme" ) ].str(), value.str() );
 					loadOptionsFromPreferences( explicitPrefs );
 					CHECK_EQ( TheGlobalData->m_hotkeyScheme, explicitScheme );
+					CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
+					CHECK_EQ( (Int)TheGlobalData->m_gridKeys, !enabled );
+					CHECK_STR( explicitPrefs[ AsciiString( "HudLayout" ) ].str(), "2" );
 				}
 			}
 		scheme->set( HOTKEY_SCHEME_CLASSIC );
@@ -686,8 +697,8 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 	layout->set( HUD_LAYOUT_CLASSIC );
 	CHECK( !hudLayoutHasCommandTabs( HUD_LAYOUT_GRID ) );
 
-	// the box's grid by window slot (Q W E R T Y U over A S D F G H J) on the bottom bar, never on the
-	// Red Alert sidebar's strip, whose bare Q W E R and D are its tabs and deploy
+	// Optional slot-grid keys work on the actual stock bar with either supported button scheme.
+	// Asking for a retired sidebar cannot disable that explicit aid or change the stock geography.
 	const Bool wasGrid = HotKeyManager::commandBarGrid(), wasFixed = HotKeyManager::fixedOrderKeys();
 	HotKeyManager::setCommandBarGrid( FALSE );
 	HotKeyManager::setFixedOrderKeys( TRUE );
@@ -695,8 +706,10 @@ TEST(key_grid_grid_keys_option_preserves_explicit_scheme_overrides)
 	const AsciiString stop( "Command_Stop" );
 	CHECK_EQ( HotKeyManager::buttonKeyIn( stop, 'S', GUI_COMMAND_STOP, none, 0, -1, HOTKEY_SCHEME_CLASSIC ), (WideChar)'Q' );
 	layout->set( HUD_LAYOUT_SIDEBAR );
-	CHECK_EQ( HotKeyManager::buttonKeyIn( stop, 'S', GUI_COMMAND_STOP, none, 0, -1, HOTKEY_SCHEME_RED_ALERT ), (WideChar)'S' );
+	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
+	CHECK_EQ( HotKeyManager::buttonKeyIn( stop, 'S', GUI_COMMAND_STOP, none, 0, -1, HOTKEY_SCHEME_RED_ALERT ), (WideChar)'Q' );
 	grid->set( 0 );
+	CHECK_EQ( HotKeyManager::buttonKeyIn( stop, 'S', GUI_COMMAND_STOP, none, 0, -1, HOTKEY_SCHEME_RED_ALERT ), (WideChar)'S' );
 	layout->set( HUD_LAYOUT_CLASSIC );
 	CHECK_EQ( HotKeyManager::buttonKeyIn( stop, 'S', GUI_COMMAND_STOP, none, 0, -1, HOTKEY_SCHEME_CLASSIC ), (WideChar)'S' );
 	HotKeyManager::setCommandBarGrid( wasGrid );

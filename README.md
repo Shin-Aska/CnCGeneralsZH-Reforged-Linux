@@ -1,12 +1,16 @@
-# Zero Hour Reforged Linux
+# Command and Conquer Generals Modernized
 
 An experimental fork of Zero Hour Reforged that runs Generals and Zero Hour
 natively on 64-bit Linux with SDL3 and Vulkan. [Upstream project](https://zerohour.gg) ·
 [Upstream source](https://github.com/olcayseygan/CnCGeneralsZH-Reforged)
 
+The `feat/classic-mode` branch builds on Linux 4.5.2 and focuses on performance with the
+original Zero Hour rules. Its playable modes are limited to campaigns, Generals’ Challenge, skirmish and multiplayer.
+Players can choose Classic or Modern graphics with the same match rules. [Restoration checklist](docs/classic-restoration-plan.md)
+
 ## Downloads
 
-[Download the latest Linux release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/latest)
+[Download the latest Zero Hour Reforged Linux release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/latest)
 
 Choose an AppImage, portable archive, DEB, RPM, Arch package or Flatpak. Native builds
 target x86_64 and require glibc 2.31 or newer and fontconfig. [Package details](PORTING.md#linux-packages)

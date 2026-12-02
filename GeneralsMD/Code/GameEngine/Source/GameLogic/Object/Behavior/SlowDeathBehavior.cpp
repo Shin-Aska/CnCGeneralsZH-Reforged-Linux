@@ -84,7 +84,7 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_flingForceVariance.setRaw( 0 );
 	m_flingPitch = 0;
 	m_flingPitchVariance = 0;
-	m_deathMomentum = TRUE;
+	m_deathMomentum = FALSE;	// stock modules do not opt into added wreck movement
 	m_momentumMinSpeed = 0.25f;
 	m_momentumTossSpeed.setRaw( 32.0f );	// a second in the air at full strength
 	m_momentumImpulseReach = 0.35f;
@@ -277,28 +277,14 @@ static void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPit
 }
 
 //-------------------------------------------------------------------------------------------------
-/** What physics does to a vehicle falling onto a building, short of deleting it: the building takes
-	* the crash weapon and its fire plays.  A helicopter or jet wreck is kept from that deletion
-	* (setNoStructureCrash), so it comes down on the roof and goes on to its own blast and hull. */
+/** Legacy helper for explicitly authored death behavior. Ordinary stock aircraft leave
+ * structure collision to PhysicsBehavior, including its area weapon and destruction. */
 /*static*/ void SlowDeathBehavior::crashIntoStructure(Object* obj, Object* structure)
 {
-	// ponytail: the default crash weapon by name; physics' per-object VehicleCrashesIntoBuildingWeaponTemplate
-	// is private to it, and a public getter there would make this exact
+	(void)structure;
 	const WeaponTemplate* crashWeapon = TheWeaponStore->findWeaponTemplate("VehicleCrashesIntoBuildingWeapon");
-	if (crashWeapon == NULL || !obj->isKindOf(KINDOF_VEHICLE))
-		return;
-	WeaponBonus nullBonus;
-	DamageInfo damageInfo;
-	damageInfo.in.m_damageType = crashWeapon->getDamageType();
-	damageInfo.in.m_deathType = crashWeapon->getDeathType();
-	damageInfo.in.m_sourceID = obj->getID();
-	damageInfo.in.m_sourcePlayerMask = obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerMask() : 0;
-	damageInfo.in.m_amount = crashWeapon->getPrimaryDamage(nullBonus);
-	structure->attemptDamage(&damageInfo);
-	if (obj->isKindOf(KINDOF_AIRCRAFT))
-		FXList::doFXAircraftCrash(crashWeapon->getFireFX(obj->getVeterancyLevel()), obj);
-	else
-		FXList::doFXObj(crashWeapon->getFireFX(obj->getVeterancyLevel()), obj);
+	if (crashWeapon != NULL && obj->isKindOf(KINDOF_VEHICLE))
+		TheWeaponStore->createAndFireTempWeapon(crashWeapon, obj, obj->getPosition());
 }
 
 //-------------------------------------------------------------------------------------------------

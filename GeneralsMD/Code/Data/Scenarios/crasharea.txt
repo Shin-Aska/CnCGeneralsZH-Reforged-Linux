@@ -1,0 +1,106 @@
+# Stock structure-collision area damage probe. No map INI or fork crash weapons are required.
+# Run on stock Twilight Flame with driverless human seats (see docs/classic-crash-check.md).
+# The Avenger laser can hit only the aircraft. Power plants and Hackers do not attack.
+# HEADLESS CRASH DAMAGE records health around each actual physics impact; require an impact
+# plus an eligible direct=0 victim within the effective stock radius before accepting a result.
+# Outer rows are controls. Read actual distances and health, not a predicted crash location.
+
+15 spawn 0 ChinaInfantryHacker 1 1400 3620
+15 spawn 1 ChinaInfantryHacker 1 1400 3680
+15 spawn 1 ChinaInfantryHacker 1 1400 3720
+16 spawn 1 AmericaPowerPlant 1 1400 3650
+15 spawn 0 ChinaInfantryHacker 1 1480 3620
+15 spawn 1 ChinaInfantryHacker 1 1480 3680
+15 spawn 1 ChinaInfantryHacker 1 1480 3720
+16 spawn 1 AmericaPowerPlant 1 1480 3650
+15 spawn 0 ChinaInfantryHacker 1 1560 3620
+15 spawn 1 ChinaInfantryHacker 1 1560 3680
+15 spawn 1 ChinaInfantryHacker 1 1560 3720
+16 spawn 1 AmericaPowerPlant 1 1560 3650
+15 spawn 0 ChinaInfantryHacker 1 1640 3620
+15 spawn 1 ChinaInfantryHacker 1 1640 3680
+15 spawn 1 ChinaInfantryHacker 1 1640 3720
+16 spawn 1 AmericaPowerPlant 1 1640 3650
+15 spawn 0 ChinaInfantryHacker 1 1720 3620
+15 spawn 1 ChinaInfantryHacker 1 1720 3680
+15 spawn 1 ChinaInfantryHacker 1 1720 3720
+16 spawn 1 AmericaPowerPlant 1 1720 3650
+15 spawn 0 ChinaInfantryHacker 1 1800 3620
+15 spawn 1 ChinaInfantryHacker 1 1800 3680
+15 spawn 1 ChinaInfantryHacker 1 1800 3720
+16 spawn 1 AmericaPowerPlant 1 1800 3650
+15 spawn 0 ChinaInfantryHacker 1 1880 3620
+15 spawn 1 ChinaInfantryHacker 1 1880 3680
+15 spawn 1 ChinaInfantryHacker 1 1880 3720
+16 spawn 1 AmericaPowerPlant 1 1880 3650
+15 spawn 0 ChinaInfantryHacker 1 1960 3620
+15 spawn 1 ChinaInfantryHacker 1 1960 3680
+15 spawn 1 ChinaInfantryHacker 1 1960 3720
+16 spawn 1 AmericaPowerPlant 1 1960 3650
+15 spawn 0 ChinaInfantryHacker 1 2040 3620
+15 spawn 1 ChinaInfantryHacker 1 2040 3680
+15 spawn 1 ChinaInfantryHacker 1 2040 3720
+16 spawn 1 AmericaPowerPlant 1 2040 3650
+15 spawn 0 ChinaInfantryHacker 1 2120 3620
+15 spawn 1 ChinaInfantryHacker 1 2120 3680
+15 spawn 1 ChinaInfantryHacker 1 2120 3720
+16 spawn 1 AmericaPowerPlant 1 2120 3650
+15 spawn 0 ChinaInfantryHacker 1 2200 3620
+15 spawn 1 ChinaInfantryHacker 1 2200 3680
+15 spawn 1 ChinaInfantryHacker 1 2200 3720
+16 spawn 1 AmericaPowerPlant 1 2200 3650
+15 spawn 0 ChinaInfantryHacker 1 2280 3620
+15 spawn 1 ChinaInfantryHacker 1 2280 3680
+15 spawn 1 ChinaInfantryHacker 1 2280 3720
+16 spawn 1 AmericaPowerPlant 1 2280 3650
+15 spawn 0 ChinaInfantryHacker 1 2360 3620
+15 spawn 1 ChinaInfantryHacker 1 2360 3680
+15 spawn 1 ChinaInfantryHacker 1 2360 3720
+16 spawn 1 AmericaPowerPlant 1 2360 3650
+15 spawn 0 ChinaInfantryHacker 1 2440 3620
+15 spawn 1 ChinaInfantryHacker 1 2440 3680
+15 spawn 1 ChinaInfantryHacker 1 2440 3720
+16 spawn 1 AmericaPowerPlant 1 2440 3650
+15 spawn 0 ChinaInfantryHacker 1 2520 3620
+15 spawn 1 ChinaInfantryHacker 1 2520 3680
+15 spawn 1 ChinaInfantryHacker 1 2520 3720
+16 spawn 1 AmericaPowerPlant 1 2520 3650
+15 spawn 0 ChinaInfantryHacker 1 2600 3620
+15 spawn 1 ChinaInfantryHacker 1 2600 3680
+15 spawn 1 ChinaInfantryHacker 1 2600 3720
+16 spawn 1 AmericaPowerPlant 1 2600 3650
+15 spawn 0 ChinaInfantryHacker 1 2680 3620
+15 spawn 1 ChinaInfantryHacker 1 2680 3680
+15 spawn 1 ChinaInfantryHacker 1 2680 3720
+16 spawn 1 AmericaPowerPlant 1 2680 3650
+15 spawn 0 ChinaInfantryHacker 1 2760 3620
+15 spawn 1 ChinaInfantryHacker 1 2760 3680
+15 spawn 1 ChinaInfantryHacker 1 2760 3720
+16 spawn 1 AmericaPowerPlant 1 2760 3650
+20 spawn 1 AmericaTankAvenger 4 1650 3550 35
+30 spawn 0 AmericaJetRaptor 1 900 3650
+31 move 0 AmericaJetRaptor 4000 3650
+40 tally 0 AmericaJetRaptor
+40 tally 0 ChinaInfantryHacker
+40 tally 1 ChinaInfantryHacker
+40 tally 1 AmericaPowerPlant
+150 tally 0 AmericaJetRaptor
+150 tally 0 ChinaInfantryHacker
+150 tally 1 ChinaInfantryHacker
+150 tally 1 AmericaPowerPlant
+300 tally 0 AmericaJetRaptor
+300 tally 0 ChinaInfantryHacker
+300 tally 1 ChinaInfantryHacker
+300 tally 1 AmericaPowerPlant
+450 tally 0 AmericaJetRaptor
+450 tally 0 ChinaInfantryHacker
+450 tally 1 ChinaInfantryHacker
+450 tally 1 AmericaPowerPlant
+600 tally 0 AmericaJetRaptor
+600 tally 0 ChinaInfantryHacker
+600 tally 1 ChinaInfantryHacker
+600 tally 1 AmericaPowerPlant
+900 tally 0 AmericaJetRaptor
+900 tally 0 ChinaInfantryHacker
+900 tally 1 ChinaInfantryHacker
+900 tally 1 AmericaPowerPlant

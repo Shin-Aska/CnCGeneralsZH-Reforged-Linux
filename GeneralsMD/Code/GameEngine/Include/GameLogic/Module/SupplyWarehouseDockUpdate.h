@@ -108,6 +108,7 @@ public:
 
 protected:
 
+	void updateSupplyDisplay();
 	PlayerMaskType gatheringPlayers( void ) const;	///< who holds this pile under the limit, one bit a player index
 
 	Int m_boxesStored;

@@ -322,7 +322,9 @@ behind the same seam GDI uses on Windows, with GDI's line metrics for the substi
 outside `DX8Wrapper`. Rather than rewrite them, the port gives them a D3D9-shaped device of its own
 (`GameEngineDevice/Source/PosixDevice/Render`, declared by `Libraries/Include/Platform/D3D9Posix.h`).
 Resources live in CPU memory; draws resolve at draw time into cached SDL3 GPU pipelines, which are Metal on
-macOS and Vulkan on Linux. `-headless` makes the same device with no window and
+macOS and strictly Vulkan on Linux, for Classic and Modern graphics alike. Linux startup reports
+SDL's actual driver; optional RT failure retries ordinary Vulkan, and unavailable Vulkan is a startup
+error (including `-offscreen`). `-headless` makes the same device with no window and
 no GPU, as Windows' `-headless` keeps a real device and skips only the frame. D3DX's arithmetic is the port's
 own (`d3dx9portable.cpp`), checked bit for bit against Microsoft's `d3dx9_43.dll` by an oracle test.
 

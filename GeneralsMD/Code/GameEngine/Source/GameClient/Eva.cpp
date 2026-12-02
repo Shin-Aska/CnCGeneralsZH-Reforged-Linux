@@ -301,8 +301,6 @@ void Eva::init()
 	INI ini;
 	ini.load( AsciiString( "Data\\INI\\Eva.ini" ), INI_LOAD_OVERWRITE, NULL);
 
-	// the fork's own announcers, Turkiye's: a side added to EA's events; not in any checksum
-	ini.load( AsciiString( "Data\\INI\\EvaReforged.ini" ), INI_LOAD_OVERWRITE, NULL);
 }
 
 //-------------------------------------------------------------------------------------------------

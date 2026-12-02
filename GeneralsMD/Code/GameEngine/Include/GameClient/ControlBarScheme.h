@@ -366,13 +366,6 @@ public:
 
 	Image *m_powerPurchaseImage;
 
-	/// TalentImage: the prefix of the talents' art (Tools/hud_command_bar.py, paint_talents), <prefix> then
-	/// each TALENT_* name below; a scheme without it draws the promotion window's right half plain
-	enum { TALENT_WINDOW, TALENT_PLATE, TALENT_NODE = TALENT_PLATE + 4, TALENT_SPINE = TALENT_NODE + 4,
-				 TALENT_ARM_LEFT, TALENT_ARM_RIGHT, TALENT_PIECE_COUNT };
-	AsciiString m_talentName;
-	const Image *m_talent[ TALENT_PIECE_COUNT ];				///< resolved by init; all NULL without the key
-
 	/// PowerPurchaseCloseButton*: the promotion window's close button (GeneralsExpPoints.wnd:ButtonExit)
 	/// in the side's own art; a scheme without them leaves the .wnd's images on the button
 	Image *m_powerPurchaseCloseButtonEnable;
@@ -459,8 +452,6 @@ public:
 	Real getArtScale( void ) const;
 	/// its signal plate picture, NULL for none
 	const Image *getSignalPlateImage( void ) const { return m_currentScheme ? m_currentScheme->m_signalPlateImage : NULL; }
-	/// the current scheme's talent pieces in ControlBarScheme::TALENT_* order, NULL when it names none
-	const Image *const *getTalentImages( void ) const;
 	/// the scheme on screen writes the money with thousands separators (MoneyThousands)
 	Bool isMoneyGrouped( void ) const;
 	/// the scheme on screen paints the currency sign itself (MoneySignPainted)

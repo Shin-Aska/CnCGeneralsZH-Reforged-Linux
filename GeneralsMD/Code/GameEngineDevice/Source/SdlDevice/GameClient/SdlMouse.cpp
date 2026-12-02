@@ -345,7 +345,16 @@ void SdlMouse::initCursorResources( void )
 			AniCursor decoded;
 			std::string why;
 			if (readWholeFile( path, bytes ) && AniCursor_decode( &bytes[0], bytes.size(), decoded, &why, wanted ))
+			{
 				theCursors[cursor][direction] = createCursor( decoded );
+				if( !decoded.frames.empty() && !decoded.steps.empty() )
+				{
+					const AniCursorFrame &first = decoded.frames[ decoded.steps[0].frame ];
+					DEBUG_LOG(( "SDL cursor: %s %dx%d hotspot %d,%d frames %d steps %d loaded %d\n",
+						path, first.width, first.height, first.hotX, first.hotY,
+						(Int)decoded.frames.size(), (Int)decoded.steps.size(), theCursors[cursor][direction] != NULL ));
+				}
+			}
 			DEBUG_ASSERTCRASH( theCursors[cursor][direction], ("MissingCursor %s %s\n", path, why.c_str()) );
 		}
 	}
@@ -390,7 +399,11 @@ void SdlMouse::setCursor( MouseCursor cursor )
 		SDL_HideCursor();
 	else
 	{
-		SDL_Cursor *made = theCursors[cursor][m_directionFrame];
+		const Int direction = m_directionFrame >= 0 && m_directionFrame < m_cursorInfo[cursor].numDirections
+			? m_directionFrame : 0;
+		SDL_Cursor *made = theCursors[cursor][direction];
+		if( made == NULL )
+			made = theCursors[ARROW][0];
 		if (made != NULL)
 			SDL_SetCursor( made );
 		SDL_ShowCursor();

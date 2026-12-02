@@ -25,12 +25,8 @@
 // opens at noon, the middle of the day: frame 0 is DAYNIGHT_START_SECONDS into the cycle, one constant
 // for every map, so the first dusk comes 300 game seconds in and every later day is a whole one.
 //
-// What the logic does with it: at night every object clears the fog of war 20% less far, in two
-// steps of 10% at fixed points of the dusk and back in two at fixed points of the dawn
-// (Object::look).  Weapon range, vision range, detection and the AI's sight are left alone.  A look
-// is cached, so on each step every object looks again, spread by ObjectID over one wall second
-// (DayNight_update), and the scale an object looks with is delayed by the same spread
-// (DayNight_sightScaleFor), so a look in between gives the same answer on every machine.
+// Stock shroud and vision stay unchanged through the cycle. The legacy sight-step helpers
+// remain available for old diagnostics, but Object::look and DayNight_update do not use them.
 //
 // The rest is for the picture: how far into the night the frame is, and when each object's lights
 // come on and go off.  An object's light delay is a hash of its ObjectID and nothing else, never a
@@ -144,9 +140,8 @@ extern Bool DayNight_lightsMayTurn( UnsignedInt frame );
 /// the frame a step reaches an object is the frame DayNight_sightScaleFor changes for it
 extern Int DayNight_relookSlot( UnsignedInt frame );
 
-/// once a logic frame, from GameLogic::update: in the second after each sight step, every object
-/// whose ObjectID falls on this frame of the spread looks again; while the lights may turn, every
-/// object's NIGHT model condition is set to DayNight_objectLightsOn, in list order
+/// Once a logic frame, hand the cosmetic light to the client and set each object's NIGHT model
+/// condition from the shared match cycle, in list order. Stock shroud is unaffected.
 extern void DayNight_update( void );
 
 //-------------------------------------------------------------------------------------------------

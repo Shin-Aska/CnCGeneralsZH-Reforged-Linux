@@ -757,13 +757,16 @@ void ShowControlBar( Bool immediate )
 
 		if (window)
 		{	
+			// Finish the old slide before restoring the stage. Resetting afterwards would
+			// overwrite the stage's fresh position with an earlier animation's rest position.
+			if( TheControlBar->m_animateWindowManager )
+				TheControlBar->m_animateWindowManager->reset();
 			TheControlBar->switchControlBarStage(CONTROL_BAR_STAGE_DEFAULT);
 			// full height: the three panels are drawn over the world, they do not crop it (see InGameUI::init)
 			TheTacticalView->setHeight((Int)(TheDisplay->getHeight()));
 			// the sidebar does not slide: its panels draw from HudLayoutRects and would stand while the windows moved
 			if (TheControlBar->m_animateWindowManager && !immediate && !TheControlBar->isSidebarLayout())
 			{
-				TheControlBar->m_animateWindowManager->reset();
 				//TheControlBar->m_animateWindowManager->registerGameWindow(window, WIN_ANIMATION_SLIDE_BOTTOM_TIMED, TRUE, 1000, 0);
 				TheControlBar->m_animateWindowManager->registerGameWindow(window, WIN_ANIMATION_SLIDE_BOTTOM, TRUE, 500, 0);
 				TheControlBar->animateSpecialPowerShortcut(TRUE);
@@ -845,10 +848,11 @@ void ToggleControlBar( Bool immediate )
 				// full height: the three panels are drawn over the world, they do not crop it (see InGameUI::init)
 				TheTacticalView->setHeight((Int)(TheDisplay->getHeight()));
 				window->winHide(!window->winIsHidden());
+				if( TheControlBar->m_animateWindowManager )
+					TheControlBar->m_animateWindowManager->reset();
 				TheControlBar->switchControlBarStage(CONTROL_BAR_STAGE_DEFAULT);
 				if (TheControlBar->m_animateWindowManager && !immediate && !TheControlBar->isSidebarLayout())
 				{
-					TheControlBar->m_animateWindowManager->reset();
 					//TheControlBar->m_animateWindowManager->registerGameWindow(window, WIN_ANIMATION_SLIDE_BOTTOM_TIMED, FALSE, 500, 0);
 					TheControlBar->m_animateWindowManager->registerGameWindow(window, WIN_ANIMATION_SLIDE_BOTTOM, TRUE, 500, 0);
 					TheControlBar->animateSpecialPowerShortcut(TRUE);

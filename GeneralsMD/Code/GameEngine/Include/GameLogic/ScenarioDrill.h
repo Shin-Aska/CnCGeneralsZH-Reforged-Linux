@@ -129,7 +129,9 @@ enum ScenarioActionType
 	SCENARIO_ACTION_SCIENCE,					///< science <slot> <science>; the general's powers window's purchase with the seat's own rank and points, as MSG_PURCHASE_SCIENCE handed to the dispatcher (purchase grants rank and points first)
 	SCENARIO_ACTION_CLICKRALLY,				///< clickrally <slot> <building> <targetSlot> <targetSelector>; a player's click that puts the building's rally point in a building or transport, as MSG_SET_RALLY_POINT with the target's id
 	SCENARIO_ACTION_STATUES,					///< statues <slot> <anything>; turn the statue count (STATUE, HEADLESS STATUE) on from this frame; a file without it runs no count
-	SCENARIO_ACTION_SIGNAL						///< signal <slot> attack|defend|look <position>; the Alt+Z/X/C ally signal, as MSG_PLACE_SIGNAL handed to the dispatcher for that seat (one a second per seat, as ever)
+	SCENARIO_ACTION_SIGNAL,					///< signal <slot> attack|defend|look <position>; the Alt+Z/X/C ally signal, as MSG_PLACE_SIGNAL handed to the dispatcher for that seat (one a second per seat, as ever)
+	SCENARIO_ACTION_EXIT,                  ///< exit <slot> <selector> <targetSlot> <targetSelector>; script exit through an explicit mouth
+	SCENARIO_ACTION_CLICKEXIT              ///< clickexit <slot> <selector> <targetSlot> <targetSelector>; original player MSG_EXIT, selecting that mouth
 };
 
 /// ScenarioAction::atStart when the position is plain numbers
@@ -180,6 +182,9 @@ extern const char *ScenarioDrill_parseResultName( ScenarioParseResult result );
 
 /** Run whatever the file asks for on this logic frame.  Called from GameLogic::update. */
 extern void ScenarioDrill_tick( void );
+
+/** Validate an optional scenario before any side/object is spawned. */
+extern void ScenarioDrill_validateContent( void );
 
 /** Carry out one action now.  The scenario file is one caller; the control server is the other, so
 	  that a command typed down a socket means exactly what the same line means in a file.  Only safe

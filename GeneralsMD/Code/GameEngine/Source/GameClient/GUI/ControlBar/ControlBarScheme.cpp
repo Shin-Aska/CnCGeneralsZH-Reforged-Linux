@@ -231,7 +231,6 @@ const FieldParse ControlBarSchemeManager::m_controlBarSchemeFieldParseTable[] =
 	{ "GrownRadarPeriod",						INI::parseInt,					NULL, offsetof( ControlBarScheme, m_grownRadarPeriod ) },
 	{ "GrownRadarLedge",						INI::parseInt,					NULL, offsetof( ControlBarScheme, m_grownRadarLedge ) },
 	{ "TooltipImage",					INI::parseAsciiString,	NULL, offsetof( ControlBarScheme, m_tooltipName ) },
-	{ "TalentImage",					INI::parseAsciiString,	NULL, offsetof( ControlBarScheme, m_talentName ) },
 
 	{ "CommandMarkerImage",		INI::parseMappedImage,				NULL, offsetof( ControlBarScheme, m_commandMarkerImage) },
 	{ "ExpBarForegroundImage",		INI::parseMappedImage,				NULL, offsetof( ControlBarScheme, m_expBarForeground) },
@@ -566,8 +565,6 @@ ControlBarScheme::ControlBarScheme(void)
 	for( Int piece = 0; piece < KEY_GRID_PIECE_COUNT; piece++ )
 		m_keyGrid[ piece ] = NULL;
 	m_tooltip = ControlBarTooltipImages();
-	for( Int i = 0; i < TALENT_PIECE_COUNT; i++ )
-		m_talent[ i ] = NULL;
 }
 
 
@@ -679,11 +676,6 @@ void ControlBarScheme::init(void)
 		m_grownRadarGlass->setUV( &middle );
 	}
 	m_tooltip.find( m_tooltipName );
-	static const char *const talentSuffixes[ TALENT_PIECE_COUNT ] =
-		{ "GeneralsPowerWindowWide", "TalentPlateLocked", "TalentPlateWaiting", "TalentPlatePicked", "TalentPlateRejected",
-			"TalentNodeLocked", "TalentNodeWaiting", "TalentNodePicked", "TalentNodeRejected", "TalentSpineLit",
-			"TalentArmLeft", "TalentArmRight" };
-	findPieces( m_talentName, "", talentSuffixes, TALENT_PIECE_COUNT, m_talent );
 
 	if(TheControlBar)
 	{
@@ -1268,15 +1260,9 @@ void ControlBarSchemeManager::init( void )
 	// Read from INI all the ControlBarSchemes
 	ini.load( AsciiString( "Data\\INI\\Default\\ControlBarScheme.ini" ), INI_LOAD_OVERWRITE, NULL );
 	ini.load( AsciiString( "Data\\INI\\ControlBarScheme.ini" ), INI_LOAD_OVERWRITE, NULL );
-	// the fork's edits to EA's schemes, each block naming only what it changes
-	ini.load( AsciiString( "Data\\INI\\ControlBarSchemeReforged.ini" ), INI_LOAD_MULTIFILE, NULL );
-	// ControlBar Pro's schemes, the bar every side wears: each replaces EA's of the same name whole,
-	// so nothing above reaches it (a Debug build asserts once a scheme, newControlBarScheme).  A
-	// scheme of a name it does not have stays EA's, so the ones read here are marked and
-	// findSchemeForFaction picks among them only.
-	m_loadingControlBarPro = TRUE;
-	ini.load( AsciiString( "Data\\INI\\ControlBarProReforged.ini" ), INI_LOAD_OVERWRITE, NULL );
-	m_loadingControlBarPro = FALSE;
+	// Stock schemes are presentation data under both graphics presets. Do not replace their
+	// original layouts or artwork with ControlBar Pro.
+
 	m_consoleTooltip.find( AsciiString( "Helpbox" ) );
 
 //	//Load the user modified control bar schemes
@@ -1402,27 +1388,28 @@ ControlBarScheme *ControlBarSchemeManager::findSchemeForSide( const AsciiString&
 }
 
 //-----------------------------------------------------------------------------
-/** The bar follows the country, and is always ControlBar Pro's.  A side with a ControlBar Pro scheme of
-	* its own (Boss and Observer among them) wears it; any other wears its country's by name, the way
-	* ControlBarPlateForSide reads a side, so a ChinaTankGeneral without one gets China's.  A side of no
-	* country we know (the civilians) wears America's.  The squished bar does not come here. */
+/** Prefer the exact stock side, including the nine generals, Boss and Observer. A custom side
+	* without its own artwork inherits its country, then America. The squished bar is separate. */
 //-----------------------------------------------------------------------------
 ControlBarScheme *ControlBarSchemeManager::findSchemeForFaction( const AsciiString& side ) const
 {
-	ControlBarScheme *scheme = findSchemeForSide( side, TRUE );
+	ControlBarScheme *scheme = findSchemeForSide( side );
 	if( scheme != NULL )
 		return scheme;
 
 	if( side.startsWithNoCase( "China" ) )
-		return findSchemeForSide( AsciiString( "China" ), TRUE );
+		return findSchemeForSide( AsciiString( "China" ) );
 	if( side.startsWithNoCase( "GLA" ) )
-		return findSchemeForSide( AsciiString( "GLA" ), TRUE );
-	return findSchemeForSide( AsciiString( "America" ), TRUE );
+		return findSchemeForSide( AsciiString( "GLA" ) );
+	return findSchemeForSide( AsciiString( "America" ) );
 }
 
 Bool ControlBarSchemeManager::isCurrentSchemePainted( void ) const
 {
-	return m_currentScheme != NULL;
+	// Only the fork painting owns the custom observer console. A stock scheme's existence
+	// must not let that console hide the original WND's buttons, labels and information pane.
+	return m_currentScheme != NULL && m_currentScheme->m_controlBarPro
+		&& TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL;
 }
 
 const Image *const *ControlBarSchemeManager::getRadarFrame( void ) const
@@ -1589,13 +1576,6 @@ const Image *const *ControlBarSchemeManager::getPowerTray( void ) const
 	if( m_currentScheme == NULL || m_currentScheme->m_powerTray[ ControlBarScheme::TRAY_CELL ] == NULL )
 		return NULL;
 	return m_currentScheme->m_powerTray;
-}
-
-const Image *const *ControlBarSchemeManager::getTalentImages( void ) const
-{
-	if( m_currentScheme == NULL || m_currentScheme->m_talent[ ControlBarScheme::TALENT_WINDOW ] == NULL )
-		return NULL;
-	return m_currentScheme->m_talent;
 }
 
 const ControlBarTooltipImages& ControlBarSchemeManager::getTooltipImages( void ) const
@@ -1874,6 +1854,19 @@ void ControlBarSchemeManager::drawGrownRadarFrame( void )
 //-----------------------------------------------------------------------------
 void ControlBarSchemeManager::drawPainting( ICoord2D offset, Bool foreground )
 {
+	if( m_currentScheme == NULL )
+		return;
+	// The original painting and WND share the same 800x600 stretch. Their draw and input
+	// rectangles must use the same transform, including widescreen and minimising the bar.
+	if( !m_currentScheme->m_controlBarPro && TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		if( foreground )
+			m_currentScheme->drawForeground( m_multiplyer, offset );
+		else
+			m_currentScheme->drawBackground( m_multiplyer, offset );
+		return;
+	}
+
 	// where the left and centre, and the centre and right panels meet, in 800x600 design units
 	static const Int seams[ ControlBar::CB_PANEL_COUNT + 1 ] = { 0, 182, 616, 800 };
 

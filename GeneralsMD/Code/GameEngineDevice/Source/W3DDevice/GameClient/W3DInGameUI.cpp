@@ -67,7 +67,6 @@
 #include "GameClient/Image.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/ObserverCamera.h"
-#include "GameClient/DirectStrikeHud.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGUICallbacks.h"
 #include "W3DDevice/GameClient/W3DInGameUI.h"
@@ -1086,108 +1085,6 @@ static void buildGridSampleHeight( const Coord3D *at, void *userData )
 	if( at->z > span->hiZ )
 		span->hiZ = at->z;
 }
-
-//-------------------------------------------------------------------------------------------------
-/** The slot grid of every Direct Strike build plot (DirectStrikeDirector), painted on the ground in the
-	* terrain pass like the build grid, so a unit standing in a slot stands on top of it.  The plot wears
-	* the island's own ground, so the lines take the lane map theme's colour (LaneGridColours), pale on
-	* dark ground and a deep shade on light, and the plot's outline is stronger than the lines between
-	* its slots.  Nothing else marks a plot.  The bounds come
-	* from the director, which sets them at the map's load and never beside a tick. */
-//-------------------------------------------------------------------------------------------------
-void W3DInGameUI::drawLanePlotGrids( Bool shadeByShroud )
-{
-	if( TheDirectStrikeDirector == NULL || !TheDirectStrikeDirector->isActive() || TheTerrainLogic == NULL )
-		return;
-
-	const Real SLOT = (Real)DIRECTSTRIKE_SLOT_SIZE;
-	const Real LINE_HALF_WIDTH = 0.6f, EDGE_HALF_WIDTH = 1.2f;
-	const Real LIFT = 0.35f;	// as the build grid's
-
-	// the theme's own line colour from the map's name, read once a map (black on anything else)
-	static AsciiString s_colourMap;
-	static UnsignedInt s_line = overlayColor( 0x00000000, 0x40 ), s_edge = overlayColor( 0x00000000, 0x70 );
-	if( TheGlobalData != NULL && s_colourMap != TheGlobalData->m_mapName )
-	{
-		s_colourMap = TheGlobalData->m_mapName;
-		if( !LaneGridColours( s_colourMap, &s_line, &s_edge ) )
-		{
-			s_line = overlayColor( 0x00000000, 0x40 );
-			s_edge = overlayColor( 0x00000000, 0x70 );
-		}
-	}
-	const UnsignedInt LINE = s_line, EDGE = s_edge;
-
-	// depth tested and shaded by the shroud as the build grid is, so a hill or a deck covers it
-	setGroundOverlayState( GRID_PULL, shadeByShroud );
-	GroundOverlayQuads &quads = theGroundOverlayQuads;
-	for( Int r = 0; r < DIRECTSTRIKE_TEAMS * DIRECTSTRIKE_SEATS; ++r )
-	{
-		{
-			Coord2D lo, hi;
-			if( !TheDirectStrikeDirector->getPlotBounds( r / DIRECTSTRIKE_SEATS, r % DIRECTSTRIKE_SEATS, &lo, &hi ) )
-				continue;
-			// lines every slot from the low corner; the director counts from the front left, which gives
-			// the same lines while a plot is whole slots a side, as every generated one is
-			const Int slotsX = REAL_TO_INT_FLOOR( ( hi.x - lo.x ) / SLOT + 0.5f );
-			const Int slotsY = REAL_TO_INT_FLOOR( ( hi.y - lo.y ) / SLOT + 0.5f );
-
-			// lines along y, one quad a slot so each follows the ground
-			for( Int k = 0; k <= slotsX; ++k )
-			{
-				const Bool edge = k == 0 || k == slotsX;
-				const Real x = min( lo.x + k * SLOT, hi.x ), w = edge ? EDGE_HALF_WIDTH : LINE_HALF_WIDTH;
-				const UnsignedInt c = edge ? EDGE : LINE;
-				for( Int j = 0; j < slotsY; ++j )
-				{
-					const Real y0 = lo.y + j * SLOT, y1 = min( y0 + SLOT, hi.y );
-					const Real z0 = overlayGround( x, y0 ) + LIFT, z1 = overlayGround( x, y1 ) + LIFT;
-					quads.add( Vector3( x - w, y0, z0 ), Vector3( x + w, y0, z0 ), Vector3( x + w, y1, z1 ), Vector3( x - w, y1, z1 ),
-										 c, c, c, c );
-				}
-			}
-
-			// and along x
-			for( Int k = 0; k <= slotsY; ++k )
-			{
-				const Bool edge = k == 0 || k == slotsY;
-				const Real y = min( lo.y + k * SLOT, hi.y ), w = edge ? EDGE_HALF_WIDTH : LINE_HALF_WIDTH;
-				const UnsignedInt c = edge ? EDGE : LINE;
-				for( Int j = 0; j < slotsX; ++j )
-				{
-					const Real x0 = lo.x + j * SLOT, x1 = min( x0 + SLOT, hi.x );
-					const Real z0 = overlayGround( x0, y ) + LIFT, z1 = overlayGround( x1, y ) + LIFT;
-					quads.add( Vector3( x0, y - w, z0 ), Vector3( x1, y - w, z1 ), Vector3( x1, y + w, z1 ), Vector3( x0, y + w, z0 ),
-										 c, c, c, c );
-				}
-			}
-		}
-	}
-
-	// the block the armed card or the carried unit would take, washed green where it may go and red
-	// where it may not, in quads of half a slot so the wash follows the ground as the lines do
-	Coord2D at;
-	Real half;
-	Bool legal;
-	if( DirectStrikeHud_heldFootprint( &at, &half, &legal ) )
-	{
-		const Real WASH_ALPHA = 0x50;
-		const UnsignedInt c = overlayColor( legal ? 0x003CBA48 : 0x00F03C2D, WASH_ALPHA );	// DirectStrikeTheme's green, DirectStrikeHud's red
-		const Real step = 0.5f * SLOT;
-		const Int n = max( 1, REAL_TO_INT_FLOOR( 2.0f * half / step + 0.5f ) );
-		for( Int j = 0; j < n; ++j )
-			for( Int i = 0; i < n; ++i )
-			{
-				const Real x0 = at.x - half + i * step, x1 = x0 + step;
-				const Real y0 = at.y - half + j * step, y1 = y0 + step;
-				quads.add( Vector3( x0, y0, overlayGround( x0, y0 ) + LIFT ), Vector3( x1, y0, overlayGround( x1, y0 ) + LIFT ),
-									 Vector3( x1, y1, overlayGround( x1, y1 ) + LIFT ), Vector3( x0, y1, overlayGround( x0, y1 ) + LIFT ),
-									 c, c, c, c );
-			}
-	}
-	quads.flush();
-
-}  // end drawLanePlotGrids
 
 //-------------------------------------------------------------------------------------------------
 /** Which cells of the patch round the ghost drawBuildGrid washes, and as what, read at the sync

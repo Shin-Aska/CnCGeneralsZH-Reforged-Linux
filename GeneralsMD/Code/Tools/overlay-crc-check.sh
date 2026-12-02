@@ -33,7 +33,7 @@
 #   - P without -overlay: the EXE CRC must differ. That run stops before its INI CRC, since the fork's
 #     code needs the fork's INIs (decision 9 records that first stop), so this control shows only that
 #     the overlay is seen, not that an INI difference would be;
-#   - P with one value changed in the overlay (BalanceReforged.ini's first BuildCost, 1000 to 1001),
+#   - P with an armed gameplay edit in the loaded ClassicDataFixes.ini (the standard Quad costs 701),
 #     which runs through: its INI CRC must differ. That is the INI check being able to fail.
 #
 # The overlay is what ships (P1): Data/INI, Data/Patch.str, Data/Cursors, Data/Audio, Data/Scripts,
@@ -157,7 +157,10 @@ run C "$WORK/P"
 C_EXE="$EXE"; C_INI="$INI"
 echo "control (no overlay):   EXE CRC $C_EXE, INI CRC ${C_INI:-(none: stopped before it)}"
 cp -R "$WORK/overlay" "$WORK/overlay-edited"
-perl -0777 -pi -e 's/BuildCost = 1000/BuildCost = 1001/' "$WORK/overlay-edited/Data/INI/BalanceReforged.ini"
+# This file normally contains cosmetic corrections only. The control adds a real gameplay field
+# to the copy, so a retired/unloaded overlay can never make this assertion pass accidentally.
+printf '\r\nObject GLAVehicleQuadCannon\r\n  BuildCost = 701\r\nEnd\r\n' \
+	>> "$WORK/overlay-edited/Data/INI/ClassicDataFixes.ini"
 run E "$WORK/P" -overlay "$WORK/overlay-edited"
 E_EXE="$EXE"; E_INI="$INI"
 echo "control (one INI value): EXE CRC $E_EXE, INI CRC $E_INI"

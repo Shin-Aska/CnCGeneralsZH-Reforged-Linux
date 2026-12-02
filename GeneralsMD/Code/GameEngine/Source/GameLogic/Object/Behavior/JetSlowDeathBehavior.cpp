@@ -239,11 +239,6 @@ void JetSlowDeathBehavior::beginSlowDeath( const DamageInfo *damageInfo )
 	m_glideSupport = 1.0f;
 	PhysicsBehavior *physics = us->getPhysics();
 
-	// physics deletes a vehicle that falls onto a building, which took the wreck with no fireball;
-	// it comes down on the roof instead and crashes there (update)
-	if( physics )
-		physics->setNoStructureCrash( TRUE );
-
 	if( modData->m_deathMomentum && modData->m_momentumGlide > 0.0f && physics )
 	{
 		const Coord3D *vel = physics->getVelocity();
@@ -254,7 +249,7 @@ void JetSlowDeathBehavior::beginSlowDeath( const DamageInfo *damageInfo )
 		locomotor->setMaxAcceleration( 0.0f );
 		locomotor->setMaxBraking( 0.0f );
 	}
-	locomotor->setMaxLift( -TheGlobalData->m_gravity * m_glideSupport );
+	locomotor->setMaxLift( -TheGlobalData->m_gravity * (1.0f - modData->m_fallHowFast) );
 
 	// do not allow the jet to turn anymore
 	locomotor->setMaxTurnRate( 0.0f );
@@ -290,56 +285,6 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 	// do effects for death while in the air
 	if( m_timerOnGroundFrame == 0 )
 	{
-		/* Bleed the lift away towards what the module data asked for. A tenth of the gap a frame
-			 puts the plane at the falling speed the data names about two seconds after it is hit,
-			 having flown a plane's length or three further forward on the way.
-
-			 With a floor under it, because FallHowFast defaults to nought and the delivery aircraft -
-			 the B-52, the Spectre gunship, the cargo plane, the A-10 - never set it. Nought means the
-			 lift exactly cancels gravity, so those four did not fall at all: they flew on at cruising
-			 height, burning, until the destruction timer went off and blew them up in mid-air.  Half
-			 of gravity is a plane coming down, which is the only thing a dead plane does. */
-		AIUpdateInterface *ai = us->getAIUpdateInterface();
-		Locomotor *locomotor = ai ? ai->getCurLocomotor() : NULL;
-		if( locomotor )
-		{
-			/* With DeathMomentum the target and the pace both go with the speed it died at
-				 (m_glideSupport, 1 at top speed): at top speed the bleed runs at a quarter of the pace,
-				 at stall speed the wings hardly carried it to begin with. */
-			const Real LIFT_BLEED_PER_FRAME = 1.0f - ConvertRetailPerFrameFactor( 1.0f - 0.1f );
-			const Real GLIDE_HOLD = 3.0f;
-			const Real MIN_FALL_FRACTION = 0.5f;
-			const Real glide = modData->m_deathMomentum ? modData->m_momentumGlide : 0.0f;
-			const Real bleed = LIFT_BLEED_PER_FRAME / (1.0f + GLIDE_HOLD * max( glide, 0.0f ) * m_glideSupport);
-			const Real fallFraction = max( MIN_FALL_FRACTION, modData->m_fallHowFast );
-			const Real fallingLift = -TheGlobalData->m_gravity * (1.0f - fallFraction) * m_glideSupport;
-			const Real currentLift = locomotor->getMaxLift( us->getBodyModule()->getDamageState() );
-			locomotor->setMaxLift( currentLift + (fallingLift - currentLift) * bleed );
-
-			/* Ultra-accurate flying may take three times the lift, which is still more than gravity,
-				 and a delivery plane flies it all the way off the map once its load is down; a jet on
-				 final approach does too. Shot down on the way home, a B-52 burned and blew apart at
-				 cruising height. Its AI keeps running while it falls and can switch the mode back on,
-				 so it goes off every frame. */
-			locomotor->setUltraAccurate( FALSE );
-
-			// the same goes for the dead engine: a locomotor the AI swaps in comes with its brakes back
-			if( modData->m_deathMomentum && modData->m_momentumGlide > 0.0f )
-			{
-				locomotor->setMaxAcceleration( 0.0f );
-				locomotor->setMaxBraking( 0.0f );
-			}
-		}
-
-		/* And the explosion waits for the ground. The base class destroys the object on a timer
-			 whatever is happening to it, which for a plane still in the air is the mid-air blast again
-			 by another route; the fireball belongs where the airframe lands. Held off only up to the
-			 deadline set when it died, so one that never arrives - shot down over the edge of the
-			 world, or held up by something driving its locomotor - still goes away. */
-		const UnsignedInt now = TheGameLogic->getFrame();
-		if( now < m_fallDeadlineFrame && now + 1 >= getDestructionFrame() )
-			setDestructionFrame( now + 2 );
-
 		PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(us->getPosition());
 		us->setLayer(layer);
 		Real height;
@@ -357,18 +302,6 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 			if (height >= 0.0f && height <= 1.0f)
 				height = 0.0f;
 		}
-
-		// a roof under it is ground too, with the same slop as a bridge
-		Real roofZ = 0.0f;
-		Object *roof = findStructureUnder( us, *us->getPosition(), roofZ );
-		if( roof != NULL && isOverRoof( us, *us->getPosition(), roofZ ) && us->getPosition()->z - roofZ < height )
-		{
-			const Real roofHeight = us->getPosition()->z - roofZ;
-			height = (roofHeight <= 1.0f) ? 0.0f : roofHeight;
-		}
-		else
-			roof = NULL;
-
 
 		Bool hitATree = FALSE;
 		// Here we want to make sure we crash if we collide with a tree on the way down
@@ -389,10 +322,6 @@ UpdateSleepTime JetSlowDeathBehavior::update( void )
 		// when we've hit the ground, we're totally done
 		if( height <= 0.0f || hitATree )
 		{
-
-			// down on a building, it takes the damage physics would have dealt it
-			if( roof != NULL && height <= 0.0f )
-				crashIntoStructure( us, roof );
 
 			// stop the death looping sound at the right time
 			TheAudio->removeAudioEvent( m_deathLoopSound.getPlayingHandle() );

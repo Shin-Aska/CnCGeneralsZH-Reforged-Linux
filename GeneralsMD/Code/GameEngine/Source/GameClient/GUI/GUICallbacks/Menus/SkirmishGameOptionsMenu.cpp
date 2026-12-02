@@ -35,6 +35,7 @@
 
 
 #include "Common/BattleHonors.h"
+#include "Common/ClassicContent.h"
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
 #include "Common/PlayerTemplate.h"
@@ -44,6 +45,7 @@
 #include "Common/SkirmishBattleHonors.h"
 #include "Common/SkirmishPreferences.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AodDirector.h"
 #include "GameClient/AnimateWindowManager.h"
 #include "GameClient/CampaignManager.h"
@@ -86,16 +88,6 @@
 #endif
 
 SkirmishGameInfo *TheSkirmishGameInfo = NULL;
-
-// The main menu's Direct Strike button opens this room in that mode, its Skirmish button in the
-// classic one (MainMenu.cpp).  The match is GAME_SKIRMISH either way; the lane map makes the mode.
-Bool skirmishDirectStrike = FALSE;
-// Its Apocalypse button opens the classic room on a generated Apocalypse map, which makes that mode
-// (ApocalypseDirector): no map choice, four seats at most, a fresh map for every match.
-Bool skirmishApocalypse = FALSE;
-// And its Art of Defense card the same way (AodDirector, the owner 2026-11-28): the player alone, no map
-// choice, a fresh generated map for every match.
-Bool skirmishAod = FALSE;
 
 // window ids ------------------------------------------------------------------------------
 static NameKeyType parentSkirmishGameOptionsID = NAMEKEY_INVALID;
@@ -142,6 +134,8 @@ static NameKeyType comboBoxStartingCashID = NAMEKEY_INVALID;
 static NameKeyType checkBoxUnitLimitID = NAMEKEY_INVALID;
 static NameKeyType checkBoxDayNightID = NAMEKEY_INVALID;
 static NameKeyType checkBoxSupplyRegrowID = NAMEKEY_INVALID;
+static NameKeyType checkBoxAutomaticTunnelRoutingID = NAMEKEY_INVALID;
+static NameKeyType checkBoxProRulesID = NAMEKEY_INVALID;
 static NameKeyType comboBoxIncomeSharingID = NAMEKEY_INVALID;
 static NameKeyType comboBoxTechRespawnID = NAMEKEY_INVALID;
 static NameKeyType comboBoxSupplyPileLimitID = NAMEKEY_INVALID;
@@ -238,30 +232,6 @@ static const SkirmishPreset theSkirmishPresets[] =
 	{ "GUI:SkirmishPresetFFA8",        { 8 },                       TRUE,  PRESET_MIXED,  PRESET_MIXED },
 	{ "GUI:SkirmishPreset2x4",         { 2, 2, 2, 2 },              FALSE, SLOT_MED_AI,   SLOT_MED_AI },
 
-	{ "GUI:SkirmishPreset11v1",        { 1, 11 },                   FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset6v6",         { 6, 6 },                    FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPresetFFA12",       { 12 },                      TRUE,  PRESET_MIXED,  PRESET_MIXED },
-	{ "GUI:SkirmishPreset3x4",         { 4, 4, 4 },                 FALSE, SLOT_MED_AI,   SLOT_MED_AI },
-
-	{ "GUI:SkirmishPreset15v1",        { 1, 15 },                   FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset8v8",         { 8, 8 },                    FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPresetFFA16",       { 16 },                      TRUE,  PRESET_MIXED,  PRESET_MIXED },
-	{ "GUI:SkirmishPreset4x4",         { 4, 4, 4, 4 },              FALSE, SLOT_MED_AI,   SLOT_MED_AI },
-
-	{ "GUI:SkirmishPreset23v1",        { 1, 23 },                   FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset12v12",       { 12, 12 },                  FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPresetFFA24",       { 24 },                      TRUE,  PRESET_MIXED,  PRESET_MIXED },
-	{ "GUI:SkirmishPreset3x8",         { 8, 8, 8 },                 FALSE, SLOT_MED_AI,   SLOT_MED_AI },
-
-	{ "GUI:SkirmishPreset31v1",        { 1, 31 },                   FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset16v16",       { 16, 16 },                  FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset16v16Brutal", { 16, 16 },                  FALSE, PRESET_BRUTAL, PRESET_BRUTAL },
-	{ "GUI:SkirmishPresetFFA32",       { 32 },                      TRUE,  PRESET_MIXED,  PRESET_MIXED },
-	{ "GUI:SkirmishPreset4Teams",      { 8, 8, 8, 8 },              FALSE, SLOT_MED_AI,   SLOT_MED_AI },
-	{ "GUI:SkirmishPreset8Teams",      { 4, 4, 4, 4, 4, 4, 4, 4 },  FALSE, PRESET_MIXED,  PRESET_MIXED },
-	{ "GUI:SkirmishPresetLastStand",   { 2, 30 },                   FALSE, PRESET_HARD,   PRESET_HARD },
-	{ "GUI:SkirmishPreset4v28",        { 4, 28 },                   FALSE, SLOT_MED_AI,   SLOT_EASY_AI },
-	{ "GUI:SkirmishPreset3Way",        { 11, 11, 10 },              FALSE, SLOT_MED_AI,   SLOT_MED_AI },
 };
 
 static Int presetSeats( const SkirmishPreset &preset )
@@ -298,7 +268,7 @@ static AsciiString customKey( Int slot, const char *field )
 
 // StartShrouded is the retired Hidden Map box's, nothing reads it; a cleared slot still drops an old one
 static const char *const theCustomFields[] = { "SlotList", "Map", "Players", "StartingCash", "Superweapons",
-	"UnitLimit", "StartShrouded", "DayNight", "SupplyRegrow", "IncomeSharing", "TechRespawn", "SupplyPileLimit", "GameSpeed" };
+	"UnitLimit", "StartShrouded", "DayNight", "SupplyRegrow", "AutomaticTunnelRouting", "ProRules", "EnhancedRules", "IncomeSharing", "TechRespawn", "SupplyPileLimit", "GameSpeed" };
 
 /// seats in the slot, 0 when it is empty
 static Int customPresetPlayers( const UserPreferences &pref, Int slot )
@@ -321,6 +291,9 @@ static void saveCustomPreset( Int slot )
 	pref.setInt( customKey( slot, "UnitLimit" ), TheSkirmishGameInfo->getUnitLimit() ? 1 : 0 );
 	pref.setInt( customKey( slot, "DayNight" ), TheSkirmishGameInfo->getDayNight() ? 1 : 0 );
 	pref.setInt( customKey( slot, "SupplyRegrow" ), TheSkirmishGameInfo->getSupplyRegrow() ? 1 : 0 );
+	pref.setInt( customKey( slot, "AutomaticTunnelRouting" ), TheSkirmishGameInfo->getAutomaticTunnelRouting() ? 1 : 0 );
+	pref.setInt( customKey( slot, "EnhancedRules" ), TheSkirmishGameInfo->getEnhancedRulesMask() );
+	pref.setInt( customKey( slot, "ProRules" ), TheSkirmishGameInfo->getProRules() ? 1 : 0 );
 	pref.setInt( customKey( slot, "IncomeSharing" ), TheSkirmishGameInfo->getIncomeSharing() );
 	pref.setInt( customKey( slot, "TechRespawn" ), TheSkirmishGameInfo->getTechRespawn() );
 	pref.setInt( customKey( slot, "SupplyPileLimit" ), TheSkirmishGameInfo->getSupplyPileLimit() );
@@ -347,7 +320,13 @@ static Bool loadCustomPreset( Int slot )
 		return FALSE;
 	const UnicodeString name = TheSkirmishGameInfo->getConstSlot( 0 )->getName();
 	const AsciiString mapBefore = TheSkirmishGameInfo->getMap();
-	ParseAsciiStringToGameInfo( TheSkirmishGameInfo, slots );
+	if (!ParseAsciiStringToGameInfo(TheSkirmishGameInfo, slots))
+	{
+		UnicodeString message;
+		message.translate(AsciiString(ClassicUnsupportedContentMessage()));
+		MessageBoxOk(TheGameText->fetch("GUI:ErrorStartingGame"), message, NULL);
+		return FALSE;
+	}
 	TheSkirmishGameInfo->getSlot( 0 )->setName( name );
 	// a new match from the same seats, as the room's own init draws one
 	TheSkirmishGameInfo->setSeed( ( TheGlobalData->m_fixedSeed >= 0 ) ? TheGlobalData->m_fixedSeed : Clock_Milliseconds_Coarse() );
@@ -359,7 +338,10 @@ static Bool loadCustomPreset( Int slot )
 	TheSkirmishGameInfo->setUnitLimit( pref.getInt( customKey( slot, "UnitLimit" ), 0 ) != 0 );
 	TheSkirmishGameInfo->setStartShrouded( FALSE );	// an old preset's slot list may carry SH=1; no room starts black
 	TheSkirmishGameInfo->setDayNight( pref.getInt( customKey( slot, "DayNight" ), 0 ) != 0 );
-	TheSkirmishGameInfo->setSupplyRegrow( pref.getInt( customKey( slot, "SupplyRegrow" ), 1 ) != 0 );
+	TheSkirmishGameInfo->setSupplyRegrow( pref.getInt( customKey( slot, "SupplyRegrow" ), 0 ) != 0 );
+	TheSkirmishGameInfo->setAutomaticTunnelRouting( pref.getInt( customKey( slot, "AutomaticTunnelRouting" ), 0 ) != 0 );
+	TheSkirmishGameInfo->setEnhancedRulesMask( pref.getInt( customKey( slot, "EnhancedRules" ), 0 ) );
+	TheSkirmishGameInfo->setProRules( pref.getInt( customKey( slot, "ProRules" ), 0 ) != 0 );
 	TheSkirmishGameInfo->setIncomeSharing( pref.getInt( customKey( slot, "IncomeSharing" ), INCOME_SHARING_OFF ) );
 	TheSkirmishGameInfo->setTechRespawn( pref.getInt( customKey( slot, "TechRespawn" ), 0 ) );
 	TheSkirmishGameInfo->setSupplyPileLimit( pref.getInt( customKey( slot, "SupplyPileLimit" ), 0 ) );
@@ -458,17 +440,19 @@ static void fillPresetList( void )
 
 static void applySkirmishPreset( const SkirmishPreset &preset )
 {
+	if (presetSeats(preset) > CLASSIC_MAX_PLAYERS) return;
 	Int seat = 0;
 	for ( Int team = 0; team < PRESET_MAX_TEAMS && preset.teams[ team ] > 0; ++team )
 	{
-		for ( Int n = 0; n < preset.teams[ team ] && seat < MAX_SLOTS; ++n, ++seat )
+		for ( Int n = 0; n < preset.teams[ team ] && seat < CLASSIC_MAX_PLAYERS; ++n, ++seat )
 		{
 			GameSlot *slot = TheSkirmishGameInfo->getSlot( seat );
 			if ( seat > 0 )	// the local player keeps his seat as it is
 			{
 				Int pick = team == 0 && !preset.freeForAll ? preset.allies : preset.enemies;
 				if ( pick == PRESET_MIXED )
-					pick = PRESET_MIX[ seat % ARRAY_SIZE( PRESET_MIX ) ];
+					pick = PRESET_MIX[seat % (TheSkirmishGameInfo->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI)
+						? ARRAY_SIZE(PRESET_MIX) : ARRAY_SIZE(PRESET_MIX) - 1)];
 				SlotApplyPick( slot, pick );	// a new state takes the seat's team away, so the team goes in after
 			}
 			slot->setTeamNumber( preset.freeForAll ? -1 : team );
@@ -478,6 +462,7 @@ static void applySkirmishPreset( const SkirmishPreset &preset )
 			slot->setColor( -1 );
 			slot->setStartPos( -1 );
 			slot->setHandicap( HANDICAP_FULL );
+			slot->setAIPersonality(AIPERSONA_NORMAL);
 		}
 	}
 	for ( ; seat < MAX_SLOTS; ++seat )
@@ -494,6 +479,8 @@ static GameWindow *comboBoxStartingCash = NULL;
 static GameWindow *checkBoxUnitLimit = NULL;
 static GameWindow *checkBoxDayNight = NULL;
 static GameWindow *checkBoxSupplyRegrow = NULL;
+static GameWindow *checkBoxAutomaticTunnelRouting = NULL;
+static GameWindow *checkBoxProRules = NULL;
 static GameWindow *comboBoxIncomeSharing = NULL;
 static GameWindow *comboBoxTechRespawn = NULL;
 static GameWindow *comboBoxSupplyPileLimit = NULL;
@@ -560,6 +547,33 @@ static Int chosenGameSpeedPercent( void )
 	return ClampPlayerGameSpeedPercent( (Int)(intptr_t)GadgetComboBoxGetItemData( combo, selected ) );
 }
 
+// The stock slider chooses simulation speed. Its old FPS coupling is intentionally absent.
+static void updateClassicGameSpeedSlider(void)
+{
+  GameWindow *combo = gameSpeedComboBox();
+  Int selected = 0;
+  if (combo) GadgetComboBoxGetSelectedPos(combo, &selected);
+  selected = max(0, min(PLAYER_GAME_SPEED_COUNT - 1, selected));
+  GameWindow *slider = TheWindowManager->winGetWindowFromId(parentSkirmishGameOptions,
+      NAMEKEY("SkirmishGameOptionsMenu.wnd:SliderGameSpeed"));
+  if (slider)
+  {
+    // The stock slider's keyboard step is two; one key press should select one speed.
+    TheWindowManager->winSendSystemMsg(slider, GSM_SET_MIN_MAX, 0, 2*(PLAYER_GAME_SPEED_COUNT - 1));
+    GadgetSliderSetPosition(slider, 2*selected);
+  }
+  GameWindow *label = TheWindowManager->winGetWindowFromId(parentSkirmishGameOptions,
+      NAMEKEY("SkirmishGameOptionsMenu.wnd:StaticTextGameSpeed"));
+  if (label)
+  {
+    Int w, h, rootWidth, rootHeight;
+    label->winGetSize(&w, &h);
+    parentSkirmishGameOptions->winGetSize(&rootWidth, &rootHeight);
+    label->winSetSize(70*rootWidth/800, h);
+    GadgetStaticTextSetText(label, GameSpeedText(PLAYER_GAME_SPEED_PERCENTS[selected]));
+  }
+}
+
 static void populateGameSpeedComboBox( Int percent )
 {
 	GameWindow *combo = gameSpeedComboBox();
@@ -582,6 +596,7 @@ static void populateGameSpeedComboBox( Int percent )
 		if ( speed == percent )
 			GadgetComboBoxSetSelectedPos( combo, row );
 	}
+  updateClassicGameSpeedSlider();
 }
 Bool doUpdateSlotList = TRUE;
 
@@ -774,25 +789,6 @@ Bool SkirmishPreferences::write(void)
 	(*this)["PlayerTemplate"] = PlayerTemplatePreference(TheSkirmishGameInfo->getConstSlot(0)->getPlayerTemplate());
 	(*this)["UserName"] = UnicodeStringToQuotedPrintable(TheSkirmishGameInfo->getConstSlot(0)->getName());
 
-	// a Direct Strike room keeps its seats apart and leaves the classic room's map and rules alone
-	if (skirmishDirectStrike)
-	{
-		setAsciiString("DirectStrikeSlotList", GameInfoToAsciiString(TheSkirmishGameInfo));
-		return UserPreferences::write();
-	}
-	// so does an Apocalypse room: its four seats and its generated map are not the classic room's
-	if (skirmishApocalypse)
-	{
-		setAsciiString("ApocalypseSlotList", GameInfoToAsciiString(TheSkirmishGameInfo));
-		return UserPreferences::write();
-	}
-	if (skirmishAod)
-	{
-		setAsciiString("AodSlotList", GameInfoToAsciiString(TheSkirmishGameInfo));
-		setInt("AodLevel", TheSkirmishGameInfo->getAodLevel());
-		return UserPreferences::write();
-	}
-
 	// read back through QuotedPrintableToAsciiString, whose escape is '_': a generated map's
 	// "rmg_v17_..." written as it is came back as garbage and the room fell back to another map
 	(*this)["Map"] = AsciiStringToQuotedPrintable(TheSkirmishGameInfo->getMap());
@@ -802,6 +798,9 @@ Bool SkirmishPreferences::write(void)
   setInt( "UnitLimit", TheSkirmishGameInfo->getUnitLimit() ? 1 : 0 );
   setInt( "DayNight", TheSkirmishGameInfo->getDayNight() ? 1 : 0 );
   setInt( "SupplyRegrow", TheSkirmishGameInfo->getSupplyRegrow() ? 1 : 0 );
+  setInt( "AutomaticTunnelRouting", TheSkirmishGameInfo->getAutomaticTunnelRouting() ? 1 : 0 );
+  setInt( "EnhancedRules", TheSkirmishGameInfo->getEnhancedRulesMask() );
+  setInt( "ProRules", TheSkirmishGameInfo->getProRules() ? 1 : 0 );
   setInt( "IncomeSharing", TheSkirmishGameInfo->getIncomeSharing() );
   setInt( "TechRespawn", TheSkirmishGameInfo->getTechRespawn() );
   setInt( "SupplyPileLimit", TheSkirmishGameInfo->getSupplyPileLimit() );
@@ -937,31 +936,8 @@ void CheckForCDAtGameStart( gameStartCallback callback )
 Bool sandboxOk = FALSE;
 static void startPressed(void)
 {
-	// a fresh island for every match, its seed in the map's name for the replay
-	if (skirmishDirectStrike)
-	{
-		SetDirectStrikeMap(TheSkirmishGameInfo);
-		FitDirectStrikeRoom(TheSkirmishGameInfo);
-	}
-	// and a fresh Apocalypse map for the seats as they stand
-	if (skirmishApocalypse)
-	{
-		FitApocalypseRoom(TheSkirmishGameInfo, APOCALYPSE_SKIRMISH_SEATS);
-		SetApocalypseMap(TheSkirmishGameInfo);
-	}
-	// an Art of Defense map of its own seed for every match, the player alone
-	if (skirmishAod)
-	{
-		FitAodRoom(TheSkirmishGameInfo, AOD_SKIRMISH_SEATS);
-		SetAodMap(TheSkirmishGameInfo);
-	}
-
 	if (FitRandomMapToRoom(TheSkirmishGameInfo))
 	{
-		if (skirmishApocalypse)
-			FitApocalypseRoom(TheSkirmishGameInfo, APOCALYPSE_SKIRMISH_SEATS);	// a restaged map clears the start spots; the seats keep 1..n
-		if (skirmishAod)
-			FitAodRoom(TheSkirmishGameInfo, AOD_SKIRMISH_SEATS);	// the same: lane n is start n's
 		skirmishPositionStartSpots();
 		skirmishUpdateSlotList();
 	}
@@ -1245,7 +1221,7 @@ void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPosition
 		// The "hide the rest" loop below picks up where this one stopped, so i has
 		// to outlive the VC6 for-scope.
 		Int i;
-		for(i = 0; i < mmd.m_numPlayers && mmd.m_isMultiplayer; ++i )
+		for(i = 0; i < min(mmd.m_numPlayers, (Int)CLASSIC_MAX_PLAYERS) && mmd.m_isMultiplayer; ++i )
 		{
 			waypointName.format("Player_%d_Start", i+1); // start pos waypoints are 1-based
 			WaypointMap::iterator wmIt = mmd.m_waypoints.find(waypointName);
@@ -1298,16 +1274,6 @@ void positionStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[]
 		AsciiString templatePath;
 		generatedMapTemplate(localMapFname, templatePath);
 		positionStartSpots(templatePath, buttonMapStartPositions, mapWindow);
-		// an Apocalypse map has no shipped map to stand for it, and the unknown map said nothing; the
-		// generator draws its own preview beside the map, from the name
-		if (IsApocalypseMap(localMapFname) || IsAodMap(localMapFname))
-		{
-			if (Image *image = getMapPreviewImage(localMapFname))
-			{
-				mapWindow->winSetStatus(WIN_STATUS_IMAGE);
-				mapWindow->winSetEnabledImage(0, image);
-			}
-		}
 		mapWindow->winSetUserData(NULL);
 		positionAdditionalImages(NULL, mapWindow, TRUE);
 		for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -1453,7 +1419,7 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 
 static void handlePlayerSelection(int index)
 {
-  if( index == 0 || index >=MAX_SLOTS)
+  if( index == 0 || index >= CLASSIC_MAX_PLAYERS)
     return;
 
 	GameWindow *combo = comboBoxPlayer[index];
@@ -1464,6 +1430,7 @@ static void handlePlayerSelection(int index)
 
 	if (myGame)
 	{
+		if (pick > SLOT_TAKEOVER && !myGame->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI)) return;
 		GameSlot * slot = myGame->getSlot(index);
     if(!slot)
       return;
@@ -1552,13 +1519,6 @@ static void handleStartPositionSelection(int index, Int position)
 			slot->setStartPos(position);
 			return;
 		}
-		// a Direct Strike seat: an open one, or a computer's, who takes the seat left
-		if (IsDirectStrikeMap(myGame->getMap()))
-		{
-			DirectStrikeTakeSeat(myGame, index, position);
-			return;
-		}
-
 		Bool isAvailable = TRUE;
 		for(Int i = 0; i < MAX_SLOTS; ++i)
 		{
@@ -1768,12 +1728,15 @@ void InitSkirmishGameGadgets( void )
   checkBoxUnitLimitID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:CheckBoxUnitLimit" ) );
   checkBoxDayNightID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:CheckBoxDayNight" ) );
   checkBoxSupplyRegrowID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:CheckBoxSupplyRegrow" ) );
+  checkBoxAutomaticTunnelRoutingID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:CheckBoxAutomaticTunnelRouting" ) );
+  checkBoxProRulesID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:CheckBoxProRules" ) );
   comboBoxIncomeSharingID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:ComboBoxIncomeSharing" ) );
   comboBoxTechRespawnID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:ComboBoxTechRespawn" ) );
   comboBoxSupplyPileLimitID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:ComboBoxSupplyPileLimit" ) );
 
 	// Initialize the pointers to our gadgets
 	parentSkirmishGameOptions = TheWindowManager->winGetWindowFromId( NULL, parentSkirmishGameOptionsID );
+	CreateClassicLobbyControls(parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd");
 	DEBUG_ASSERTCRASH(parentSkirmishGameOptions, ("Could not find the parentSkirmishGameOptions" ));
 	buttonSelectMap = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions,buttonSelectMapID  );
 	DEBUG_ASSERTCRASH(buttonSelectMap, ("Could not find the buttonSelectMap"));
@@ -1816,20 +1779,17 @@ void InitSkirmishGameGadgets( void )
 	}
 	else
 		presetPopover = NULL;
-	// an Apocalypse room has no map to pick and no preset to load one: it names its mode, its version
-	// with it, where the room says Skirmish
 	if ( GameWindow *title = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, NAMEKEY( "SkirmishGameOptionsMenu.wnd:StaticTextTitle" ) ) )
-		GadgetStaticTextSetText( title, skirmishApocalypse ? ModeNameWithVersion( "GUI:Apocalypse", "GUI:ApocalypseVersion" )
-			: skirmishAod ? ModeNameWithVersion( "GUI:RandomMapAod", "GUI:AodVersion" ) : TheGameText->fetch( "GUI:Skirmish" ) );
+		GadgetStaticTextSetText( title, TheGameText->fetch( "GUI:Skirmish" ) );
 	if ( buttonSelectMap )
 	{
-		buttonSelectMap->winEnable( !skirmishApocalypse && !skirmishAod );
-		buttonSelectMap->winHide( skirmishAod );	// as the presets below
+		buttonSelectMap->winEnable(TRUE);
+		buttonSelectMap->winHide(FALSE);
 	}
 	if ( GameWindow *presets = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, buttonPresetsID ) )
 	{
-		presets->winEnable( !skirmishApocalypse && !skirmishAod );
-		presets->winHide( skirmishAod );	// FitLobbyRoomMap hides it in the AOD room; a classic room shows it again
+		presets->winEnable(TRUE);
+		presets->winHide(FALSE);
 	}
 	textEntryMapDisplay =TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, textEntryMapDisplayID );
 	DEBUG_ASSERTCRASH(textEntryMapDisplay, ("Could not find the textEntryMapDisplay"));
@@ -1856,6 +1816,15 @@ void InitSkirmishGameGadgets( void )
   DEBUG_ASSERTCRASH(checkBoxSupplyRegrow, ("Could not find the checkBoxSupplyRegrow"));
   if ( checkBoxSupplyRegrow )
     UpdateSupplyRegrowCheckBox( checkBoxSupplyRegrow, TheSkirmishGameInfo, TRUE );
+  checkBoxAutomaticTunnelRouting = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, checkBoxAutomaticTunnelRoutingID );
+  DEBUG_ASSERTCRASH(checkBoxAutomaticTunnelRouting, ("Could not find the checkBoxAutomaticTunnelRouting"));
+  if (checkBoxAutomaticTunnelRouting)
+    UpdateAutomaticTunnelRoutingCheckBox(checkBoxAutomaticTunnelRouting, TheSkirmishGameInfo, TRUE);
+  UpdateEnhancedRulesControls(parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd", TheSkirmishGameInfo, TRUE);
+  checkBoxProRules = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, checkBoxProRulesID );
+  DEBUG_ASSERTCRASH(checkBoxProRules, ("Could not find the checkBoxProRules"));
+  if (checkBoxProRules)
+    UpdateProRulesCheckBox(checkBoxProRules, TheSkirmishGameInfo, TRUE);
   comboBoxIncomeSharing =TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, comboBoxIncomeSharingID );
   DEBUG_ASSERTCRASH(comboBoxIncomeSharing, ("Could not find the comboBoxIncomeSharing"));
   if ( comboBoxIncomeSharing )
@@ -1899,7 +1868,7 @@ void InitSkirmishGameGadgets( void )
 		}
 		else
 		{
-			PopulatePlayerSlotComboBox(comboBoxPlayer[i], white, !skirmishApocalypse && !skirmishAod, !skirmishApocalypse && !skirmishAod);
+			PopulatePlayerSlotComboBox(comboBoxPlayer[i], white, TRUE);
 		}
 
 		tmpString.format("SkirmishGameOptionsMenu.wnd:ComboBoxColor%d", i);
@@ -1941,7 +1910,7 @@ void InitSkirmishGameGadgets( void )
 	{
 		PopulateColorComboBox(i, comboBoxColor, TheSkirmishGameInfo );
 		GadgetComboBoxSetSelectedPos(comboBoxColor[i], 0);
-		PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, TheSkirmishGameInfo, FALSE, skirmishDirectStrike );
+		PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, TheSkirmishGameInfo, FALSE );
 		PopulateTeamComboBox(i, comboBoxTeam, TheSkirmishGameInfo );
 
 //		if (buttonStartPosition[i])
@@ -1953,8 +1922,7 @@ void InitSkirmishGameGadgets( void )
 	InitLobbySeatVisuals( parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd" );
 	captureSeatRows();
 	bindSeatRows();
-	// a Direct Strike room's six seats all have their rows, one to one; only a classic room binds rows to seats
-	SetLobbyRowBinder( skirmishDirectStrike ? NULL : bindSkirmishSeats );
+	SetLobbyRowBinder( bindSkirmishSeats );
 	SnapLobbyRulesLists( parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd" );
 
 	populateSkirmishBattleHonors();
@@ -1977,12 +1945,6 @@ void skirmishUpdateSlotList( void )
       GadgetStaticTextSetText(textEntryMapDisplay, it->second.m_displayName);
     }
     GadgetTextEntrySetText( textEntryPlayerName, TheSkirmishGameInfo->getSlot(0)->getName() );
-		if (skirmishDirectStrike)
-			FitDirectStrikeRoom(TheSkirmishGameInfo);
-		if (skirmishApocalypse)
-			FitApocalypseRoom(TheSkirmishGameInfo, APOCALYPSE_SKIRMISH_SEATS);
-		if (skirmishAod)
-			FitAodRoom(TheSkirmishGameInfo, AOD_SKIRMISH_SEATS);
     UpdateSlotList( TheSkirmishGameInfo, comboBoxPlayer,
 										comboBoxColor, comboBoxPlayerTemplate,
 									  comboBoxTeam, NULL, buttonStart, buttonMapStartPosition );
@@ -1990,11 +1952,6 @@ void skirmishUpdateSlotList( void )
 		UpdateHandicapComboBoxes( TheSkirmishGameInfo, comboBoxHandicap, comboBoxTeam );
 		UpdateLobbySeatVisuals( TheSkirmishGameInfo );
 		updateMapStartSpots(TheSkirmishGameInfo, buttonMapStartPosition, FALSE);
-		// the player's own seat and no more; the scroll stays on the first page (seatScrollMax)
-		if (skirmishApocalypse)
-			HideLobbySeatRowsFrom(parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd", APOCALYPSE_SKIRMISH_SEATS);
-		if (skirmishAod)
-			HideLobbySeatRowsFrom(parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd", AOD_SKIRMISH_SEATS);
     doUpdateSlotList = TRUE;
   }
 }
@@ -2077,6 +2034,11 @@ void updateSkirmishGameOptions( void )
     UpdateDayNightCheckBox( checkBoxDayNight, TheSkirmishGameInfo, TRUE );
   if ( checkBoxSupplyRegrow )
     UpdateSupplyRegrowCheckBox( checkBoxSupplyRegrow, TheSkirmishGameInfo, TRUE );
+  if ( checkBoxAutomaticTunnelRouting )
+    UpdateAutomaticTunnelRoutingCheckBox( checkBoxAutomaticTunnelRouting, TheSkirmishGameInfo, TRUE );
+  UpdateEnhancedRulesControls(parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd", TheSkirmishGameInfo, TRUE);
+  if ( checkBoxProRules )
+    UpdateProRulesCheckBox( checkBoxProRules, TheSkirmishGameInfo, TRUE );
   if ( comboBoxIncomeSharing )
     UpdateIncomeSharingComboBox( comboBoxIncomeSharing, TheSkirmishGameInfo, TRUE );
   if ( comboBoxTechRespawn )
@@ -2157,10 +2119,7 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		gSlot.setState(SLOT_EASY_AI);
 	TheSkirmishGameInfo->setSlot(1, gSlot);
 
-	ParseAsciiStringToGameInfo(TheSkirmishGameInfo,
-		skirmishDirectStrike ? prefs.getAsciiString("DirectStrikeSlotList", AsciiString::TheEmptyString)
-		: skirmishApocalypse ? prefs.getAsciiString("ApocalypseSlotList", AsciiString::TheEmptyString)
-		: skirmishAod ? prefs.getAsciiString("AodSlotList", AsciiString::TheEmptyString) : prefs.getSlotList());
+	ParseAsciiStringToGameInfo(TheSkirmishGameInfo, prefs.getSlotList());
 	// -seed repeats a match set up here too, as it does -autoskirmish's (GameEngine.cpp): the same match from the
 	// same choices
 	TheSkirmishGameInfo->setSeed((TheGlobalData->m_fixedSeed >= 0) ? TheGlobalData->m_fixedSeed : Clock_Milliseconds_Coarse());
@@ -2177,34 +2136,15 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
   TheSkirmishGameInfo->setUnitLimit( prefs.getInt( "UnitLimit", 0 ) != 0 );
   TheSkirmishGameInfo->setStartShrouded( FALSE );	// the saved slot list may carry an old SH=1
   TheSkirmishGameInfo->setDayNight( prefs.getInt( "DayNight", 0 ) != 0 );
-  TheSkirmishGameInfo->setSupplyRegrow( prefs.getInt( "SupplyRegrow", 1 ) != 0 );
+  TheSkirmishGameInfo->setSupplyRegrow( prefs.getInt( "SupplyRegrow", 0 ) != 0 );
+  TheSkirmishGameInfo->setAutomaticTunnelRouting( prefs.getInt( "AutomaticTunnelRouting", 0 ) != 0 );
+  TheSkirmishGameInfo->setEnhancedRulesMask( prefs.getInt( "EnhancedRules", 0 ) );
   TheSkirmishGameInfo->setIncomeSharing( prefs.getInt( "IncomeSharing", INCOME_SHARING_OFF ) );
   TheSkirmishGameInfo->setTechRespawn( prefs.getInt( "TechRespawn", 0 ) );
   TheSkirmishGameInfo->setSupplyPileLimit( prefs.getInt( "SupplyPileLimit", 0 ) );
-  // Pro Rules are for people playing each other; a skirmish against the computer never has them.
-  TheSkirmishGameInfo->setProRules( FALSE );
+  TheSkirmishGameInfo->setProRules( prefs.getInt( "ProRules", 0 ) != 0 );
  
   TheSkirmishGameInfo->setMap(prefs.getPreferredMap());
-	// Direct Strike stands on a lane map from the start, a stand-in for the seats and start spots;
-	// Start makes the match's own
-	if (skirmishDirectStrike)
-	{
-		SetDirectStrikeMap(TheSkirmishGameInfo);
-		FitDirectStrikeRoom(TheSkirmishGameInfo);
-	}
-	// Apocalypse the same way: a stand-in map for the seats, Start makes the match's own
-	if (skirmishApocalypse)
-	{
-		FitApocalypseRoom(TheSkirmishGameInfo, APOCALYPSE_SKIRMISH_SEATS);	// the default Easy AI in seat 2 goes too
-		SetApocalypseMap(TheSkirmishGameInfo);
-	}
-	// and Art of Defense: the player alone on a stand-in map, Start makes the match's own; the difficulty he played last
-	if (skirmishAod)
-	{
-		FitAodRoom(TheSkirmishGameInfo, AOD_SKIRMISH_SEATS);
-		SetAodMap(TheSkirmishGameInfo);
-		TheSkirmishGameInfo->setAodLevel( Aod_clampLevel( prefs.getInt( "AodLevel", AOD_LEVEL_ROOM ) ) );
-	}
 	const MapMetaData *md = TheMapCache->findMap(TheSkirmishGameInfo->getMap());
 	if (!md)
 	{
@@ -2229,9 +2169,8 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	//updateSkirmishGameOptions();
 	//initSkirmishGameOptions();
 
-	// the game speed combo, which a stock layout does not have (chosenGameSpeedPercent)
-	// a Direct Strike room opens at 1.0x and its lobby's speed chip picks on this hidden box
-	populateGameSpeedComboBox( skirmishDirectStrike ? (Int)RETAIL_GAME_SPEED_PERCENT : prefs.getInt( "GameSpeed", PLAYER_GAME_SPEED_PERCENT_DEFAULT ) );
+	// The Advanced speed list and stock slider share the saved simulation-speed preference.
+	populateGameSpeedComboBox( prefs.getInt( "GameSpeed", PLAYER_GAME_SPEED_PERCENT_DEFAULT ) );
 	buttonStart->winSetText(TheGameText->fetch("GUI:Start"));
 	/* hey, for now we're also going to disable the map select button until it doesn't crash */
 	//buttonSelectMap->winEnable( FALSE );
@@ -2459,11 +2398,27 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 				return MSG_HANDLED;
 			}//case GWM_INPUT_FOCUS:
 		//-------------------------------------------------------------------------------------------------
+    case GSM_SLIDER_TRACK:
+    {
+      GameWindow *control = (GameWindow *)mData1;
+      if (control && control->winGetWindowId() == NAMEKEY("SkirmishGameOptionsMenu.wnd:SliderGameSpeed"))
+      {
+        const Int selected = max(0, min(PLAYER_GAME_SPEED_COUNT - 1, ((Int)mData2 + 1)/2));
+        GadgetComboBoxSetSelectedPos(gameSpeedComboBox(), selected, TRUE);
+        updateClassicGameSpeedSlider();
+        return MSG_HANDLED;
+      }
+      break;
+    }
 		case GCM_SELECTED:
 			{
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
-        if ( controlID == comboBoxStartingCashID )
+        if (controlID == comboBoxGameSpeedID)
+        {
+          updateClassicGameSpeedSlider();
+        }
+        else if ( controlID == comboBoxStartingCashID )
         {
           handleStartingCashSelection();
         }
@@ -2523,6 +2478,9 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 				
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
+        if (ClassicLobbySuperweaponClicked(control, comboBoxSuperweapons))
+          break; // Selecting its mirrored combo dispatches the ordinary GCM_SELECTED callback.
+
 ///				static NameKeyType buttonResetFPSID = TheNameKeyGenerator->nameToKey( AsciiString( "SkirmishGameOptionsMenu.wnd:ButtonResetFPS" ) );
 				if(buttonPushed)
 					break;
@@ -2539,6 +2497,18 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 				if ( controlID == checkBoxSupplyRegrowID )
 				{
 					TheSkirmishGameInfo->setSupplyRegrow( GadgetCheckBoxIsChecked( control ) );
+					break;
+				}
+				if (HandleEnhancedRuleSelection(control, TheSkirmishGameInfo, TRUE))
+					break;
+				if ( controlID == checkBoxAutomaticTunnelRoutingID )
+				{
+					TheSkirmishGameInfo->setAutomaticTunnelRouting( GadgetCheckBoxIsChecked( control ) );
+					break;
+				}
+				if ( controlID == checkBoxProRulesID )
+				{
+					TheSkirmishGameInfo->setProRules( GadgetCheckBoxIsChecked( control ) );
 					break;
 				}
 				if ( LobbyTabClicked( (NameKeyType)controlID ) )
@@ -2629,14 +2599,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 				{
 					for (Int i = 0; i < MAX_SLOTS; i++)
 					{
-						if (controlID == buttonMapStartPositionID[i] && IsDirectStrikeMap(TheSkirmishGameInfo->getMap()))
-						{
-							// a Direct Strike seat: this spot, an open seat's row or a team's head (GUIUtil.cpp's dsMoveTo)
-							handleStartPositionSelection(TheSkirmishGameInfo->getLocalSlotNum(), i);
-							skirmishUpdateSlotList();
-							sandboxOk = FALSE;
-						}
-						else if (controlID == buttonMapStartPositionID[i])
+						if (controlID == buttonMapStartPositionID[i])
 						{
 							Int playerIdxInPos = -1;
 							for (Int j=0; j<MAX_SLOTS; ++j)
@@ -2715,8 +2678,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 		case GLM_SELECTED:
 		case GLM_DOUBLE_CLICKED:
 		{
-			// the Art of Defense room hides the presets; a pick that reaches the list anyway seats no computer
-			if ( !presetPopover || (GameWindow *)mData1 != presetList || (Int)mData2 < 0 || skirmishAod )
+			if ( !presetPopover || (GameWindow *)mData1 != presetList || (Int)mData2 < 0 )
 				break;
 			const Int preset = (Int)(intptr_t)GadgetListBoxGetItemData( presetList, (Int)mData2 );
 			Bool loaded = FALSE;

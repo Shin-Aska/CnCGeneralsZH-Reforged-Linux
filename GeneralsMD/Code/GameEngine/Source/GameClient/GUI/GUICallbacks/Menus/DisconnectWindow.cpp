@@ -29,6 +29,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameText.h"
@@ -110,6 +112,8 @@ static void InitDisconnectWindow( void ) {
 
 	// the menu language's box (DisconnectMenu::drawBox): rows, votes and chat are drawn, QUIT GAME is
 	// the one key and it is not lit
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	GameWindow *box = TheWindowManager->winGetWindowFromId(NULL, TheNameKeyGenerator->nameToKey("DisconnectScreen.wnd:DisconnectWindow"));
 	if (box != NULL) {
 		box->winSetDrawFunc(DisconnectBoxDraw);
@@ -117,6 +121,7 @@ static void InitDisconnectWindow( void ) {
 	UIStyle::setMenuKey(buttonQuitWindow, FALSE);
 	if (buttonQuitWindow != NULL) {
 		GadgetButtonSetText(buttonQuitWindow, UIStyle::capitals(buttonQuitWindow->winGetInstanceData()->getText()));
+	}
 	}
 }
 

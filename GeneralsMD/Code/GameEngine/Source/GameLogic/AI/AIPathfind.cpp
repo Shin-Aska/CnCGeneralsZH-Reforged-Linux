@@ -44,7 +44,6 @@
 #include "GameClient/Line2D.h"
 
 #include "GameLogic/AI.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -2468,10 +2467,9 @@ const Int COST_ORTHOGONAL = 10;
 const Int COST_DIAGONAL = 14;
 
 /* How far the A* estimate is scaled up over plain octile distance.  See costToGoal below for why
-	 it is scaled at all and Pathfinder::beginFlowSearch for who sets it.  Retail's own searches run
-	 at 3/2; it is only raised while the flow charge is on. */
-Int thePathHeuristicNum = 3;
-Int thePathHeuristicDen = 2;
+	 it is scaled at all and Pathfinder::beginFlowSearch for who sets it.  The enhanced fallback uses 3/2; original searches use 1/1. The weight rises further with flow costs. */
+Int thePathHeuristicNum = 1;
+Int thePathHeuristicDen = 1;
 
 /* Momentum, one search's worth.  Set by Pathfinder::beginFlowSearch and read by
 	 PathfindCell::costSoFar, which has no object and no locomotor of its own to ask.  Both are
@@ -5478,12 +5476,13 @@ void Pathfinder::beginFlowSearch( const Object *obj )
 {
 	m_flowNow = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	m_flowNowBucket = m_flowNow / PF_CLAIM_BUCKET_FRAMES;
-	m_flowCosts = obj != NULL &&
+	const Bool enhancedGrid = TheGameLogic && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH);
+	m_flowCosts = enhancedGrid && obj != NULL &&
 								m_clearance != NULL && m_traffic != NULL && m_claims != NULL && m_claimTouch != NULL;
 	m_flowSpeed = m_flowCosts ? flowSpeedOf(obj) : 0;
 	// and the estimate is raised to match what the charge adds, or the search stops steering
-	thePathHeuristicNum = m_flowCosts ? PF_HEURISTIC_FLOW_NUM : 3;
-	thePathHeuristicDen = m_flowCosts ? PF_HEURISTIC_FLOW_DEN : 2;
+	thePathHeuristicNum = enhancedGrid ? (m_flowCosts ? PF_HEURISTIC_FLOW_NUM : 3) : 1;
+	thePathHeuristicDen = enhancedGrid ? (m_flowCosts ? PF_HEURISTIC_FLOW_DEN : 2) : 1;
 
 	/* Momentum is a separate question from the three maps and is switched separately: it is about
 		 the hull, not about the ground or the traffic on it.  A search with no object behind it - is
@@ -5491,7 +5490,7 @@ void Pathfinder::beginFlowSearch( const Object *obj )
 		 and charges nothing. */
 	thePathTurnChassis = 0;
 	thePathStartDirValid = FALSE;
-	if (obj != NULL)
+	if (enhancedGrid && obj != NULL)
 	{
 		const AIUpdateInterface *ai = obj->getAIUpdateInterface();
 		const Locomotor *loco = ai ? ai->getCurLocomotor() : NULL;
@@ -5953,8 +5952,6 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
 		m_zoneManager.markZonesDirty( insert );
 		m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
 		markClearanceDirty();
-		if (TheApocalypseDirector->isActive())
-			TheApocalypseDirector->noteGroundChange(cellBounds);		// the Apocalypse dead's flow field
 	}
 #if 0 
 	// Perhaps it would make more sense to use the iteratecellsalongpath() provided in this class,
@@ -6213,15 +6210,6 @@ void Pathfinder::internal_classifyObjectFootprint( Object *obj, Bool insert )
 	} // switch
 	m_zoneManager.updateZonesForModify(m_map, m_layers, cellBounds, m_extent);
 	markClearanceDirty();
-	// the Apocalypse dead walk a field laid over this ground; the pinched marks below reach two cells out
-	if (TheApocalypseDirector->isActive()) {
-		IRegion2D changed = cellBounds;
-		changed.lo.x -= 2;
-		changed.lo.y -= 2;
-		changed.hi.x += 2;
-		changed.hi.y += 2;
-		TheApocalypseDirector->noteGroundChange(changed);
-	}
 
 	Int i, j;
 	cellBounds.lo.x -= 2;
@@ -8161,6 +8149,7 @@ Bool Pathfinder::adjustToPossibleDestination(Object *obj, const LocomotorSet& lo
 /// The player type is game setup, the same on every machine and in the replay.
 static Bool pathRequestIsHuman( const Object *obj )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH)) return FALSE;
 	const Player *player = obj ? obj->getControllingPlayer() : NULL;
 	return player != NULL && player->getPlayerType() == PLAYER_HUMAN;
 }
@@ -8478,6 +8467,12 @@ void Pathfinder::processPathfindQueue(void)
 		 to: on those maps the game plays as it did. */
 	if (m_zoneManager.isRebuilding() || m_zoneManager.needToCalculateZones())
 	{
+		if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH))
+		{
+			m_zoneManager.calculateZones(m_map, m_layers, m_extent);
+			dropSuspendedSearch();
+			return;
+		}
 		const Bool starting = !m_zoneManager.isRebuilding();
 		if (starting) {
 			m_zoneManager.beginRebuild(m_map, m_layers, m_extent);
@@ -8540,6 +8535,7 @@ void Pathfinder::processPathfindQueue(void)
 		requestCap += (depth - PATHFIND_DEEP_QUEUE) / PATHFIND_DEEP_STEP;
 	if (requestCap > PATHFIND_REQUESTS_PER_FRAME_DEEP)
 		requestCap = PATHFIND_REQUESTS_PER_FRAME_DEEP;
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH)) requestCap = depth;
 
 	const ObjectID stoppedOwner = (m_search.owner != INVALID_ID && !m_search.done) ? m_search.owner : INVALID_ID;
 	/* Since searches stop on the frame's cells and carry on next frame, the cells are what drains a
@@ -8552,7 +8548,8 @@ void Pathfinder::processPathfindQueue(void)
 		 4.25-5.50 over three runs each, and no frame's queue took over 3 ms in either build. */
 	const Bool humanWaitsOnComputer = stoppedOwner != INVALID_ID && !m_humanQueue.isEmpty() &&
 		!m_computerQueue.isEmpty() && m_computerQueue.front() == stoppedOwner;
-	m_queueCellBudget = Pathfinder_queueCellBudget( PATHFIND_CELLS_PER_FRAME, depth, humanWaitsOnComputer );
+	m_queueCellBudget = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH)
+		? Pathfinder_queueCellBudget( PATHFIND_CELLS_PER_FRAME, depth, humanWaitsOnComputer ) : PATHFIND_CELLS_PER_FRAME;
 
 	QueueServer server;
 	server.pathfinder = this;
@@ -9081,15 +9078,6 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 		}
 		return continueFindPath(obj, locomotorSet, TRUE);
 	}
-	/* One of the Apocalypse dead going where the director sent it: the route is a walk down its flow
-		 field and no search, so nothing held is touched (ApocalypseDirector::fieldPath).  NULL when the
-		 field has no such route, and the search below answers as it always did. */
-	if (obj && TheApocalypseDirector->isActive()) {
-		Path *field = TheApocalypseDirector->fieldPath(obj, from, rawTo);
-		if (field) {
-			return field;
-		}
-	}
 	// the main search's state is about to be laid out again; only the queue asks for it, so whatever
 	// is held is the head unit's and it has just asked for something else (or an answer another
 	// search finished for a computer player's unit, which then asks again at its turn)
@@ -9357,6 +9345,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
  */
 Path *Pathfinder::continueFindPath( Object *obj, const LocomotorSet& locomotorSet, Bool mayStop )
 {
+	mayStop = mayStop && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH);
 	ResumableSearch &s = m_search;
 	if (s.owner != INVALID_ID) {
 		// a search stopped on an earlier frame: put back what it was searching with
@@ -9434,7 +9423,7 @@ Path *Pathfinder::continueFindPath( Object *obj, const LocomotorSet& locomotorSe
 	//
 	while( m_openList != NULL )
 	{
-		if (cellCount > MAX_INTERNAL_CELL_COUNT) {
+		if (TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GRID_PATH) && cellCount > MAX_INTERNAL_CELL_COUNT) {
 			hitCellCap = true;
 			break;
 		}

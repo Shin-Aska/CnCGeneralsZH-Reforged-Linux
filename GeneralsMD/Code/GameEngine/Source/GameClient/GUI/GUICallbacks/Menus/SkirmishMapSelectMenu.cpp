@@ -46,7 +46,6 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/GUIUtil.h"
-#include "GameClient/MapPicker.h"
 #include "GameClient/MapUtil.h"
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
@@ -78,13 +77,51 @@ static void NullifyControls()
 	{
 		buttonMapStartPosition[i] = NULL;
 	}
-	RandomMapTabShutdown();
-	MapPickerShutdown();
 }
 
 extern WindowLayout *skirmishMapSelectLayout;
 
-// The map grid (MapPicker.cpp) draws the row's tooltip, EA's TOOLTIP:Map*Success among its lines.
+// Original list-row battle-honor tooltip.
+
+static void mapListTooltipFunc(GameWindow *window,
+													WinInstanceData *instData,
+													UnsignedInt mouse)
+{
+	Int x, y, row, col;
+	x = LOLONGTOSHORT(mouse);
+	y = HILONGTOSHORT(mouse);
+
+	GadgetListBoxGetEntryBasedOnXY(window, x, y, row, col);
+
+	if (row == -1 || col == -1)
+	{
+		TheMouse->setCursorTooltip( UnicodeString::TheEmptyString);
+		return;
+	}
+
+	Int imageItemData = (Int)(intptr_t)GadgetListBoxGetItemData(window, row, 1);
+	UnicodeString tooltip;
+	switch (imageItemData)
+	{
+		case 0:
+			tooltip = TheGameText->fetch("TOOLTIP:MapNoSuccess");
+			break;
+		case 1:
+			tooltip = TheGameText->fetch("TOOLTIP:MapEasySuccess");
+			break;
+		case 2:
+			tooltip = TheGameText->fetch("TOOLTIP:MapMediumSuccess");
+			break;
+		case 3:
+			tooltip = TheGameText->fetch("TOOLTIP:MapHardSuccess");
+			break;
+		case 4:
+			tooltip = TheGameText->fetch("TOOLTIP:MapMaxBrutalSuccess");
+			break;
+	}
+
+	TheMouse->setCursorTooltip( tooltip );
+}
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPositions[], GameWindow *mapWindow);
@@ -97,6 +134,7 @@ void skirmishUpdateSlotList( void );
 static const char *gadgetsToHide[] =
 {
 	"MapWindow",
+	"StaticTextMapPreview",
 	"StaticTextPlayers",
 	"StaticTextTeam",
 	"StaticTextHandicap",
@@ -106,7 +144,6 @@ static const char *gadgetsToHide[] =
 	"TextEntryMapDisplay",
 	"ButtonSelectMap",
 	"ButtonStart",
-	"ButtonBack",		// Main Menu: the picker's medal legend and hint take the foot's left
 	"ButtonRecord",
 	"ButtonPresets",
 	"ButtonSeatScrollUp",
@@ -115,12 +152,6 @@ static const char *gadgetsToHide[] =
 	NULL // keep this last
 };
 
-// Past eight seats the lists hold only the maps with a start spot for every seat
-static Int crowdMinPlayers( void )
-{
-	const Int seats = TheSkirmishGameInfo->getNumNonObserverPlayers();
-	return seats > SHIPPED_MAP_MAX_PLAYERS ? seats : 0;
-}
 static const char *perPlayerGadgetsToHide[] =
 {
 	"SeatCard",
@@ -188,8 +219,8 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 	radioButtonUserMapsID = TheNameKeyGenerator->nameToKey( "SkirmishMapSelectMenu.wnd:RadioButtonUserMaps" );
 	GameWindow *radioButtonSystemMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonSystemMapsID );
 	GameWindow *radioButtonUserMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonUserMapsID );
-	radioButtonSystemMaps->winSetDrawFunc( DrawMapListTab );
-	radioButtonUserMaps->winSetDrawFunc( DrawMapListTab );
+
+
 	if (usesSystemMapDir)
 		GadgetRadioSetSelection( radioButtonSystemMaps, FALSE );
 	else
@@ -213,23 +244,23 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 	AsciiString listString( "SkirmishMapSelectMenu.wnd:ListboxMap" );
 	NameKeyType mapListID = TheNameKeyGenerator->nameToKey( listString );
 	mapList = TheWindowManager->winGetWindowFromId( parent, mapListID );
-	// the list as a grid of map pictures and the preview at each map's shape, before the fill moves it
-	MapPickerInit( "SkirmishMapSelectMenu.wnd", parent, mapList, winMapPreview, TheSkirmishGameInfo, crowdMinPlayers(), TRUE );
+	if (mapList) mapList->winSetTooltipFunc(mapListTooltipFunc);
+	// The archive list retains its original gadget draw/input, row geometry and scrollbar.
 	if( mapList )
 	{
 		if (TheMapCache)
 			TheMapCache->updateCache();
 		if (usesSystemMapDir)
 		{
-			populateMapListbox( mapList, TRUE, TRUE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
+			populateMapListbox( mapList, TRUE, TRUE, TheSkirmishGameInfo->getMap() );
 		}
 		else
 		{
-			populateMapListbox( mapList, FALSE, FALSE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
-			populateMapListboxNoReset( mapList, FALSE, TRUE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
+			populateMapListbox( mapList, FALSE, FALSE, TheSkirmishGameInfo->getMap() );
+			populateMapListboxNoReset( mapList, FALSE, TRUE, TheSkirmishGameInfo->getMap() );
 		}
 	}
-	RandomMapTabInit( "SkirmishMapSelectMenu.wnd", parent, winMapPreview, buttonMapStartPosition, TheSkirmishGameInfo, TRUE );
+
 
 }  // end SkirmishMapSelectMenuInit
 
@@ -316,8 +347,6 @@ WindowMsgHandledType SkirmishMapSelectMenuInput( GameWindow *window, UnsignedInt
 WindowMsgHandledType SkirmishMapSelectMenuSystem( GameWindow *window, UnsignedInt msg, 
 																				  WindowMsgData mData1, WindowMsgData mData2 )
 {
-	if( RandomMapTabHandle( msg, mData1, mData2 ) )
-		return MSG_HANDLED;
 
 	switch( msg )
 	{
@@ -425,7 +454,7 @@ WindowMsgHandledType SkirmishMapSelectMenuSystem( GameWindow *window, UnsignedIn
 			{
 				if (TheMapCache)
 					TheMapCache->updateCache();
-				populateMapListbox( mapList, TRUE, TRUE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
+				populateMapListbox( mapList, TRUE, TRUE, TheSkirmishGameInfo->getMap() );
 				//LANPreferences pref;
 				//pref["UseSystemMapDir"] = "yes";
 				//pref.write();
@@ -434,8 +463,8 @@ WindowMsgHandledType SkirmishMapSelectMenuSystem( GameWindow *window, UnsignedIn
 			{
 				if (TheMapCache)
 					TheMapCache->updateCache();
-				populateMapListbox( mapList, FALSE, FALSE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
-				populateMapListboxNoReset( mapList, FALSE, TRUE, TheSkirmishGameInfo->getMap(), crowdMinPlayers() );
+				populateMapListbox( mapList, FALSE, FALSE, TheSkirmishGameInfo->getMap() );
+				populateMapListboxNoReset( mapList, FALSE, TRUE, TheSkirmishGameInfo->getMap() );
 				//LANPreferences pref;
 				//pref["UseSystemMapDir"] = "no";
 				//pref.write();
@@ -456,14 +485,12 @@ WindowMsgHandledType SkirmishMapSelectMenuSystem( GameWindow *window, UnsignedIn
 			else if ( controlID == buttonOK )
 			{
 
-				Int selected = 0;
+				Int selected = -1;
 				UnicodeString map;
 				GameWindow *mapWindow = TheWindowManager->winGetWindowFromId( parent, listboxMap );
 
-				// the Random tab's map, already staged and in the cache, or else the list's row
-				AsciiString asciiMap = RandomMapTabMap();
-				if( asciiMap.isEmpty() )
-					GadgetListBoxGetSelected( mapWindow, &selected );
+				AsciiString asciiMap;
+				GadgetListBoxGetSelected( mapWindow, &selected );
 
 				if( selected != -1 )
 				{

@@ -37,6 +37,8 @@
 #include <algorithm>
 
 #include "Common/PlayerTemplate.h"
+#include "Common/GlobalData.h"
+#include "Common/OptionsCatalog.h"
 #include "Common/BattleHonors.h"
 #include "Common/CustomMatchPreferences.h"
 #include "Common/GameSpyMiscPreferences.h"
@@ -792,17 +794,20 @@ static GameWindow* findWindow(GameWindow *parent, AsciiString baseWindow, AsciiS
 void PopulatePlayerInfoWindows( AsciiString parentWindowName )
 {
 	Int lookupID = TheGameSpyInfo->getLocalProfileID();
+  const AsciiString subject = parentWindowName == "PopupPlayerInfo.wnd"
+      ? AsciiString(lookAtPlayerName.c_str()) : TheGameSpyInfo->getLocalName();
 	if(parentWindowName == "PopupPlayerInfo.wnd")
 	{
 		lookupID = lookAtPlayerID;
-		if (lookAtPlayerID <= 0 || !parent)
+		if ((lookAtPlayerID <= 0 && !OnlineIsEnabled()) || !parent)
 			return;
-		// -online keeps EA's statistics hidden: the card draws itself (layOutCard)
-		if (OnlineIsEnabled())
+		// Only the retired card replaces EA's widgets; the stock popup receives ordinary stats.
+		if (OnlineIsEnabled() && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL)
 			return;
 	}
 
-	PSPlayerStats stats = TheGameSpyPSMessageQueue->findPlayerStatsByID(lookupID);
+	PSPlayerStats stats;
+  if (TheGameSpyPSMessageQueue) stats = TheGameSpyPSMessageQueue->findPlayerStatsByID(lookupID);
 
 	Bool weHaveStats = (stats.id != 0);
 
@@ -853,7 +858,7 @@ void PopulatePlayerInfoWindows( AsciiString parentWindowName )
 			localeID.format("WOL:Locale%2.2d", stats.locale);
 		// -online keeps no locale ("from Unknown" for everybody): the nick alone
 		if (OnlineIsEnabled())
-			uStr.format(u"%hs", TheGameSpyInfo->getLocalName().str());
+			uStr.format(u"%hs", subject.str());
 		else
 			uStr.format(TheGameText->fetch("GUI:PlayerStatistics"), lookAtPlayerName.c_str(), TheGameText->fetch(localeID).str());
 		GadgetStaticTextSetText(win, uStr);
@@ -1091,7 +1096,7 @@ void PopulatePlayerInfoWindows( AsciiString parentWindowName )
 	if (OnlineIsEnabled())
 	{
 		OnlinePlayerInfo card;
-		if (OnlineGetPlayerInfo(TheGameSpyInfo->getLocalName(), card))
+		if (OnlineGetPlayerInfo(subject, card))
 		{
 			if (card.hasStats && card.wins >= 0 && card.losses >= 0)
 			{
@@ -1895,7 +1900,7 @@ static void layOutCard( Int width )
 /// PopupParentOld: the screen stepped back, the card's glass and frame A, then the card
 static void drawCardWindow( GameWindow *window, WinInstanceData *instData )
 {
-	if( !OnlineIsEnabled() )
+	if( !OnlineIsEnabled() || TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
 	{
 		if( s_cardWindowDraw )
 			s_cardWindowDraw( window, instData );
@@ -2186,14 +2191,17 @@ void GameSpyPlayerInfoOverlayInit( WindowLayout *layout, void *userData )
 
 	GameSpyCloseOverlay(GSOVERLAY_BUDDY);
 	raiseMessageBox = true;
-	// the layout's GUI:Hide reads BACK; the card closes, as the record popup's CLOSE says
-	if (buttonClose)
+  const Bool stock = TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL;
+  s_addFriend = s_inviteParty = NULL;
+  s_cardWindowDraw = NULL;
+	// Keep the stock popup's label and skin; only the optional card changes its keys.
+	if (buttonClose && !stock)
 		GadgetButtonSetText( buttonClose, TheGameText->fetch( "GUI:LobbyRecordClose" ) );
 
 	// -online's card: the tabs as menu tabs sized to their words (16 px bold capitals and 22 a side, 8
 	// apart, 28 in and 164 down), the card drawn over PopupParentOld, vs AI open as the mockup opens,
 	// Close the lit key and Profile only when the welcome named the site.  Without -online neither tab shows.
-	GameWindow *cardWindow = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "PopupPlayerInfo.wnd:PopupParentOld" ) );
+	GameWindow *cardWindow = stock ? NULL : TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "PopupPlayerInfo.wnd:PopupParentOld" ) );
 	s_cardFullTop = -1;
 	if (cardWindow)
 	{
@@ -2206,7 +2214,7 @@ void GameSpyPlayerInfoOverlayInit( WindowLayout *layout, void *userData )
 	for (Int tab = 0; tab < CARD_TAB_COUNT; ++tab)
 	{
 		s_cardTabIDs[tab] = TheNameKeyGenerator->nameToKey( CARD_TAB_WINDOW[tab] );
-		s_cardTabs[tab] = TheWindowManager->winGetWindowFromId( parent, s_cardTabIDs[tab] );
+		s_cardTabs[tab] = stock ? NULL : TheWindowManager->winGetWindowFromId( parent, s_cardTabIDs[tab] );
 		s_historyAsked[tab] = FALSE;
 		s_historyState[tab] = -1;
 		s_historySerial[tab] = 0;
@@ -2234,6 +2242,8 @@ void GameSpyPlayerInfoOverlayInit( WindowLayout *layout, void *userData )
 		OnlinePlayerInfo card;
 		OnlineGetPlayerInfo(nick, card);
 		s_onlineInfoSerial = card.serial;
+    if (!stock)
+    {
 		if (cardWindow && cardWindow->winGetDrawFunc() != drawCardWindow)
 		{
 			s_cardWindowDraw = cardWindow->winGetDrawFunc();
@@ -2251,6 +2261,13 @@ void GameSpyPlayerInfoOverlayInit( WindowLayout *layout, void *userData )
 		updateAddFriendKey();
 		updateInvitePartyKey();
 		placeCardKeys();
+    }
+    else if (buttonBuddies)
+    {
+      // Same original button and geometry, with its existing optional service profile action.
+      GadgetButtonSetText(buttonBuddies, TheGameText->fetch("GUI:OnlineCardProfile"));
+      buttonBuddies->winEnable(profileUrl(nick).isNotEmpty());
+    }
 	}
 	PopulatePlayerInfoWindows("PopupPlayerInfo.wnd");
 
@@ -2296,7 +2313,7 @@ void GameSpyPlayerInfoOverlayShutdown( WindowLayout *layout, void *userData )
 	// hide menu
 	layout->hide( TRUE );
 
-	if( parent && OnlineIsEnabled() )
+	if( parent && OnlineIsEnabled() && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
 		TheWindowManager->winUnsetModal( parent );
 	parent = NULL;
 
@@ -2338,12 +2355,18 @@ void GameSpyPlayerInfoOverlayUpdate( WindowLayout * layout, void *userData)
 		if (OnlineGetPlayerInfo(AsciiString(lookAtPlayerName.c_str()), card) && card.serial != s_onlineInfoSerial)
 		{
 			s_onlineInfoSerial = card.serial;
-			s_cardDirty = TRUE;
+      if (TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL)
+        PopulatePlayerInfoWindows("PopupPlayerInfo.wnd");
+      else
+        s_cardDirty = TRUE;
 		}
-		pollCardHistory();
-		updateAddFriendKey();
-		updateInvitePartyKey();
-		placeCardKeys();
+    if (TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL)
+    {
+		  pollCardHistory();
+		  updateAddFriendKey();
+		  updateInvitePartyKey();
+		  placeCardKeys();
+    }
 	}
 }// GameSpyPlayerInfoOverlayUpdate
 
@@ -2367,7 +2390,7 @@ WindowMsgHandledType GameSpyPlayerInfoOverlayInput( GameWindow *window, Unsigned
 
 				// ----------------------------------------------------------------------------------------
 				case KEY_ENTER:		// -online: Close is the card's lit key, Enter's
-					if( !OnlineIsEnabled() )
+					if( !OnlineIsEnabled() || TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
 						break;
 				case KEY_ESC:
 				{
@@ -2475,11 +2498,11 @@ WindowMsgHandledType GameSpyPlayerInfoOverlaySystem( GameWindow *window, Unsigne
 					s_addFriend->winEnable( FALSE );
 					GadgetButtonSetText( s_addFriend, UIStyle::capitals( TheGameText->fetch( "GUI:FriendRequestSent" ) ) );
 				}
-				else if (controlID == s_cardTabIDs[CARD_TAB_QUICK_MATCH])
+				else if (TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL && controlID == s_cardTabIDs[CARD_TAB_QUICK_MATCH])
 				{
 					openCardTab( CARD_TAB_QUICK_MATCH );
 				}
-				else if (controlID == s_cardTabIDs[CARD_TAB_AI])
+				else if (TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL && controlID == s_cardTabIDs[CARD_TAB_AI])
 				{
 					openCardTab( CARD_TAB_AI );
 				}

@@ -244,11 +244,6 @@ void HelicopterSlowDeathBehavior::beginSlowDeath( const DamageInfo *damageInfo )
 		 DeathMomentum = No keeps EA's. */
 	PhysicsBehavior *deathPhysics = getObject()->getPhysics();
 
-	// physics deletes a vehicle that falls onto a building, which took the wreck with no blast and no
-	// hull; it comes down on the roof instead and crashes there (update)
-	if( deathPhysics )
-		deathPhysics->setNoStructureCrash( TRUE );
-
 	if( modData->m_deathMomentum && deathPhysics )
 	{
 		const Coord3D *vel = deathPhysics->getVelocity();
@@ -535,26 +530,11 @@ UpdateSleepTime HelicopterSlowDeathBehavior::update( void )
 
 		Real ground = TheTerrainLogic->getLayerHeight( tmpPt.x, tmpPt.y, newLayer );
 
-		// a roof under it is ground too: the crash and the hull happen up there
-		Real roofZ = 0.0f;
-		Object *roof = findStructureUnder( copter, *pos, roofZ );
-		if( roof != NULL && !( roofZ > ground && isOverRoof( copter, *pos, roofZ ) && pos->z <= roofZ + 1.0f ) )
-			roof = NULL;
-
-		if (pos->z <= ground + 1.0f || hitATree || roof != NULL )
+		if (pos->z <= ground + 1.0f || hitATree)
 		{
 
 			// mark the frame we hit the ground on
 			m_hitGroundFrame = TheGameLogic->getFrame();
-
-			// down on a building, it takes the damage physics would have dealt it, and nothing ploughs
-			// on from there: the plough below follows the terrain, under the roof
-			if( roof != NULL )
-			{
-				crashIntoStructure( copter, roof );
-				m_driftX = 0.0f;
-				m_driftY = 0.0f;
-			}
 
 			// A copter down before its blades flew off never reached the ejection above, which only
 			// runs in the air: a veteran Comanche shot down low lost its pilot (upstream #175).

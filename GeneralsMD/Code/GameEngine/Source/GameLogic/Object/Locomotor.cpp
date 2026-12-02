@@ -55,6 +55,16 @@
 //#pragma MESSAGE("************************************** WARNING, optimization disabled for debugging purposes")
 #endif
 
+static Bool enhancedProjectileFlight()
+{
+	return TheGameLogic != NULL && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_PROJECTILE_FLIGHT);
+}
+
+static Bool enhancedAircraftFlight()
+{
+	return TheGameLogic != NULL && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_AIRCRAFT_FLIGHT);
+}
+
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
 static const Real DONUT_DISTANCE=4.0*PATHFIND_CELL_SIZE_F;
 
@@ -295,6 +305,17 @@ Coord3D Locomotor_groundLead(const Coord3D& toVictim, const Coord3D& victimVeloc
 	Coord3D meeting = Locomotor_interceptOffset(toVictim, flatVelocity, speed);
 	Coord3D lead;
 	lead.set(meeting.x - toVictim.x, meeting.y - toVictim.y, 0.0f);
+	return lead;
+}
+
+// The actual targeting path, shared by tracking and scattered missiles. The pure intercept
+// solver above remains useful to callers; a baseline shot must not acquire that lead implicitly.
+Coord3D Locomotor_projectileGroundLead(const Coord3D& toVictim, const Coord3D& victimVelocity, Real speed)
+{
+	if (enhancedProjectileFlight())
+		return Locomotor_groundLead(toVictim, victimVelocity, speed);
+	Coord3D lead;
+	lead.zero();
 	return lead;
 }
 
@@ -1031,7 +1052,8 @@ Real Locomotor::getMaxTurnRate(BodyDamageType condition, const Object* obj) cons
 		 helicopter or jet taxiing) keep their number. */
 	const Real GROUND_TURN_RATE_FACTOR = 1.5f;
 	const Real GROUND_MIN_TURN_DEG_PER_SEC = 100.0f;
-	if (obj != NULL && isGroundDrive() && !obj->isKindOf(KINDOF_AIRCRAFT))
+	if (TheGameLogic && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING)
+		&& obj != NULL && isGroundDrive() && !obj->isKindOf(KINDOF_AIRCRAFT))
 	{
 		Real scale = GROUND_TURN_RATE_FACTOR;
 		Real healthy = m_template->m_maxTurnRate;
@@ -1157,7 +1179,8 @@ void Locomotor::locoUpdate_moveTowardsAngle(Object* obj, Real goalAngle)
 			m_yawRate = 0.0f;	// this turn is rotateTowardsPosition's, which parking needs to stop dead on the heading
 		}
 		// a soldier turning to aim may still be walking off the end of his approach
-		if (m_template->m_appearance == LOCO_LEGS_TWO)
+		if (TheGameLogic && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING)
+			&& m_template->m_appearance == LOCO_LEGS_TWO)
 			brakeLegs(obj, physics);
 		handleBehaviorZ(obj, physics, *obj->getPosition());
 	}
@@ -1206,6 +1229,8 @@ void Locomotor::setPhysicsOptions(Object* obj)
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::isHelicopter(const Object* obj) const
 {
+	if (!enhancedAircraftFlight())
+		return FALSE;
 	return m_template->m_appearance == LOCO_HOVER
 		&& BitTest(m_template->m_surfaces, LOCOMOTORSURFACE_AIR)
 		&& obj->isKindOf(KINDOF_AIRCRAFT)
@@ -1215,6 +1240,8 @@ Bool Locomotor::isHelicopter(const Object* obj) const
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::isJet(const Object* obj) const
 {
+	if (!enhancedAircraftFlight())
+		return FALSE;
 	if (m_template->m_appearance != LOCO_WINGS || !obj->isKindOf(KINDOF_AIRCRAFT) || obj->isEffectivelyDead())
 		return FALSE;	// a dying one falls on JetSlowDeathBehavior's forces and the old friction
 	const AIUpdateInterface *ai = obj->getAI();
@@ -1229,7 +1256,7 @@ Bool Locomotor::isGroundVehicle(const Object* obj) const
 		 EA's treads and wheels again, so they start, stop, turn and cross the map in the time they took
 		 in Zero Hour: players found the eased drive slow. What made it look driven is now drawn only
 		 (Drawable::calcPhysicsXformGround). */
-	return obj->isKindOf(KINDOF_AIRCRAFT) && m_template->m_appearance == LOCO_WHEELS_FOUR;
+	return enhancedAircraftFlight() && obj->isKindOf(KINDOF_AIRCRAFT) && m_template->m_appearance == LOCO_WHEELS_FOUR;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1253,7 +1280,8 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& chase
 {
 	// spent by this move, so a locomotor the set switches away from carries none into a later one
 	Coord3D goalPos = chasedPos;
-	goalPos.add(&m_chaseOffset);
+	if (enhancedProjectileFlight())
+		goalPos.add(&m_chaseOffset);
 	m_chaseOffset.zero();
 
 	setFlag(MAINTAIN_POS_IS_VALID, false);
@@ -1449,7 +1477,14 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& chase
 				vel = MIN_VEL;
 			if (vel > dist)
 				vel = dist;	// do not overcompensate!
-			if (dist > 0.001f && (holdsHeightToLock() || Locomotor_projectileChasesStraight(obj, Vector3(dx, dy, dz))))
+			if (dist > 0.001f && !enhancedProjectileFlight())
+			{
+				// Preserve the reference operation order for its guaranteed-hit leg.
+				dist = 1.0f / dist;
+				dx *= dist; dy *= dist; dz *= dist;
+				pos.x += dx * vel; pos.y += dy * vel; pos.z += dz * vel;
+			}
+			else if (dist > 0.001f && (holdsHeightToLock() || Locomotor_projectileChasesStraight(obj, Vector3(dx, dy, dz))))
 			{
 				pos.x += dx / dist * vel;
 				pos.y += dy / dist * vel;
@@ -2410,6 +2445,102 @@ static Bool isJetTurningHome( const Object *obj )
 //-------------------------------------------------------------------------------------------------
 void Locomotor::moveTowardsPositionLegs(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed)
 {
+	if (!TheGameLogic || !TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING))
+	{
+		if (getIsDownhillOnly() && obj->getPosition()->z < goalPos.z)
+		{
+			return;
+		}
+
+		Real maxAcceleration = getMaxAcceleration( obj->getBodyModule()->getDamageState() );
+
+		// sanity, we cannot use desired speed that is greater than our max speed we are capable of moving at
+		Real maxSpeed = getMaxSpeedForCondition( obj->getBodyModule()->getDamageState() );
+		if( desiredSpeed > maxSpeed )
+			desiredSpeed = maxSpeed;
+
+		// Locomotion for infantry.
+		//
+		// Orient toward goal position
+		//
+		Real actualSpeed = physics->getForwardSpeed2D();
+		Real angle = obj->getOrientation();
+	//	Real relAngle = ThePartitionManager->getRelativeAngle2D( obj, &goalPos );
+	//	Real desiredAngle = angle + relAngle;
+		Real desiredAngle = ATan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
+
+		if (m_template->m_wanderWidthFactor != 0.0f) {
+			Real angleLimit = PI/8 * m_template->m_wanderWidthFactor;
+			// This is the wander offline code - it forces the desired angle away from the goal, so we wander back & forth.  jba.
+			if (getFlag(OFFSET_INCREASING)) {
+				m_angleOffset += m_offsetIncrement*actualSpeed;
+				if (m_angleOffset > angleLimit) {
+					setFlag(OFFSET_INCREASING, false);
+				}
+			} else {
+				m_angleOffset -= m_offsetIncrement*actualSpeed;
+				if (m_angleOffset<-angleLimit) {
+					setFlag(OFFSET_INCREASING, true);
+				}
+			}
+			desiredAngle = normalizeAngle(desiredAngle+m_angleOffset);
+		}
+
+		Real relAngle = stdAngleDiff(desiredAngle, angle);
+		locoUpdate_moveTowardsAngle(obj, desiredAngle);
+
+		//
+		// Modulate speed according to turning. The more we have to turn, the slower we go
+		//
+		const Real QUARTERPI = PI / 4.0f;
+		Real angleCoeff = (Real)fabs( relAngle ) / (QUARTERPI);
+		if (angleCoeff > 1.0f)
+			angleCoeff = 1.0;
+
+		Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
+
+		//Real slowDownDist = (actualSpeed - m_template->m_minSpeed) / getBraking();
+		Real slowDownDist = calcSlowDownDist(actualSpeed, getMinSpeed(), getBraking());
+		if (onPathDistToGoal < slowDownDist && !getFlag(NO_SLOW_DOWN_AS_APPROACHING_DEST))
+		{
+			goalSpeed = getMinSpeed();
+		}
+
+
+
+		//
+		// Maintain goal speed
+		//
+		Real speedDelta = goalSpeed - actualSpeed;
+		if (speedDelta != 0.0f)
+		{
+			Real mass = physics->getMass();
+			Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
+			Real accelForce = mass * acceleration;
+
+			/*
+				don't accelerate/brake more than necessary. do a quick calc to
+				see how much force we really need to achieve our goal speed...
+			*/
+			Real maxForceNeeded = mass * speedDelta;
+			if (fabs(accelForce) > fabs(maxForceNeeded))
+				accelForce = maxForceNeeded;
+
+			const Coord3D *dir = obj->getUnitDirectionVector2D();
+
+			Coord3D force;
+			force.x = accelForce * dir->x;
+			force.y = accelForce * dir->y;
+			force.z = 0.0f;
+
+
+
+			// apply forces to object
+			physics->applyMotiveForce( &force );
+		}
+		return;
+	}
+
 	if (getIsDownhillOnly() && obj->getPosition()->z < goalPos.z)
 	{
 		return;
@@ -3061,6 +3192,123 @@ Real Locomotor::easeYaw(Real error, Real maxRate, Real yawAccel)
 //-------------------------------------------------------------------------------------------------
 void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics, const Coord3D& chasedGoalPos, Real onPathDistToGoal, Real desiredSpeed)
 {
+	if (!enhancedProjectileFlight())
+	{
+
+	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
+
+	Real maxForwardSpeed = getMaxSpeedForCondition(bdt);
+	desiredSpeed = clamp(getMinSpeed(), desiredSpeed, maxForwardSpeed);
+	Real actualForwardSpeed = physics->getForwardSpeed3D();
+
+	if (getBraking() > 0)
+	{
+		//Real slowDownDist = (actualForwardSpeed - m_template->m_minSpeed) / getBraking();
+		Real slowDownDist = calcSlowDownDist(actualForwardSpeed, getMinSpeed(), getBraking());
+		if (onPathDistToGoal < slowDownDist && !getFlag(NO_SLOW_DOWN_AS_APPROACHING_DEST))
+			desiredSpeed = getMinSpeed();
+	}
+
+	Coord3D localGoalPos = chasedGoalPos;
+#ifdef USE_ZDIR_DAMPING
+	Real zDirDamping = 0.0f;
+#endif
+
+	//out of the handleBehaviorZ() function
+	Coord3D pos = *obj->getPosition();
+	if( m_preferredHeight != 0.0f && !getFlag(PRECISE_Z_POS) )
+	{
+		// If we have a preferred flight height, and we haven't been told explicitly to ignore it...
+		Real surfaceHt =  getSurfaceHtAtPt(pos.x, pos.y);
+		localGoalPos.z = m_preferredHeight + surfaceHt;
+//		localGoalPos.z = chasedGoalPos.z;
+		Real delta = localGoalPos.z - pos.z;
+		delta *= getPreferredHeightDamping();
+		localGoalPos.z = pos.z + delta;
+
+#ifdef USE_ZDIR_DAMPING
+		// closer we get to the preferred height, less we adjust z-thrust,
+		// so we tend to "level out" at that height. we don't use this till
+		// below, but go ahead and calc it now...
+		Real MAX_VERTICAL_DAMP_RANGE = m_preferredHeight * 0.5;
+		delta = fabs(delta);
+		if (delta > MAX_VERTICAL_DAMP_RANGE)
+			delta = MAX_VERTICAL_DAMP_RANGE;
+		zDirDamping = 1.0f - (delta / MAX_VERTICAL_DAMP_RANGE);
+#endif
+	}
+
+	Vector3 forwardDir = obj->getTransformMatrix()->Get_X_Vector();
+
+	// Maintain goal speed
+	Real forwardSpeedDelta = desiredSpeed - actualForwardSpeed;
+	Real maxAccel = (forwardSpeedDelta > 0.0f || getBraking() == 0) ? getMaxAcceleration(bdt) : -getBraking();
+	Real maxTurnRate = getMaxTurnRate(bdt);
+
+	// what direction do we need to thrust in, in order to reach the goalpos?
+	Vector3 desiredThrustDir;
+	calcDirectionToApplyThrust(obj, physics, localGoalPos, maxAccel, desiredThrustDir);
+
+	// we might not be able to thrust in that dir, so thrust as closely as we can
+	Real maxThrustAngle =	(maxTurnRate > 0) ? (m_template->m_maxThrustAngle) : 0;
+	Vector3 thrustDir;
+	Real thrustAngle = tryToRotateVector3D(maxThrustAngle, forwardDir, desiredThrustDir, thrustDir);
+
+	// note that we are trying to orient in the direction of our vel, not the dir of our thrust.
+	if (!isNearlyZero(physics->getVelocityMagnitude()))
+	{
+		const Coord3D* veltmp = physics->getVelocity();
+		Vector3 vel(veltmp->x, veltmp->y, veltmp->z);
+		Bool adjust = true;
+		if( obj->getStatusBits().test( OBJECT_STATUS_BRAKING ) )
+		{
+			// align to target, cause that's where we're going anyway.
+
+			vel.Set(chasedGoalPos.x - pos.x, chasedGoalPos.y-pos.y, chasedGoalPos.z-pos.z);
+			if (isNearlyZero(sqr(vel.X)+sqr(vel.Y)+sqr(vel.Z))) {
+				// we are at target.
+				adjust = false;
+			}
+			maxTurnRate = 3*maxTurnRate;
+		}
+#ifdef USE_ZDIR_DAMPING
+		if (zDirDamping != 0.0f)
+		{
+			Vector3 vel2D(veltmp->x, veltmp->y, 0);
+			// no need to normalize -- this call does that internally
+			tryToRotateVector3D(-zDirDamping, vel, vel2D, vel);
+		}
+#endif
+		if (adjust) {
+			/*Real orient =*/ tryToOrientInThisDirection3D(obj, maxTurnRate, vel);
+		}
+	}
+
+	if (forwardSpeedDelta != 0.0f || thrustAngle != 0.0f)
+	{
+		if (maxForwardSpeed <= 0.0f)
+		{
+			maxForwardSpeed = 0.01f; // In some cases, this is 0, hack for now.  jba.
+		}
+		Real damping = clamp(0.0f, maxAccel / maxForwardSpeed, 1.0f);
+		Vector3 curVel(physics->getVelocity()->x, physics->getVelocity()->y, physics->getVelocity()->z);
+
+		Vector3 accelVec = thrustDir * maxAccel - curVel * damping;
+		//DEBUG_LOG(("accel %f (max %f) vel %f (max %f) damping %f",accelVec.Length(),maxAccel,curVel.Length(),maxForwardSpeed,damping));
+
+		Real mass = physics->getMass();
+
+		Coord3D force;
+		force.x = mass * accelVec.X;
+		force.y = mass * accelVec.Y;
+		force.z = mass * accelVec.Z;
+
+		// apply forces to object
+		physics->applyMotiveForce( &force );
+	}
+		return;
+	}
+
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 
 	Real maxForwardSpeed = getMaxSpeedForCondition(bdt);
@@ -3076,7 +3324,7 @@ void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics,
 	{
 		Coord3D toVictim;
 		toVictim.set(goalPos.x - obj->getPosition()->x, goalPos.y - obj->getPosition()->y, goalPos.z - obj->getPosition()->z);
-		Coord3D lead = Locomotor_groundLead(toVictim, *victim->getPhysics()->getVelocity(), maxForwardSpeed);
+		Coord3D lead = Locomotor_projectileGroundLead(toVictim, *victim->getPhysics()->getVelocity(), maxForwardSpeed);
 		goalPos.x += lead.x;
 		goalPos.y += lead.y;
 	}
@@ -3896,6 +4144,12 @@ void Locomotor::maintainCurrentPositionHover(Object* obj, PhysicsBehavior *physi
 /// a soldier with nowhere to go comes to a stop; TRUE while he still moves
 Bool Locomotor::maintainCurrentPositionLegs(Object* obj, PhysicsBehavior *physics)
 {
+	if (!TheGameLogic || !TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_GROUP_STEERING))
+	{
+		physics->setTurning(TURN_NONE);
+		physics->scrubVelocity2D(0.0f);
+		return FALSE;
+	}
 	physics->setTurning(TURN_NONE);
 	return brakeLegs(obj, physics);
 }

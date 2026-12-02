@@ -162,7 +162,10 @@ OPTION_BOOL_ACCESSORS( m_hdTextures )
 OPTION_INT_ACCESSORS( m_lightingStyle )
 OPTION_INT_ACCESSORS( m_healthBarMode )
 OPTION_INT_ACCESSORS( m_healthBarColors )
-OPTION_INT_ACCESSORS( m_hudLayout )
+// Retired layout indices still occur in saved preferences. All of them resolve to the
+// original archive HUD; old Pro/sidebar/grid windows are no longer staged.
+static Int get_m_hudLayout() { return HUD_LAYOUT_RETAIL; }
+static void set_m_hudLayout( Int ) { TheWritableGlobalData->m_hudLayout = HUD_LAYOUT_RETAIL; }
 OPTION_BOOL_ACCESSORS( m_gridKeys )
 OPTION_INT_ACCESSORS( m_hudWidth )
 OPTION_INT_ACCESSORS( m_hotkeyScheme )
@@ -743,15 +746,10 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, HEALTH_BAR_COLORS_COUNT - 1,
 		get_m_healthBarColors, set_m_healthBarColors },
 
-	// Where the in-game interface sits: 0 Classic, the bar along the bottom, 1 the Red Alert style
-	// sidebar down the right with a command strip under the world (docs/plans/HUD-SIDEBAR-LAYOUT.md),
-	// 2 the same bar with the fork's pieces left off (HUD_LAYOUT_RETAIL, shown as Classic; 0 is shown
-	// as Reforged), 3 the Reforged bar with its commands as a keyboard (HUD_LAYOUT_GRID, Key Grid).
-	// Read as the bar is laid out, so Accept builds the shell and the bar again, in a match too.
-	// Every menu is fitted; MenuLayout, HudScale and the old InterfaceStyle are gone for good.  The
-	// keyboard scheme remains a separate live preference on Linux.
-	{ "HudLayout",								OPT_WND( "ComboBoxHudLayout" ), "GUI:HudLayout",
-		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, HUD_LAYOUT_COUNT - 1,
+	// Hidden migration key, kept so writing Options.ini replaces retired layout values with 2.
+	// Graphics, keyboard mapping and display scaling remain independent preferences.
+	{ "HudLayout", "", "",
+		OPTION_ENUM, APPLY_SHELL_REBUILD, HUD_LAYOUT_RETAIL, HUD_LAYOUT_RETAIL,
 		get_m_hudLayout, set_m_hudLayout },
 
 	// Grid Keys, Age of Empires IV's grid hotkeys (the owner's, 2026-11-27): every command button
@@ -1293,11 +1291,10 @@ static Int parseOptionValue( const OptionDef& def, const AsciiString& stored )
 		if( resolution == 64 ) return 0;
 		return resolution < 0 ? 0 : resolution > def.hi ? def.hi : (Int)resolution;
 	}
-	// a layout gone from the list (the plain Reforged one was 3 for an afternoon) is the default bar,
-	// not whichever layout happens to be last
+	// An unknown stored layout returns to the original archive HUD.
 	const Int number = atoi( stored.str() );
-	if( strcmp( def.iniKey, "HudLayout" ) == 0 && ( number < def.lo || number > def.hi ) )
-		return def.lo;
+	if( strcmp( def.iniKey, "HudLayout" ) == 0 )
+		return HUD_LAYOUT_RETAIL;
 	return clampOptionValue( def, number );
 }
 
@@ -1525,8 +1522,9 @@ void loadOptionsFromPreferences( UserPreferences& pref )
 
 		def.set( parseOptionValue( def, it->second ) );
 	}
-    // Upstream files have no separate keyboard key: follow their layout/Grid Keys pair.
-    // A fork preference names its scheme explicitly and always wins over that default.
+    // Retired layout values normalise to the stock HUD before choosing implicit keys.
+    // Keep archive keys unless an independent HotkeyScheme is explicitly saved; GridKeys
+    // remains a separate opt-in command-button aid on that stock HUD.
     if (pref.find(AsciiString("HotkeyScheme")) == pref.end()
         && (pref.find(AsciiString("HudLayout")) != pref.end()
             || pref.find(AsciiString("GridKeys")) != pref.end()))

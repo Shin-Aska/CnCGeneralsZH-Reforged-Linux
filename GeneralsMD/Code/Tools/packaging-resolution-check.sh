@@ -37,7 +37,7 @@
 # then mounts after TexturesZH.big instead of before, so every path both archives hold must change
 # hands, and the dump must differ in exactly such lines. That proves the comparison sees archive order,
 # not only names. Without the optional art pack, two tiny WORK-only archives hold the same
-# harmless text member to exercise that precedence without replacing any installed archive.
+# valid art texture to exercise that precedence without replacing any installed archive.
 #
 # Rule 9, and P1 step 2's standard: the install is hashed before this script writes anything and again
 # at the end, and must be unchanged; every write into a farm path removes the farm's link first.
@@ -121,28 +121,69 @@ if ! install_snapshot "$INSTALL" "$WORK/install.before"; then
 	echo "FAIL: COULD NOT VERIFY the install: its listing before the run could not be made; nothing was run"
 	exit 1
 fi
-"$TOOLS/stage-overlay.sh" "$CODE/Data" "$CODE/../Run" "$WORK/overlay"
+"$TOOLS/stage-overlay.sh" "$CODE/Data" "$CODE/../Run" "$WORK/overlay" || exit 1
+# These original-family room, cursor and army assets must come from the player's install.
+# The retired faction's cameos and the Lane War buildings have no consumer in classic play.
+retired=$(find "$WORK/overlay" \( -iname 'ZHCA_TR*' -o -iname 'TRCameos.ini' \
+	-o -iname 'TRPowers.ini' -o -iname 'TRUpgrades.ini' -o -iname 'ReforgedTurkiye.big' \
+	-o -iname 'LWFORT*' -o -iname 'LWTOWER*' -o -iname 'Reforged*.ani' \
+	-o -ipath '*/Window/ControlBar.wnd' -o -ipath '*/Window/Menus/SkirmishGameOptionsMenu.wnd' \) -print)
+if [ -n "$retired" ]; then
+	printf 'FAIL: retired or archive-provided content in the release overlay\n%s\n' "$retired" >&2
+	exit 1
+fi
 if [ ! -f "$WORK/overlay/ReforgedTextures.big" ]; then
 	# Offline control: no real art is needed, and neither archive replaces an install file.
 	# R < T < Z gives the same precedence reversal as ReforgedTextures vs TexturesZH.
 	if ! PYTHONDONTWRITEBYTECODE=1 python3 - "$TOOLS" "$WORK" <<'PYFIXTURE'
 import os
+import struct
 import sys
 sys.path.insert(0, sys.argv[1])
 import bigfile
 work = sys.argv[2]
-payload = os.path.join(work, "resolution-probe.txt")
+payload = os.path.join(work, "resolution-probe.tga")
 with open(payload, "wb") as out:
-    out.write(b"Synthetic archive precedence control.\n")
+    # A complete uncompressed 1x1, 24-bit top-origin TGA, including its BGR pixel.
+    out.write(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 0x20) + b"\x10\x20\x30")
 for archive in ("ReforgedTextures.big", "TexturesResolutionProbe.big"):
     bigfile.write_archive(os.path.join(work, "overlay", archive),
-                          [("PackagingResolutionProbe.txt", payload)])
+                          [("Art/Textures/PackagingResolutionProbe.tga", payload)])
 PYFIXTURE
 	then
 		echo "FAIL: could not stage the offline archive precedence control"
 		exit 1
 	fi
 	echo "control: using synthetic WORK-only archives (optional ReforgedTextures.big absent)"
+fi
+# A separate accepted optional-art archive always tests isolation, including when real art exists.
+# Choose an unused supported batch name and never write through a staged real-art symlink.
+if ! PYTHONDONTWRITEBYTECODE=1 python3 - "$TOOLS" "$WORK" <<'PYISOLATION'
+import os
+import struct
+import sys
+sys.path.insert(0, sys.argv[1])
+import bigfile
+work = sys.argv[2]
+overlay = os.path.join(work, "overlay")
+existing = {name.lower() for name in os.listdir(overlay)}
+archive = next(("ReforgedNeutral" + letter + ".big" for letter in "ZYXWVUTSRQPONMLKJIH"
+                if ("ReforgedNeutral" + letter + ".big").lower() not in existing), None)
+if archive is None:
+    raise SystemExit("no unused optional-art batch name for private isolation fixture")
+texture = os.path.join(work, "isolation-probe.tga")
+with open(texture, "wb") as out:
+    out.write(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 0x20) + b"\x30\x20\x10")
+ini = os.path.join(work, "isolation-probe.ini")
+with open(ini, "wb") as out:
+    out.write(b"; Private harmless INI must never be visible from an optional art archive.\n")
+bigfile.write_archive(os.path.join(overlay, archive), [
+    ("Art/Textures/PackagingArtIsolationProbe.tga", texture),
+    ("Data/INI/PackagingArtIsolationProbe.ini", ini)])
+PYISOLATION
+then
+    echo "FAIL: could not stage the optional-art isolation fixture"
+    exit 1
 fi
 ARTS=$(ls "$WORK/overlay"/Reforged*.big 2>/dev/null | wc -l | tr -d ' ')
 
@@ -190,6 +231,24 @@ if [ -s "$WORK/B.dump" ] && cmp -s "$WORK/W.dump" "$WORK/B.dump" && grep -q 'Res
 	echo "ok: the bundle, rooted by Registry.ini with its own overlay, resolves every path as W does"
 else
 	echo "FAIL: the bundle layout did not resolve as W:"; head -4 "$WORK/B.err"; [ -s "$WORK/B.dump" ] && diff "$WORK/W.dump" "$WORK/B.dump" | head -5; status=1
+fi
+
+# The accepted artwork must resolve, while a private INI in that same archive must stay absent.
+if ! python3 - "$WORK/W.dump" "$WORK/P.dump" "$WORK/B.dump" <<'PYARTONLY'
+import sys
+for path in sys.argv[1:]:
+    with open(path, encoding="latin-1") as stream:
+        rows = [line.rstrip("\n").split("\t") for line in stream]
+    members = {row[0].replace("\\", "/").lower(): row for row in rows if len(row) >= 3}
+    if "data/ini/packagingartisolationprobe.ini" in members:
+        raise SystemExit("FAIL: optional art exposed private gameplay INI in " + path)
+    texture = members.get("art/textures/packagingartisolationprobe.tga")
+    if not texture or not texture[1].startswith("archive "):
+        raise SystemExit("FAIL: accepted private art texture did not resolve in " + path)
+print("ok: optional art texture resolves but its private INI stays unavailable in W, P and B")
+PYARTONLY
+then
+    status=1
 fi
 
 # ---- the armed control ----------------------------------------------------------------------------

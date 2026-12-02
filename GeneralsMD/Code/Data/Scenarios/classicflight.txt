@@ -1,0 +1,27 @@
+# Original/optional aircraft movement: ER=0 versus ER=800 (hex bit11), same seed7,
+# Twilight Flame, speed100, two driverless seats, -maxframes1100. Projectile bit stays off.
+# Four stock jets reverse at cruise; a Comanche reverses into a short hover approach.
+# RESPOND reports movement/gun-heading timing; ARRIVE and tallies expose stalls/losses.
+# These are behavioral controls, not expected retail numeric traces; compare a reference build
+# before making a bit-exact or timing-parity claim. Use jetrunway.txt too for runway transitions.
+30   spawn 0 AmericaJetRaptor         1 1000 3000
+30   spawn 0 ChinaJetMIG              1 1000 3600
+30   spawn 0 AmericaJetAurora         1 1000 4200
+30   spawn 0 AmericaJetStealthFighter 1 1000 4800
+30   spawn 0 AmericaVehicleComanche  1 1500 2400
+31   move 0 AmericaJetRaptor           4400 3000
+31   move 0 ChinaJetMIG                4400 3600
+31   move 0 AmericaJetAurora           4400 4200
+31   move 0 AmericaJetStealthFighter   4400 4800
+150  move 0 AmericaJetRaptor           1000 3000
+150  move 0 ChinaJetMIG                1000 3600
+150  move 0 AmericaJetAurora           1000 4200
+150  move 0 AmericaJetStealthFighter   1000 4800
+150  move 0 AmericaVehicleComanche     1200 2400
+150  respond 0 AmericaVehicleComanche  1200 2400
+150  arrive 0 AmericaVehicleComanche   1200 2400 25
+600  tally 0 AmericaJetRaptor
+600  tally 0 ChinaJetMIG
+600  tally 0 AmericaJetAurora
+600  tally 0 AmericaJetStealthFighter
+600  tally 0 AmericaVehicleComanche

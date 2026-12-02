@@ -531,8 +531,7 @@ void TunnelContain::onCapture( Player *oldOwner, Player *newOwner )
 // ------------------------------------------------------------------------------------------------
 UpdateSleepTime TunnelContain::update( void )
 {
-	// the healing of the units within the tunnel system is driven by the player, once a frame for
-	// the whole network - see TunnelTracker::healObjects.
+	// Original healing runs per mouth; optional normalized healing is driven by Player::update.
 	OpenContain::update();
 
 	Object *obj = getObject();
@@ -544,6 +543,11 @@ UpdateSleepTime TunnelContain::update( void )
 	if (controllingPlayer)
 	{
 		TunnelTracker *tunnelSystem = controllingPlayer->getTunnelSystem();
+		// The improved-original configuration preserves one heal tick per tunnel mouth.
+		// The optional normalization (and historical fork saves) heals once in Player::update.
+		if (tunnelSystem && !TheGameLogic->isMatchRuleEnabled(MATCH_RULE_NORMALIZED_TUNNEL_HEALING))
+			tunnelSystem->healObjects(getTunnelContainModuleData()->m_framesForFullHeal);
+
 
 		// check for attacked.
 		BodyModuleInterface *body = obj->getBodyModule();

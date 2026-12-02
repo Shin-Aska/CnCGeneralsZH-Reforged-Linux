@@ -68,6 +68,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 #include "Lib/Clock.h"
 
 #include "Common/GlobalData.h"
@@ -1228,7 +1229,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 	// (BuildTooltipFigures); the description keeps what an icon cannot say: every upgrade that moves a
 	// figure and by how much (on an upgrade's own button, the units it changes), then why it cannot be
 	// bought now and what it still needs
-	if( card.hasStats )
+	if( card.hasStats && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
 	{
 		auto cell = [&]( Int icon, const UnicodeString &value )
 		{
@@ -1267,7 +1268,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 			descrip = withoutFigureLine( descrip, abs( card.power ) );
 		}
 	}
-	if( !card.upgrades.empty() )
+	if( !card.upgrades.empty() && TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
 	{
 		descrip.concat( u"\n\n" );
 		descrip.concat( TheGameText->fetch( card.hasStats ? "TOOLTIP:Upgrades" : "TOOLTIP:UpgradeChanges" ) );
@@ -1333,6 +1334,50 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 		else if( commandButton )
 			name.concat( paintedKeySuffix( tooltipWin ? tooltipWin : prevWindow, commandButton ) );
 		GadgetStaticTextSetText(win, name);
+	}
+
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		GameWindow *root = m_buildToolTipLayout->getFirstWindow();
+		GameWindow *price = TheWindowManager->winGetWindowFromId( root,
+			NAMEKEY( "ControlBarPopupDescription.wnd:StaticTextCost" ) );
+		if( price )
+		{
+			UnicodeString cost;
+			if( costToBuild > 0 )
+				cost.format( TheGameText->fetch( theFigures.costIsMoney ? "TOOLTIP:Cost" : "TOOLTIP:ScienceCost" ), costToBuild );
+			GadgetStaticTextSetText( price, cost );
+			price->winHide( costToBuild == 0 );
+		}
+		GameWindow *description = TheWindowManager->winGetWindowFromId( root,
+			NAMEKEY( "ControlBarPopupDescription.wnd:StaticTextDescription" ) );
+		if( description )
+		{
+			ICoord2D size, measured, at, rootSize, radarAt;
+			description->winGetSize( &size.x, &size.y );
+			description->winGetPosition( &at.x, &at.y );
+			DisplayString *text = TheDisplayStringManager->newDisplayString();
+			text->setFont( description->winGetFont() );
+			text->setWordWrap( MAX( 1, size.x - 10 ) );
+			text->setText( descrip );
+			text->getSize( &measured.x, &measured.y );
+			TheDisplayStringManager->freeDisplayString( text );
+			const Int height = MAX( 1, measured.y );
+			root->winGetSize( &rootSize.x, &rootSize.y );
+			const Int padding = MAX( 0, rootSize.y - at.y - size.y );
+			const Int rootHeight = MAX( 102 * (Int)TheDisplay->getHeight() / 600, at.y + height + padding );
+			root->winSetSize( rootSize.x, rootHeight );
+			description->winSetSize( size.x, height );
+			GadgetStaticTextSetText( description, descrip );
+			GameWindow *radar = TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "ControlBar.wnd:LeftHUD" ) );
+			if( radar )
+			{
+				radar->winGetScreenPosition( &radarAt.x, &radarAt.y );
+				root->winSetPosition( 0, MAX( 0, radarAt.y - rootHeight ) );
+			}
+		}
+		m_buildToolTipLayout->hide( FALSE );
+		return;
 	}
 
 	// the price is drawn with its icon by the card now; EA's layout still has the window that used

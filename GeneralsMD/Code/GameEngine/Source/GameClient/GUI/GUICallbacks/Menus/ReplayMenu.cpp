@@ -31,6 +31,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 
 
 #include "Lib/BaseType.h"
@@ -557,7 +559,8 @@ void PopulateReplayFileListbox(GameWindow *listbox)
 	for (size_t each = 0; each < rows.size(); ++each)
 	{
 		Int index = GadgetListBoxAddEntryText(listbox, rows[each].label, UIStyle::INK, -1, 0);
-		SinglePlayerParts::rowHeight( listbox, index, 1, SinglePlayerLayout::REPLAY_ROW_HEIGHT );
+		if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+			SinglePlayerParts::rowHeight( listbox, index, 1, SinglePlayerLayout::REPLAY_ROW_HEIGHT );
 		GadgetListBoxSetItemData( listbox, (void *)( each + 1 ), index );
 	}
 	GadgetListBoxSetSelected(listbox, 0);
@@ -596,6 +599,8 @@ void ReplayMenuInit( WindowLayout *layout, void *userData )
 	buttonDelete = TheWindowManager->winGetWindowFromId( parentReplayMenu, buttonDeleteID );
 	buttonCopy = TheWindowManager->winGetWindowFromId( parentReplayMenu, buttonCopyID );
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	// the menu language: the parent draws the screen, the list its own rows, the keys outline only
 	if (parentReplayMenu)
 		parentReplayMenu->winSetDrawFunc( replayMenuDraw );
@@ -608,6 +613,8 @@ void ReplayMenuInit( WindowLayout *layout, void *userData )
 	SPP::key( buttonCopy, "GUI:SPCopyToDesktop", FALSE );
 	SPP::key( buttonDelete, "GUI:SPDelete", FALSE );
 	SPP::key( buttonLoad, "GUI:SPWatchReplay", TRUE );
+
+	}
 
 	//Load the listbox shiznit
 	GadgetListBoxReset(listboxReplayFiles);

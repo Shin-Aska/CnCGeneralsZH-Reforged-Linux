@@ -22,7 +22,6 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/Image.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/DayNightCycle.h"
 
 namespace
@@ -107,8 +106,7 @@ static Color phaseColor( Int phase, Bool apocalypse )
 //-------------------------------------------------------------------------------------------------
 Bool MatchClock_wanted( void )
 {
-	// ponytail: Apocalypse only in this release (the owner, 2026-11-22); return TRUE here to show it in every match
-	return TheApocalypseDirector != NULL && TheApocalypseDirector->isActive();
+	return FALSE; // the retired mode was the only normal caller that displayed this optional clock
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -151,17 +149,7 @@ void MatchClock_gather( UnsignedInt frame, MatchClockState &state )
 		return;
 	}
 
-	if( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() )
-	{
-		UnsignedInt cycle = 0, phaseFrames = 0;
-		Apocalypse_phaseAt( frame, &state.phase, &state.intoPhase, &phaseFrames, &cycle );
-		for( Int p = 0; p < MATCHCLOCK_PHASES; ++p )
-			state.phaseFrames[ p ] = (UnsignedInt)Apocalypse_phaseRules( p ).seconds * (UnsignedInt)LOGICFRAMES_PER_GAME_SECOND;
-		state.hasCycle = TRUE;
-		state.night = Apocalypse_nightAmount( state.phase, state.intoPhase, state.phaseFrames[ state.phase ] );
-		state.nightCount = (Int)cycle + ( state.phase >= 2 ? 1 : 0 );
-		// ponytail: the director has no Blood Moon yet (APOCALYPSE-ZOMBIES.md); bloodMoon stays FALSE until it does
-	}
+
 }
 
 //-------------------------------------------------------------------------------------------------

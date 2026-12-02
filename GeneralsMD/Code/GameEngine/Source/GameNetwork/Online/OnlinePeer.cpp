@@ -25,6 +25,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/ClassicContent.h"
 #include "Common/InstallFiles.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerTemplate.h"
@@ -122,8 +123,10 @@ Int OnlineSeatSide( long long side, Int numTemplates )
 {
 	if (side >= 0)
 		return side < numTemplates ? (Int)side : (Int)PLAYERTEMPLATE_RANDOM;
-	// below the pool marker IsValidPlayerTemplatePick reads only the mask, never the store
-	return side < PLAYERTEMPLATE_RANDOM_POOL && side >= INT_MIN && IsValidPlayerTemplatePick( (Int)side ) ? (Int)side : (Int)PLAYERTEMPLATE_RANDOM;
+	// This adapter validates the reserved wire representation, including before faction data has
+	// initialized. Actual roster membership is checked by GameInfo when a room/match is admitted.
+	const long long lastPool = (long long)PLAYERTEMPLATE_RANDOM_POOL - ((1LL << RANDOM_POOL_BITS) - 1);
+	return side < PLAYERTEMPLATE_RANDOM_POOL && side >= lastPool ? (Int)side : (Int)PLAYERTEMPLATE_RANDOM;
 }
 
 Int OnlineSeatColor( long long color, Int numColors )
@@ -565,22 +568,6 @@ static Bool hexTicket( const std::string &hex, UnsignedByte out[16] )
 		if (end != pair + 2)
 			return FALSE;
 	}
-	return TRUE;
-}
-
-/* Is this map a Direct Strike lane map, and its seed: the generated name is
-	 "...\rmg_v<version>_<seed>_6p_..._lane", the seed the second number (stageRandomMap).  The game list's
-	 copy is GameSpy's portable path with '/' for '\' (GameSpyInfo::setGameOptions), which the name reader
-	 does not split, so it reads the leaf alone. */
-static Bool directStrikeSeed( const std::string &map, Int *seed )
-{
-	const size_t slash = map.find_last_of( "\\/" );
-	const char *leaf = map.c_str() + (slash == std::string::npos ? 0 : slash + 1);
-	if (!IsDirectStrikeMap( AsciiString( leaf ) ))
-		return FALSE;
-	Int version = 0, s = -1;
-	if (sscanf( leaf, "%*[rRmMgG]_v%d_%d_", &version, &s ) == 2 && s >= 0)
-		*seed = s;
 	return TRUE;
 }
 
@@ -1705,16 +1692,9 @@ void OnlinePeerQueue::addRequest( const PeerRequest& req )
 		s.hostInfo.setString( "ping", req.hostPingStr );
 		// the map is chosen in the staging room, after this; game.opts carries it to the list
 		m.setString( "t", "game.host" ).setString( "name", WideCharStringToMultiByte( req.text.c_str() ) );
-		// an Apocalypse room seats four, its map's starts at most; the list and a joiner see that size
-		// and an Art of Defense room six
-		m.setString( "map", "-" ).setInt( "maxp", TheHostGameMode == HOST_MODE_APOCALYPSE ? (Int)APOCALYPSE_SEATS
-			: TheHostGameMode == HOST_MODE_AOD ? (Int)AOD_SEATS : (Int)MAX_SLOTS );
-		// for the server's records and room list only; every client reads the mode off the map's name.  A
-		// server that does not know "apocalypse" refuses the room (badgame), which the host sees as a failed create;
-		// "aod" goes only to a server whose welcome said it knows it, an older one hears "classic"
-		m.setString( "mode", TheHostGameMode == HOST_MODE_DIRECT_STRIKE ? "directstrike"
-			: TheHostGameMode == HOST_MODE_APOCALYPSE ? "apocalypse"
-			: TheHostGameMode == HOST_MODE_AOD && s.aodModeOn ? "aod" : "classic" );
+		// The original room surface exposes eight seats. Wire slot identifiers stay unchanged.
+		m.setString( "map", "-" ).setInt( "maxp", min((Int)MAX_SLOTS, 8) );
+		m.setString( "mode", "classic" );
 		if (s.friendsOn && !req.password.empty())
 			m.setString( "pass", req.password );		// the host popup's password, which the list shows as locked
 		s.send( m );
@@ -1724,6 +1704,11 @@ void OnlinePeerQueue::addRequest( const PeerRequest& req )
 		{
 			if (!s.gameId || !s.hosting)
 				return;
+			const AsciiString offeredMap(req.gameOptsMapName.c_str());
+			if (ClassicRemovedGeneratorStyle(offeredMap) || ClassicRemovedMapName(offeredMap)) {
+				DEBUG_LOG(("ONLINE: cannot advertise unsupported retired game mode map %s\n", offeredMap.str()));
+				return;
+			}
 			OnlineMessage o = s.hostInfo;
 			o.setString( "map", req.gameOptsMapName );
 			o.setInt( "np", req.gameOptions.numPlayers );
@@ -1750,20 +1735,8 @@ void OnlinePeerQueue::addRequest( const PeerRequest& req )
 			{
 				line.resize( line.size() - 1 );		// the newline
 				m.setString( "t", "game.opts" ).setString( "opts", line );
-				// the room's mode is its map: a lane map is Direct Strike, its seed in its name.  A Direct Strike
-				// or Apocalypse host's options from before its room staged its map (the room object's default
-				// map) never reach the list, which would show the room as Classic on that map for a moment.
-				Int seed = -1;
-				const Bool directStrike = directStrikeSeed( req.gameOptsMapName, &seed );
-				const Bool apocalypse = IsApocalypseMap( AsciiString( req.gameOptsMapName.c_str() ) );
-				const Bool aod = IsAodMap( AsciiString( req.gameOptsMapName.c_str() ) );
-				m.setString( "mode", directStrike ? "directstrike" : apocalypse ? "apocalypse" : aod && s.aodModeOn ? "aod" : "classic" );
-				if (seed >= 0)
-					m.setInt( "seed", seed );
-				const Bool modeMapStaged = TheHostGameMode == HOST_MODE_DIRECT_STRIKE ? directStrike
-					: TheHostGameMode == HOST_MODE_APOCALYPSE ? apocalypse : TheHostGameMode == HOST_MODE_AOD ? aod : TRUE;
-				if (modeMapStaged)
-					s.send( m );
+				m.setString("mode", "classic");
+				s.send(m);
 			}
 			// and the slot list to the room, as GameSpy's SL/ UTM
 			OnlineMessage sl;
@@ -2690,6 +2663,14 @@ Int OnlineGetTeamAIQueue( void )
 	 Skins: the local seat's own, the others stock, since they are drawing only and the logic never reads them. */
 Bool OnlineStartTeamAIMatch( const OnlineAIMatch &ai )
 {
+	if (ClassicRemovedMapName(ai.map))
+		return FALSE;
+	for (Int human = 0; human < ai.humans; ++human)
+		if (ClassicRemovedTemplateName(ai.army[human]))
+		{
+			DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+			return FALSE;
+		}
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap( ai.map ) : NULL;
 	const Int seats = ai.humans + ai.bots;
 	if (md == NULL || !md->m_isMultiplayer || md->m_numPlayers < seats || seats > MAX_SLOTS || !TheGameSpyGame || !TheGameSpyInfo)

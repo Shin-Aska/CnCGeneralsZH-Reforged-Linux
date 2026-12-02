@@ -55,11 +55,13 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
 
 #include "Common/NameKeyGenerator.h"
+#include "Common/ClassicContent.h"
 #include "Common/PlayerList.h"
 #include "Common/Player.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/KindOf.h"
 #include "Common/Recorder.h"
+#include "Common/OptionsCatalog.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/PlayerColorScheme.h"
 #include "GameClient/GameWindowManager.h"
@@ -71,6 +73,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/Image.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameNetwork/GameInfo.h"
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
@@ -80,6 +83,10 @@
 static GameWindow *ObserverPlayerInfoWindow = NULL;
 static GameWindow *ObserverPlayerListWindow = NULL;
 
+enum { STOCK_OBSERVER_BUTTONS = 8 };
+static GameWindow *buttonPlayer[STOCK_OBSERVER_BUTTONS];
+static GameWindow *staticTextPlayer[STOCK_OBSERVER_BUTTONS];
+static NameKeyType buttonPlayerID[STOCK_OBSERVER_BUTTONS];
 static NameKeyType buttonCancelID = NAMEKEY_INVALID;
 
 static GameWindow *winFlag = NULL;
@@ -99,6 +106,16 @@ void ControlBar::initObserverControls( void )
 {
 	ObserverPlayerInfoWindow = TheWindowManager->winGetWindowFromId(NULL, TheNameKeyGenerator->nameToKey("ControlBar.wnd:ObserverPlayerInfoWindow"));
 	ObserverPlayerListWindow = TheWindowManager->winGetWindowFromId(NULL, TheNameKeyGenerator->nameToKey("ControlBar.wnd:ObserverPlayerListWindow"));
+
+	for( Int i = 0; i < STOCK_OBSERVER_BUTTONS; ++i )
+	{
+		AsciiString name;
+		name.format( "ControlBar.wnd:ButtonPlayer%d", i );
+		buttonPlayerID[i] = NAMEKEY( name );
+		buttonPlayer[i] = TheWindowManager->winGetWindowFromId( ObserverPlayerListWindow, buttonPlayerID[i] );
+		name.format( "ControlBar.wnd:StaticTextPlayer%d", i );
+		staticTextPlayer[i] = TheWindowManager->winGetWindowFromId( ObserverPlayerListWindow, NAMEKEY( name ) );
+	}
 
 	staticTextNumberOfUnits = TheWindowManager->winGetWindowFromId(NULL, TheNameKeyGenerator->nameToKey("ControlBar.wnd:StaticTextNumberOfUnits"));
 	staticTextNumberOfBuildings = TheWindowManager->winGetWindowFromId(NULL, TheNameKeyGenerator->nameToKey("ControlBar.wnd:StaticTextNumberOfBuildings"));
@@ -142,6 +159,14 @@ WindowMsgHandledType ControlBarObserverSystem( GameWindow *window, UnsignedInt m
 			GameWindow *control = (GameWindow *)mData1;
 
 			Int controlID = control->winGetWindowId();
+			if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+				for( Int i = 0; i < STOCK_OBSERVER_BUTTONS; ++i )
+					if( controlID == buttonPlayerID[i] && buttonPlayer[i] )
+					{
+						TheControlBar->watchPlayer( (Player *)GadgetButtonGetData( buttonPlayer[i] ) );
+						return MSG_HANDLED;
+					}
+
 			// the cancel button lets go of the player picked, his look and his follow, as Esc does
 			if( controlID == buttonCancelID)
 			{
@@ -179,12 +204,81 @@ WindowMsgHandledType ControlBarObserverSystem( GameWindow *window, UnsignedInt m
 //-----------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-/** Both of EA's observer windows stay down: the column of eight player buttons and the readouts
-	* window that took its place.  Every seat is on the standings and the queue now, and the picked
-	* player's numbers are the card InGameUI draws beside the radar. */
+/** Populate the original eight observer buttons from actual mapped players, in seat order. */
 //-------------------------------------------------------------------------------------------------
 void ControlBar::populateObserverList( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+    Int button = 0;
+    const GameInfo *game = TheRecorder->getMode() == RECORDERMODETYPE_PLAYBACK ? TheRecorder->getGameInfo() : TheGameInfo;
+    const auto addPlayer = [&](Player *player, const GameSlot *slot) {
+      // The neutral/map players have PLAYER_COMPUTER type but deliberately no PlayerTemplate.
+      // They are not observer rows, and must never enter the faction image lookup.
+      if (!player || !player->getPlayerTemplate() || player->isPlayerObserver() || button >= STOCK_OBSERVER_BUTTONS)
+        return;
+      const PlayerTemplate *faction = player->getPlayerTemplate();
+      GameWindow *win = buttonPlayer[button], *label = staticTextPlayer[button];
+      if (win)
+      {
+        GadgetButtonSetData(win, player);
+        GadgetButtonSetEnabledImage(win, faction->getEnabledImage());
+        win->winSetTooltip(player->getPlayerDisplayName());
+        win->winHide(FALSE);
+        win->winSetStatus(WIN_STATUS_USE_OVERLAY_STATES);
+      }
+      if (label)
+      {
+        UnicodeString text = player->getPlayerDisplayName();
+        if (slot)
+        {
+          AsciiString team;
+          team.format("Team:%d", slot->getTeamNumber() + 1);
+          if (slot->isAI() && slot->getTeamNumber() == -1) team = "Team:AI";
+          text.format(TheGameText->fetch("CONTROLBAR:ObsPlayerLabel"), player->getPlayerDisplayName().str(), TheGameText->fetch(team).str());
+        }
+        GadgetStaticTextSetText(label, text);
+        label->winSetEnabledTextColors(clientPlayerColor(player), GameMakeColor(0, 0, 0, 255));
+        label->winHide(FALSE);
+      }
+      ++button;
+    };
+    // The player-to-seat map is authoritative, as in the reference's getPlayerFromSlotIndex.
+    // Autoskirmish and playback may not have an occupied live lobby GameInfo for every seat.
+    for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; ++seat)
+    {
+      const GameSlot *slot = game ? game->getConstSlot(seat) : NULL;
+      for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+      {
+        Player *player = ThePlayerList->getNthPlayer(i);
+        if (player && ThePlayerList->getSlotIndex(player->getPlayerIndex()) == seat)
+        {
+          addPlayer(player, slot && slot->isOccupied() ? slot : NULL);
+          break;
+        }
+      }
+    }
+    if (button == 0)
+    {
+      // Campaign games have no mapped seats; show their original human player.
+      for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+      {
+        Player *player = ThePlayerList->getNthPlayer(i);
+        if (player && player->getPlayerType() == PLAYER_HUMAN && player->getPlayerTemplate())
+        {
+          addPlayer(player, NULL);
+          break;
+        }
+      }
+    }
+		for( ; button < STOCK_OBSERVER_BUTTONS; ++button )
+		{
+			if( buttonPlayer[button] ) buttonPlayer[button]->winHide( TRUE );
+			if( staticTextPlayer[button] ) staticTextPlayer[button]->winHide( TRUE );
+		}
+		return;
+	}
+
 	if( ObserverPlayerInfoWindow != NULL )
 		ObserverPlayerInfoWindow->winHide( TRUE );
 	if( ObserverPlayerListWindow != NULL )
@@ -193,17 +287,29 @@ void ControlBar::populateObserverList( void )
 
 void ControlBar::showObserverPlayerInfo( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		if( ObserverPlayerInfoWindow ) ObserverPlayerInfoWindow->winHide( FALSE );
+		if( ObserverPlayerListWindow ) ObserverPlayerListWindow->winHide( TRUE );
+		populateObserverInfoWindow();
+		return;
+	}
 	populateObserverList();
 }
 
 void ControlBar::showObserverPlayerList( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		if( ObserverPlayerInfoWindow ) ObserverPlayerInfoWindow->winHide( TRUE );
+		if( ObserverPlayerListWindow ) ObserverPlayerListWindow->winHide( FALSE );
+	}
 	populateObserverList();
 }
 
 void ControlBar::populateObserverInfoWindow ( void )
 {
-	if(ObserverPlayerInfoWindow->winIsHidden())
+	if(!ObserverPlayerInfoWindow || ObserverPlayerInfoWindow->winIsHidden())
 		return;
 
 	if( !m_observerLookAtPlayer )

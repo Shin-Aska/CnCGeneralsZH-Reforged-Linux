@@ -34,7 +34,7 @@ fails is left out and named; the rest of the batch still ships.
 
 --fork-masters <folder> (Code\\Data\\Art\\W3D) names the fork's own models, which the build copies
 loose into Run\\Art\\W3D, where every player has them and the INI checksum hashes them. A batch may
-carry a copy of one (ReforgedTurkiye.big: the Turkiye models in levels of detail): the master plays
+carry a copy of a shared visual master. The master plays
 retail's part in the checks above, and its hierarchy and animation chunks have to be the master's
 byte for byte, which the game compares before it draws the archive's copy over the loose master,
 along with the sub-object bindings fork_master_problems names. Its full level may be a high-resolution
@@ -560,6 +560,8 @@ def pack(staged, output, base, allowed=frozenset(), masters=None):
     masters = masters or {}
     run = os.path.dirname(os.path.abspath(output))
     name = os.path.basename(output)
+    if name.lower() == "reforgedturkiye.big":
+        sys.exit("%s: this retired faction archive must not be packaged" % name)
     if not name.lower().startswith("reforged") or name.lower() in BASE_ART:
         sys.exit("%s: the archive's name has to start with Reforged (and not name the base art, %s)" % (name, ", ".join(BASE_ART)))
 

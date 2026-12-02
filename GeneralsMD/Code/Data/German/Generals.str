@@ -21305,3 +21305,19 @@ END
 OPTIONTIP:AircraftSurfaceEffects
 "Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie die visuellen Effekte bei Abstürzen. Gilt, sobald du Annehmen drückst."
 END
+
+GUI:EnhancedProjectileFlight
+"Projektilzielerfassung und Flugverhalten"
+END
+
+TOOLTIP:EnhancedProjectileFlight
+"Verbesserte Projektilzielerfassung und Flugbahnen aktivieren. Aus verwendet das ursprüngliche Projektilverhalten. Diese gemeinsame Spielregel wird aufgezeichnet und ist unabhängig von der Grafik."
+END
+
+GUI:EnhancedAircraftFlight
+"Verbessertes Flugverhalten"
+END
+
+TOOLTIP:EnhancedAircraftFlight
+"Verbesserte Kurvenlage und Steuerung von Flugzeugen aktivieren. Aus verwendet das ursprüngliche Flugverhalten. Diese gemeinsame Spielregel wird aufgezeichnet und ist unabhängig von der Grafik."
+END

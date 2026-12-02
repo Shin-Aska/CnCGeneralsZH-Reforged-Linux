@@ -3,6 +3,19 @@
 This guide covers launching the game and repeating this fork's Linux checks. The wider platform history in
 [PORTING.md](../PORTING.md) and [CHANGELOG.md](../CHANGELOG.md) is inherited from upstream.
 
+## Linux rendering
+
+Every rendered Linux run uses SDL3 GPU with **Vulkan**, for both Classic and Modern graphics.
+Startup prints SDL's actual GPU driver (`SDL GPU driver: vulkan`), including `-offscreen` runs.
+An optional ray-query or hardware RT request can fall back to ordinary Vulkan on unsupported
+hardware; it cannot select another renderer. A failure to create Vulkan stops startup with an
+explicit error. The GPU-driver environment hint cannot override this requirement.
+
+`-headless` simulation starts no SDL video or GPU device and remains independent of Vulkan.
+The existing W3D compatibility layer supplies the stock HUD and art under either graphics preset.
+New and existing profiles use the original archive HUD under either preset. Retired `HudLayout`
+values migrate to `2`; their incompatible layout selector is no longer offered.
+
 ## How to play
 
 Open a terminal in the repository root. After building with `./build-linux.sh Release`, launch:
@@ -162,8 +175,10 @@ The final native application scenes were repeated separately.
 
 ## Water reflections
 
-New profiles use upstream's Classic graphics and Classic water defaults. For Modern water, turn off
-**Options → Graphics → Classic graphics**, restart, then select **Modern** under **Water style**.
+New profiles use Classic graphics and Classic water. To play with modern rendering, turn off
+**Options → Graphics → Classic graphics** and restart. Select **Modern** under **Water style** for
+modern water and reflections. The original armies, rules, faction command bars and cursors work
+with either preset. Each multiplayer participant can choose their own graphics.
 
 Modern water always uses map-aware wave movement. The former **Water Movement Behavior**
 switch has been removed; old `WaterMovementBehavior` preferences are ignored and removed

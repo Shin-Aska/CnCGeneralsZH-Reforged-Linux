@@ -48,7 +48,7 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 // each entry tagged with the SlotState it stands for.  allowTakeover adds the empty seat you
 // take over in game, which only the skirmish lobby offers.  allowComputers FALSE leaves the ladder out
 // (an Apocalypse room: Open, Closed and players only)
-void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers = TRUE);
+void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers = TRUE, Bool enhancedAI = FALSE);
 void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver = FALSE);
 // directStrike leaves out the sides that mode does not offer (Turkiye)
 void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool allowObservers, Bool directStrike = FALSE );
@@ -100,6 +100,9 @@ void UpdateProRulesCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMay
 // The day and night box, the same thing for DN.
 void UpdateDayNightCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
 void UpdateSupplyRegrowCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
+void UpdateAutomaticTunnelRoutingCheckBox(GameWindow *checkBox, GameInfo *myGame, Bool hostMayEdit);
+void UpdateEnhancedRulesControls(GameWindow *parent, const char *layoutFilename, GameInfo *game, Bool hostMayEdit);
+Bool HandleEnhancedRuleSelection(GameWindow *control, GameInfo *game, Bool hostMayEdit);
 
 // The income sharing dropdown, one entry per IncomeSharing in GameInfo.h, travelling as IS.
 void PopulateIncomeSharingComboBox(GameWindow *comboBox, GameInfo *myGame, Bool hostMayEdit);
@@ -133,6 +136,8 @@ Int PlayerGameSpeedFromComboBox(GameWindow *comboBox, Int fallback);
 // these because only one lobby is ever up, and because a tab strip written three times drifts.
 // InitLobbyTabs finds the windows and opens on the chat log; LobbyTabClicked answers TRUE when the
 // click was one of the two tabs and it has already switched pages.
+void CreateClassicLobbyControls(GameWindow *parent, const char *layoutFilename);
+Bool ClassicLobbySuperweaponClicked(GameWindow *control, GameWindow *combo);
 void InitLobbyTabs(GameWindow *parent, const char *layoutFilename,
 									 const char *otherTabName, const char *otherWindowName);
 Bool LobbyTabClicked(NameKeyType controlID);

@@ -45,8 +45,6 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/PlaceEventTranslator.h"
 
-#include "GameClient/DirectStrikeHud.h"
-#include "GameClient/DirectStrikeEndScreen.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 
@@ -140,7 +138,7 @@ GameMessageDisposition PlaceEventTranslator::translateGameMessage(const GameMess
 		if( type == GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP )
 		{
 			// a Direct Strike plot unit picked up by the press goes down where the button is let go
-			DirectStrikeHud_release( &msg->getArgument( 0 )->pixel );
+
 			return DESTROY_MESSAGE;
 		}
 		if( type == GameMessage::MSG_RAW_MOUSE_LEFT_DRAG )
@@ -165,9 +163,7 @@ GameMessageDisposition PlaceEventTranslator::translateGameMessage(const GameMess
 		case GameMessage::MSG_RAW_MOUSE_RIGHT_DOUBLE_CLICK:
 		{
 			m_cellRightClickTaken = FALSE;
-			if( DirectStrikeEndScreen_press( &msg->getArgument(0)->pixel, TRUE )
-					|| DirectStrikeHud_press( &msg->getArgument(0)->pixel, TRUE )
-					|| TheInGameUI->handleHudCellClick( &msg->getArgument(0)->pixel, TRUE ) )
+			if( TheInGameUI->handleHudCellClick( &msg->getArgument(0)->pixel, TRUE ) )
 			{
 				m_cellRightClickTaken = TRUE;
 				return DESTROY_MESSAGE;
@@ -221,9 +217,7 @@ GameMessageDisposition PlaceEventTranslator::translateGameMessage(const GameMess
 			// the production and superweapon cells lie over the world, not in a window: take a press on
 			// one before placement, and long before selection makes a move order of it.  Ctrl cancels
 			m_cellClickTaken = FALSE;
-			if( DirectStrikeEndScreen_press( &msg->getArgument(0)->pixel, FALSE )
-					|| DirectStrikeHud_press( &msg->getArgument(0)->pixel, FALSE )
-					|| TheInGameUI->handleHudCellClick( &msg->getArgument(0)->pixel, TheKeyboard->isCtrl() ) )
+			if( TheInGameUI->handleHudCellClick( &msg->getArgument(0)->pixel, TheKeyboard->isCtrl() ) )
 			{
 				m_cellClickTaken = TRUE;
 				return DESTROY_MESSAGE;

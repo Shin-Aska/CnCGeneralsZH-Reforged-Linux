@@ -22816,3 +22816,19 @@ END
 OPTIONTIP:AircraftSurfaceEffects
 "Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets visuels en cas de crash. S’applique quand vous cliquez sur Accepter."
 END
+
+GUI:EnhancedProjectileFlight
+"Ciblage et vol des projectiles"
+END
+
+TOOLTIP:EnhancedProjectileFlight
+"Activer le ciblage et le vol améliorés des projectiles. Désactivé : comportement original des projectiles. Cette règle commune est enregistrée avec la partie et indépendante des graphismes."
+END
+
+GUI:EnhancedAircraftFlight
+"Vol amélioré des aéronefs"
+END
+
+TOOLTIP:EnhancedAircraftFlight
+"Activer une inclinaison et une direction améliorées des aéronefs. Désactivé : vol original. Cette règle commune est enregistrée avec la partie et indépendante des graphismes."
+END

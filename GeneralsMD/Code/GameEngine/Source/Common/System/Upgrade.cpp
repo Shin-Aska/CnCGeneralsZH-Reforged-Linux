@@ -40,6 +40,91 @@
 #include "GameClient/Image.h"
 
 
+// Verified against the retired UpgradeReforged, ScienceReforged and BalanceReforged data.
+// These 54 free PLAYER upgrades were granted by sciences and consumed only by SubObjectsUpgrade.
+Bool Upgrade_isRetiredVisualMarker(const AsciiString &name)
+{
+	static const char *const markers[] = {
+		"Upgrade_PowerProp_Paladin1",
+		"Upgrade_PowerProp_StealthFighter1",
+		"Upgrade_PowerProp_Pathfinder1",
+		"Upgrade_PowerProp_SpyDrone1",
+		"Upgrade_PowerProp_Paradrop1",
+		"Upgrade_PowerProp_Paradrop2",
+		"Upgrade_PowerProp_Paradrop3",
+		"Upgrade_PowerProp_A10Strike1",
+		"Upgrade_PowerProp_A10Strike2",
+		"Upgrade_PowerProp_A10Strike3",
+		"Upgrade_PowerProp_Spectre1",
+		"Upgrade_PowerProp_Spectre2",
+		"Upgrade_PowerProp_Spectre3",
+		"Upgrade_PowerProp_EmergencyRepair1",
+		"Upgrade_PowerProp_EmergencyRepair2",
+		"Upgrade_PowerProp_EmergencyRepair3",
+		"Upgrade_PowerProp_FuelAirBomb1",
+		"Upgrade_PowerProp_LeafletDrop1",
+		"Upgrade_PowerProp_AirFCarpetBomb1",
+		"Upgrade_PowerProp_RedGuardTraining1",
+		"Upgrade_PowerProp_BattlemasterTraining1",
+		"Upgrade_PowerProp_ArtilleryTraining1",
+		"Upgrade_PowerProp_NukeCannon1",
+		"Upgrade_PowerProp_ClusterMines1",
+		"Upgrade_PowerProp_ArtilleryBarrage1",
+		"Upgrade_PowerProp_ArtilleryBarrage2",
+		"Upgrade_PowerProp_ArtilleryBarrage3",
+		"Upgrade_PowerProp_Frenzy1",
+		"Upgrade_PowerProp_Frenzy2",
+		"Upgrade_PowerProp_Frenzy3",
+		"Upgrade_PowerProp_CashHack1",
+		"Upgrade_PowerProp_CashHack2",
+		"Upgrade_PowerProp_CashHack3",
+		"Upgrade_PowerProp_CarpetBomb1",
+		"Upgrade_PowerProp_TankDrop1",
+		"Upgrade_PowerProp_TankDrop2",
+		"Upgrade_PowerProp_TankDrop3",
+		"Upgrade_PowerProp_InfantryParadrop1",
+		"Upgrade_PowerProp_InfantryParadrop2",
+		"Upgrade_PowerProp_InfantryParadrop3",
+		"Upgrade_PowerProp_EMPPulse1",
+		"Upgrade_PowerProp_ScudLauncher1",
+		"Upgrade_PowerProp_MarauderTank1",
+		"Upgrade_PowerProp_TechnicalTraining1",
+		"Upgrade_PowerProp_Hijacker1",
+		"Upgrade_PowerProp_RebelAmbush1",
+		"Upgrade_PowerProp_RebelAmbush2",
+		"Upgrade_PowerProp_RebelAmbush3",
+		"Upgrade_PowerProp_CashBounty1",
+		"Upgrade_PowerProp_CashBounty2",
+		"Upgrade_PowerProp_CashBounty3",
+		"Upgrade_PowerProp_AnthraxBomb1",
+		"Upgrade_PowerProp_SneakAttack1",
+		"Upgrade_PowerProp_GPSScrambler1",
+	};
+	for (Int i = 0; i < (Int)ARRAY_SIZE(markers); ++i)
+		if (name == markers[i]) return TRUE;
+	return FALSE;
+}
+
+void Upgrade_readRetiredVisualSnapshot(Xfer *xfer)
+{
+	// Upgrade::xfer version 1 writes exactly a version byte and UpgradeStatusType.
+	// Read the fields directly so no temporary snapshot enters the postprocess list.
+	if (xfer->getXferMode() != XFER_LOAD) throw XFER_MODE_UNKNOWN;
+	XferVersion version = 1;
+	xfer->xferVersion(&version, 1);
+	UpgradeStatusType status = UPGRADE_STATUS_INVALID;
+	xfer->xferUser(&status, sizeof(status));
+	if (version != 1 || status < UPGRADE_STATUS_INVALID || status > UPGRADE_STATUS_COMPLETE)
+		throw XFER_INVALID_VERSION;
+}
+
+void Upgrade_refuseUnsupportedSave(const AsciiString &name)
+{
+	DEBUG_LOG(("SAVE LOAD REFUSED: unavailable gameplay or unknown upgrade '%s'\n", name.str()));
+	fprintf(stderr, "SAVE LOAD REFUSED: unavailable gameplay or unknown upgrade '%s'\n", name.str());
+	throw UnsupportedUpgradeError(name);
+}
+
 const char *TheUpgradeTypeNames[] = 
 {
 	"PLAYER",

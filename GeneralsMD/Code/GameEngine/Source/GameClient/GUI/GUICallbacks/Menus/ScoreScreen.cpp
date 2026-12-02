@@ -61,6 +61,7 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BattleHonors.h"
 #include "Common/CopyProtection.h"
+#include "Common/ClassicContent.h"
 #include "Common/GameEngine.h"
 #include "Common/GameLOD.h"
 #include "Common/GameState.h"
@@ -75,8 +76,6 @@
 #include "Common/ScoreKeeper.h"
 #include "Common/SkirmishBattleHonors.h"
 #include "Common/ThingFactory.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/FPUControl.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
@@ -90,6 +89,8 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/GameWindowTransitions.h"
+#include "GameClient/GadgetListBox.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GameText.h"
 #include "GameClient/MessageBox.h"
@@ -157,6 +158,11 @@ static Bool overidePlayerDisplayName = FALSE;
 //External declarations
 NameKeyType listboxChatWindowScoreScreenID = NAMEKEY_INVALID;
 GameWindow *listboxChatWindowScoreScreen = NULL;
+static GameWindow *listboxAcademyWindowScoreScreen = NULL;
+static GameWindow *staticTextAcademyTitle = NULL;
+// Only the explicitly enabled online service owns the additional graph/rating interface.
+// Ordinary games keep the original eight-row ScoreScreen.wnd, including its button geometry.
+static Bool s_useOnlineScorePanel = FALSE;
 
 
 std::string LastReplayFileName;
@@ -167,14 +173,10 @@ extern void PopupReplayUpdate(WindowLayout *layout, void *userData);
 // the summary and graphs panel that replaces the layout's score table, ScoreScreenGraphs.cpp
 extern void ScoreScreenGraphsInit( GameWindow *backdrop );
 extern void ScoreScreenGraphsAddPlayer( Player *player, const UnicodeString &name, Color color );
-extern void ScoreScreenGraphsAddSide( const UnicodeString &name, Color color, Int score, Int unitsBuilt, Int unitsLost, Int unitsDestroyed,
-	Int buildingsBuilt, Int buildingsLost, Int buildingsDestroyed, Int earned, Int spent );
 extern void ScoreScreenGraphsShow( Int keys, Bool chat, Bool card );
 extern Int ScoreScreenGraphsFootShows( void );
 extern void ScoreScreenGraphsFootArea( Real &x0, Real &y0, Real &x1, Real &y1 );
-extern void ScoreScreenGraphsSinglePlayer( void );
 extern void ScoreScreenGraphsShutdown( void );
-extern Bool ScoreScreenGraphsSummaryOpen( void );
 extern void ScoreScreenGraphsSubtitle( const char *key );
 // WOLWelcomeMenu.cpp: the hub's next init starts a Play vs AI match as if Play were pressed
 extern void WOLWelcomeMenuStartPlayVsAIOnEntry( void );
@@ -193,6 +195,8 @@ void initReplaySinglePlayer(void);
 void grabMultiPlayerInfo( void );
 void grabSinglePlayerInfo( void );
 static void hideScoreTable( void );
+static void clearScoreRows( void );
+static void setObserverWindows( Player *player, Int pos );
 static Int placeButtonRow( void );
 static void placeFoot( void );
 static void showFoot( void );
@@ -212,7 +216,7 @@ static Bool s_onlineVerdictShown = FALSE;		///< -online: the rated/unrated line 
 /// a skirmish the online screens started: they start one only as Play vs AI, and stay up under this screen
 static Bool isOnlineAIMatch( void )
 {
-	return screenType == SCORESCREEN_SKIRMISH && OnlineIsEnabled() && TheGameSpyInfo != NULL;
+	return screenType == SCORESCREEN_SKIRMISH && s_useOnlineScorePanel;
 }
 
 /// the key of why the server left a match unrated, GUI:OnlineUnrated where the strings have no word for it;
@@ -774,7 +778,9 @@ struct ScoreGather
 	Int m_totalBuildingsDestroyed;		///< The total number of Buildings we've destroyed
 	Int m_totalBuildingsBuilt;				///< The total number of buildings we've constructed
 	Int m_totalBuildingsLost;					///< The total number of our buildings lost
+	const Image *m_sideImage;
 };
+static void populateSideInfo(UnicodeString side, ScoreGather *sg, Int pos, Color color);
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
@@ -857,6 +863,9 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 	buttonIsFinishCampaign = FALSE;
 	s_onlineVerdictShown = FALSE;
 	s_chatWindows = s_chatLine = FALSE;
+	s_useOnlineScorePanel = !TheGameLogic->isInReplayGame() && OnlineIsEnabled() &&
+		(TheGameLogic->isInInternetGame() || (TheGameLogic->isInSkirmishGame() && TheGameSpyInfo != NULL &&
+			(OnlineIsAIMatchLive() || TheRecorder->getClaimedOnlineMatch().isNotEmpty())));
 
 	//Store the keys so we have them later
 	parentID = TheNameKeyGenerator->nameToKey( AsciiString( "ScoreScreen.wnd:ParentScoreScreen" ) );
@@ -876,6 +885,15 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 	textEntryChat = TheWindowManager->winGetWindowFromId( parent, textEntryChatID );
 	buttonEmote = TheWindowManager->winGetWindowFromId( parent,buttonEmoteID  );
 	listboxChatWindowScoreScreen = TheWindowManager->winGetWindowFromId( parent, listboxChatWindowScoreScreenID );
+	listboxAcademyWindowScoreScreen = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey("ScoreScreen.wnd:ListboxWarschoolAdvice") );
+	staticTextAcademyTitle = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey("ScoreScreen.wnd:StaticTextWarSchool") );
+	if (listboxAcademyWindowScoreScreen)
+	{
+		GadgetListBoxReset(listboxAcademyWindowScoreScreen);
+		listboxAcademyWindowScoreScreen->winHide(TRUE);
+	}
+	if (staticTextAcademyTitle)
+		staticTextAcademyTitle->winHide(TRUE);
 
 //	buttonRehost = TheWindowManager->winGetWindowFromId( parent, buttonRehostID );
 	chatBoxBorder = TheWindowManager->winGetWindowFromId( parent, chatBoxBorderID );
@@ -903,7 +921,10 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		buttonSaveReplay->winEnable(FALSE);
 
 	s_needToFinishSinglePlayerInit = FALSE;
-	ScoreScreenGraphsInit( backdrop );
+	if (s_useOnlineScorePanel)
+		ScoreScreenGraphsInit( backdrop );
+	else
+		clearScoreRows();
 	if (TheGameLogic->isInReplayGame())
 	{
 		if (buttonSaveReplay)
@@ -950,18 +971,10 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		buttonSaveReplay->winHide(TRUE);
 	}
 
-	// -online: the rating card after a Quick Match or Play vs AI, and the row's buttons for it
-	initRatingCard();
-
-	// The panel is the whole score screen; the layout's own table and its Tactical Analysis box stay
-	// hidden.  A General's Challenge mission keeps its portrait of the general instead, which
-	// finishSinglePlayerInit puts where the table was.  The panel stops above the chat after a
-	// network match and above the "game saved" line after a mission.
-	hideScoreTable();
-	if (!isChallengeCampaign)
+	if (s_useOnlineScorePanel)
 	{
-		// the keys on frame A's key row, then the panel, whose foot holds the chat, the rating card or
-		// the "game saved" line in its middle
+		initRatingCard();
+		hideScoreTable();
 		s_chatWindows = listboxChatWindowScoreScreen && !listboxChatWindowScoreScreen->winIsHidden();
 		s_chatLine = s_chatWindows && textEntryChat && !textEntryChat->winIsHidden();
 		const Int keys = placeButtonRow();
@@ -970,6 +983,8 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		showFoot();
 		updateRatingCard();
 	}
+	else if (!s_needToFinishSinglePlayerInit && TheTransitionHandler)
+		TheTransitionHandler->setGroup("ScoreScreenShow");
 
 	// Make Sure the layout is visible
 	layout->hide( FALSE );
@@ -999,7 +1014,8 @@ void FixupScoreScreenMovieWindow( void )
 void ScoreScreenShutdown( WindowLayout *layout, void *userData )
 {
 	DontShowMainMenu = FALSE; //KRIS
-	ScoreScreenGraphsShutdown();
+	if (s_useOnlineScorePanel)
+		ScoreScreenGraphsShutdown();
 	freeRatingCard();
 	const ScoreLeave leave = TheGameEngine != NULL && !TheGameEngine->getQuitting() ? s_leave : SCORE_LEAVE_STAY;
 	s_leave = SCORE_LEAVE_STAY;
@@ -1044,8 +1060,11 @@ void ScoreScreenUpdate( WindowLayout * layout, void *userData)
 
 	showOnlineVerdict();
 	updateSendingHold();
-	showFoot();
-	updateRatingCard();
+	if (s_useOnlineScorePanel)
+	{
+		showFoot();
+		updateRatingCard();
+	}
 	// -online: an invite that came in during the match, still alive, as the toast (package F4)
 	if( ( screenType == SCORESCREEN_INTERNET || screenType == SCORESCREEN_SKIRMISH ) && OnlineIsEnabled()
 		&& TheGameSpyInfo != NULL && TheShell->isAnimFinished() )
@@ -1584,13 +1603,9 @@ void finishSinglePlayerInit( void )
 //	if (buttonRehost)
 //		buttonRehost->winHide(TRUE);
 
-	// Continue is back, so the row and the foot that ends at it are laid out again; a Challenge keeps
-	// its own page
-	if (!TheCampaignManager->getCurrentCampaign() || !TheCampaignManager->getCurrentCampaign()->isChallengeCampaign())
-	{
-		ScoreScreenGraphsShow( placeButtonRow(), FALSE, FALSE );
-		placeFoot();
-	}
+	if (!s_useOnlineScorePanel && TheTransitionHandler && TheCampaignManager->getCurrentCampaign() &&
+		!TheCampaignManager->getCurrentCampaign()->isChallengeCampaign())
+		TheTransitionHandler->setGroup("ScoreScreenShow");
 }
 
 /** Special Init path for making this a single player replay Score Screen */
@@ -1999,7 +2014,7 @@ static inline int CheckForApocalypse( ScoreKeeper *s, const char* szWeapon )
 //-------------------------------------------------------------------------------------------------
 void populatePlayerInfo( Player *player, Int pos)
 {
-	if(!player || pos > MAX_SLOTS)
+	if(!player || pos < 0 || pos >= CLASSIC_MAX_PLAYERS)
 		return;
 	Color color = clientPlayerColor( player );
 	ScoreKeeper *scoreKpr = player->getScoreKeeper();
@@ -2009,15 +2024,41 @@ void populatePlayerInfo( Player *player, Int pos)
 		return;
 	}
 	UnicodeString name = overidePlayerDisplayName ? TheGameText->fetch("GUI:Player") : player->getPlayerDisplayName();
-	if( isOnlineAIMatch() && player->getPlayerType() == PLAYER_COMPUTER )
-		name = TheGameText->fetch( "GUI:OnlineComputerLabel" );		// Play vs AI's opponent, whose skill is its rating
-	ScoreScreenGraphsAddPlayer( player, name, color );
+	if (s_useOnlineScorePanel)
+	{
+		if (isOnlineAIMatch() && player->getPlayerType() == PLAYER_COMPUTER)
+			name = TheGameText->fetch("GUI:OnlineComputerLabel");
+		ScoreScreenGraphsAddPlayer(player, name, color);
+	}
+	else
+	{
+		ScoreGather sg = {};
+		sg.m_totalUnitsBuilt = scoreKpr->getTotalUnitsBuilt();
+		sg.m_totalUnitsLost = scoreKpr->getTotalUnitsLost();
+		sg.m_totalUnitsDestroyed = scoreKpr->getTotalUnitsDestroyed();
+		sg.m_totalBuildingsBuilt = scoreKpr->getTotalBuildingsBuilt();
+		sg.m_totalBuildingsLost = scoreKpr->getTotalBuildingsLost();
+		sg.m_totalBuildingsDestroyed = scoreKpr->getTotalBuildingsDestroyed();
+		sg.m_totalMoneyEarned = scoreKpr->getTotalMoneyEarned();
+		sg.m_sideImage = player->getPlayerTemplate() ? player->getPlayerTemplate()->getSideIconImage() : NULL;
+		populateSideInfo(name, &sg, pos, color);
+		if (player->isLocalPlayer() && (screenType == SCORESCREEN_SKIRMISH || screenType == SCORESCREEN_INTERNET))
+		{
+			if (listboxAcademyWindowScoreScreen)
+			{
+				listboxAcademyWindowScoreScreen->winHide(FALSE);
+				AcademyAdviceInfo info;
+				if (player->getAcademyStats()->calculateAcademyAdvice(&info))
+					for (UnsignedInt i = 0; i < info.numTips; ++i)
+						GadgetListBoxAddEntryText(listboxAcademyWindowScoreScreen, info.advice[i], GameSpyColor[GSCOLOR_DEFAULT], -1);
+			}
+			if (staticTextAcademyTitle)
+				staticTextAcademyTitle->winHide(FALSE);
+		}
+	}
 
 	if ( screenType == SCORESCREEN_SKIRMISH && player->isLocalPlayer() )
 	{
-		// Apocalypse has no win or loss to count (the owner, 2026-11-23), nor has Art of Defense (2026-11-28)
-		if ((TheApocalypseDirector != NULL && TheApocalypseDirector->isActive()) || (TheAodDirector != NULL && TheAodDirector->isActive()))
-			return;
 		if (TheGameInfo->isSandbox() || !(TheVictoryConditions->isLocalAlliedDefeat() || TheVictoryConditions->isLocalAlliedVictory()))
 		{
 			// If we died, and are watching sparring AIs, we still get the loss.
@@ -2467,17 +2508,14 @@ void populatePlayerInfo( Player *player, Int pos)
 //-------------------------------------------------------------------------------------------------
 void grabMultiPlayerInfo( void )
 {
-	typedef std::map<Int, Player *> ScoreMap;
-	typedef ScoreMap::iterator ScoreMapIt;
+	typedef std::multimap<Int, Player *> ScoreMap;
 	typedef ScoreMap::reverse_iterator RevScoreMapIt;
 
 	Int playerCount = 0;
 	AsciiString playerName;
 	Player *player;
 	ScoreMap scores;
-	ScoreMapIt it;
 	scores.clear();
-	Int adder = 1; // Varible used to add on an offset to the score to make sure we don't add people to the same map
 
 	player = ThePlayerList->getLocalPlayer();
 	if (player)
@@ -2498,20 +2536,23 @@ void grabMultiPlayerInfo( void )
 		if(player)
 		{
 			Int score = player->getScoreKeeper()->calculateScore();
-			it = scores.find( score );
-			if (it != scores.end())
-			score += adder++;			
-			scores[score] = player;
+			// Equal scores keep every player; adjusting a tied key could overwrite a different score.
+			scores.insert(ScoreMap::value_type(score, player));
 			++playerCount;
 		}
 	}
 	Int count =0;
 	RevScoreMapIt revIt;
-	// display the players based on Score; an observer has nothing to show
+	// Display the players by score, including the original observer rows.
 	for ( revIt = scores.rbegin(); revIt != scores.rend(); ++revIt)
 	{
 		Player *p = revIt->second;
-		if(!p->isPlayerObserver())
+		if (p->isPlayerObserver())
+		{
+			if (!s_useOnlineScorePanel)
+				setObserverWindows(p, count);
+		}
+		else
 			populatePlayerInfo( p, count);
 		count ++;
 	}
@@ -2537,8 +2578,6 @@ void grabSinglePlayerInfo( void )
 	Int playerCount = 0;
 	Player *player, *localPlayer;
 	localPlayer = ThePlayerList->getLocalPlayer();
-	// the summary lays these rows out as a mission's, a replayed one included
-	ScoreScreenGraphsSinglePlayer();
 
 	if(localPlayer)
 	{
@@ -2599,7 +2638,7 @@ void grabSinglePlayerInfo( void )
 			side.set("GLA");
 			break;
 		}
-		ScoreGather sg;
+		ScoreGather sg = {};
 		sg.m_totalBuildingsBuilt = 0;
 		sg.m_totalBuildingsDestroyed = 0;
 		sg.m_totalBuildingsLost = 0;
@@ -2608,7 +2647,7 @@ void grabSinglePlayerInfo( void )
 		sg.m_totalUnitsBuilt = 0;
 		sg.m_totalUnitsDestroyed = 0;
 		sg.m_totalUnitsLost = 0;
-		Int score = 0;
+		sg.m_sideImage = NULL;
 		Bool populate = FALSE;
 		Color color;
 		for(Int i = 0; i < MAX_PLAYER_COUNT; ++i)
@@ -2631,8 +2670,8 @@ void grabSinglePlayerInfo( void )
 						sg.m_totalUnitsBuilt += sk->getTotalUnitsBuilt();
 						sg.m_totalUnitsDestroyed += sk->getTotalUnitsDestroyed();
 						sg.m_totalUnitsLost += sk->getTotalUnitsLost();
-						score += sk->calculateScore();
-							color = clientPlayerColor( player );
+						sg.m_sideImage = player->getPlayerTemplate() ? player->getPlayerTemplate()->getSideIconImage() : NULL;
+						color = clientPlayerColor( player );
 						populate = TRUE;	
 					}
 				}
@@ -2647,15 +2686,104 @@ void grabSinglePlayerInfo( void )
 				label.concat("Allies");
 			else
 				label.concat("Enemies");
-			ScoreScreenGraphsAddSide(TheGameText->fetch(label), color, score, sg.m_totalUnitsBuilt, sg.m_totalUnitsLost, sg.m_totalUnitsDestroyed,
-				sg.m_totalBuildingsBuilt, sg.m_totalBuildingsLost, sg.m_totalBuildingsDestroyed, sg.m_totalMoneyEarned, sg.m_totalMoneySpent);
+			populateSideInfo(TheGameText->fetch(label), &sg, playerCount, color);
 			++playerCount;
 		}
 	}
 }
 
-/** The layout's own score table, its Tactical Analysis box and the chat's academy twin: the
-	* summary panel shows all of it now. */
+// These names and seven columns are the original WindowZH.big ScoreScreen.wnd table.
+// The wire/save format retains MAX_SLOTS, but the original layout has eight rows.
+static const char *const s_scoreRowWindows[] =
+{
+	"StaticTextPlayer", "StaticTextObserver", "StaticTextUnitsBuilt", "StaticTextUnitsLost",
+	"StaticTextUnitsDestroyed", "StaticTextBuildingsBuilt", "StaticTextBuildingsLost",
+	"StaticTextBuildingsDestroyed", "StaticTextResources", "GameWindowWinner"
+};
+
+static GameWindow *scoreRowWindow(const char *name, Int pos)
+{
+	if (pos < 0 || pos >= CLASSIC_MAX_PLAYERS)
+		return NULL;
+	AsciiString winName;
+	winName.format("ScoreScreen.wnd:%s%d", name, pos);
+	return TheWindowManager->winGetWindowFromId(parent, TheNameKeyGenerator->nameToKey(winName));
+}
+
+static void clearScoreRows(void)
+{
+	for (Int pos = 0; pos < CLASSIC_MAX_PLAYERS; ++pos)
+		for (Int column = 0; column < ARRAY_SIZE(s_scoreRowWindows); ++column)
+		{
+			GameWindow *win = scoreRowWindow(s_scoreRowWindows[column], pos);
+			if (win)
+				win->winHide(TRUE);
+		}
+}
+
+static void populateSideInfo(UnicodeString side, ScoreGather *sg, Int pos, Color color)
+{
+	if (!sg || pos < 0 || pos >= CLASSIC_MAX_PLAYERS)
+		return;
+	GameWindow *win = scoreRowWindow("StaticTextPlayer", pos);
+	if (win)
+	{
+		GadgetStaticTextSetText(win, side);
+		win->winSetEnabledTextColors(color, win->winGetEnabledTextBorderColor());
+		win->winHide(FALSE);
+	}
+	win = scoreRowWindow("StaticTextObserver", pos);
+	if (win)
+		win->winHide(TRUE);
+	const Int values[] =
+	{
+		sg->m_totalUnitsBuilt, sg->m_totalUnitsLost, sg->m_totalUnitsDestroyed,
+		sg->m_totalBuildingsBuilt, sg->m_totalBuildingsLost, sg->m_totalBuildingsDestroyed,
+		sg->m_totalMoneyEarned
+	};
+	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
+	{
+		win = scoreRowWindow(s_scoreRowWindows[column + 2], pos);
+		if (win)
+		{
+			UnicodeString value;
+			value.format(u"%d", values[column]);
+			GadgetStaticTextSetText(win, value);
+			win->winSetEnabledTextColors(color, win->winGetEnabledTextBorderColor());
+			win->winHide(FALSE);
+		}
+	}
+	win = scoreRowWindow("GameWindowWinner", pos);
+	if (win)
+	{
+		win->winSetEnabledImage(0, sg->m_sideImage);
+		win->winHide(sg->m_sideImage == NULL);
+	}
+}
+
+static void setObserverWindows(Player *player, Int pos)
+{
+	if (!player)
+		return;
+	GameWindow *win = scoreRowWindow("StaticTextPlayer", pos);
+	if (win)
+	{
+		GadgetStaticTextSetText(win, player->getPlayerDisplayName());
+		win->winSetEnabledTextColors(0xffffffff, win->winGetEnabledTextBorderColor());
+		win->winHide(FALSE);
+	}
+	win = scoreRowWindow("StaticTextObserver", pos);
+	if (win)
+		win->winHide(FALSE);
+	win = scoreRowWindow("GameWindowWinner", pos);
+	if (win && player->getPlayerTemplate())
+	{
+		win->winSetEnabledImage(0, player->getPlayerTemplate()->getSideIconImage());
+		win->winHide(FALSE);
+	}
+}
+
+/** The explicit online service panel replaces the stock table and Tactical Analysis only there. */
 //-------------------------------------------------------------------------------------------------
 static void hideScoreTable( void )
 {

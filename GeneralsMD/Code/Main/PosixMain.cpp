@@ -673,7 +673,7 @@ int main( int argc, char *argv[] )
 	TheDmaCriticalSection = NULL;
 	TheMemoryPoolCriticalSection = NULL;
 
-	return 0;
+	return GameEngine_exitStatus();
 
 }  // end main
 

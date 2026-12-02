@@ -41,7 +41,6 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetRadioButton.h"
 #include "GameNetwork/LANAPICallbacks.h"
-#include "GameClient/MapPicker.h"
 #include "GameClient/MapUtil.h"
 #include "GameNetwork/GUIUtil.h"
 
@@ -129,8 +128,8 @@ static void NullifyControls()
 	{
 		buttonMapStartPosition[i] = NULL;
 	}
-	RandomMapTabShutdown();
-	MapPickerShutdown();
+
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -171,8 +170,8 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	GameWindow *radioButtonSystemMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonSystemMapsID );
 	GameWindow *radioButtonUserMaps = TheWindowManager->winGetWindowFromId( parent, radioButtonUserMapsID );
 	winMapPreview = TheWindowManager->winGetWindowFromId(parent, winMapPreviewID);
-	radioButtonSystemMaps->winSetDrawFunc( DrawMapListTab );
-	radioButtonUserMaps->winSetDrawFunc( DrawMapListTab );
+
+
 	if (usesSystemMapDir)
 		GadgetRadioSetSelection( radioButtonSystemMaps, FALSE );
 	else
@@ -194,15 +193,14 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	AsciiString listString( "LanMapSelectMenu.wnd:ListboxMap" );
 	NameKeyType mapListID = TheNameKeyGenerator->nameToKey( listString );
 	mapList = TheWindowManager->winGetWindowFromId( parent, mapListID );
-	// the list as a grid of map pictures and the preview at each map's shape, before the fill moves it
-	MapPickerInit( "LanMapSelectMenu.wnd", parent, mapList, winMapPreview, TheLAN->GetMyGame(), 0, FALSE );
+	// The archive list retains its original gadget draw/input, row geometry and scrollbar.
 	if( mapList )
 	{
 		if (TheMapCache)
 			TheMapCache->updateCache();
 		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheLAN->GetMyGame()->getMap() );
 	}
-	RandomMapTabInit( "LanMapSelectMenu.wnd", parent, winMapPreview, buttonMapStartPosition, TheLAN->GetMyGame(), TRUE );
+
 }  // end LanMapSelectMenuInit
 
 //-------------------------------------------------------------------------------------------------
@@ -287,8 +285,6 @@ WindowMsgHandledType LanMapSelectMenuInput( GameWindow *window, UnsignedInt msg,
 WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg, 
 																				  WindowMsgData mData1, WindowMsgData mData2 )
 {
-	if( RandomMapTabHandle( msg, mData1, mData2 ) )
-		return MSG_HANDLED;
 
 	GameWindow *mapWindow = NULL;
 	if (listboxMap != NULL)
@@ -388,11 +384,8 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 				Int selected = -1;
 				UnicodeString map;
 
-				// the Random tab's map, already staged and in the cache, or else the list's row
-				AsciiString asciiMap = RandomMapTabMap();
-				if( !asciiMap.isEmpty() )
-					selected = 0;
-				else if (mapWindow != NULL)
+				AsciiString asciiMap;
+				if (mapWindow != NULL)
 				{
 					GadgetListBoxGetSelected( mapWindow, &selected );
 				}

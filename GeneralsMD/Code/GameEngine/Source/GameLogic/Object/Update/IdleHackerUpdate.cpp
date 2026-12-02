@@ -28,7 +28,6 @@
 #include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectIter.h"
 #include "GameLogic/PartitionManager.h"
@@ -106,10 +105,8 @@ UpdateSleepTime IdleHackerUpdate::update( void )
 	const UnsignedInt now = TheGameLogic->getFrame();
 
 	// Checked every frame: an order that keeps the hacker busy for a single frame still resets the clock.
-	// A Direct Strike hacker is a wave copy, whose Internet hack is its player's switch (DirectStrikeDirector);
-	// one standing idle at the enemy fortress's line would otherwise start hacking for money.
 	if( me->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN || me->isContained() || me->isEffectivelyDead() || !ai->isIdle() ||
-			ai->getHackInternetAIInterface()->isHeldByPlayer() || TheDirectStrikeDirector->isActive() )
+			ai->getHackInternetAIInterface()->isHeldByPlayer() )
 	{
 		m_idleSinceFrame = now;
 		return UPDATE_SLEEP_NONE;

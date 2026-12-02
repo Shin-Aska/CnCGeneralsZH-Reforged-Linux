@@ -256,7 +256,6 @@ GROUP_LAYOUT = [
 
     ("PageInterface", [
         ("GUI:OptionsHeadBar", [
-            combo("HudLayout", "LabelHudLayout", "ComboBoxHudLayout"),
             check("GridKeys", "CheckGridKeys"),
             slider("MinimapSize", "LabelMinimapSize", "SliderMinimapSize", "ValueMinimapSize"),
             check("AllyViews", "CheckAllyViews"),
@@ -674,6 +673,9 @@ def build(layout):
 
     # The fork's water controls supersede the older upstream heading checkbox.
     waiting.pop("CheckMapAwareWaveHeading", None)
+    # Retired fork layouts have no compatible WND/art in a stock package.
+    waiting.pop("LabelHudLayout", None)
+    waiting.pop("ComboBoxHudLayout", None)
 
     # the rail: the quality slider, Look's two boxes, the tabs
     quality = take("SliderGraphicsQuality")
@@ -898,9 +900,11 @@ def selfcheck():
     # every row, fader and rail choice has its pane sentences in both languages, and its name
     stems = [row[0] for _page, groups in GROUP_LAYOUT for _h, rs in groups for row in rs] + RAIL_STEMS
     # the plan's 118, Key Grid's Grid Keys and Ground Relief (2026-11-27), Income Sound, Income
-    # 126 upstream settings plus five Linux-only settings remain represented.
-    if len(stems) != 131:
-        problems.append("%d settings on the screen, expected all 131 upstream and Linux settings" % len(stems))
+    # The incompatible HUD-layout choice is retired; other settings remain represented.
+    if len(stems) != 130:
+        problems.append("%d settings on the screen, expected 130 active settings" % len(stems))
+    if any(name in controls for name in ("RowHudLayout", "LabelHudLayout", "ComboBoxHudLayout")):
+        problems.append("retired HudLayout selector is still present")
     for stem in stems:
         for table, language in ((keys, "Patch.str"), (turkish, "Turkish/Generals.str")):
             if "OPTIONTIP:%s" % stem not in table:

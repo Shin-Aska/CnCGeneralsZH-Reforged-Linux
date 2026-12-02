@@ -31,6 +31,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 #include "Lib/Clock.h"
 
 #include "Lib/WideCharFns.h"
@@ -2035,6 +2037,8 @@ void WOLQuickMatchMenuInit( WindowLayout *layout, void *userData )
 	if (buttonBuddies)
 		buttonBuddies->winEnable(TRUE);
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	/* The keys in the language, their labels in capitals: SEARCH and STOP the lit key of their page (only
 		 one of them shows at a time). */
 	const struct { const char *name; const char *label; Bool primary; } buttons[] = {
@@ -2084,6 +2088,8 @@ void WOLQuickMatchMenuInit( WindowLayout *layout, void *userData )
 		if (win)
 			win->winHide( TRUE );
 	}
+	}
+
 	s_randomImage = TheMappedImageCollection->findImageByName( "GameinfoRANDOM" );
 
 	// QM is not going yet, so disable the Widen Search button

@@ -796,6 +796,39 @@ def place_presets(layout, menu, container):
     listbox.set_prop("LISTBOXDATA", PRESET_LIST_DATA)
 
 
+ADVANCED_RULES = (
+    "EnhancedGridPath", "EnhancedGroupSteering", "EnhancedStrategicAI", "EnhancedAIEarnings",
+    "WorkerReturnToSupply", "CashTransfer", "SharedExperience", "ExperienceHealing",
+    "NormalizedTunnelHealing", "EnhancedRallyOrders", "EnhancedProjectileFlight", "EnhancedAircraftFlight",
+)
+
+
+def place_advanced_rules(layout, menu, container):
+    """Manual/developer forms keep twelve optional rules in a two-column, six-row panel.
+    The release loads the archive form and creates its Advanced extension at runtime instead."""
+    page = need(layout, "PageAdvancedRules")
+    page.place(COLUMN_LEFT, RULES_TOP, INNER_RIGHT - COLUMN_LEFT, SEATS_BOTTOM - RULES_TOP)
+    page.set_prop("STATUS", "ENABLED+NOFOCUS+HIDDEN")
+    template = need(layout, "CheckBoxEnhancedGridPath")
+    for index, suffix in enumerate(ADVANCED_RULES):
+        name = "CheckBox" + suffix
+        control = layout.find(name)
+        if control is None:
+            control = clone(template, "%s.wnd:%s" % (menu, name))
+            page.children.append(control)
+        control.set_prop("TEXT", '"GUI:%s"' % suffix)
+        control.put_prop("TOOLTIPTEXT", '"TOOLTIP:%s"' % suffix)
+        control.place(COLUMN_LEFT + (index % 2) * 279, RULES_TOP + 22 + (index // 2) * 64, 263, 48)
+    for name, caption, left, width in (("TabAdvancedRules", "GUI:AdvancedMatchRules", 1650, 210),
+                                        ("TabLobbySettings", "GUI:RoomRules", COLUMN_LEFT, 96)):
+        tab = layout.find(name)
+        if tab is None:
+            tab = clone(need(layout, "ButtonBack"), "%s.wnd:%s" % (menu, name))
+            container.children.append(tab)
+        tab.set_prop("TEXT", '"%s"' % caption)
+        tab.place(left, RULES_Y, width, TAB_HEIGHT)
+
+
 def build(layout, menu):
     spec = ROOMS[menu]
     widen(layout)
@@ -803,7 +836,7 @@ def build(layout, menu):
     add_handicap_column(layout, menu)
     add_seat_rows(layout, menu, spec)
     # the network rooms take their RULES and CHAT tabs back (add_tabs); the info tab is gone for good
-    remove(layout, (TABS if "chat" not in spec else ("TabInfo",))
+    remove(layout, (("TabInfo", "TabChat") if "chat" not in spec else ("TabInfo",))
            + (RETIRED_PERSONA_HEADING, RETIRED_TURBO_BOX, RETIRED_HIDDEN_MAP_BOX))
     add_game_speed_row(layout, menu)
     add_check_box(layout, menu, DAY_NIGHT)
@@ -825,6 +858,7 @@ def build(layout, menu):
     else:
         place_record(layout, menu, container)
         place_presets(layout, menu, container)
+    place_advanced_rules(layout, menu, container)
     if menu == "GameSpyGameOptionsMenu":
         need(layout, "ButtonCommunicator").place(INNER_LEFT + KEY_PITCH, BUTTON_TOP, BUDDIES_WIDTH,
                                                  BUTTON_HEIGHT)
@@ -862,7 +896,8 @@ def selfcheck():
         with open(path, "rb") as fp:
             tracked = fp.read().decode("latin-1")
         layout = wndlayout.parse(tracked)
-        names = list(NAMED) + [spec["container"], spec["title"]]
+        names = list(NAMED) + [spec["container"], spec["title"], "PageAdvancedRules", "TabAdvancedRules", "TabLobbySettings"]
+        names += ["CheckBox" + name for name in ADVANCED_RULES]
         for _heading, prefixes, _width in spec["columns"]:
             names += ["%s%d" % (prefix, seat) for prefix in prefixes for seat in range(seat_rows(spec))
                       if not (seat == 0 and prefix == "ComboBoxPlayer" and menu == "SkirmishGameOptionsMenu")]
@@ -881,7 +916,7 @@ def selfcheck():
         for name in names:
             if layout.find(name) is None:
                 problems.append("%s.wnd has no %s" % (menu, name))
-        unwanted = ("TabInfo",) if "chat" in spec else TABS
+        unwanted = ("TabInfo",) if "chat" in spec else ("TabInfo", "TabChat")
         for tab in unwanted:
             if layout.find(tab) is not None:
                 problems.append("%s.wnd still has %s; the room has no such tab" % (menu, tab))
@@ -900,6 +935,14 @@ def selfcheck():
                 problems.append("%s.wnd is not what lobbyroom_layout.py writes; regenerate it" % menu)
         except (KeyError, ValueError) as error:
             problems.append("%s.wnd no longer builds: %s" % (menu, error))
+        advanced = layout.find("PageAdvancedRules")
+        if advanced is not None:
+            problems.extend("%s.wnd Advanced: %s" % (menu, problem) for problem in overlaps(advanced))
+            left, top, right, bottom = advanced.rect[:4]
+            for control in advanced.children:
+                x1, y1, x2, y2 = control.rect[:4]
+                if x1 < left or x2 > right or y1 < top or y2 > bottom:
+                    problems.append("%s.wnd Advanced: %s is outside its page" % (menu, short(control)))
         container = layout.find(spec["container"])
         if container is not None:
             problems.extend("%s.wnd: %s" % (menu, problem) for problem in overlaps(container))

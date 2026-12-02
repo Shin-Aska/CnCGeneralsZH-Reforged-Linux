@@ -55,6 +55,8 @@
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/GameLogic.h"
+#include "Common/Errors.h"
 #include "GameLogic/Scripts.h"
 #include "GameLogic/SidesList.h"
 
@@ -547,7 +549,8 @@ SidesInfo *SidesList::findSkirmishSideNamed(const AsciiString& side, TeamsInfoRe
 
 void SidesList::prepareForMP_or_Skirmish(void)
 {
-	m_forkAIMap = isForkAIMapPath(TheGlobalData->m_mapName);
+	m_forkAIMap = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_STRATEGIC_AI)
+		&& (TheGameLogic->getMatchRulesVersion() >= 1 || isForkAIMapPath(TheGlobalData->m_mapName));
 	m_skirmishTeamrec.clear();
 	Int i;
 	for (i = 0; i < getNumTeams(); i++)
@@ -593,12 +596,15 @@ void SidesList::prepareForMP_or_Skirmish(void)
 	m_standInSkirmishTeamrec.clear();
 	if (!gotScripts) {
 		AsciiString path = "data\\Scripts\\SkirmishScripts.scb";
-		// A player's own map gets EA's scripts as EA shipped them: the fork's file carries its own
-		// openings and its Hard without the free cash.  The exe CRC hashes both files
-		// (GlobalData::computeExeCRC), so two machines that disagree here never share a match.
-		const char *retail = "data\\Scripts\\SkirmishScriptsRetail.scb";
-		if (!m_forkAIMap && TheFileSystem->doesFileExist(retail))
-			path = retail;
+		// The standard name contains the stock archive's bytes. Enhancement is an explicit
+		// host rule and never replaces authored map scripts. Both files enter the EXE CRC.
+		if (m_forkAIMap)
+			path = "data\\Scripts\\SkirmishScriptsEnhanced.scb";
+		if (!TheFileSystem->doesFileExist(path.str()))
+		{
+			DEBUG_LOG(("Required skirmish script file is missing: %s\n", path.str()));
+			throw ERROR_CORRUPT_FILE_FORMAT;
+		}
 		DEBUG_LOG(("Skirmish map using standard scripts %s: fork AI %s, map %s\n", path.str(),
 							 m_forkAIMap ? "on" : "off", TheGlobalData->m_mapName.str()));
 		m_skirmishTeamrec.clear();

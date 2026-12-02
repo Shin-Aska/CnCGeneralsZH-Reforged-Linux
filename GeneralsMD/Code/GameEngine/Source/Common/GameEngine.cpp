@@ -48,6 +48,7 @@
 #include "Common/AudioAffect.h"
 #include "Common/BuildAssistant.h"
 #include "Common/CommandStore.h"
+#include "Common/ClassicContent.h"
 #include "Common/CRCDebug.h"
 #include "Common/crc.h"
 #include "Common/Radar.h"
@@ -102,7 +103,7 @@
 #include "GameLogic/Armor.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"		// the headless run summary reports the match's pathfinder totals
-#include "GameLogic/AodDirector.h"		// -aodlevel
+#include "GameLogic/AodDirector.h"		// reserved snapshot defaults
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/Damage.h"
@@ -672,7 +673,9 @@ GameEngine::~GameEngine()
 //	delete TheShell;
 //	TheShell = NULL;
 
-	TheGameResultsQueue->endThreads();
+	// CLI validation can stop before the results service is constructed.
+	if (TheGameResultsQueue)
+		TheGameResultsQueue->endThreads();
 
 	// Tear the game world down while every subsystem can still see every other one.
 	// shutdownAll deletes in reverse registration order, which kills ThePlayerList and
@@ -767,10 +770,7 @@ static void startPendingSaveGame( void )
 		DEBUG_LOG(("-loadsave: '%s' does not exist\n", gameInfo.filename.str()));
 		// A run driven entirely from the command line has nobody at the keyboard, so dropping it
 		// into the main menu means a process that never ends. Say what went wrong and stop.
-		if (TheGlobalData->m_headless)
-			TheGameEngine->setQuitting( TRUE );
-		else
-			TheWritableGlobalData->m_shellMapOn = TRUE;
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -785,10 +785,7 @@ static void startPendingSaveGame( void )
 	catch( ... )
 	{
 		DEBUG_LOG(("-loadsave: '%s' could not be loaded, its header is broken\n", gameInfo.filename.str()));
-		if (TheGlobalData->m_headless)
-			TheGameEngine->setQuitting( TRUE );
-		else
-			TheWritableGlobalData->m_shellMapOn = TRUE;
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -803,10 +800,7 @@ static void startPendingSaveGame( void )
 		DEBUG_LOG(("-loadsave: '%s' could not be loaded\n", gameInfo.filename.str()));
 		if (TheGameLogic->isInGame())
 			TheGameLogic->clearGameData( FALSE );
-		if (TheGlobalData->m_headless)
-			TheGameEngine->setQuitting( TRUE );
-		else
-			TheWritableGlobalData->m_shellMapOn = TRUE;
+		GameEngine_markFailedStart();
 	}
 }
 
@@ -824,6 +818,7 @@ static void startAutoSkirmish( Int numPlayersWanted )
 	if (mapName.isEmpty())
 	{
 		DEBUG_LOG(("-autoskirmish: no -map was given\n"));
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -831,19 +826,28 @@ static void startAutoSkirmish( Int numPlayersWanted )
 	if (md == NULL)
 	{
 		DEBUG_LOG(("-autoskirmish: '%s' is not in the map cache\n", mapName.str()));
+		GameEngine_markFailedStart();
 		return;
 	}
 	if (!md->m_isMultiplayer)
 	{
 		DEBUG_LOG(("-autoskirmish: '%s' is not a multiplayer map\n", mapName.str()));
+		GameEngine_markFailedStart();
 		return;
 	}
 
+	if (numPlayersWanted > CLASSIC_MAX_PLAYERS)
+	{
+		DEBUG_LOG(("-autoskirmish: this build supports at most eight player seats\n"));
+		GameEngine_markFailedStart();
+		return;
+	}
 	Int numPlayers = numPlayersWanted;
 	if (numPlayers > md->m_numPlayers)
 	{
 		DEBUG_LOG(("-autoskirmish: '%s' holds %d players, not %d\n", mapName.str(), md->m_numPlayers, numPlayers));
-		numPlayers = md->m_numPlayers;
+		GameEngine_markFailedStart();
+		return;
 	}
 
 	if (TheSkirmishGameInfo == NULL)
@@ -877,6 +881,7 @@ static void startAutoSkirmish( Int numPlayersWanted )
 		{
 			DEBUG_LOG(("-side: slot %d asks for '%s', which is not a player template\n",
 								 s, sideName.str()));
+			GameEngine_markFailedStart();
 			return;
 		}
 		sideTemplate[ s ] = templateIndex;
@@ -974,13 +979,11 @@ static void startAutoSkirmish( Int numPlayersWanted )
 	TheSkirmishGameInfo->setSupplyPileLimit( TheGlobalData->m_supplyPileLimit );
 	TheSkirmishGameInfo->setStartShrouded( TheGlobalData->m_startShrouded );
 	TheSkirmishGameInfo->setDayNight( TheGlobalData->m_dayNight );
-	// -nosupplyregrow: the Supply Regrow box off for an -autoskirmish run; the replay's header carries it as RG=0
-	TheSkirmishGameInfo->setSupplyRegrow( findEarlyCommandLineOption( L"-nosupplyregrow" ) == NULL );
-	// -dsmixed: Direct Strike's Mixed box for an -autoskirmish run; the replay's header carries it as MX
-	TheSkirmishGameInfo->setDirectStrikeMixed( findEarlyCommandLineOption( L"-dsmixed" ) != NULL );
-	// -aodlevel <0..6>: Art of Defense's difficulty for an -autoskirmish run, Easy without it; the replay's header carries it as AL
-	char aodLevel[ 16 ];
-	TheSkirmishGameInfo->setAodLevel( findEarlyCommandLineValue( L"-aodlevel", aodLevel, sizeof( aodLevel ) ) ? Aod_clampLevel( atoi( aodLevel ) ) : AOD_LEVEL_EASY );
+	// New automated matches use classic defaults; explicit CLI picks are recorded in GameInfo.
+	TheSkirmishGameInfo->setSupplyRegrow( FALSE );
+	ApplyCommandLineMatchRules( TheSkirmishGameInfo );
+	TheSkirmishGameInfo->setDirectStrikeMixed(FALSE);
+	TheSkirmishGameInfo->setAodLevel(AOD_LEVEL_EASY);
 	TheSkirmishGameInfo->setSuperweaponRestriction( (UnsignedShort)TheGlobalData->m_superweapons );
 	TheSkirmishGameInfo->setGameSpeedPercent( TheGlobalData->m_autoSkirmishGameSpeedPercent );
 	if (TheGlobalData->m_startingCash > 0)
@@ -1047,6 +1050,7 @@ static void startAutoNetGame( void )
 	if (mapName.isEmpty())
 	{
 		DEBUG_LOG(("-netgame: no -map was given\n"));
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -1054,11 +1058,13 @@ static void startAutoNetGame( void )
 	if (md == NULL)
 	{
 		DEBUG_LOG(("-netgame: '%s' is not in the map cache\n", mapName.str()));
+		GameEngine_markFailedStart();
 		return;
 	}
 	if (!md->m_isMultiplayer)
 	{
 		DEBUG_LOG(("-netgame: '%s' is not a multiplayer map\n", mapName.str()));
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -1068,13 +1074,15 @@ static void startAutoNetGame( void )
 	{
 		DEBUG_LOG(("-netgame: '%s' is not a list of 2 to %d addresses\n",
 			TheGlobalData->m_netGameHosts.str(), MAX_SLOTS));
+		GameEngine_markFailedStart();
 		return;
 	}
 
 	const Int numSeats = numSlots + TheGlobalData->m_netGameAISlots;
-	if (numSeats > md->m_numPlayers || numSeats > MAX_SLOTS)
+	if (numSeats > md->m_numPlayers || numSeats > CLASSIC_MAX_PLAYERS)
 	{
 		DEBUG_LOG(("-netgame: '%s' holds %d players, not %d\n", mapName.str(), md->m_numPlayers, numSeats));
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -1083,6 +1091,7 @@ static void startAutoNetGame( void )
 	if (TheGlobalData->m_fixedSeed < 0)
 	{
 		DEBUG_LOG(("-netgame: needs a -seed, and the same one on every machine\n"));
+		GameEngine_markFailedStart();
 		return;
 	}
 
@@ -1092,6 +1101,12 @@ static void startAutoNetGame( void )
 	const Bool started = TheLAN->StartAutomatedGame( mapName, TheGlobalData->m_fixedSeed, slotIPs, numSlots,
 		TheGlobalData->m_netGameLocalSlot );
 	TheWritableGlobalData->m_netGameStarted = TRUE;
+	if (!started)
+	{
+		DEBUG_LOG(("-netgame: the map or room setup was refused\n"));
+		GameEngine_markFailedStart();
+		return;
+	}
 
 	/* -rejoin <file> plays the match from a replay on this disk, -rejoinfrom <slot> from the one that seat
 		 sends once the room has taken this seat back.  A refused replay would start the match from frame 0
@@ -1109,7 +1124,7 @@ static void startAutoNetGame( void )
 		if (!TheNetwork->startRejoin( path, from ))
 		{
 			DEBUG_LOG(("-rejoin: cannot come back from '%s', quitting\n", path.str()));
-			TheGameEngine->setQuitting( TRUE );
+			GameEngine_markFailedStart();
 		}
 	}
 }
@@ -1370,11 +1385,8 @@ void GameEngine::init( int argc, char *argv[] )
 
 
 		initSubsystem(TheScienceStore,"TheScienceStore", MSGNEW("GameEngineSubsystem") ScienceStore(), &xferCRC, "Data\\INI\\Default\\Science.ini", "Data\\INI\\Science.ini");
-		// A name EA already defined is edited in place and only the fields written here change; a new name is added
-		ini.load( AsciiString( "Data\\INI\\ScienceReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
+		// The patched original data supplies the science trees and the eight player colours.
 		initSubsystem(TheMultiplayerSettings,"TheMultiplayerSettings", MSGNEW("GameEngineSubsystem") MultiplayerSettings(), &xferCRC, "Data\\INI\\Default\\Multiplayer.ini", "Data\\INI\\Multiplayer.ini");
-		// The fork's player colours, after EA's eight
-		ini.load( AsciiString( "Data\\INI\\MultiplayerReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 		initSubsystem(TheTerrainTypes,"TheTerrainTypes", MSGNEW("GameEngineSubsystem") TerrainTypeCollection(), &xferCRC, "Data\\INI\\Default\\Terrain.ini", "Data\\INI\\Terrain.ini");
 		initSubsystem(TheTerrainRoads,"TheTerrainRoads", MSGNEW("GameEngineSubsystem") TerrainRoadCollection(), &xferCRC, "Data\\INI\\Default\\Roads.ini", "Data\\INI\\Roads.ini");
 		initSubsystem(TheGlobalLanguageData,"TheGlobalLanguageData",MSGNEW("GameEngineSubsystem") GlobalLanguage, NULL); // must be before the game text
@@ -1419,11 +1431,8 @@ void GameEngine::init( int argc, char *argv[] )
 		initSubsystem(TheSidesList,"TheSidesList", MSGNEW("GameEngineSubsystem") SidesList(), NULL);
 		initSubsystem(TheCaveSystem,"TheCaveSystem", MSGNEW("GameEngineSubsystem") CaveSystem(), NULL);
 		initSubsystem(TheRankInfoStore,"TheRankInfoStore", MSGNEW("GameEngineSubsystem") RankInfoStore(), &xferCRC, NULL, "Data\\INI\\Rank.ini");
-		// Ranks 6 to 10, the talent ranks, appended after EA's five; an existing rank is edited in place
-		ini.load( AsciiString( "Data\\INI\\RankReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
+		// Keep the original five ranks and original armies, including locked Challenge/map templates.
 		initSubsystem(ThePlayerTemplateStore,"ThePlayerTemplateStore", MSGNEW("GameEngineSubsystem") PlayerTemplateStore(), &xferCRC, "Data\\INI\\Default\\PlayerTemplate.ini", "Data\\INI\\PlayerTemplate.ini");
-		// The fork's own factions: a new name is added after EA's, an existing one is edited in place
-		ini.load( AsciiString( "Data\\INI\\PlayerTemplateReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 		initSubsystem(TheParticleSystemManager,"TheParticleSystemManager", createParticleSystemManager(), NULL);
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
@@ -1446,22 +1455,9 @@ void GameEngine::init( int argc, char *argv[] )
 		ini.load( AsciiString( "Data\\INI\\FXListReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 		TheFXListStore->setClassicDropsBlocks( FALSE );
 		initSubsystem(TheWeaponStore,"TheWeaponStore", MSGNEW("GameEngineSubsystem") WeaponStore(), &xferCRC, NULL, "Data\\INI\\Weapon.ini");
-		/* Weapons of the fork's own that BalanceReforged.ini hands out.  It cannot add one, and borrowing
-			 one of EA's that nothing fires broke whenever a Weapon.ini left it out (the Paladin found no
-			 infantry laser and crashed); a new name here exists whatever Weapon.ini loaded. */
-		ini.load( AsciiString( "Data\\INI\\WeaponReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
-		/* Turkiye's own weapons.  OVERWRITE rather than MULTIFILE: a patch file may only edit a weapon
-			 that exists, and every one of these is new. */
-		ini.load( AsciiString( "Data\\INI\\TurkiyeWeaponReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 		initSubsystem(TheObjectCreationListStore,"TheObjectCreationListStore", MSGNEW("GameEngineSubsystem") ObjectCreationListStore(), &xferCRC, "Data\\INI\\Default\\ObjectCreationList.ini", "Data\\INI\\ObjectCreationList.ini");
-		/* Lists EA left out or got wrong, before any object names one: a list parsed again is cleared
-			 and replaced whole, and a new name is simply added. */
-		ini.load( AsciiString( "Data\\INI\\ObjectCreationListReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
 		initSubsystem(TheLocomotorStore,"TheLocomotorStore", MSGNEW("GameEngineSubsystem") LocomotorStore(), &xferCRC, NULL, "Data\\INI\\Locomotor.ini");
 		initSubsystem(TheSpecialPowerStore,"TheSpecialPowerStore", MSGNEW("GameEngineSubsystem") SpecialPowerStore(), &xferCRC, "Data\\INI\\Default\\SpecialPower.ini", "Data\\INI\\SpecialPower.ini");
-		/* Powers edited in place (a scan Frenzy should not give) and the Demolitions General's own
-			 Rebel Ambush, before any object names one. */
-		ini.load( AsciiString( "Data\\INI\\SpecialPowerReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 		initSubsystem(TheDamageFXStore,"TheDamageFXStore", MSGNEW("GameEngineSubsystem") DamageFXStore(), &xferCRC, NULL, "Data\\INI\\DamageFX.ini");
 		initSubsystem(TheArmorStore,"TheArmorStore", MSGNEW("GameEngineSubsystem") ArmorStore(), &xferCRC, NULL, "Data\\INI\\Armor.ini");
 		initSubsystem(TheBuildAssistant,"TheBuildAssistant", MSGNEW("GameEngineSubsystem") BuildAssistant, NULL);
@@ -1477,24 +1473,12 @@ void GameEngine::init( int argc, char *argv[] )
 
 
 		initSubsystem(TheThingFactory,"TheThingFactory", createThingFactory(), &xferCRC, "Data\\INI\\Default\\Object.ini", NULL, "Data\\INI\\Object");
-		/* The fork's balance, written over EA's numbers after every object, weapon and armor exists.
-			 MULTIFILE edits a template in place and leaves every field the file does not name as EA
-			 wrote it, so the file holds the changes and nothing else; an Armor block still replaces
-			 that armor whole.  It is in the INI CRC like the files it edits. */
-		ini.load( AsciiString( "Data\\INI\\BalanceReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
-		/* Mistakes in EA's data for the nine generals, patched the same way: a copy that missed the
-			 original's change, a wrong faction's sound, an icon naming an upgrade that does not exist. */
-		ini.load( AsciiString( "Data\\INI\\FixesReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
-		// Turkiye's objects, reskins of the American ones, so they come after the balance and fixes they copy
-		ini.load( AsciiString( "Data\\INI\\TurkiyeReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
-		// The general's talents, ranks 6 to 10: each card a science and whatever it grants
-		ini.load( AsciiString( "Data\\INI\\TalentsReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
-		/* The Apocalypse mode's zombies, their locomotors and weapons: every name new, so OVERWRITE,
-			 which MULTIFILE would refuse for an object that is not a reskin. */
-		ini.load( AsciiString( "Data\\INI\\ApocalypseReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
-		/* Art of Defense's resistances, armours only its director lays over a wave unit's own (AodDirector::resistShare):
-			 new names, so OVERWRITE, which MULTIFILE would drop as patches of armours never defined. */
-		ini.load( AsciiString( "Data\\INI\\AodReforged.ini" ), INI_LOAD_OVERWRITE, &xferCRC );
+		/* Original combat values come from the patched archives. These separate overlays retain
+			 visual upgrade parts/fractures and cosmetic corrections without the former balance,
+			 faction, talent or mode definitions. Neither load depends on the graphics preference. */
+		ini.load( AsciiString( "Data\\INI\\ClassicVisuals.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
+		// Portraits, voices, sounds and upgrade icons only. Combat modules remain archive-native.
+		ini.load( AsciiString( "Data\\INI\\ClassicDataFixes.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////
@@ -1505,8 +1489,6 @@ void GameEngine::init( int argc, char *argv[] )
     
     
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade.ini", "Data\\INI\\Upgrade.ini");
-		// An upgrade parsed again is edited in place, so this file names only what changes
-		ini.load( AsciiString( "Data\\INI\\UpgradeReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 		/* Command buttons and sets, which the AI, the scripts and the build checks read: logic's, so
 			 before the client and the logic (LOGIC-THREAD.md phase 2, M2).  A button names objects,
 			 upgrades and special powers, so after them; the INI CRC takes the files at the end. */
@@ -1525,8 +1507,6 @@ void GameEngine::init( int argc, char *argv[] )
 
 	
 		initSubsystem(TheAI,"TheAI", MSGNEW("GameEngineSubsystem") AI(), &xferCRC,  "Data\\INI\\Default\\AIData.ini", "Data\\INI\\AIData.ini");
-		// SideInfo and SkirmishBuildList for the fork's factions: a side named again is edited, a new one added
-		ini.load( AsciiString( "Data\\INI\\AIDataReforged.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 		initSubsystem(TheGameLogic,"TheGameLogic", createGameLogic(), NULL);
 		initSubsystem(TheTeamFactory,"TheTeamFactory", MSGNEW("GameEngineSubsystem") TeamFactory(), NULL);
 		initSubsystem(TheCrateSystem,"TheCrateSystem", MSGNEW("GameEngineSubsystem") CrateSystem(), &xferCRC, "Data\\INI\\Default\\Crate.ini", "Data\\INI\\Crate.ini");
@@ -1589,7 +1569,7 @@ void GameEngine::init( int argc, char *argv[] )
 		checksumFileContents( xferCRC, "Data\\INI\\Default\\CommandButton.ini" );
 		checksumFileContents( xferCRC, "Data\\INI\\CommandButton.ini" );
 		checksumFileContents( xferCRC, "Data\\INI\\CommandSet.ini" );
-		checksumFileContents( xferCRC, "Data\\INI\\CommandSetReforged.ini" );
+		checksumFileContents( xferCRC, "Data\\INI\\ClassicCommands.ini" );
 		// TheChallengeGenerals loads it without the checksum, and its StartsEnabled decides the Random
 		// pool's candidates and whether a seat gets its starting buildings (GameLogic::startNewGame)
 		checksumFileContents( xferCRC, "Data\\INI\\ChallengeMode.ini" );
@@ -1600,6 +1580,18 @@ void GameEngine::init( int argc, char *argv[] )
 		DEBUG_LOG(("INI CRC is 0x%8.8X\n", TheGlobalData->m_iniCRC));
 
 		TheSubsystemList->postProcessLoadAll();
+
+		// Report effective templates after all startup overrides, so installed and staged data can
+		// be checked without inferring gameplay values from an overlay's source text.
+		const ThingTemplate *classicTunnel = TheThingFactory->findTemplate("GLATunnelNetwork", FALSE);
+		const ThingTemplate *classicQuad = TheThingFactory->findTemplate("GLAVehicleQuadCannon", FALSE);
+		const WeaponTemplate *classicBuggy = TheWeaponStore->findWeaponTemplateByNameKey(
+			TheNameKeyGenerator->nameToKey("BuggyRocketWeapon"));
+		DEBUG_LOG(("CLASSIC DATA ranks %d, tunnel health %.0f, quad cost %d, buggy range %.0f, Turkiye %s\n",
+			TheRankInfoStore->getRankLevelCount(), classicTunnel ? classicTunnel->calcMaxHealth() : -1.0f,
+			classicQuad ? classicQuad->friend_getBuildCost() : -1, // raw template price, before a match has players
+			classicBuggy ? classicBuggy->getUnmodifiedAttackRange() : -1.0f,
+			TheThingFactory->findTemplate("TurkiyeCommandCenter", FALSE) ? "present" : "absent"));
 
 		setFramesPerSecondLimit(TheGlobalData->m_framesPerSecondLimit);
 
@@ -1753,6 +1745,13 @@ void GameEngine::init( int argc, char *argv[] )
 	}
 	catch (ErrorCode ec)
 	{
+		if (ec == ERROR_UNSUPPORTED_CONTENT)
+		{
+			DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+			MessageBoxWrapper(ClassicUnsupportedContentMessage(), "Unsupported Reforged content", MSGBOX_OK | MSGBOX_ICONERROR);
+			GameEngine_markFailedStart();
+			return;
+		}
 		/* Every ErrorCode but ERROR_INVALID_D3D used to leave here without a word, and init then ran
 			 on to its tail with half its subsystems missing - the first frame faulted on a NULL
 			 TheGameLogic and the crash log blamed GameEngine::update() for a failure that happened
@@ -1762,7 +1761,12 @@ void GameEngine::init( int argc, char *argv[] )
 		logRecentThrows();
 		if (ec == ERROR_INVALID_D3D)
 		{
+#if defined(__linux__)
+			// This code comes from W3D renderer/device initialization. Other failures keep their own reason.
+			RELEASE_CRASHLOCALIZED("ERROR:VulkanFailurePrompt", "ERROR:VulkanFailureMessage");
+#else
 			RELEASE_CRASHLOCALIZED("ERROR:D3DFailurePrompt", "ERROR:D3DFailureMessage");
+#endif
 		}
 		/* Anything else stops here as well.  Running on means running frames against subsystems that
 			 were never built, and the access violation that follows names update() instead of the real
@@ -1824,10 +1828,7 @@ void GameEngine::init( int argc, char *argv[] )
 		{
 			DEBUG_LOG(("-replay: '%s' could not be played back\n", thePendingReplayFile.str()));
 			// nobody is at the keyboard of a headless run: the main menu would be a process that never ends
-			if (TheGlobalData->m_headless)
-				TheGameEngine->setQuitting( TRUE );
-			else
-				TheWritableGlobalData->m_shellMapOn = TRUE;
+			GameEngine_markFailedStart();
 		}
 		thePendingReplayFile.clear();
 	}
@@ -2971,6 +2972,14 @@ static void updateAutoCamera( void )
  * which point every player owns nothing and therefore looks eliminated.  Requiring the end frame to
  * be past the first second is what keeps an unpopulated map from reading as an instant draw.
  */
+static Int s_gameExitStatus = 0;
+void GameEngine_markFailedStart(void)
+{
+	s_gameExitStatus = 1;
+	if (TheGameEngine) TheGameEngine->setQuitting(TRUE);
+}
+Int GameEngine_exitStatus(void) { return s_gameExitStatus; }
+
 const char *GameEngine_headlessRunResult( UnsignedInt frame, UnsignedInt victoryEndFrame, Int maxGameFrames )
 {
 	const UnsignedInt SETTLE_FRAMES = LOGICFRAMES_PER_SECOND;
@@ -3009,6 +3018,9 @@ static Int frameLimitOvershoot( void )
 /// TRUE once the logic has finished -maxframes' frame; on that frame itself, its CRC goes to the log
 static Bool noteFrameLimit( void )
 {
+	if (GameEngine_exitStatus() != 0 || !TheGameLogic->isInGame()
+		|| TheGameLogic->isInShellGame() || TheGameLogic->isLoadingMap())
+		return FALSE;
 	static Bool logged = FALSE;
 	const Int limit = TheGlobalData->m_maxGameFrames;
 	if (limit <= 0 || TheGameLogic->getFrame() < (UnsignedInt)limit)
@@ -3115,7 +3127,7 @@ static void updateHeadlessRun( void )
 		}
 	}
 
-	if (!unattended || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+	if (GameEngine_exitStatus() != 0 || !unattended || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 		return;
 
 	static UnsignedInt runStartTime = 0;
@@ -3432,7 +3444,8 @@ void GameEngine::planLogicPass( LogicPassPlan &plan )
 #else
 	Bool fastMode = TheGlobalData->m_TiVOFastMode && TheGameLogic->isInReplayGame();
 #endif
-	fastMode = fastMode || TheTacticalView->getTimeMultiplier() > 1 || TheScriptEngine->isTimeFast();
+	fastMode = fastMode || TheTacticalView->getTimeMultiplier() > 1 || TheScriptEngine->isTimeFast()
+			|| ReplayControlSingleStepPending();
 
 	/* -headless has no picture to pace the tick against and nobody watching it go by, so it runs
 		 a logic frame every pass and the match plays out as fast as the machine manages.  Same
@@ -3555,6 +3568,10 @@ Bool GameEngine::planOverlappedTick( void )
 	// a -control step runs its frames back to back after the draw, in planLogicPass's lockstep branch
 	if (!TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 			|| TheGameLogic->isLoadingMap() || isVideoPass() || GameEngine_isShadowCaptureClock() || ControlServer_isLockstep())
+		return FALSE;
+	// The replay controls pause at the requested frame in the client update after the draw.
+	// A tick beside that draw would already have advanced past the frame before the pause.
+	if (ReplayControlSingleStepPending())
 		return FALSE;
 #ifdef DEBUG_CRC
 	// VERIFY_CRC's two CRCs stand round the client update, and a tick beside its draw would be inside them

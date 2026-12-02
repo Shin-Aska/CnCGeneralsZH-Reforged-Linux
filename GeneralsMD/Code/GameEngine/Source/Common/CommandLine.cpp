@@ -41,6 +41,7 @@
 #include "GameLogic/AI.h" // for aiPersonalityFromName, which -aipersona reads its names with
 #include "GameNetwork/NetworkUtil.h" // for ResolveIP, which -lanip parses its address with
 #include "Common/FileSystem.h"
+#include "Common/ClassicContent.h"
 #include "Common/RandomMapGenerator.h" // for -randommap
 #include "Common/RandomMapTemplate.h" // for -randommap's template
 
@@ -469,6 +470,12 @@ Int parseMapName(char *args[], int num)
 	ground a seat has on it, and no size word means its Medium. A style name last ("twilight")
 	makes a map in that shipped map's style and adds "_<style>" to the name. */
 //=============================================================================
+Int parseRemovedModeOption(char *[], int)
+{
+	DEBUG_LOG(("UNSUPPORTED CONTENT: %s\n", ClassicUnsupportedContentMessage()));
+	throw ERROR_UNSUPPORTED_CONTENT;
+}
+
 Int parseRandomMap(char *args[], int num)
 {
 	if (TheWritableGlobalData == NULL || num < 2)
@@ -509,8 +516,12 @@ Int parseRandomMap(char *args[], int num)
 			eaten++;
 	}
 
+	if (num > eaten && ClassicRemovedGeneratorStyle(AsciiString(args[eaten])))
+		throw ERROR_UNSUPPORTED_CONTENT;
 	if (num > eaten && RandomMapGenerator::styleNamed( args[eaten] ) != 0)
+	{
 		settings.m_style = RandomMapGenerator::styleNamed( args[eaten++] );
+	}
 
 	// template:<shipped map> - underscores for its spaces, or the name quoted as the next argument
 	const char *const templatePrefix = "template:";
@@ -2341,6 +2352,8 @@ Int parseSide(char *args[], int num)
 {
 	if (TheWritableGlobalData && num > 2 && args[1] && args[2])
 	{
+		if (ClassicRemovedTemplateName(AsciiString(args[2])))
+			throw ERROR_UNSUPPORTED_CONTENT;
 		const Int slot = atoi(args[1]);
 		if (slot >= 0 && slot < MAX_SLOTS)
 			TheWritableGlobalData->m_autoSkirmishSide[slot] = args[2];
@@ -2602,6 +2615,35 @@ Int parseDayNight(char *args[], int num)
 	return 1;
 }
 
+// Match rules are recorded on GameInfo when an automated match is constructed. A received
+// lobby or replay is never changed by the local switches. Every -netgame peer needs the same flags.
+static Int parseRecordedMatchRule(char *args[], int num, void (*setRule)(Bool))
+{
+  if (num < 2 || (strcmp(args[1], "0") != 0 && strcmp(args[1], "1") != 0))
+  {
+    DEBUG_LOG(("%s requires 0 or 1\n", args[0]));
+    return 1;
+  }
+  setRule(args[1][0] == '1');
+  return 2;
+}
+Int parseEnhancedRules(char *args[], int num)
+{
+  if (num < 2) return 1;
+  char *end = NULL;
+  const unsigned long mask = strtoul(args[1], &end, 16);
+  if (end == args[1] || *end != 0 || (mask & ~((unsigned long)MATCH_RULE_SUPPORTED_MASK)) != 0)
+  {
+    DEBUG_LOG(("-enhancedrules requires a supported hexadecimal rule mask\n"));
+    return 2;
+  }
+  SetCommandLineEnhancedRules((UnsignedInt)mask);
+  return 2;
+}
+Int parseAutomaticTunnels(char *args[], int num) { return parseRecordedMatchRule(args, num, SetCommandLineAutomaticTunnelRouting); }
+Int parseSupplyRegrow(char *args[], int num) { return parseRecordedMatchRule(args, num, SetCommandLineSupplyRegrow); }
+Int parseProRules(char *args[], int num) { return parseRecordedMatchRule(args, num, SetCommandLineProRules); }
+
 /* -gamespeed <percent>: the skirmish lobby's game speed for an -autoskirmish run, in percent of retail's
 	 pace and taken to the nearest of PLAYER_GAME_SPEED_PERCENTS (100, 125, 150, 200).  The game time
 	 each tick advances: the match still ticks LOGICFRAMES_PER_SECOND times a second, its CRC differs per
@@ -2794,7 +2836,15 @@ Int parseOnlineSay(char *args[], int num)
 #endif
 	return used;
 }
-Int parseOnlineMap(char *args[], int num)				{ return parseOnlineText( args, num, &GlobalData::m_onlineMap ); }
+Int parseOnlineMap(char *args[], int num)
+{
+	if (num > 1 && (ClassicRemovedGeneratorStyle(AsciiString(args[1]))
+		|| ClassicRemovedMapName(AsciiString(args[1])))) {
+		fprintf(stderr, "-onlinemap: this retired game mode is unsupported; choose an ordinary authored or generated map.\n");
+		throw ERROR_UNSUPPORTED_CONTENT;
+	}
+	return parseOnlineText(args, num, &GlobalData::m_onlineMap);
+}
 Int parseOnlineOptions(char *args[], int num)		{ return parseOnlineText( args, num, &GlobalData::m_onlineOptions ); }
 
 /* -onlinestart N: the -onlinehost host starts the game once N players (itself included) sit in the room;
@@ -3172,10 +3222,17 @@ static CommandLineParam params[] =
 		 match itself is simulated - the command-line twin of the skirmish menu's game speed slider. */
 	{ "-map", parseMapName },
 	{ "-randommap", parseRandomMap },
+	{ "-dsmixed", parseRemovedModeOption },
+	{ "-aodlevel", parseRemovedModeOption },
+	{ "-aodreference", parseRemovedModeOption },
 	{ "-seed", parseSeed },
 	{ "-noFPSLimit", parseNoFPSLimit },
 	{ "-fps", parseFPSLimit },
 	{ "-autoskirmish", parseAutoSkirmish },
+	{ "-automatictunnels", parseAutomaticTunnels },
+	{ "-enhancedrules", parseEnhancedRules },
+	{ "-supplyregrow", parseSupplyRegrow },
+	{ "-prorules", parseProRules },
 	{ "-aidiff", parseAIDifficulty },
 	{ "-aidiff2", parseAIDifficulty2 },
 	{ "-airating", parseAIRating },

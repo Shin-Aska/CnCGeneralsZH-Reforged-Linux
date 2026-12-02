@@ -37,6 +37,8 @@
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/GameStateMap.h"
+#include "Common/ClassicContent.h"
+#include "Common/Upgrade.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/LatchRestore.h"
 #include "Common/MapObject.h"
@@ -976,6 +978,7 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 
 	// load the save data
 	Bool error = FALSE;
+	AsciiString unsupportedReason;
 	try
 	{
 
@@ -983,6 +986,20 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 		xferSaveData( &xferLoad, SNAPSHOT_SAVELOAD );
 
 	}  // end try
+	catch (const UnsupportedUpgradeError &missing)
+	{
+		error = TRUE;
+		unsupportedReason.format("This save requires the unavailable gameplay or unknown upgrade '%s'. "
+			"Open it with the older Reforged build or the original custom content that created it. "
+			"The original file has not been changed.", missing.upgradeName.str());
+	}
+	catch (ErrorCode code)
+	{
+		error = TRUE;
+		unsupportedReason = code == ERROR_UNSUPPORTED_CONTENT ? ClassicUnsupportedContentMessage()
+			: code == ERROR_UNSUPPORTED_MATCH_RULES ? ClassicUnsupportedMatchRulesMessage()
+			: code == ERROR_UNSUPPORTED_PALETTE ? ClassicUnsupportedPaletteMessage() : "";
+	}
 	catch( ... )
 	{
 		error = TRUE;
@@ -994,19 +1011,30 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 	// un-savelock the ghost objects
 	TheGhostObjectManager->saveLockGhostObjects( FALSE );
 
-	try
+	if (!error)
 	{
-		// do the post-process from a save game load
-		gameStatePostProcessLoad();
+		try
+		{
+			gameStatePostProcessLoad();
+		}
+		catch (...)
+		{
+			error = TRUE;
+		}
 	}
-	catch (...)
-	{
-		error = TRUE;
-	}
+	// Partial snapshots may refer to teams/objects that were never read. Never postprocess them,
+	// including after a postprocess exception, and retain the first load diagnostic through reset.
+	if (error)
+		m_snapshotPostProcessList.clear();
 
 	// check for error
 	if( error == TRUE )
 	{
+		if (unsupportedReason.isNotEmpty())
+		{
+			DEBUG_LOG(("SAVE LOAD REFUSED: %s\n", unsupportedReason.str()));
+			fprintf(stderr, "SAVE LOAD REFUSED: %s\n", unsupportedReason.str());
+		}
 		// clear it out, again
 		if (TheGameLogic->isInGame())
 			TheGameLogic->clearGameData( FALSE );
@@ -1017,7 +1045,12 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 		ufilepath.translate(filepath);
 
 		UnicodeString msg;
-		msg.format( TheGameText->fetch("GUI:ErrorLoadingGame"), ufilepath.str() );
+		if (unsupportedReason.isNotEmpty())
+		{
+			msg.translate(unsupportedReason);
+		}
+		else
+			msg.format( TheGameText->fetch("GUI:ErrorLoadingGame"), ufilepath.str() );
 
 		MessageBoxOk(TheGameText->fetch("GUI:Error"), msg, NULL);
 

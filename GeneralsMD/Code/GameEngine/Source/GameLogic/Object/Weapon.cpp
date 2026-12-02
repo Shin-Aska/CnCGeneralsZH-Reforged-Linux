@@ -1056,7 +1056,8 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	// a point of its own per blob bent that line into a zigzag: every blob of a stream goes to the
 	// victim's middle, EA's aim, and the line stays straight.
 	Coord3D aimPos;
-	const Bool aimsOnBody = victimObj != NULL && !victimObj->isKindOf( KINDOF_BRIDGE );
+	const Bool aimsOnBody = (TheGameLogic != NULL && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_PROJECTILE_FLIGHT))
+		&& victimObj != NULL && !victimObj->isKindOf( KINDOF_BRIDGE );
 	if( aimsOnBody )
 	{
 		if( m_projectileStreamName.isEmpty() )

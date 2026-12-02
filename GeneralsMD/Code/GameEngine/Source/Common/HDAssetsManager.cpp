@@ -33,7 +33,6 @@ const Archive archives[] = {
     {PackId::Skins, "ReforgedSkins.big", 7005486ULL, "8098400caeeebedfcbc3b466f631aabc54dba65e0176f83e63145e5042208358"},
     {PackId::Units, "ReforgedChina.big", 443055048ULL, "6352e286f37da961724fa3d9d04d4a80d496349120a814b5d73012e1c154997d"},
     {PackId::Units, "ReforgedGLA.big", 477024071ULL, "2bf77e9afcd829496ff6928eac839d0534757591c3ec381eeed76b5d5eed661f"},
-    {PackId::Units, "ReforgedTurkiye.big", 494805091ULL, "e6170164f8966fee67e377ebecffa37b787c310a653cb6684cd9cabacdf70f2f"},
     {PackId::Units, "ReforgedUSA.big", 363551284ULL, "38cd5b784b06db78b6e299e62ea0b529c7d3ac778c5e9f26f93df643df8bfcab"},
     {PackId::Maps, "ReforgedNeutralA.big", 797092294ULL, "4cd6171f90103a70114820515ec90a52f86e799d51140768d39d586ea770cecf"},
     {PackId::Maps, "ReforgedNeutralB.big", 1233687752ULL, "db27e1fb75f0d592955dad0d5bc21f167bb3370130390000c29a958ef57c5888"},
@@ -60,6 +59,8 @@ const char *hashOf(const Archive &a) {
 #endif
 }
 const Archive *record(const std::string &name) { for (const auto &a : archives) if (name == a.name) return &a; return nullptr; }
+// Historical ownership is readable, but never authorizes fetching, mounting or deleting retired art.
+bool retiredRecord(const std::string &name) { return name == "ReforgedTurkiye.big"; }
 size_t index(PackId p) { return static_cast<size_t>(p); }
 bool valid(PackId p) { return index(p) < 4; }
 struct FD {
@@ -182,7 +183,7 @@ struct Manager::Impl {
             std::istringstream row(line); std::string kind; row >> kind;
             if (kind == "invited") { int v; if (!(row >> v) || (v != 0 && v != 1)) return false; view.invitationSeen = v; }
             else if (kind == "source") { std::string source, why; Transport::URL url; if (!(row >> std::quoted(source)) || !Transport::parseFolder(source, url, why) || view.sources.size() >= 9) return false; if (source.back() != '/') source += '/'; if (std::find(view.sources.begin(), view.sources.end(), source) == view.sources.end()) view.sources.push_back(source); }
-            else if (kind == "owned") { std::string name; Owner o; int pending; if (!(row >> name >> o.device >> o.inode >> pending) || !record(name) || !o.inode || (pending != 0 && pending != 1) || inventory.count(name)) return false; o.pending = pending; inventory[name] = o; }
+            else if (kind == "owned") { std::string name; Owner o; int pending; if (!(row >> name >> o.device >> o.inode >> pending) || (!record(name) && !retiredRecord(name)) || !o.inode || (pending != 0 && pending != 1) || inventory.count(name)) return false; o.pending = pending && !retiredRecord(name); inventory[name] = o; }
             else return false;
             row >> std::ws; if (!row.eof()) return false;
         }
@@ -220,6 +221,7 @@ struct Manager::Impl {
         for (auto i = inventory.begin(); i != inventory.end();) {
             if (!i->second.pending) { ++i; continue; }
             const Archive *a = record(i->first);
+            if (!a) { ++i; continue; } // Preserve historical ownership and its file, including old pending removals.
             FD fd(openat(art, i->first.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
             struct stat opened{}, path{};
             bool mine = fd.n >= 0 && !fstat(fd.n, &opened) && same(i->second, opened);
@@ -418,7 +420,10 @@ bool Manager::scheduleRemoval(PackId id, std::string &error) {
     if (!p.writable || p.view.busy || !valid(id)) { error = "Wait until HD Assets is idle in its controlling instance."; return false; }
     const auto before = p.inventory;
     bool any = false;
-    for (auto &entry : p.inventory) if (record(entry.first)->pack == id) { entry.second.pending = true; any = true; }
+    for (auto &entry : p.inventory) {
+        const Archive *a = record(entry.first);
+        if (a && a->pack == id) { entry.second.pending = true; any = true; }
+    }
     if (!any) { error = "This pack has no manager-owned archives. Manual files are preserved."; return false; }
     if (!p.save()) { p.inventory = before; error = p.view.error; return false; }
     p.refresh(id); return true;

@@ -723,7 +723,11 @@ void ProcessAnimateWindowSlideFromBottom::initAnimateWindow( AnimateWindow *anim
 	endPos.y = restPos.y;
 
 	//set the initial positions for the window. In this case, off the Bottom of the screen
-	Int travelDistance = TheDisplay->getWidth();// / 4 * 3;
+	Int travelDistance = TheDisplay->getHeight();
+	// The manager can predate a display-mode change. Refresh vertical speed/threshold
+	// when the slide starts, and use the same axis for its distance and velocity.
+	m_maxVel.y = -40.0f * animateWindowDisplayScaleY();
+	m_slowDownThreshold = (Int)(80 * animateWindowDisplayScaleY());
 	startPos.x = curPos.x = restPos.x;
 	startPos.y = curPos.y = restPos.y + travelDistance;
 

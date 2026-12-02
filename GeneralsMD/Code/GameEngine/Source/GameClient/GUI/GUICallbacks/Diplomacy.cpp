@@ -57,9 +57,7 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Keyboard.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeDirector.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
@@ -293,6 +291,7 @@ static void adjustMoneyToSend( Int row, Int direction )
 
 static void sendMoney( Int row )
 {
+	if (!TheGameLogic->isMatchRuleEnabled(MATCH_RULE_CASH_TRANSFER)) return;
 	Int &amount = moneyToSend[slotNumInRow[row]];
 	if (amount <= 0)
 		return;
@@ -900,12 +899,7 @@ void PopulateInGameDiplomacyPopup( void )
 	if (!TheGameInfo)
 		return;
 
-	// the money column is for a player still in the match, and never in a replay, where the
-	// transfers already recorded play back by themselves.  Direct Strike and Apocalypse have no gifts
-	// at all (GameLogicDispatch.cpp refuses the message there), so the column is hidden in them too
-	const Bool modeMatch = (TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive())
-										|| (TheApocalypseDirector != NULL && TheApocalypseDirector->isActive());
-	const Bool mayGive = !modeMatch && !TheGameLogic->isInReplayGame() && ThePlayerList->getLocalPlayer()->isPlayerActive();
+	const Bool mayGive = TheGameLogic->isMatchRuleEnabled(MATCH_RULE_CASH_TRANSFER) && !TheGameLogic->isInReplayGame() && ThePlayerList->getLocalPlayer()->isPlayerActive();
 	if (staticTextMoneyTitle)
 		staticTextMoneyTitle->winHide(!mayGive);
 

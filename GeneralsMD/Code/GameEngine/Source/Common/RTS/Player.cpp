@@ -56,6 +56,7 @@
 #include "Common/DisabledTypes.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/Errors.h"
 #include "Common/MatchHistory.h"
 #include "Common/MessageStream.h"
 #include "Common/MiscAudio.h"
@@ -107,8 +108,6 @@
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/VictoryConditions.h"
-#include "GameLogic/DirectStrikeDirector.h"
-#include "GameLogic/ApocalypseDirector.h"
 
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GUIUtil.h"		// the SUPERWEAPONS_ modes the lobby sends
@@ -796,7 +795,7 @@ void Player::update()
 	}
 
 	// heal what is inside the tunnel network, once for the whole network
-	if( m_tunnelSystem )
+	if( m_tunnelSystem && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_NORMALIZED_TUNNEL_HEALING) )
 		m_tunnelSystem->healObjects();
 
 	m_orderQueue.update( this );
@@ -2892,9 +2891,7 @@ Bool Player::addSkillPointsForKill(const Object* killer, const Object* victim)
 		return false;
 	
 	Int victimLevel = victim->getVeterancyLevel();
-	// an Apocalypse zombie is worth its threat points, one constant for the whole roster
-	Int skillValue = TheApocalypseDirector->isZombie(victim) ? TheApocalypseDirector->skillPointsOf(victim)
-		: victim->getTemplate()->getSkillPointValue(victimLevel);
+	Int skillValue = victim->getTemplate()->getSkillPointValue(victimLevel);
 
 	return addSkillPoints(skillValue);
 }
@@ -3003,29 +3000,17 @@ void Player::addSciencePurchasePoints(Int delta)
 //=============================================================================
 Bool Player::attemptToPurchaseScience(ScienceType science)
 {
-	// Direct Strike has no general's powers: every science purchase is refused, quietly, the AI's included
-	if (TheDirectStrikeDirector->isActive())
-		return false;
-
 	if (!isCapableOfPurchasingScience(science))
 	{
 		DEBUG_CRASH(("isCapableOfPurchasingScience: need other prereqs/points to purchase, request is ignored!\n"));
 		return false;
 	}
 
-	if (isTalent(science))
-	{
-		addScience(science);
-	}
-	else
-	{
-		Int cost = TheScienceStore->getSciencePurchaseCost(science);
-		if (!hasCheat(CHEAT_UNLIMITED_POINTS))
-			addSciencePurchasePoints(-cost);
-		addScience(science);
-
-		getAcademyStats()->recordGeneralsPointsSpent( cost );
-	}
+	Int cost = TheScienceStore->getSciencePurchaseCost(science);
+	if (!hasCheat(CHEAT_UNLIMITED_POINTS))
+		addSciencePurchasePoints(-cost);
+	addScience(science);
+	getAcademyStats()->recordGeneralsPointsSpent(cost);
 
 	if( ThePlayerList->getLocalPlayer() == this )
 	{
@@ -3071,7 +3056,7 @@ void Player::logAIPersonaSummary(void)
 
 Bool Player::isCapableOfPurchasingScience(ScienceType science) const
 {
-	if (science == SCIENCE_INVALID || TheDirectStrikeDirector->isActive())
+	if (science == SCIENCE_INVALID)
 	{
 		return false;
 	}
@@ -3091,11 +3076,6 @@ Bool Player::isCapableOfPurchasingScience(ScienceType science) const
 		return false;
 	}
 
-	// a talent costs no points; its rank prerequisite and the pair rule decide
-	if (isTalent(science))
-	{
-		return isTalentOpen(getPlayerTemplate()->getTalentSciences(), m_sciences, science);
-	}
 
 	Int cost = TheScienceStore->getSciencePurchaseCost(science);
 	// purchase cost of zero means "not purchasable!"; the trainer's unlimited points pay for the rest
@@ -3105,34 +3085,6 @@ Bool Player::isCapableOfPurchasingScience(ScienceType science) const
 	}
 
 	return true;
-}
-
-//=============================================================================
-Bool Player::isTalent(ScienceType science) const
-{
-	return getPlayerTemplate() && findTalentIndex(getPlayerTemplate()->getTalentSciences(), science) >= 0;
-}
-
-//=============================================================================
-Int Player::getTalentCount() const
-{
-	Int count = 0;
-	for (ScienceVec::const_iterator it = m_sciences.begin(); it != m_sciences.end(); ++it)
-		if (isTalent(*it))
-			++count;
-	return count;
-}
-
-//=============================================================================
-Bool Player::hasTalentWaiting() const
-{
-	if (!getPlayerTemplate())
-		return false;
-	const ScienceVec& talents = getPlayerTemplate()->getTalentSciences();
-	for (ScienceVec::const_iterator it = talents.begin(); it != talents.end(); ++it)
-		if (isCapableOfPurchasingScience(*it))
-			return true;
-	return false;
 }
 
 //=============================================================================
@@ -3747,7 +3699,8 @@ Int IncomeBonusStep( Int bonus, Int target, Int maxBonus )
 
 Int Player::incomePercent( void )
 {
-  return isSkirmishAIPlayer() ? m_ai->ratedProfile()->m_incomePercent + m_ai->getIncomeBonus() : 100;
+  return isSkirmishAIPlayer() && TheGameLogic->isMatchRuleEnabled(MATCH_RULE_ENHANCED_AI_EARNINGS)
+    ? m_ai->ratedProfile()->m_incomePercent + m_ai->getIncomeBonus() : 100;
 }
 
 UnsignedInt Player::earnMoney( UnsignedInt amount )
@@ -5302,10 +5255,6 @@ void Player::crc( Xfer *xfer )
 	if( healthHandicap != 1.0f )
 		xfer->xferReal( &healthHandicap );
 
-	// The talents picked, only once there is one, so a match without a pick keeps the CRC it has.
-	Int talents = getTalentCount();
-	if( talents > 0 )
-		xfer->xferInt( &talents );
 
 }  // end crc
 
@@ -5396,8 +5345,13 @@ void Player::xfer( Xfer *xfer )
 			if( upgradeTemplate == NULL )
 			{
 
-				DEBUG_CRASH(( "Player::xfer - Unable to find upgrade '%s'\n", upgradeName.str() ));
-				throw SC_INVALID_DATA;
+				if (Upgrade_isRetiredVisualMarker(upgradeName))
+				{
+					Upgrade_readRetiredVisualSnapshot(xfer);
+					DEBUG_LOG(("SAVE COMPATIBILITY: omitted retired visual player upgrade '%s'\n", upgradeName.str()));
+					continue;
+				}
+				Upgrade_refuseUnsupportedSave(upgradeName);
 
 			}  // end if
 
@@ -5626,6 +5580,11 @@ void Player::xfer( Xfer *xfer )
 
 	// rank level
 	xfer->xferInt( &m_rankLevel );
+	if (xfer->getXferMode() == XFER_LOAD && TheRankInfoStore && m_rankLevel > TheRankInfoStore->getRankLevelCount())
+	{
+		DEBUG_LOG(("Unsupported saved player rank %d; classic data supports %d ranks\n", m_rankLevel, TheRankInfoStore->getRankLevelCount()));
+		throw ERROR_UNSUPPORTED_CONTENT;
+	}
 
 	// skill points
 	xfer->xferInt( &m_skillPoints );

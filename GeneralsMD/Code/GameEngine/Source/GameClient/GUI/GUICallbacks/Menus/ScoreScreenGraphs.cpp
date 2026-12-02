@@ -70,8 +70,6 @@
 #include "GameClient/UIStyle.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameInfo.h"
@@ -352,7 +350,6 @@ static Bool s_freeForAll = FALSE;
 static Bool s_prepared = FALSE;
 static Bool s_anyWinner = FALSE;
 static Bool s_campaign = FALSE;
-static Bool s_apocalypse = FALSE;		///< an Apocalypse match: no winner, every verdict a time held
 static Bool s_watching = FALSE;			///< a replay, an observer or nobody at this machine
 static std::vector< GraphText > s_texts;
 static std::vector< GraphMark > s_marks;
@@ -787,19 +784,6 @@ static UnsignedInt matchEndFrame( void )
 	return s_endFrame;
 }
 
-static Int s_aodSurvived = -1;		///< an Art of Defense match: the waves every seat held alike; -1 for any other
-
-/// "Survived 24:10": to the fall, or to the match's end for one still standing; "Waves survived: 23" in Art of Defense
-static UnicodeString survivedText( UnsignedInt fell )
-{
-	UnicodeString text;
-	if( s_aodSurvived >= 0 )
-		text.format( fetchText( "GUI:AodSurvived" ), s_aodSurvived );
-	else
-		text.format( fetchText( "GUI:ApocalypseSurvived" ), clockText( fell != SCORE_STILL_STANDING ? fell : matchEndFrame() ).str() );
-	return text;
-}
-
 /** The charts' time axis ends where the header's length does. */
 static UnsignedInt historyEnd( void )
 {
@@ -1027,16 +1011,6 @@ static void prepareStandings( void )
 	// left before anyone won included, is a defeat, as the stats upload counts it
 	if( s_campaign )
 		verdict = fetchText( TheCampaignManager->isVictorious() ? "GUI:Victory" : "GUI:Defeat" );
-	else if( s_apocalypse )
-	{
-		// nobody wins Apocalypse (the owner, 2026-11-23): the verdict is how long the local seat held, or the
-		// last seat for anyone watching
-		UnsignedInt fell = SCORE_STILL_STANDING;
-		for( Int a = 0; a < count; a++ )
-			if( !s_watching && s_players[ a ].player == local )
-				fell = s_players[ a ].fell;
-		verdict = survivedText( fell );
-	}
 	else if( !s_watching )
 		verdict = fetchText( TheVictoryConditions->isLocalAlliedVictory() ? "GUI:Victory" : "GUI:Defeat" );
 	else if( s_anyWinner && !s_order.empty() )
@@ -1061,12 +1035,6 @@ static void prepareStandings( void )
 static Bool verdictFor( Bool winner, Bool disconnected, UnsignedInt fell, UnicodeString &label, Color &color )
 {
 	color = UIStyle::MUTED;
-	// Apocalypse: no winner and no defeat, every seat or team carries how long it held
-	if( s_apocalypse && !disconnected )
-	{
-		label = survivedText( fell );
-		return TRUE;
-	}
 	if( !s_anyWinner && !s_campaign )
 		return FALSE;
 	if( winner )
@@ -1888,7 +1856,7 @@ static void bandRow( Int t, Real x0, Real y0, Real x1, Real y1, const GraphColum
 	const Int nameWidth = putTracked( UIStyle::capitals( name ), s_fBand, x0 + 46.0f, middle, UIStyle::INK, 1.8f );
 	UnicodeString verdict;
 	Color color;
-	if( verdictFor( winner, disconnected, fell, verdict, color ) && ( winner || s_apocalypse ) )
+	if( verdictFor( winner, disconnected, fell, verdict, color ) && winner )
 		putTracked( UIStyle::capitals( verdict ), s_fCaps, x0 + 56.0f + bw( nameWidth ), middle, color, 1.4f );
 	const Bool none[ COL_COUNT ] = { FALSE };
 	figures( cols, sums, none, middle, s_fBody, s_fSub, UIStyle::MUTED, -1.0f, 0 );
@@ -3065,10 +3033,6 @@ void ScoreScreenGraphsInit( GameWindow *backdrop )
 	s_plot.live = FALSE;
 	pickFonts();
 	s_campaign = FALSE;		// until ScoreScreenGraphsSinglePlayer says the rows are a mission's
-	s_apocalypse = TheApocalypseDirector != NULL && TheApocalypseDirector->isActive();
-	// Art of Defense has no winner either (the owner, 2026-11-28): every verdict is the waves the seats held
-	s_aodSurvived = TheAodDirector != NULL && TheAodDirector->isActive() ? TheAodDirector->getWavesSurvived() : -1;
-	s_apocalypse = s_apocalypse || s_aodSurvived >= 0;
 	s_subtitleKey = NULL;
 	readMatchEnd();
 

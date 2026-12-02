@@ -2,27 +2,40 @@
 # Copyright 2026. Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 # Publish a stripped Linux executable with its matching small runtime overlay.
 # Existing Reforged*.big art and unrelated overlay entries stay in place.
-# Usage: bash publish-linux-executable.sh <built-generals> <destination-generals>
+# Usage: bash publish-linux-executable.sh <built-generals|--build> <destination-generals> [--play [game arguments...]]
 
 set -euo pipefail
 
 fail() { echo "[publish] ERROR: $*" >&2; exit 1; }
-[ "$#" -eq 2 ] || fail "usage: $0 <built-generals> <destination-generals>"
+if [ "$#" -lt 2 ] || { [ "$#" -gt 2 ] && [ "$3" != --play ]; }; then
+  fail "usage: $0 <built-generals|--build> <destination-generals> [--play [game arguments...]]"
+fi
 [ "$(uname -s)" = Linux ] || fail "this script publishes Linux executables"
 command -v strip >/dev/null || fail "strip is required"
+code="$(cd "$(dirname "$0")/.." && pwd)"
 source_exe="$1"
 destination_exe="$2"
+shift 2
+if [ "$source_exe" = --build ]; then
+  repo="$(cd "$code/../.." && pwd)"
+  CC="${CC:-gcc-16}" CXX="${CXX:-g++-16}" ZH_BUILD_JOBS="${ZH_BUILD_JOBS:-1}" \
+    "$repo/build-linux.sh" Release generals
+  source_exe="$repo/build-linux/generals"
+fi
 [ -f "$source_exe" ] && [ -x "$source_exe" ] || fail "no built executable at $source_exe"
 mkdir -p -- "$(dirname "$destination_exe")"
 [ "$(readlink -f -- "$source_exe")" != "$(readlink -f -- "$destination_exe")" ] \
   || fail "the destination must differ from the build executable"
 
-code="$(cd "$(dirname "$0")/.." && pwd)"
 bin="$(cd "$(dirname "$destination_exe")" && pwd -P)"
 [ "$(basename "$bin")" = bin ] || fail "destination must be in a package's bin directory"
 package="$(dirname "$bin")"
 executable="bin/$(basename "$destination_exe")"
 overlay="share/zero-hour-reforged/overlay"
+
+# Both editors can publish to this package. Keep their replacements and backups together.
+exec {package_lock}<"$package"
+flock --exclusive "$package_lock"
 
 # Do not follow an installed overlay or its parents back into another checkout.
 for parent in share share/zero-hour-reforged "$overlay" "$overlay/Data" "$overlay/Art"; do
@@ -83,6 +96,18 @@ done < <({ find "$staged" -mindepth 1 -maxdepth 1 ! -name Data ! -name Art -prin
 [ "${#owned[@]}" -gt 0 ] || fail "stage-overlay.sh staged nothing"
 paths=()
 for path in "${owned[@]}"; do paths+=("$overlay/$path"); done
+
+# Earlier packages staged the fork's loose sound and speech files. Classic resolves them
+# from the retail archives. Retire only names owned by the old overlay so a player's added
+# sounds stay available. find does not follow symlinks into another installation.
+installed_audio="$package/$overlay/Data/Audio"
+if [ ! -e "$staged/Data/Audio" ] && { [ -e "$installed_audio" ] || [ -L "$installed_audio" ]; }; then
+  find "$installed_audio" \( -type f -o -type l \) -print0 > "$transaction/next/installed-audio.paths"
+  while IFS= read -r -d '' entry; do
+    relative="${entry#"$package/$overlay/Data/"}"
+    if [ -e "$code/Data/$relative" ]; then paths+=("$overlay/Data/$relative"); fi
+  done < "$transaction/next/installed-audio.paths"
+fi
 paths+=("$executable")
 publishing=1
 for path in "${paths[@]}"; do
@@ -106,3 +131,10 @@ publishing=0
 transaction=""
 echo "[publish] done: $package/$executable ($(stat -c %s -- "$package/$executable") bytes), runtime overlay updated"
 echo "[publish] previous files: $recovery/previous"
+
+if [ "$#" -gt 0 ]; then
+  shift  # --play
+  exec {package_lock}<&-
+  cd -- "$package"
+  exec "$package/$executable" -quickstart -noshellmap -multiInstance "$@"
+fi

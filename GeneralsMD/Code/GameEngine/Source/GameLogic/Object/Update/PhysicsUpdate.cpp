@@ -28,6 +28,7 @@
 // Author: Michael S. Booth, November 2001
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include <vector>
 
 // please talk to MDC (x36804) before taking this out
 #define NO_DEBUG_CRC
@@ -1592,73 +1593,52 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 			if (stiffness > MAX_STIFF) stiffness = MAX_STIFF;
 			// huh huh, he said "stiff"
 
-			// if we are moving down, we may want to blow ourselves into smithereens....
-			// (not a wreck SlowDeathBehavior tossed: its hull and its blast wait for where it lands,
-			// and not a live unit a shockwave threw: it bounces off and keeps its life)
-			if (otherImmobile && delta.z < 0.0f && !getFlag(NO_STRUCTURE_CRASH) &&
-					(ai == NULL || obj->isEffectivelyDead()) &&
-					obj->getPosition()->z >= TheGlobalData->m_defaultStructureRubbleHeight)
+			// Stock collision damage is an area weapon at the falling object's position.
+			// Keep the reference's descending/altitude test: neither living vehicles nor
+			// SlowDeath wrecks receive a separate exemption, and structures destroy any collider.
+			if (delta.z < 0.0f && obj->getPosition()->z >= TheGlobalData->m_defaultStructureRubbleHeight)
 			{
+				// Scenario-only observations distinguish area damage from a direct-target patch.
+				// The weapon call remains the same in ordinary play; this records no simulation state.
+				auto fireCrashWeapon = [&](const WeaponTemplate *weapon)
+				{
+					const ObjectID colliderID = obj->getID(), directID = other->getID();
+					struct Before { ObjectID id; Real health; Real distance; AsciiString name; };
+					std::vector<Before> before;
+					if( TheGlobalData->m_scenarioFile.isNotEmpty() )
+						for( Object *candidate = TheGameLogic->getFirstObject(); candidate; candidate = candidate->getNextObject() )
+						{
+							const Coord3D *p = candidate->getPosition();
+							const Coord3D *at = obj->getPosition();
+							const Real distance = sqrtf( sqr(p->x - at->x) + sqr(p->y - at->y) );
+							if( candidate != obj && candidate->getBodyModule() && distance <= 60.0f )
+							{
+								Before prior = { candidate->getID(), candidate->getBodyModule()->getHealth(), distance,
+									candidate->getTemplate()->getName() };
+								before.push_back( prior );
+							}
+						}
+					TheWeaponStore->createAndFireTempWeapon(weapon, obj, obj->getPosition());
+					for( size_t i = 0; i < before.size(); ++i )
+					{
+						const Before &prior = before[i];
+						Object *candidate = TheGameLogic->findObjectByID(prior.id);
+						const Real health = candidate && candidate->getBodyModule() ? candidate->getBodyModule()->getHealth() : 0.0f;
+						DEBUG_LOG(("HEADLESS CRASH DAMAGE: frame %d collider %u direct %d target %u '%s' distance %.2f health %.2f -> %.2f\n",
+							TheGameLogic->getFrame(), (UnsignedInt)colliderID, prior.id == directID, (UnsignedInt)prior.id,
+							prior.name.str(), prior.distance, prior.health, health));
+					}
+				};
 				if (other->isKindOf(KINDOF_STRUCTURE))
 				{
-					// fall into a building: a vehicle blows up on it and is gone.  Anything else (debris,
-					// a body) was removed too, popping out of sight on the roof; it slides off below now.
 					if (obj->isKindOf(KINDOF_VEHICLE))
-					{
-						/* The crash weapon used to be fired where the vehicle landed, which gave it the
-							 weapon's whole blast radius: everything parked near the building took the hit as
-							 well.  A vehicle falling on a building damages that building.  Same numbers, same
-							 fire effect, one target. */
-						const WeaponTemplate *crashWeapon =
-							getPhysicsBehaviorModuleData()->m_vehicleCrashesIntoBuildingWeaponTemplate;
-						if (crashWeapon != NULL)
-						{
-							WeaponBonus nullBonus;
-
-							DamageInfo damageInfo;
-							damageInfo.in.m_damageType = crashWeapon->getDamageType();
-							damageInfo.in.m_deathType = crashWeapon->getDeathType();
-							damageInfo.in.m_sourceID = obj->getID();
-							damageInfo.in.m_sourcePlayerMask =
-								obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerMask() : 0;
-							damageInfo.in.m_amount = crashWeapon->getPrimaryDamage( nullBonus );
-
-							other->attemptDamage( &damageInfo );
-							FXList::doFXObj( crashWeapon->getFireFX( obj->getVeterancyLevel() ), obj );
-						}
-						TheGameLogic->destroyObject(obj);
-						return;
-					}
+						fireCrashWeapon(getPhysicsBehaviorModuleData()->m_vehicleCrashesIntoBuildingWeaponTemplate);
+					TheGameLogic->destroyObject(obj);
+					return;
 				}
-				else
+				else if (obj->isKindOf(KINDOF_VEHICLE))
 				{
-					// fall into a nonbuilding -- whatever. if we're a vehicle, quietly do a little damage.
-					if (obj->isKindOf(KINDOF_VEHICLE))
-					{
-						// this used to fire a temp weapon at the crash site, which hits everything in the
-						// weapon's radius - and the collision is re-evaluated for every object in the pile,
-						// so a vehicle landing among five units damaged all five, five times over.  Damage
-						// the thing actually collided with, once.  It still repeats every frame of contact,
-						// so each frame deals a retail frame's share; the effect plays on retail frames only.
-						const WeaponTemplate *weaponTemplate = getPhysicsBehaviorModuleData()->m_vehicleCrashesIntoNonBuildingWeaponTemplate;
-						if (weaponTemplate)
-						{
-							WeaponBonus nullBonus;
-
-							DamageInfo damageInfo;
-							damageInfo.in.m_damageType = weaponTemplate->getDamageType();
-							damageInfo.in.m_deathType = weaponTemplate->getDeathType();
-							damageInfo.in.m_sourceID = obj->getID();
-							damageInfo.in.m_sourcePlayerMask = obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerMask() : 0;
-							damageInfo.in.m_amount = ConvertRetailPerFrameRate(weaponTemplate->getPrimaryDamage(nullBonus));
-
-							other->attemptDamage(&damageInfo);
-							// once per retail frame of game time (1 or 2 a tick at 150, 1 at 100); FX is client-only
-							const UnsignedInt now = TheGameLogic->getFrame();
-							for (UnsignedInt fx = ConvertFramesToRetail(now + 1) - ConvertFramesToRetail(now); fx > 0; --fx)
-								FXList::doFXObj(weaponTemplate->getFireFX(obj->getVeterancyLevel()), obj);
-						}
-					}
+					fireCrashWeapon(getPhysicsBehaviorModuleData()->m_vehicleCrashesIntoNonBuildingWeaponTemplate);
 				}
 			}
 

@@ -31,6 +31,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
 
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
@@ -263,6 +264,9 @@ static void freeQuitWords( void )
 /// a resolution change builds the menu again and the clock moves on
 static void dressQuitMenu( WindowLayout *layout )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	GameWindow *parent = layout ? layout->getFirstWindow() : NULL;
 	if( parent == NULL )
 		return;

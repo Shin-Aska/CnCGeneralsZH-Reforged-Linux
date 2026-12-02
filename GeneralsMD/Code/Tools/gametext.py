@@ -292,6 +292,18 @@ def check_translation(translated, english):
 # pattern can follow.
 
 LABEL_LIMIT = 15
+# These descriptive host-rule labels occupy 263px/Arial10 in the manual Advanced forms
+# (325px at the stock runtime layout), unlike the small keys covered by the default limit.
+WIDE_MATCH_RULE_LABELS = {"GUI:NormalizedTunnelHealing", "GUI:EnhancedProjectileFlight", "GUI:EnhancedAircraftFlight"}
+WIDE_MATCH_RULE_LIMIT = 46
+
+
+def label_limit(key, sites):
+    if key in WIDE_MATCH_RULE_LABELS and sites and all(
+            "gameoptionsmenu.wnd " in site.lower() and site.lower().endswith(" checkbox") for site in sites):
+        return WIDE_MATCH_RULE_LIMIT
+    return LABEL_LIMIT
+
 # True: a label over the limit, in English or a translation, fails gametext_selfcheck.
 LABEL_FAILS = True
 
@@ -542,7 +554,7 @@ def over_limit(texts, language, strings):
     over = []
     for key, where in sorted(texts.labels.items(), key=lambda item: item[0].lower()):
         entry = strings.get(key.lower())
-        if entry is None or len(entry[1]) <= LABEL_LIMIT:
+        if entry is None or len(entry[1]) <= label_limit(key, where):
             continue
         over.append((entry[0], entry[1], len(entry[1]), "; ".join(where), texts.english_text(key)))
     composed = {}
@@ -596,7 +608,7 @@ def label_problems(texts, languages=None):
             continue
         for key, text, length, where, _english in over_limit(texts, language, strings):
             problems.append("%s: %s is %d characters, the limit is %d: \"%s\" (%s)"
-                            % (language, key, length, LABEL_LIMIT, text, where))
+                            % (language, key, length, label_limit(key, texts.labels.get(key, [])), text, where))
     return problems
 
 
@@ -764,6 +776,11 @@ def selfcheck(_arguments):
         else:
             problems.extend(report(language, parse_str(master), reference))
 
+    wide_site = ["menus/skirmishgameoptionsmenu.wnd CheckBoxEnhancedProjectileFlight checkbox"]
+    if label_limit("GUI:EnhancedProjectileFlight", wide_site) != WIDE_MATCH_RULE_LIMIT:
+        problems.append("wide Advanced rule lost its measured label limit")
+    if label_limit("GUI:EnhancedProjectileFlight", ["OptionsCatalog narrow key"]) != LABEL_LIMIT:
+        problems.append("wide Advanced rule limit leaked to a narrow control")
     texts = TextSet()
     if "GUI:Accept" not in texts.labels and texts.layouts:
         problems.append("the label class lost the buttons of the layouts")

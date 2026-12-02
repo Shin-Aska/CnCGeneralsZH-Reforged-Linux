@@ -30,6 +30,8 @@
 ///////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
@@ -182,6 +184,20 @@ void setEnabledButtons()
 		const Bool playable = generals[i].isStartingEnabled() && canPlayGeneral(i);
 		buttonGeneralPosition[i]->winEnable(playable);
 		buttonGeneralPosition[i]->winHide(!playable);
+		if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		{
+			const Int templateNum = ThePlayerTemplateStore->getTemplateNumByName( generals[i].getPlayerTemplateName() );
+			const PlayerTemplate *player = ThePlayerTemplateStore->getNthPlayerTemplate( templateNum );
+			if( player )
+			{
+				GadgetCheckBoxSetEnabledImage( buttonGeneralPosition[i], TheMappedImageCollection->findImageByName( player->getMedallionNormal() ) );
+				const Image *selected = TheMappedImageCollection->findImageByName( player->getMedallionSelected() );
+				GadgetCheckBoxSetHiliteUncheckedBoxImage( buttonGeneralPosition[i], selected );
+				GadgetCheckBoxSetDisabledUncheckedBoxImage( buttonGeneralPosition[i], selected );
+				GadgetCheckBoxSetHiliteImage( buttonGeneralPosition[i], TheMappedImageCollection->findImageByName( player->getMedallionHilite() ) );
+			}
+		}
+
 	}
 }
 
@@ -504,6 +520,18 @@ void setGeneralBio( Int buttonIndex )
 	if (buttonIndex < 0 || buttonIndex >= NUM_GENERALS)
 		return;
 	previewIndex = buttonIndex;
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	{
+		const GeneralPersona &general = TheChallengeGenerals->getChallengeGenerals()[buttonIndex];
+		bioParent->winHide( FALSE );
+		bioPortrait->winSetEnabledImage( 0, general.getBioPortraitSmall() );
+		bioPortrait->winSetStatus( WIN_STATUS_IMAGE );
+		GadgetStaticTextSetText( bioLine1Entry, TheGameText->fetch( general.getBioName() ) );
+		GadgetStaticTextSetText( bioLine2Entry, TheGameText->fetch( general.getBioRank() ) );
+		GadgetStaticTextSetText( bioLine3Entry, TheGameText->fetch( general.getBioBranch() ) );
+		GadgetStaticTextSetText( bioLine4Entry, TheGameText->fetch( general.getBioStrategy() ) );
+	}
+
 }
 
 
@@ -562,6 +590,8 @@ void ChallengeMenuInit( WindowLayout *layout, void *userData )
 	isAutoSelecting = FALSE;
 	setEnabledButtons();
 
+	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+	{
 	// the menu language: the screen draws itself on the parent, each card on its own window; PLAY
 	// GAME stands dimmed until a general is picked, and the first card is previewed
 	parentMenu->winSetDrawFunc( challengeDraw );
@@ -585,6 +615,8 @@ void ChallengeMenuInit( WindowLayout *layout, void *userData )
 	SinglePlayerParts::key( buttonPlay, "GUI:Start", TRUE );
 	buttonPlay->winHide( FALSE );
 	buttonPlay->winEnable( lastButtonIndex >= 0 );
+
+	}
 
 	// show menu
 	layout->hide( FALSE );

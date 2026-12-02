@@ -103,12 +103,10 @@ static_assert( LOGICFRAMES_PER_SECOND == LOGICFRAMES_PER_RETAIL_FRAME * RETAIL_L
 // seconds times LOGICFRAMES_PER_GAME_SECOND.
 //
 // The speed is chosen per match: TheGameSpeed holds the percent and every value derived from it,
-// and GameSpeed_set changes them between matches. NATIVE_GAME_SPEED_PERCENT is what it holds
-// before any match, where a custom online room starts and what a save or replay without a speed reads
-// as. A LAN room starts at RETAIL_GAME_SPEED_PERCENT, retail's own pace; the host of either room may
-// pick another, and every peer takes it from his options string (SP=). A ranked Quick Match and a
-// Play vs AI match always play retail's: every peer of a Quick Match takes it from the matched path
-// that marks the game ranked, never from a preference. TheGameSpeed is constant-initialised to it, so it is valid before any dynamic initialiser
+// and GameSpeed_set changes them between matches. New matches and startup use 100% retail pace.
+// NATIVE_GAME_SPEED_PERCENT keeps the historical fork's 150% identifier for old save/replay and
+// unversioned room decoding. Hosts may explicitly select another supported speed through SP=.
+// Ranked matches use retail pace. TheGameSpeed is constant-initialised before dynamic initialisers
 // runs; a value captured from it once (a namespace const, a function-local static, a ctor of
 // something built at engine start) goes stale at the next speed, which is why nothing is.
 //
@@ -307,8 +305,8 @@ inline Real ConvertRetailPerFrameFactor( Real factor )
 
 // ----------------------------------------------------------------------------------------------
 // The speeds a skirmish or a mission can be played at, in percent of retail's pace (the list sits
-// above, with the rules each passes).  Every network game plays the native one.
-enum { PLAYER_GAME_SPEED_PERCENT_DEFAULT = NATIVE_GAME_SPEED_PERCENT };
+// above, with the rules each passes). Network games use their host's recorded choice.
+enum { PLAYER_GAME_SPEED_PERCENT_DEFAULT = RETAIL_GAME_SPEED_PERCENT };
 // the allowed percent nearest the one asked for, the lower on a tie
 inline Int ClampPlayerGameSpeedPercent( Int percent )
 {

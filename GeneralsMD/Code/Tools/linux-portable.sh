@@ -176,6 +176,9 @@ mkdir -p "$OUT/bin" "$OUT/UserData" "$S/overlay" "$S/licenses" "$OUT/share/appli
 in_sdk "objcopy --only-keep-debug '$GENERALS' '$OUT/bin/generals.debug' && strip -S -x -o '$OUT/bin/generals' '$GENERALS' && \
 	cd '$OUT/bin' && objcopy --add-gnu-debuglink=generals.debug generals" || fail "cannot strip generals"
 # the overlay, its links followed: the art is copied (a reflink where the file system has them)
+if [ -n "$(find "$BUILD/overlay" -iname 'ReforgedTurkiye.big' -print -quit)" ]; then
+	fail "retired faction art in the staged overlay; regenerate the overlay before packaging"
+fi
 if [ "$ART" -eq 1 ]; then
 	cp -R -L --reflink=auto "$BUILD/overlay/." "$S/overlay/" || fail "cannot copy the overlay"
 else

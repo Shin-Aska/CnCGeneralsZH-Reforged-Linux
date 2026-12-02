@@ -32,6 +32,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file int the GameEngine
+#include "Common/OptionsCatalog.h"
+#include "Common/GlobalData.h"
 #include "Lib/Clock.h"
 
 #include "Common/GameEngine.h"
@@ -264,13 +266,16 @@ void SetLobbyAttemptHostJoin(Bool start)
 		LobbySetJoiningGame( 0 );		// the join came back, or the password box was cancelled
 }
 
-/* The host popup for the mode Host Game's question answered (AskGameMode): a Classic room, or a Direct Strike or
-	 Apocalypse one, whose staging room stands on that mode's generated map from the start (TheHostGameMode). */
+// The host popup opens an ordinary room. Legacy mode identifiers never select another layout.
 static void hostRoom( Int mode )
 {
+	if (mode != HOST_MODE_CLASSIC) {
+		DEBUG_LOG(("Cannot host a retired game mode.\n"));
+		return;
+	}
 	if (!TheGameSpyInfo || s_tryingToHostOrJoin)
 		return;	// the lobby went, or a join started, while the question was up
-	TheHostGameMode = mode;
+	TheHostGameMode = HOST_MODE_CLASSIC;
 	SetLobbyAttemptHostJoin( TRUE );
 	TheLobbyQueuedUTMs.clear();
 	groupRoomToJoin = TheGameSpyInfo->getCurrentGroupRoom();
@@ -320,15 +325,7 @@ static void onlineLobbyScript( void )
 		}
 		if (buttonHost)
 		{
-			// Host for a classic room, the Mods question's answer as -onlinemap asks: "directstrike" and "apocalypse" are those modes
-			if (TheGlobalData->m_onlineMap.compareNoCase( "directstrike" ) == 0)
-				hostRoom( HOST_MODE_DIRECT_STRIKE );
-			else if (TheGlobalData->m_onlineMap.compareNoCase( "apocalypse" ) == 0)
-				hostRoom( HOST_MODE_APOCALYPSE );
-			else if (TheGlobalData->m_onlineMap.compareNoCase( "aod" ) == 0)
-				hostRoom( HOST_MODE_AOD );
-			else
-				hostRoom( HOST_MODE_CLASSIC );
+			hostRoom( HOST_MODE_CLASSIC );
 			popup =TheWindowManager->winGetWindowFromId( NULL, NAMEKEY( "PopupHostGame.wnd:ParentHostPopUp" ) );
 			popupName = TheWindowManager->winGetWindowFromId( popup, NAMEKEY( "PopupHostGame.wnd:TextEntryGameName" ) );
 			popupCreate = TheWindowManager->winGetWindowFromId( popup, NAMEKEY( "PopupHostGame.wnd:ButtonCreateGame" ) );
@@ -1002,6 +999,9 @@ static GameWindow *lobbyWindow( const char *name )
 /// the players under the picked game, or the whole column while nothing is picked
 static void placeSideColumn( Bool picked )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	s_playersTop = picked ? 558 : UIStyle::MENU_CONTENT_TOP;
 	LobbyPlaceOnBoard( lobbyWindow( "PanelPlayers" ), 1334, s_playersTop, 1860, 946 );
 	LobbyPlaceOnBoard( listboxLobbyPlayers, 1334, s_playersTop + 60, 1860, 944 );		// 32 over the keys, online_layout.py
@@ -1014,6 +1014,9 @@ static void placeSideColumn( Bool picked )
 	 the lit key, and while a host or a join is under way neither. */
 static void syncPicked( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	GameWindow *list = GetGameListBox();
 	if (list == NULL || buttonJoin == NULL || buttonHost == NULL)
 		return;
@@ -1074,6 +1077,9 @@ static void freeLobbyText( void )
 /// the page's frame on the layout's windows, from its init
 static void initLobbyLook( void )
 {
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+		return;
+
 	UIStyle::onlinePageInit( parent, "WOLCustomLobby.wnd", UIStyle::ONLINE_TAB_CUSTOM );
 	// the header draws the title with its subtitle; the layout's title would stand under it twice
 	GameWindow *title = lobbyWindow( "StaticTextTitle" );
@@ -2114,7 +2120,7 @@ WindowMsgHandledType WOLLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 				{
 					if (s_tryingToHostOrJoin)
 						break;
-					// which of the three modes the room is for; the answer opens the host popup (hostRoom)
+					// Open the ordinary host popup through its existing callback.
 					AskGameMode( hostRoom, FALSE );
 				}
 				else if ( controlID == buttonJoinID )

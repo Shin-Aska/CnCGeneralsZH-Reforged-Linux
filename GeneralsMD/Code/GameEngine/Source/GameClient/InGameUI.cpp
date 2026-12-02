@@ -113,9 +113,7 @@
 #include "GameClient/Shadow.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/GroupPanel.h"
-#include "GameClient/DirectStrikeHud.h"
 #include "GameClient/MatchClock.h"
-#include "GameClient/DirectStrikeEndScreen.h"
 #include "GameClient/AirliftPanel.h"
 #include "GameClient/UIStyle.h"
 #include "GameClient/DirectStrikeTheme.h"
@@ -127,8 +125,6 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIGuard.h"
-#include "GameLogic/ApocalypseDirector.h"
-#include "GameLogic/AodDirector.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameLogic/AIPathfind.h"
@@ -2681,6 +2677,12 @@ static const std::string REPLAY_SPEED = REPLAY_ACTION + "speed:";
 /** The frame a seek runs to, 0 for none.  Not a member: a seek back resets the whole interface when
 	* it starts the replay over, and the frame has to outlive that. */
 static UnsignedInt TheReplaySeekFrame = 0;
+static Bool TheReplayStepOnly = FALSE;
+
+Bool ReplayControlSingleStepPending()
+{
+	return TheReplayStepOnly && TheReplaySeekFrame != 0;
+}
 
 /** 1x: the rate the game was played at.  A skirmish on its fast setting recorded 60. */
 static Int replayNormalFramesPerSecond( void )
@@ -2749,6 +2751,7 @@ static const Bool REPLAY_FORWARD_FROM_CHECKPOINT = FALSE;
 
 static void seekReplay( UnsignedInt target )
 {
+	TheReplayStepOnly = FALSE;
 	TheReplaySeekStartMs = Clock_Milliseconds();
 	TheGameLogic->setGamePaused( FALSE );
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -2953,6 +2956,7 @@ static void updateReplaySeek( void )
 	if( !TheGameLogic->isInReplayGame() )
 	{
 		TheReplaySeekFrame = 0;
+		TheReplayStepOnly = FALSE;
 		TheReplayRewindWaiting = FALSE;
 		if( TheReplayCheckpointsOf.isNotEmpty() )
 		{
@@ -3003,6 +3007,13 @@ static void updateReplaySeek( void )
 		DEBUG_LOG(( "REPLAY SEEK to frame %u landed on %u in %u ms at %d fps, %u frames simulated in %u ms\n", TheReplaySeekFrame,
 			frame, nowMs - TheReplaySeekStartMs, TheGameEngine->getFramesPerSecondLimit(), simulated, simulatedMs ));
 		TheReplaySeekFrame = 0;
+		if( TheReplayStepOnly )
+		{
+			TheReplayStepOnly = FALSE;
+			TheGameLogic->setGamePaused( TRUE );
+			// A paused replay still accepts the next step, Resume and camera input.
+			TheInGameUI->setInputEnabled( TRUE );
+		}
 	}
 }
 
@@ -3062,6 +3073,11 @@ void InGameUI::runSpectatorAction( const std::string &action )
 	// the pause key's own message, so the key and the button are one path
 	else if( action == REPLAY_PAUSE && TheGameLogic->isInReplayGame() )
 		TheMessageStream->appendMessage( GameMessage::MSG_META_TOGGLE_PAUSE );
+	else if( action == "replay:step" && TheGameLogic->isInReplayGame() )
+	{
+		seekReplay( TheGameLogic->getFrame() + 1 );
+		TheReplayStepOnly = TRUE;
+	}
 	// replay:seek:N, a frame to jump to, for a script that has no pointer to put on the timeline
 	else if( action.compare( 0, REPLAY_SEEK_TO.size(), REPLAY_SEEK_TO ) == 0 && TheGameLogic->isInReplayGame() )
 		seekReplay( (UnsignedInt)atoi( action.substr( REPLAY_SEEK_TO.size() ).c_str() ) );
@@ -3488,10 +3504,6 @@ void InGameUI::preDraw( void )
 	// handle any "icons" for the act of building things and placing them in the world
 	handleBuildPlacements();
 
-	// a Direct Strike unit riding the pointer to its plot slot
-	DirectStrikeHud_preDraw();
-	// and a decided Direct Strike match's end, read here at the sync point
-	DirectStrikeEndScreen_preDraw();
 
 	// handle radius-cursors, if any
 	handleRadiusCursor();
@@ -3531,7 +3543,6 @@ void InGameUI::update( void )
 	// this machine's cursor and camera to the allies, and theirs made ready for the minimap
 	AllyViews_update();
 
-	updateAodZones();
 
 	// the wheeled radius belongs to the guard it was wheeled for; a shift-kept key keeps it
 	if( !m_guardArmed )
@@ -3951,8 +3962,6 @@ void InGameUI::reset( void )
 	m_pendingRallies.clear();
 
 	m_isQuitMenuVisible = FALSE;
-	for( Int n = 0; n < (Int)( sizeof( m_aodZones ) / sizeof( m_aodZones[0] ) ); n++ )
-		m_aodZones[ n ].clear();
 	TheObserverCamera.reset();
 	CinemaDirector_forgetHudHidden();
 	clearSignalMarks();
@@ -4959,35 +4968,6 @@ void InGameUI::armOrderRings( OrderHintKind kind )
 		ring.armedMs = Clock_Milliseconds();
 		ring.bornMs = 0;
 		m_orderRings.push_back( ring );
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** Art of Defense: the ground round every lane's entry where nothing may be built (AOD_NO_BUILD_RADIUS, refused in
-	* BuildAssistant::isLocationLegalToBuild) wears the game's own danger mark, an offensive power's red target, so a
-	* player sees it before his ghost turns red at its edge.  Still at 60 percent, throbbing while a structure is being
-	* placed (the superweapon's softer dark red, tried first, was lost on an evening map).  Made once the director is on, cleared by reset; it reads the entries the map gave and writes nothing back. */
-//-------------------------------------------------------------------------------------------------
-void InGameUI::updateAodZones( void )
-{
-	Player *local = ThePlayerList->getLocalPlayer();
-	if( TheAodDirector == NULL || !TheAodDirector->isActive() || local == NULL )
-		return;
-	const Bool shown = TheGameLogic->getDrawIconUI() && !CinemaDirector_hidesHud();
-	const RadiusDecalTemplate &look = m_radiusCursors[ RADIUSCURSOR_OFFENSIVE_SPECIALPOWER ];
-	for( Int n = 0; n < (Int)( sizeof( m_aodZones ) / sizeof( m_aodZones[0] ) ); n++ )
-	{
-		const Coord3D *entry = TheAodDirector->getEntry( n );
-		if( entry == NULL )
-			break;
-		if( m_aodZones[ n ].isEmpty() )
-			look.createRadiusDecal( *entry, TheAodDirector->getNoBuildRadius(), local, m_aodZones[ n ] );
-		if( !shown )
-			m_aodZones[ n ].setOpacity( 0.0f );
-		else if( m_pendingPlaceType != NULL )
-			m_aodZones[ n ].update();
-		else
-			m_aodZones[ n ].setOpacity( 0.6f );
 	}
 }
 
@@ -9528,8 +9508,6 @@ void InGameUI::postDraw( void )
 	GroupPanel_draw( rackPlateTop );
 
 	// a Direct Strike map's own HUD, in the command bar's place, and over it the match's end
-	DirectStrikeHud_draw();
-	DirectStrikeEndScreen_draw();
 
 	// an airlift power's load being picked, over everything else at its spot
 	AirliftPanel_draw();
@@ -9688,9 +9666,7 @@ void InGameUI::createReplayControl( void )
 {
 
 	m_replayWindow = TheWindowManager->winCreateFromScript( AsciiString("ReplayControl.wnd") );
-	// the parent draws the replay strip itself (ReplayControls.cpp); the layout has it see-through
-	m_replayWindow->winClearStatus( WIN_STATUS_SEE_THRU | WIN_STATUS_BORDER );
-	m_replayWindow->winSetDrawFunc( ReplayControlDraw );
+	ReplayControlInit(m_replayWindow);
 
 /*	
 	// hide all windows created from this layout
@@ -12200,16 +12176,6 @@ void InGameUI::drawDirectorBroadcast( void )
 		BroadcastPlate title, under;
 		bannerLines( ThePlayerList->getNthPlayer( defeat->player ), &title, &under );
 		UnicodeString defeatWord( u"Defeated" );
-		if( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() )
-		{
-			// Apocalypse has no defeat (the owner, 2026-11-23): the tab says how long the seat held
-			const UnsignedInt seconds = TheObserverCamera.getDefeatFrame( defeat->player ) / LOGICFRAMES_PER_SECOND;
-			UnicodeString held;
-			held.format( u"%d:%02d", seconds / 60, seconds % 60 );
-			defeatWord.format( TheGameText->fetch( "GUI:ApocalypseSurvived" ), held.str() );
-		}
-		else if( TheAodDirector != NULL && TheAodDirector->isActive() )
-			defeatWord.format( TheGameText->fetch( "GUI:AodSurvived" ), TheAodDirector->getWavesSurvived() );		// no defeat in Art of Defense either
 		DisplayString *word = broadcastText( "bannerdefeated", defeatWord, BROADCAST_WORDS,
 			broadcastPoints( BROADCAST_BANNER_WORD_POINTS ), TRUE );
 		TheObserverCamera.addBroadcast( drawBroadcastBanner( word, BROADCAST_DEFEAT, BROADCAST_INK, title, under, foot, defeatShown ) );
@@ -12247,425 +12213,6 @@ void InGameUI::drawDirectorBroadcast( void )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** The Art of Defense panel at the top middle of the world (the owner, 2026-11-28: what is coming now, when the
-	* next comes, what it is; then "too big and crude", so two slim lines).  Each line one of the side's trays: the
-	* first the lives the seats share, the wave under way and its units still to come down the local seat's lane
-	* or walking it; the second the next wave, its seconds to go once the last of this one is out (the panel's
-	* largest figure), and its units a lane.  A kind is a chip, a small cameo with one line beside it, its count
-	* and then its health as it comes (rank and the boss's share in): its rank's chevron on the cameo, AIR after a
-	* flyer's count, BOSS for the boss's count on a red well, and a boss wave's head on a red well.  Text is never
-	* under the 14 pixels a 1080 screen reads, so it stands beside the cameo rather than on it, every string
-	* measured and laid end to end, and a line as tall as its tallest chip text or cameo.  It reads TheAodDirector
-	* at the sync point and writes nothing back; the next wave is drawn a wave ahead in the logic, so what it
-	* shows is what comes. */
-//-------------------------------------------------------------------------------------------------
-enum
-{
-	AOD_CAMEO_W						= 27,		///< a kind's cameo, 800x600 units through stripPixels
-	AOD_CAMEO_H						= 20,
-	AOD_PAD								= 1,		///< round a chip's cameo and its text
-	AOD_HEAD_PAD					= 3,		///< round a head's words and between them
-	AOD_SMALL_POINTS			= 8,		///< words, counts and health: 15 pixels at 1080
-	AOD_NUMBER_POINTS			= 10,		///< the lives, the wave and the next wave's number
-	AOD_COUNTDOWN_POINTS	= 13,		///< the seconds to the next wave
-	AOD_ROW_GAP						= 1,		///< between the two trays
-	AOD_PLAY_SHARE				= 70		///< percent of the world's width a line may take before it shrinks
-};
-
-static IRegion2D s_aodPanel = { { 0, 0 }, { 0, 0 } };		///< the last draw's whole panel, which a click on is the panel's
-static std::vector<DisplayString *> s_aodStrings;				///< kept from draw to draw, used in the same order
-static UnsignedInt s_aodStringsUsed = 0;
-
-static DisplayString *aodString( const AsciiString &fontName, Int pixels, const UnicodeString &text )
-{
-	if( s_aodStringsUsed == s_aodStrings.size() )
-		s_aodStrings.push_back( TheDisplayStringManager->newDisplayString() );
-	DisplayString *string = s_aodStrings[ s_aodStringsUsed++ ];
-	GameFont *font = TheFontLibrary->getFont( fontName, max( pixels, 6 ), TRUE );
-	if( string->getFont() != font )
-		string->setFont( font );
-	if( string->getText().compare( text ) != 0 )
-		string->setText( text );
-	// drawn bare, so clipped to the screen alone
-	IRegion2D screen = { { 0, 0 }, { (Int)TheDisplay->getWidth(), (Int)TheDisplay->getHeight() } };
-	string->setClipRegion( &screen );
-	return string;
-}
-
-/// a run of text in one colour and size; a badge is a resistance's tag, framed in its colour
-struct AodRun
-{
-	UnicodeString text;
-	Color color;
-	Int points;
-	Bool badge;
-};
-
-/// one cell of a line: a head of words and numbers, or a kind's chip
-struct AodCell
-{
-	const ThingTemplate *thing;		///< the kind, NULL for a head
-	Int wave;											///< the wave whose rank it shows
-	Bool alarm;										///< the boss, or a boss wave's head: a red well
-	std::vector<AodRun> runs;			///< a head's words, or a chip's line beside its cameo
-};
-
-static void aodRun( AodCell &cell, const UnicodeString &text, Color color, Int points )
-{
-	AodRun run;
-	run.text = text;
-	run.color = color;
-	run.points = points;
-	run.badge = FALSE;
-	cell.runs.push_back( run );
-}
-
-/* A wave's resistances (AodDirector.h, AodBuff) as tags after a head or the boss's count, each framed in its kind's
-	 colour: EMP blue, toxin green, flame orange, rockets violet, armour-piercing steel, radiation yellow. */
-static void aodBuffRuns( AodCell &cell, Int buffs )
-{
-	static const Color COLORS[ AOD_BUFF_COUNT ] =
-	{
-		GameMakeColor( 90, 200, 255, 255 ), GameMakeColor( 120, 220, 70, 255 ), GameMakeColor( 255, 140, 40, 255 ),
-		GameMakeColor( 200, 150, 255, 255 ), GameMakeColor( 205, 210, 220, 255 ), GameMakeColor( 240, 225, 60, 255 )
-	};
-	for( Int k = 0; k < AOD_BUFF_COUNT; ++k )
-		if( buffs & ( 1 << k ) )
-		{
-			aodRun( cell, TheGameText->fetch( Aod_buffLabel( k ) ), COLORS[ k ], AOD_SMALL_POINTS );
-			cell.runs.back().badge = TRUE;
-		}
-}
-
-/// the side's tray hanging from a line, open on the right and closed on the left, its foot along the top, its
-/// edges as thick against a cell `cellH` high as the powers tray's are against its own
-static HudTray aodTray( Int cellH )
-{
-	HudTray tray = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, 0 };
-	const Image *const *pieces = TheControlBar != NULL ? TheControlBar->getControlBarSchemeManager()->getPowerTray() : NULL;
-	if( pieces == NULL || pieces[ ControlBarScheme::TRAY_CELL ] == NULL )
-		return tray;
-	const AsciiString side = ThePlayerList->getLocalPlayer()->getSide();
-	const char *prefix = "America";
-	if( side.startsWith( "China" ) || side.startsWith( "Boss" ) )
-		prefix = "China";
-	else if( side.startsWith( "GLA" ) )
-		prefix = "Gla";
-	else if( side.startsWith( "Turkiye" ) )
-		prefix = "Turkiye";
-	tray.cell = pieces[ ControlBarScheme::TRAY_CELL ];
-	tray.open = mirroredTrayPiece( prefix, "EdgeRight", pieces[ ControlBarScheme::TRAY_EDGE_LEFT ] );
-	tray.foot = pieces[ ControlBarScheme::TRAY_EDGE_TOP ];
-	tray.uncovered = pieces[ ControlBarScheme::TRAY_EDGE_BOTTOM ];
-	tray.cornerFoot = mirroredTrayPiece( prefix, "CornerTopRight", pieces[ ControlBarScheme::TRAY_CORNER_TL ] );
-	tray.cornerUncovered = mirroredTrayPiece( prefix, "CornerBottomRight", pieces[ ControlBarScheme::TRAY_CORNER_BL ] );
-	tray.step = pieces[ ControlBarScheme::TRAY_STEP ];
-	tray.close = pieces[ ControlBarScheme::TRAY_EDGE_LEFT ];
-	tray.closeFoot = pieces[ ControlBarScheme::TRAY_CORNER_TL ];
-	tray.closeUncovered = pieces[ ControlBarScheme::TRAY_CORNER_BL ];
-	const Real scale = (Real)cellH / tray.cell->getImageHeight();
-	sizeHudTray( &tray, scale, scale );
-	return tray;
-}
-
-/// the kinds of a wave a chip each, the boss first and then in the table's order, with how many of each
-static void aodKindCells( std::vector<AodCell> &cells, Int wave, const std::vector<Int> *kinds, Int lane )
-{
-	const Color white = GameMakeColor( 245, 245, 245, 255 );
-	const Color red = GameMakeColor( 240, 70, 50, 255 );
-	const Color air = GameMakeColor( 110, 200, 255, 255 );
-	const Color danger = GameMakeColor( 255, 150, 40, 255 );
-	const Int level = TheAodDirector->getLevel();
-	const Int rank = Aod_waveRank( wave, level );
-	for( Int kind = -1; kind < Aod_kindCount(); ++kind )
-	{
-		Int count = 0;
-		if( kinds != NULL )
-		{
-			for( size_t i = 0; i < kinds->size(); ++i )
-				count += ( *kinds )[ i ] == kind ? 1 : 0;
-		}
-		else
-			count = TheAodDirector->countLeft( lane, kind );
-		const ThingTemplate *thing = TheAodDirector->kindTemplate( kind );
-		if( count <= 0 || thing == NULL )
-			continue;
-		AodCell cell;
-		cell.thing = thing;
-		cell.wave = wave;
-		cell.alarm = kind < 0;
-
-		// the count, which for the boss is the word, and what it flies
-		UnicodeString text;
-		text.format( u"x%d", count );
-		if( cell.alarm )
-		{
-			UnicodeString boss = TheGameText->fetch( "GUI:AodBoss" );
-			if( count > 1 )
-			{
-				boss.concat( u' ' );
-				boss.concat( text );
-			}
-			aodRun( cell, boss, red, AOD_SMALL_POINTS );
-		}
-		else
-			aodRun( cell, text, white, AOD_SMALL_POINTS );
-		if( thing->isKindOf( KINDOF_AIRCRAFT ) )
-			aodRun( cell, TheGameText->fetch( "GUI:AodAir" ), air, AOD_SMALL_POINTS );
-		else if( Aod_firesOnTheMove( thing ) )		// a turret: it shoots the guns as it walks past them
-			aodRun( cell, TheGameText->fetch( "GUI:AodDanger" ), danger, AOD_SMALL_POINTS );
-
-		// its health as it comes, its rank and the boss's share in
-		Real hp = thing->calcMaxHealth( TRUE ) * TheGlobalData->m_healthBonus[ rank >= 0 && rank < LEVEL_COUNT ? rank : 0 ];
-		hp = hp * (Real)Aod_unitHealthPercent( wave, cell.alarm, level ) / 100.0f;
-		if( hp > 0.0f )
-		{
-			text.format( u"%d", REAL_TO_INT( hp + 0.5f ) );
-			aodRun( cell, text, GameMakeColor( 120, 230, 110, 255 ), AOD_SMALL_POINTS );
-		}
-		// the boss's own resistances after its health
-		if( cell.alarm )
-			aodBuffRuns( cell, TheAodDirector->getBuffs( wave, TRUE ) );
-		cells.push_back( cell );
-	}
-}
-
-/// one line of cells in its tray, its top at `top`, centred on `middle`; the line's bottom
-static Int drawAodRow( const std::vector<AodCell> &cells, Int middle, Int top, Int widest, const AsciiString &fontName )
-{
-	const Int count = (Int)cells.size();
-	if( count == 0 )
-		return top;
-
-	// laid out at the HUD's size, and again smaller as a whole when the line is wider than its share; the
-	// strings each cell draws are made here, its runs in order, and measured: every run stands after the last
-	// one's width, and the line is as tall as the tallest chip text or the cameo, so nothing overlaps
-	const Real scale = ControlBarHudPageScale();
-	const UnsignedInt firstString = s_aodStringsUsed;
-	std::vector<Int> widths( count );
-	std::vector<DisplayString *> strings;
-	Real shrink = 1.0f;
-	Int cameoW = 0, cameoH = 0, pad = 0, headPad = 0, total = 0, chipTextH = 0;
-	for( Int pass = 0; pass < 2; ++pass )
-	{
-		auto pixels = [ & ]( Int nominal ) { return max( REAL_TO_INT_CEIL( nominal * scale * shrink ), 1 ); };
-		s_aodStringsUsed = firstString;
-		strings.clear();
-		cameoW = pixels( AOD_CAMEO_W );
-		cameoH = pixels( AOD_CAMEO_H );
-		pad = pixels( AOD_PAD );
-		headPad = pixels( AOD_HEAD_PAD );
-		total = 0;
-		chipTextH = 0;
-		for( Int i = 0; i < count; ++i )
-		{
-			const AodCell &c = cells[ i ];
-			Int runsW = 0;
-			for( size_t r = 0; r < c.runs.size(); ++r )
-			{
-				DisplayString *string = aodString( fontName, pixels( c.runs[ r ].points ), c.runs[ r ].text );
-				strings.push_back( string );
-				Int w = 0, h = 0;
-				string->getSize( &w, &h );
-				runsW += w + ( c.runs[ r ].badge ? 2 * ( pad + 1 ) : 0 );
-				if( c.thing != NULL )
-					chipTextH = max( chipTextH, h );
-			}
-			const Int gaps = headPad * max( (Int)c.runs.size() - 1, 0 );
-			if( c.thing == NULL )
-				widths[ i ] = headPad + runsW + gaps + headPad;
-			else
-				widths[ i ] = pad + cameoW + pad + runsW + gaps + 2 * pad;
-			total += widths[ i ];
-		}
-		if( total <= widest || widest <= 0 )
-			break;
-		shrink = (Real)widest / total;
-	}
-
-	const Int cellH = max( cameoH, chipTextH ) + 2 * pad;
-	const HudTray tray = aodTray( cellH );
-	// a scheme with no tray (Classic's) gets a plate of the bar's steel, a lip round the cells
-	const Int lip = tray.cell != NULL ? 0 : max( pad, 2 );
-	const Int left = middle - total / 2;
-	const Int cellTop = top + tray.footH + lip;
-	std::vector<IRegion2D> boxes( count );
-	for( Int i = 0, x = left; i < count; x += widths[ i++ ] )
-	{
-		boxes[ i ].lo.x = x;
-		boxes[ i ].hi.x = x + widths[ i ];
-		boxes[ i ].lo.y = cellTop;
-		boxes[ i ].hi.y = cellTop + cellH;
-	}
-	const Int bottom = cellTop + cellH + tray.uncoveredH + lip;
-	const Int side = tray.cell != NULL ? tray.openW : lip;
-	if( tray.cell != NULL )
-		drawHudTray( tray, &boxes[ 0 ], count, count, 1, -1 );
-	else
-	{
-		TheDisplay->drawFillRect( left - lip, top, total + 2 * lip, bottom - top, GameMakeColor( 20, 28, 36, 225 ) );
-		TheDisplay->drawOpenRect( left - lip, top, total + 2 * lip, bottom - top, 1.0f, GameMakeColor( 112, 132, 150, 235 ) );
-	}
-
-	const Color hole = GameMakeColor( 2, 4, 5, 255 );
-	const Color alarmWell = GameMakeColor( 90, 14, 10, 255 );
-	const Color red = GameMakeColor( 240, 70, 50, 255 );
-	const Color drop = GameMakeColor( 0, 0, 0, 255 );
-	static const char *const CHEVRONS[ LEVEL_COUNT ] = { NULL, "SCVeter1", "SCVeter2", "SCVeter3" };
-	// a run at x with its top at y; a badge on a dark plate framed in its colour, the text inside; the x after it
-	auto drawRun = [ & ]( DisplayString *string, const AodRun &run, Int x, Int y ) -> Int
-	{
-		Int runW = 0, runH = 0;
-		string->getSize( &runW, &runH );
-		if( !run.badge )
-		{
-			string->draw( x, y, run.color, drop );
-			return x + runW + headPad;
-		}
-		const Int inset = pad + 1;
-		TheDisplay->drawFillRect( x, y, runW + 2 * inset, runH, GameMakeColor( 8, 12, 16, 235 ) );
-		TheDisplay->drawOpenRect( x, y, runW + 2 * inset, runH, 1.0f, run.color );
-		string->draw( x + inset, y, run.color, drop );
-		return x + runW + 2 * inset + headPad;
-	};
-	size_t nextString = 0;
-	for( Int i = 0; i < count; ++i )
-	{
-		const AodCell &c = cells[ i ];
-		const IRegion2D &b = boxes[ i ];
-		const Int w = b.hi.x - b.lo.x, h = b.hi.y - b.lo.y;
-		// a dark well inside the cell piece's rim, red under the boss and a boss wave's head
-		TheDisplay->drawFillRect( b.lo.x + 1, b.lo.y + 1, w - 2, h - 2, c.alarm ? alarmWell : hole );
-		if( c.alarm )
-			TheDisplay->drawOpenRect( b.lo.x + 1, b.lo.y + 1, w - 2, h - 2, 1.0f, red );
-
-		if( c.thing == NULL )
-		{
-			// a head: its words and numbers on one baseline, about four fifths down the tallest
-			Int tallest = 0;
-			for( size_t r = 0; r < c.runs.size(); ++r )
-			{
-				Int runH = 0;
-				strings[ nextString + r ]->getSize( NULL, &runH );
-				tallest = max( tallest, runH );
-			}
-			const Int baseline = ( b.lo.y + b.hi.y - tallest ) / 2 + tallest * 4 / 5;
-			Int x = b.lo.x + headPad;
-			for( size_t r = 0; r < c.runs.size(); ++r )
-			{
-				DisplayString *string = strings[ nextString++ ];
-				Int runH = 0;
-				string->getSize( NULL, &runH );
-				x = drawRun( string, c.runs[ r ], x, baseline - runH * 4 / 5 );
-			}
-			continue;
-		}
-
-		// a chip: the cameo, the bar's own rank chevrons on it, the count and the health beside it on one line
-		IRegion2D cameo;
-		cameo.lo.x = b.lo.x + pad;
-		cameo.lo.y = ( b.lo.y + b.hi.y - cameoH ) / 2;
-		cameo.hi.x = cameo.lo.x + cameoW;
-		cameo.hi.y = cameo.lo.y + cameoH;
-		if( c.thing->getButtonImage() != NULL )
-			TheDisplay->drawImage( c.thing->getButtonImage(), cameo.lo.x, cameo.lo.y, cameo.hi.x, cameo.hi.y );
-		drawHudCellBorder( cameo, c.alarm ? red : hudCellBorder( COMMAND_BUTTON_BORDER_BUILD ) );
-		const Int rank = Aod_waveRank( c.wave, TheAodDirector->getLevel() );
-		const Image *chevron = rank > LEVEL_REGULAR && rank < LEVEL_COUNT ? TheMappedImageCollection->findImageByName( CHEVRONS[ rank ] ) : NULL;
-		if( chevron != NULL )
-		{
-			const Int size = max( cameoH / 3, 6 );
-			TheDisplay->drawImage( chevron, cameo.lo.x + 1, cameo.lo.y + 1, cameo.lo.x + 1 + size, cameo.lo.y + 1 + size );
-		}
-		Int x = cameo.hi.x + pad + 1;
-		for( size_t r = 0; r < c.runs.size(); ++r )
-		{
-			DisplayString *string = strings[ nextString++ ];
-			Int runH = 0;
-			string->getSize( NULL, &runH );
-			x = drawRun( string, c.runs[ r ], x, ( b.lo.y + b.hi.y - runH ) / 2 );
-		}
-	}
-
-	s_aodPanel.lo.x = s_aodPanel.hi.x > s_aodPanel.lo.x ? min( s_aodPanel.lo.x, left - side ) : left - side;
-	s_aodPanel.lo.y = s_aodPanel.hi.y > s_aodPanel.lo.y ? min( s_aodPanel.lo.y, top ) : top;
-	s_aodPanel.hi.x = max( s_aodPanel.hi.x, left + total + side );
-	s_aodPanel.hi.y = max( s_aodPanel.hi.y, bottom );
-	return bottom;
-}
-
-/// the whole panel under `top`; its bottom, or `top` when there is none
-static Int drawAodPanel( Int top, const AsciiString &fontName )
-{
-	s_aodPanel.lo.x = s_aodPanel.lo.y = s_aodPanel.hi.x = s_aodPanel.hi.y = 0;
-	s_aodStringsUsed = 0;
-	Player *local = ThePlayerList->getLocalPlayer();
-	if( TheAodDirector == NULL || !TheAodDirector->isActive() || TheAodDirector->isOver() || local == NULL || TheControlBar == NULL )
-		return top;
-
-	const IRegion2D play = hudPlay();
-	const Int middle = ( play.lo.x + play.hi.x ) / 2;
-	const Int widest = ( play.hi.x - play.lo.x ) * AOD_PLAY_SHARE / 100;
-	const Int lanes = TheAodDirector->getLaneCount();
-	const Int lane = lanes > 0 ? max( 0, min( local->getMpStartIndex(), lanes - 1 ) ) : 0;
-	const Int wave = TheAodDirector->getWave();
-	const Color white = GameMakeColor( 245, 245, 245, 255 );
-	const Color word = GameMakeColor( 190, 198, 206, 255 );
-	const Color alarmNumber = GameMakeColor( 255, 120, 100, 255 );
-
-	// the lives the seats share and the wave under way, with what of it is left down this seat's lane
-	std::vector<AodCell> now;
-	AodCell head;
-	head.thing = NULL;
-	head.wave = wave;
-	head.alarm = FALSE;
-	UnicodeString number;
-	number.format( u"%d", TheAodDirector->getLives() );
-	aodRun( head, TheGameText->fetch( "GUI:AodLives" ), word, AOD_SMALL_POINTS );
-	aodRun( head, number, white, AOD_NUMBER_POINTS );
-	now.push_back( head );
-	if( wave > 0 )
-	{
-		head.runs.clear();
-		head.alarm = Aod_isBossWave( wave );
-		number.format( u"%d", wave );
-		aodRun( head, TheGameText->fetch( "GUI:AodWave" ), word, AOD_SMALL_POINTS );
-		aodRun( head, number, head.alarm ? alarmNumber : white, AOD_NUMBER_POINTS );
-		aodBuffRuns( head, TheAodDirector->getBuffs( wave, FALSE ) );
-		now.push_back( head );
-		aodKindCells( now, wave, NULL, lane );
-	}
-
-	// the next wave, the seconds to it once this one is all out (the largest figure), and its units a lane
-	std::vector<AodCell> next;
-	const Int coming = TheAodDirector->getNextWave();
-	if( coming > 0 )
-	{
-		head.runs.clear();
-		head.wave = coming;
-		head.alarm = Aod_isBossWave( coming );
-		number.format( u"%d", coming );
-		aodRun( head, TheGameText->fetch( "GUI:AodNext" ), word, AOD_SMALL_POINTS );
-		aodRun( head, number, head.alarm ? alarmNumber : white, AOD_NUMBER_POINTS );
-		const UnsignedInt at = TheAodDirector->getNextWaveFrame(), frame = TheGameLogic->getFrame();
-		if( at > frame )
-		{
-			number.format( u"%ds", (Int)( ( at - frame + LOGICFRAMES_PER_SECOND - 1 ) / LOGICFRAMES_PER_SECOND ) );
-			aodRun( head, number, white, AOD_COUNTDOWN_POINTS );
-		}
-		aodBuffRuns( head, TheAodDirector->getBuffs( coming, FALSE ) );
-		next.push_back( head );
-		aodKindCells( next, coming, &TheAodDirector->getNextKinds(), lane );
-	}
-
-	TheDisplay->beginBatch2D();
-	Int bottom = drawAodRow( now, middle, top, widest, fontName );
-	bottom = drawAodRow( next, middle, bottom + stripPixels( AOD_ROW_GAP ), widest, fontName );
-	TheDisplay->endBatch2D();
-	return bottom;
-}
-
-//-------------------------------------------------------------------------------------------------
 /** Where the info strip ends, for the timers that start in the same corner.  The strip draws after
 	* them, on top of everything, so its height cannot be read from the last draw; it is one line of
 	* the strip's font at the strip's own offsets, which is what drawHudOverlay lays out. */
@@ -12685,7 +12232,6 @@ void InGameUI::drawHudOverlay( void )
 	// the online notice stands under whatever of this the frame shows; laid out here, at the sync point,
 	// because the notice draws inside the overlap window, where peace time and the vote are not to be read
 	m_noticeTop = 0;
-	s_aodPanel.lo.x = s_aodPanel.lo.y = s_aodPanel.hi.x = s_aodPanel.hi.y = 0;		// drawn again below, or nothing to click
 
 	// the Classic layout's superweapon lines postDraw laid out, here so the health bars go under them
 	const Color drop = GameMakeColor( 0, 0, 0, 255 );
@@ -12717,9 +12263,6 @@ void InGameUI::drawHudOverlay( void )
 		MatchClock_draw( clock, hudStripBottom() );
 	}
 
-	// Art of Defense: the waves at the top middle, the online notice under them
-	if( !localPlayerWatching() )
-		m_noticeTop = max( m_noticeTop, drawAodPanel( hudStripBottom(), m_superweaponNormalFont ) );
 
 	// on top of the battlefield like this strip, but never behind the ShowNetBox switch
 	drawKickVoteBanner();
@@ -13540,10 +13083,7 @@ void InGameUI::drawProductionList( void )
 	// standing just clear of the radar's frame; the hero's cell stands over it, queue or none
 	const HudCellStyle style = hudCellStyle();
 	const Int foot = radarFrameTop() - stripPixels( PRODUCTION_LIST_LIFT ) - style.production.footH;
-	// the Direct Strike HUD sells and shows its own hero card, so the cell would be a second hero at the
-	// screen's edge; Apocalypse has no such HUD and keeps it
-	if( !DirectStrikeHud_isShowing() )
-		m_heroCell = drawHeroCell( style, foot - style.cellH, m_hero );
+	m_heroCell = drawHeroCell( style, foot - style.cellH, m_hero );
 	// the Red Alert style sidebar's cameos wear their own queue's clocks and counts; the hero's cell
 	// stays, over the selection card (radarFrameTop)
 	if( m_productionListCount == 0 || sidebarLayoutOn() )
@@ -14545,6 +14085,12 @@ static void drawObsStandings( const ObsMap &m, const IRegion2D &well, const std:
 void InGameUI::drawObserverConsole( void )
 {
 	forgetConsole();
+	ControlBarSchemeManager *schemes = TheControlBar != NULL ? TheControlBar->getControlBarSchemeManager() : NULL;
+	if (schemes == NULL || !schemes->isCurrentSchemePainted())
+	{
+		restoreConsoleWindows();
+		return;
+	}
 	// the HUD stands where the bar stands, so not while the bar is hidden (hidehud, a script)
 	if( controlBarTop() >= TheDisplay->getHeight() )
 		return;
@@ -15386,8 +14932,8 @@ Bool InGameUI::handleHudCellClick( const ICoord2D *mouse, Bool cancel )
 	if( AirliftPanel_click( mouse, cancel ) )
 		return TRUE;
 
-	// a "+N" tab stands for no one item, and the Art of Defense panel for none at all
-	if( inside( m_productionListTab ) || inside( m_superweaponTab ) || inside( s_aodPanel ) )
+	// A "+N" tab stands for no one item.
+	if( inside( m_productionListTab ) || inside( m_superweaponTab ) )
 		return TRUE;
 
 	// the hero's cell is the SELECT_HERO key: select him, or the transport he rides, and look at him.

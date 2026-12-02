@@ -59,11 +59,8 @@
 #include "Common/Radar.h"
 
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ApocalypseDirector.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/DirectStrikeDirector.h"
-#include "GameLogic/DirectStrikeStats.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -446,11 +443,8 @@ void GameLogic::clearGameData( Bool showScoreScreen )
 
 	TheScriptActions->closeWindows(FALSE); // Close victory or defeat windows.
 
-	// a Direct Strike match showed its own end over the world (DirectStrikeEndScreen) and goes straight back to
-	// the screen it was started from, without the stock score screen
-	const Bool directStrikeEnd = showScoreScreen && !isInShellGame() && TheDirectStrikeDirector->isActive();
 	Bool shellGame = FALSE;
-	if ((!isInShellGame() || !isInGame()) && showScoreScreen && !directStrikeEnd)
+	if ((!isInShellGame() || !isInGame()) && showScoreScreen)
 	{
 		shellGame = TRUE;
 		TheTransitionHandler->setGroup("FadeWholeScreen");
@@ -476,8 +470,6 @@ void GameLogic::clearGameData( Bool showScoreScreen )
 
 	TheGameEngine->reset();
 	setGameMode(GAME_NONE);
-	if (directStrikeEnd)
-		TheShell->showShell();	// what the score screen's OK does as it pops: the screen under it runs its init
 //	m_background->bringForward();
 //	if(shellGame)
 
@@ -862,7 +854,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 			/* The game time a tick advances, for the whole match: before the map loads, since the map's
 				 objects read it from their first frame.  A start without the argument (the shell map, -file)
 				 plays the native speed, as does any percent that is not one of the player's. */
-			Int gameSpeedPercent = NATIVE_GAME_SPEED_PERCENT;
+			Int gameSpeedPercent = RETAIL_GAME_SPEED_PERCENT;
 			if ( msg->getArgumentCount() >= 5 && GameSpeed_isAllowed( msg->getArgument( 4 )->integer ) )
 				gameSpeedPercent = msg->getArgument( 4 )->integer;
 			GameSpeed_set( gameSpeedPercent );
@@ -994,6 +986,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 		// amount to what the sender holds, so nobody goes below zero and the receiver gets only what left.
 		case GameMessage::MSG_TRANSFER_MONEY:
 		{
+			if (!isMatchRuleEnabled(MATCH_RULE_CASH_TRANSFER))
+				break;
 			if( msg->getArgumentCount() < 2 || msg->getArgumentDataType( 0 ) != ARGUMENTDATATYPE_INTEGER
 					|| msg->getArgumentDataType( 1 ) != ARGUMENTDATATYPE_INTEGER )
 				break;
@@ -1001,14 +995,6 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 			const Int amount = msg->getArgument( 1 )->integer;
 			if( amount <= 0 || targetIndex < 0 || targetIndex >= ThePlayerList->getPlayerCount() )
 				break;
-			// No gifts in Direct Strike or Apocalypse: each director decides from the map, the same on every
-			// machine.  The bots' own bank-to-bank sharing never sends this message and is left alone.
-			if( ( TheDirectStrikeDirector != NULL && TheDirectStrikeDirector->isActive() )
-					|| ( TheApocalypseDirector != NULL && TheApocalypseDirector->isActive() ) )
-			{
-				DEBUG_LOG(( "MONEY TRANSFER: frame %d player %d refused, mode match\n", getFrame(), thisPlayer->getPlayerIndex() ));
-				break;
-			}
 			Player *target = ThePlayerList->getNthPlayer( targetIndex );
 			if( target == thisPlayer || !thisPlayer->isPlayableSide() || !thisPlayer->isPlayerActive()
 					|| !target->isPlayableSide() || !target->isPlayerActive() )
@@ -1063,20 +1049,9 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 		// A Direct Strike purchase (fork): (Int DirectStrikeOrderKind, then that kind's integers).  Only integers
 		// count, at most six after the kind (a move takes five); the director checks what they mean
 		case GameMessage::MSG_DIRECTSTRIKE_ORDER:
-		{
-			if( msg->getArgumentCount() < 1 || msg->getArgumentDataType( 0 ) != ARGUMENTDATATYPE_INTEGER )
-				break;
-			Int args[ 6 ];
-			Int argCount = 0;
-			for( Int i = 1; i < msg->getArgumentCount() && argCount < 6; ++i )
-			{
-				if( msg->getArgumentDataType( i ) != ARGUMENTDATATYPE_INTEGER )
-					break;
-				args[ argCount++ ] = msg->getArgument( i )->integer;
-			}
-			TheDirectStrikeDirector->onOrder( thisPlayer, msg->getArgument( 0 )->integer, args, argCount );
+			// Reserved wire id for old recordings. Removed mode orders never enter the simulation.
+			DEBUG_LOG(("UNSUPPORTED CONTENT: Direct Strike order ignored\n"));
 			break;
-		}
 
 		//---------------------------------------------------------------------------------------------
 		// The stance key (fork): every selected unit of the sender's takes the stance.  The number came
@@ -2714,10 +2689,6 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 				if (!obj) {
 					continue;
 				}
-				// a Direct Strike wave unit is the director's alone: no player's order reaches it, whatever a client sends
-				if (TheDirectStrikeDirector->isActive() && !obj->isSelectable()) {
-					continue;
-				}
 
 				TheGameLogic->selectObject(obj, createNewGroup && firstObject, player->getPlayerMask());
 				firstObject = FALSE;
@@ -3084,11 +3055,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, AIGroup *orderedGroup 
 		// --------------------------------------------------------------------------------------------
 		case GameMessage::MSG_SELF_DESTRUCT:
 		{
-			// Direct Strike: his units die with him, his team's buildings go to a teammate (DirectStrikeStats.h)
-			const Bool directStrike = TheDirectStrikeDirector->isActive();
-			if (directStrike)
-				TheDirectStrikeStats->onPlayerLeft(thisPlayer);
-			thisPlayer->surrender(msg->getArgument(0)->boolean && !directStrike);
+			thisPlayer->surrender(msg->getArgument(0)->boolean);
 			// There is no reason to do any notification here, it now takes place in the victory conditions.
 			// bonehead.
 			break;

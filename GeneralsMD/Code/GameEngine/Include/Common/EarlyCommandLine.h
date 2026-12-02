@@ -191,6 +191,13 @@ inline bool explicitOverlayByCommandLine( void )
 	return findEarlyCommandLineOption( L"-overlay" ) != NULL;
 }
 
+/** A caller supplied the map, replay or save being opened. A failed launch returns an exit status. */
+inline bool contentRequestedByCommandLine( void )
+{
+	return findEarlyCommandLineOption( L"-map" ) || findEarlyCommandLineOption( L"-replay" ) ||
+	       findEarlyCommandLineOption( L"-loadsave" ) || findEarlyCommandLineOption( L"-file" );
+}
+
 /** ZH_UNATTENDED in the environment, set to anything but "" or "0": the CI scripts and the test harnesses set
 	 it for every run they start, drawing or not.  Players never do. */
 inline bool unattendedByEnvironment( void )
