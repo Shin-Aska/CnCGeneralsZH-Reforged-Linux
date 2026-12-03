@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 
 // The combiner-to-HLSL generator.  The descriptions here are the ones -ffprobe measured over Flash
 // Effect, Golden Oasis, ForgottenForestZH and Alpine Assault, not invented ones: a generator that
@@ -22,6 +23,7 @@
 // for silently keeps that draw on the fixed-function path.
 
 #include "test_harness.h"
+#include <d3d9.h> // Native SDK vocabulary is private to this Windows test.
 
 #include "ffshader.h"
 

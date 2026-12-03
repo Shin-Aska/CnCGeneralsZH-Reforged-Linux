@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 /*
- * Decision 7's A2: the D3D9-shaped device's resources in memory (PosixDevice/Render/PosixResources9).
+ * Decision 7's A2: the D3D9-shaped device's resources in memory (Renderer/LegacyAdapter/PosixResources9).
  * Formats' block layouts, mip chains, locks and their D3D9 rules, COM reference counting between a
  * texture and its surfaces, cube and volume textures, and buffers; and the pixel codec
  * (PosixPixelCodec) against hand-worked values of each format's bit layout and of DXT's blocks; and

@@ -28,6 +28,7 @@
 // machine without it skips rather than fails.
 
 #include "test_harness.h"
+#include <d3d9.h> // Native SDK vocabulary is private to this Windows test.
 
 #include "engineshader.h"
 #include "ffvertex.h"

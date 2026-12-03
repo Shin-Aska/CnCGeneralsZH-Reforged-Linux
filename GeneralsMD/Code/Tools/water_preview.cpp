@@ -1,4 +1,5 @@
 // Standalone water-material editor using the production SDL device, FFT, shader and INI rules.
+#include "Platform/WaterLegacyHooks.h"
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"
 #include "Platform/EngineShaderName.h"

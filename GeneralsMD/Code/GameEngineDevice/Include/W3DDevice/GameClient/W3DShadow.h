@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 
 ////////////////////////////////////////////////////////////////////////////////
 //																																						//
@@ -41,14 +42,18 @@ template <class D3D9_BUFFER>
 inline Bool uploadStreamingRange(D3D9_BUFFER *d3d9Buffer, DX11BufferTwinClass *twin, const void *source,
 	UnsignedInt byteOffset, UnsignedInt byteCount, UnsignedInt lockFlags)
 {
-	const Bool d3d9Draws = !Direct3D11_Present_Is_Enabled() || twin == NULL;
+	const Bool d3d9Draws = !LegacyNativeRendererPresents() || twin == NULL;
 	void *d3d9Memory = NULL;
 	if (d3d9Draws && d3d9Buffer->Lock(byteOffset, byteCount, &d3d9Memory, lockFlags) != D3D_OK)
 		return FALSE;	//a lost device refuses the lock
+#if defined(ZH_RENDERER_SDL_GPU)
+	memcpy(d3d9Memory, source, byteCount);
+#else
 	DX11BufferLockClass lock;
 	void *target = lock.Begin(twin, d3d9Memory, byteOffset, byteCount, lockFlags, d3d9Draws);
 	memcpy(target != NULL ? target : d3d9Memory, source, byteCount);
 	lock.End();
+#endif
 	if (d3d9Draws)
 		d3d9Buffer->Unlock();
 	return TRUE;

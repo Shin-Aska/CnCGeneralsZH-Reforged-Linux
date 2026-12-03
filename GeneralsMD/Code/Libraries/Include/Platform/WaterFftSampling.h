@@ -1620,12 +1620,3 @@ void fftResistWind(inout FftSurface surface,float gain) {
     return source;
 }
 } // namespace WaterFftSampling
-
-#if defined(__linux__)
-class IDirect3DDevice9;
-// The W3D water renderer reaches the SDL device through these, beside PosixWaterShore*.
-bool PosixWaterGpuAvailable(IDirect3DDevice9 *);
-// Nonzero when the patch may omit analytic heights the FFT replaces; see Begin_Prepared_Water_Fft.
-uint64_t PosixWaterFftBegin(IDirect3DDevice9 *);
-void PosixWaterFftEnd(IDirect3DDevice9 *,uint64_t token);
-#endif

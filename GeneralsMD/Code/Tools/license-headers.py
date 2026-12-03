@@ -69,6 +69,7 @@ def mod_line(holder):
 # Port files that hold EA's code (the provenance audit of 2026-09-27): path -> (how, EA source files).
 CODE = "GeneralsMD/Code/"
 DERIVED_EA = {
+	CODE + "Libraries/Include/Lib/GameError.h": ("moved", ["GameEngine/Include/Common/Errors.h"]),
 	CODE + "GameEngine/Source/GameLogic/Map/TerrainHeightSampling.cpp": ("moved", ["GameEngineDevice/Source/W3DDevice/GameClient/BaseHeightMap.cpp", "GameEngineDevice/Include/W3DDevice/GameClient/BaseHeightMap.h"]),
 	CODE + "GameEngine/Source/Common/MapObject.cpp": ("moved", ["GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp"]),
 	CODE + "GameEngine/Source/GameLogic/Map/WorldHeightMapData.cpp": ("moved", ["GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp"]),
@@ -87,10 +88,9 @@ DERIVED_EA = {
 UPSTREAM_AUTHOR = "Olcay Seygan"
 ADAPTED_UPSTREAM = {
 	CODE + "Libraries/Source/WWVegas/Miles6/miniaudio/miles_miniaudio.cpp": ["Libraries/Source/WWVegas/Miles6/xaudio2/miles_xaudio2.cpp"],
-	CODE + "GameEngineDevice/Source/PosixDevice/Render/SdlConstants.h": ["Libraries/Source/WWVegas/WW3D2/dx11backend.h"],
-	CODE + "Libraries/Source/WWVegas/WW3D2/dx11runtime_posix.cpp": ["Libraries/Source/WWVegas/WW3D2/dx11runtime.cpp"],
+	CODE + "GameEngineDevice/Include/Renderer/SDL3/SdlConstants.h": ["Libraries/Source/WWVegas/WW3D2/dx11backend.h"],
 	CODE + "Libraries/Source/WWVegas/WW3D2/d3dx9posix.cpp": ["Libraries/Source/WWVegas/WW3D2/d3dx9runtime.cpp"],
-	CODE + "GameEngineDevice/Source/PosixDevice/Render/PosixDevice9Draw.cpp": ["Libraries/Source/WWVegas/WW3D2/dx11backend.cpp"],
+	CODE + "GameEngineDevice/Source/Renderer/LegacyAdapter/PosixDevice9Draw.cpp": ["Libraries/Source/WWVegas/WW3D2/dx11backend.cpp"],
 	CODE + "Tests/shader_cases.h": ["Tests/test_ffvertex.cpp", "Tests/test_ffshadercompile.cpp"],
 	CODE + "Tools/vendor.sh": ["Tools/vendor.ps1"],
 	CODE + "Tools/ffmpeg-build-posix.sh": ["Tools/ffmpeg-build.sh"],

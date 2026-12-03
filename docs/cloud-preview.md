@@ -496,7 +496,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -IGeneralsMD/Code/Tools \
   -IGeneralsMD/Code/Libraries/Include \
   GeneralsMD/Code/Tools/cloud_preview/test_flow.cpp \
   GeneralsMD/Code/Tools/CloudPreviewFlow.cpp \
-  GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/SdlHazardCloudFlow.cpp \
+  GeneralsMD/Code/GameEngineDevice/Source/Renderer/LegacyAdapter/SdlHazardCloudFlow.cpp \
   -o build-linux/cloud-preview/test-flow
 ./build-linux/cloud-preview/test-flow
 ```

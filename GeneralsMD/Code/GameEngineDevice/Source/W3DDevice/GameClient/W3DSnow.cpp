@@ -27,6 +27,9 @@
 #if defined(__linux__)
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "Platform/RenderPost.h"
+#if defined(ZH_RENDERER_SDL_GPU)
+#include "../../Renderer/LegacyAdapter/LegacyRenderDispatch.h"
+#endif
 #include "Platform/RenderLighting.h"
 #include "Platform/RendererCapabilities.h"
 #endif
@@ -57,7 +60,7 @@ struct POINTVERTEX
     Vector3 v;	//center of particle.
 };
 
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_GPU)
 namespace {
 bool nativeWeatherAvailable(IDirect3DDevice9 *device)
 {

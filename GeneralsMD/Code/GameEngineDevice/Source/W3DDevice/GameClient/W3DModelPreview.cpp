@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 // Modified 2026 by Olcay Seygan for Zero Hour Reforged; see the git history.
 
 // W3DModelPreview.cpp: Display::drawModelPreview on W3D, one unit model drawn live inside a
@@ -544,11 +545,15 @@ UnsignedInt scaleColor(UnsignedInt argb, float k)
 // draws Direct3D 11 has left out so far while a program compiled off the frame; nought on Direct3D 9
 unsigned long long drawsWaited()
 {
+#if defined(ZH_RENDERER_SDL_GPU)
+	return 0;
+#else
 	unsigned shipped = 0, held = 0, offFrame = 0;
 	double longest = 0.0;
 	unsigned long long waited = 0;
 	Direct3D11_Program_Statistics(shipped, held, offFrame, longest, waited);
 	return waited;
+#endif
 }
 
 }	// namespace
@@ -689,7 +694,9 @@ void W3DDisplay::drawModelPreview( const AsciiString &templateName, Int skin, Co
 
 		// on Direct3D 11 the world's shadow receiving stays on after it, and this perspective draw
 		// would sample the shell map's sun map
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Clear_Shadow_Parameters();
+#endif
 
 		// a look the account lacks: the same model under a fraction of the light, so the model goes
 		// dark and nothing round it does

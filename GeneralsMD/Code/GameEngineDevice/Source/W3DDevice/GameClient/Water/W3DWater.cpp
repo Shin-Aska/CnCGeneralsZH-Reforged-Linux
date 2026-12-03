@@ -1,3 +1,4 @@
+#include "Platform/WaterLegacyHooks.h"
 #include "Platform/WaterCleanShore.h"
 #include "Platform/WaterCleanRender.h"
 /*
@@ -99,6 +100,7 @@
 #include "camera.h"
 #include "scene.h"
 #include "dx8wrapper.h"
+#include "Platform/EngineShaderName.h"
 #include "light.h"
 #include "d3dx9math.h"
 #include "d3d8shadertranslate.h"
@@ -307,10 +309,12 @@ static DX11BufferTwinClass *waterIndexTwin=NULL;
 
 static void releaseWaterTwins(void)
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete waterVertexTwin;
 	waterVertexTwin=NULL;
 	delete waterIndexTwin;
 	waterIndexTwin=NULL;
+#endif
 }
 
 #define DRAW_WATER_WAKES
@@ -402,7 +406,7 @@ static Bool waterFoam(void)
 #if defined(__linux__)
         && DX8Wrapper::Supports_Renderer_Feature(RendererFeature::WaterFoam) && RenderWaterFoam::Ready();
 #else
-        && Direct3D11_Present_Is_Enabled();
+        && LegacyNativeRendererPresents();
 #endif
 }
 
@@ -1790,10 +1794,10 @@ void WaterRenderObjClass::updateModernWaterShore(void)
 namespace ModernWater {
 bool Supported()
 {
-#if defined(_WIN32)
-    return Direct3D11_Is_Active() && Direct3D11_Present_Is_Enabled();
-#elif defined(__linux__)
+#if defined(ZH_RENDERER_SDL_GPU)
     return PosixWaterGpuAvailable(DX8Wrapper::_Get_D3D_Device());
+#elif defined(_WIN32)
+    return Direct3D11_Is_Active() && LegacyNativeRendererPresents();
 #else
     return false;
 #endif
@@ -2169,10 +2173,10 @@ void WaterRenderObjClass::registerWaterStyleShaders(void)
     const Bool modern = FALSE;
 #endif
 	if (m_riverWaterPixelShader)
-	Direct3D11_Register_Engine_Shader(m_riverWaterPixelShader, modern
+	Register_Engine_Shader(m_riverWaterPixelShader, modern
 	? "river water ps.1.1" : "classic river water ps.1.1");
 	if (m_trapezoidWaterPixelShader)
-	Direct3D11_Register_Engine_Shader(m_trapezoidWaterPixelShader, modern
+	Register_Engine_Shader(m_trapezoidWaterPixelShader, modern
 	? "trapezoid water ps.1.1" : "classic trapezoid water ps.1.1");
 }
 
@@ -3599,9 +3603,11 @@ RenderResult WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, In
 		)))
 			return hr;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		delete waterVertexTwin;
 		waterVertexTwin=Direct3D11_Twin_Vertex_Buffer(m_numVertices*vertexSize,
 			(usage & D3DUSAGE_DYNAMIC)!=0);
+#endif
 	}
 
 	m_vertexBufferD3DOffset=0;
@@ -3619,10 +3625,12 @@ RenderResult WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, In
 	)))
 		return hr;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11BufferLockClass vertexLock;
 	if (void *mirror=vertexLock.Begin(waterVertexTwin, pVertices, 0,
 			m_numVertices*sizeof(SEA_PATCH_VERTEX), 0))
 		pVertices=(SEA_PATCH_VERTEX*)mirror;
+#endif
 
 	Int x,z;
 	for (z=0; z<sizeY; z++)
@@ -3640,7 +3648,9 @@ RenderResult WaterRenderObjClass::generateVertexBuffer( Int sizeX, Int sizeY, In
 		}
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	vertexLock.End();
+#endif
 
 	if (Render_Failed(hr=m_vertexBufferD3D->Unlock())) return hr;
 
@@ -3676,8 +3686,10 @@ RenderResult WaterRenderObjClass::generateIndexBuffer(Int sizeX, Int sizeY)
 	)))
 		return hr;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete waterIndexTwin;
 	waterIndexTwin=Direct3D11_Twin_Index_Buffer((m_numIndices+2)*sizeof(WORD), false);
+#endif
 
 	if (Render_Failed(hr=m_indexBufferD3D->Lock
 	(
@@ -3688,9 +3700,11 @@ RenderResult WaterRenderObjClass::generateIndexBuffer(Int sizeX, Int sizeY)
 	)))
 		return hr;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11BufferLockClass indexLock;
 	if (void *mirror=indexLock.Begin(waterIndexTwin, pIndices, 0, m_numIndices*sizeof(WORD), 0))
 		pIndices=(WORD*)mirror;
+#endif
 
 	Int i,j,k;
 
@@ -3751,7 +3765,9 @@ RenderResult WaterRenderObjClass::generateIndexBuffer(Int sizeX, Int sizeY)
 		s_toggle=!s_toggle;
 	}
 */
+#if !defined(ZH_RENDERER_SDL_GPU)
 	indexLock.End();
+#endif
 
 	if (Render_Failed(hr=m_indexBufferD3D->Unlock())) return hr;
 
@@ -3943,7 +3959,7 @@ void WaterRenderObjClass::ReAcquireResources(void)
 			hr = 	DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_riverWaterPixelShader);
 			// the same bytecode under a second name, which the D3D11 backend draws with foam (WaterFoam)
 			DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_riverWaterFoamPixelShader);
-			Direct3D11_Register_Engine_Shader(m_riverWaterFoamPixelShader, "river water foam ps.1.1");
+			Register_Engine_Shader(m_riverWaterFoamPixelShader, "river water foam ps.1.1");
 			compiledShader->Release();
 		}
 		shader = 
@@ -3958,7 +3974,7 @@ void WaterRenderObjClass::ReAcquireResources(void)
 		if (hr==0) {
 			hr = 	DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_waterPixelShader);
 			compiledShader->Release();
-			Direct3D11_Register_Engine_Shader(m_waterPixelShader, "environment water ps.1.1");
+			Register_Engine_Shader(m_waterPixelShader, "environment water ps.1.1");
 		}
 		shader = 
 			"ps.1.1\n \
@@ -3974,7 +3990,7 @@ void WaterRenderObjClass::ReAcquireResources(void)
 		if (hr==0) {
 			hr = 	DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_trapezoidWaterPixelShader);
 			DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_trapezoidWaterFoamPixelShader);
-			Direct3D11_Register_Engine_Shader(m_trapezoidWaterFoamPixelShader, "trapezoid water foam ps.1.1");
+			Register_Engine_Shader(m_trapezoidWaterFoamPixelShader, "trapezoid water foam ps.1.1");
 			compiledShader->Release();
 		}
 		shader =
@@ -3992,7 +4008,7 @@ void WaterRenderObjClass::ReAcquireResources(void)
 		if (hr==0) {
 			hr = 	DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_reflectionPixelShader);
 			compiledShader->Release();
-			Direct3D11_Register_Engine_Shader(m_reflectionPixelShader, "water reflection ps.1.1");
+			Register_Engine_Shader(m_reflectionPixelShader, "water reflection ps.1.1");
 		}
 	}
 
@@ -5293,7 +5309,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 #endif
 	}
 #endif
-	#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     if (waterFoam()) Direct3D11_Take_Scene_Depth();
 #else
     // waterFoam's native admission takes its independent opaque-scene copy.
@@ -5925,7 +5941,7 @@ void WaterRenderObjClass::drawSea(RenderInfoClass & rinfo)
 
 			// Nobody sees a Direct3D 9 draw while Direct3D 11 presents; renderWaterMesh skips its own
 			// the same way, and this patch has no Direct3D 11 draw beside it.
-			if (!Direct3D11_Present_Is_Enabled())
+			if (!LegacyNativeRendererPresents())
 				m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP,0,0,m_numVertices,0,m_numIndices);
 		}
 	}
@@ -5982,7 +5998,7 @@ void WaterRenderObjClass::drawSea(RenderInfoClass & rinfo)
 
 				DX8Wrapper::_Set_DX8_Transform(D3DTS_WORLD, *(Matrix4x4*)&matTemp);
 
-				if (!Direct3D11_Present_Is_Enabled())
+				if (!LegacyNativeRendererPresents())
 					m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP,0,0,m_numVertices,0,m_numIndices);
 			}
 		}
@@ -6421,24 +6437,30 @@ void WaterRenderObjClass::renderWaterMesh(void)
 #endif
 
 	MaterMeshVertexFormat *vb;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11BufferLockClass vertexLock;
+#endif
 	const unsigned lockBytes=mx*my*sizeof(MaterMeshVertexFormat);
 	if (m_vertexBufferD3DOffset < m_numVertices)
 	{	//we have room in current VB, append new verts
 		if(m_vertexBufferD3D->Lock(m_vertexBufferD3DOffset*sizeof(MaterMeshVertexFormat),lockBytes,(void**)&vb,D3DLOCK_NOOVERWRITE) != D3D_OK)
 			return;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		if (void *mirror=vertexLock.Begin(waterVertexTwin, vb,
 				m_vertexBufferD3DOffset*sizeof(MaterMeshVertexFormat), lockBytes,
 				D3DLOCK_NOOVERWRITE))
 			vb=(MaterMeshVertexFormat*)mirror;
+#endif
 	}
 	else
 	{	//ran out of room in last VB, request a substitute VB.
 		if(m_vertexBufferD3D->Lock(0,lockBytes,(void**)&vb,D3DLOCK_DISCARD) != D3D_OK)
 			return;
 		m_vertexBufferD3DOffset=0;	//reset start of page to first vertex
+#if !defined(ZH_RENDERER_SDL_GPU)
 		if (void *mirror=vertexLock.Begin(waterVertexTwin, vb, 0, lockBytes, D3DLOCK_DISCARD))
 			vb=(MaterMeshVertexFormat*)mirror;
+#endif
 	}
 	Int diffuse;
 	diffuse = setting->waterDiffuse&0x00ffffff;
@@ -6527,7 +6549,9 @@ void WaterRenderObjClass::renderWaterMesh(void)
 		}
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	vertexLock.End();
+#endif
 
 	m_vertexBufferD3D->Unlock();
 
@@ -6574,8 +6598,10 @@ void WaterRenderObjClass::renderWaterMesh(void)
 	m_pDev->SetStreamSource(0,m_vertexBufferD3D,0,sizeof(MaterMeshVertexFormat));
 	DX8Wrapper::Set_Vertex_Format(WATER_MESH_FVF);
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Stream_Source(waterVertexTwin,sizeof(MaterMeshVertexFormat),0);
 	Direct3D11_Mirror_Indices(waterIndexTwin);
+#endif
 
 	if (TheTerrainRenderObject->getShroud() && !m_trapezoidWaterPixelShader)
 	{	//we have a shroud to apply and can't do it inside the pixel shader.
@@ -6592,17 +6618,21 @@ void WaterRenderObjClass::renderWaterMesh(void)
 		//Shroud shader uses z-compare of EQUAL which wouldn't work on water because it doesn't
 		//write to the zbuffer.  Change to LESSEQUAL.
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-		if (!Direct3D11_Present_Is_Enabled())
+		if (!LegacyNativeRendererPresents())
 			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP,m_vertexBufferD3DOffset,0,mx*my,0,m_numIndices-2);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Strip(m_numIndices,0,m_vertexBufferD3DOffset);
+#endif
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_EQUAL);
 		W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
 	}
 	else
 	{
-		if (!Direct3D11_Present_Is_Enabled())
+		if (!LegacyNativeRendererPresents())
 			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP,m_vertexBufferD3DOffset,0,mx*my,0,m_numIndices-2);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Strip(m_numIndices,0,m_vertexBufferD3DOffset);
+#endif
 	}
 
 	Debug_Statistics::Record_DX8_Polys_And_Vertices(m_numIndices-2,mx*my,ShaderClass::_PresetOpaqueShader);

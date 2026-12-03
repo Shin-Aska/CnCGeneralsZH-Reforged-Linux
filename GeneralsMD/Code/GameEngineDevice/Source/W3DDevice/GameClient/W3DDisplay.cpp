@@ -73,7 +73,9 @@ static void resetSmoothMotionLiveRate(void);
 #include "dx8wrapper.h"
 #include "ffprobe.h"
 #include "ffshadercache.h"
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include "dx11runtime.h"
+#endif
 #include "Platform/RenderLighting.h"
 #include "W3DDevice/GameClient/W3DCinematicCamera.h"
 #include "Common/PerfTimer.h"
@@ -97,7 +99,7 @@ static void resetSmoothMotionLiveRate(void);
 #include "GameClient/Keyboard.h"		// TheKeyboard; on Windows WinMain.h brought it too
 #include "Platform/SleepMilliseconds.h"
 #include "Platform/RenderWarmup.h"
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/WaterPerformanceSettings.h"
 #include "Platform/WaterScreenReflection.h"
 #include "WW3D2/postprocess.h"
@@ -105,10 +107,8 @@ static void resetSmoothMotionLiveRate(void);
 #if defined(__linux__)
 #include "Platform/RenderTiming.h"
 #endif
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 #include "Platform/RendererName.h"
-#include "../../PosixDevice/Render/PosixDevice9.h"
-#include "../../PosixDevice/Render/SdlGpuFrame.h"
 #endif
 #include "GameClient/GameText.h"
 #include "GameClient/GameConsole.h"
@@ -568,6 +568,7 @@ W3DDisplay::~W3DDisplay()
 			DEBUG_LOG(("Render2D: batch split at %d vertices %d indices\n", splitVertices, splitIndices));
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// Same reason as above: WW3D2 has no logging in a shipping build, and a -dx11 run that made no
 	// device at all would otherwise look exactly like one that made a device nothing drew through.
 	if( Direct3D11_Is_Enabled() )
@@ -666,6 +667,7 @@ W3DDisplay::~W3DDisplay()
 		if( Direct3D11_First_Compiler_Error()[0] != '\0' )
 			DEBUG_LOG(("-dx11 compiler: %s\n", Direct3D11_First_Compiler_Error()));
 	}
+#endif
 
 	// get rid of the debug display
 	delete m_debugDisplay;
@@ -889,7 +891,7 @@ static void sizeWindowToClient( Int mode, Int width, Int height )
 //=============================================================================
 // GlobalData carries the whole chain by default and -dx11post replaces it, "off" included.  FXAA is
 // always in the default, and the chain leaves it out by itself while the scene is multisampled.
-static void pushDirect3D11PostChain( void )
+static void applyRenderOptions( void )
 {
 	// Classic graphics is the game's own picture, which is what -d3d9 draws: hard edged sprites.
 	RenderParticles::AllowEnhancements( !TheGlobalData->m_classicGraphics );
@@ -914,9 +916,11 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	if( TheGlobalData )
 	{
 		DX8Wrapper::Set_Requested_VSync( TheGlobalData->m_vsync != FALSE );
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Set_VSync( TheGlobalData->m_vsync != FALSE );
+#endif
 		DX8Wrapper::Set_Requested_Fullscreen_Keep_Aspect( TheGlobalData->m_fullscreenScaling == FULLSCREEN_SCALING_KEEP_ASPECT );
-		pushDirect3D11PostChain();
+		applyRenderOptions();
 	}
 	DX8Wrapper::Set_Requested_Monitor( chosenMonitor().device );
 
@@ -1150,8 +1154,8 @@ void W3DDisplay::init( void )
 	}
 	if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 	{
-		DEBUG_LOG(("W3DDisplay::init - Direct3D did not start: %s\n", DX8Wrapper::Get_Device_Failures()));
-		throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
+		DEBUG_LOG(("W3DDisplay::init - renderer did not start: %s\n", DX8Wrapper::Get_Device_Failures()));
+		throw ERROR_INVALID_D3D;
 	}
 
 	// The sorting pool's depth pass and batch copy split across the job pool.  WW3D2 cannot see it,
@@ -1182,30 +1186,25 @@ void W3DDisplay::init( void )
 	setHeight( TheGlobalData->m_yResolution );
 	setBitDepth( W3D_DISPLAY_DEFAULT_BIT_DEPTH );
 
-	// Multisampling has to be known before the device exists, and WW3D2 cannot read GlobalData, so
-	// the sample count is handed to it here.  msaaSamplesForLevel turns the stored index into 0, 2,
-	// 4, 8 or 16; the device degrades an unsupported one on its own.  While Direct3D 11 presents,
-	// the Direct3D 9 frame is never shown, so its samples would be memory spent on nothing: the
-	// count goes to the Direct3D 11 scene instead, which drops its FXAA while it has samples.
-	DX8Wrapper::Set_Requested_MultiSample_Level( TheGlobalData->m_direct3D11
-		? 0 : msaaSamplesForLevel( TheGlobalData->m_msaaLevel ) );
-	Direct3D11_Set_Sample_Count( msaaSamplesForLevel( TheGlobalData->m_msaaLevel ) );
-	DX8Wrapper::Set_Requested_VSync( TheGlobalData->m_vsync != FALSE );
-	Direct3D11_Set_VSync( TheGlobalData->m_vsync != FALSE );
-	DX8Wrapper::Set_Requested_Monitor( chosenMonitor().device );
-	DX8Wrapper::Set_Requested_Fullscreen_Keep_Aspect( TheGlobalData->m_fullscreenScaling == FULLSCREEN_SCALING_KEEP_ASPECT );
-
-	// Same reason: WW3D2 cannot see GlobalData, so the backend choice is pushed in from here.  The
-	// fixed-function probe and the generated combiner shaders are always on.
-	FixedFunctionProbe_Enable( true );
-	CombinerShaders_Enable( true );
-	Direct3D11_Enable( TheGlobalData->m_direct3D11 != FALSE );
-	Direct3D11_Present_Enable( TheGlobalData->m_direct3D11 != FALSE );
-	Direct3D11_Dump_Programs_To( TheGlobalData->m_direct3D11DumpPath.str() );
-	// The compiled-program cache is the player's, like Options.ini: an installed game cannot write
-	// next to its exe, and the shipped programs there are read-only anyway.
-	Direct3D11_Set_Shader_Cache_Directory( TheGlobalData->getPath_UserData().str() );
-	pushDirect3D11PostChain();
+	// SDL owns the presentation scene, so its requested AA must survive stock startup too.
+#if defined(ZH_RENDERER_SDL_GPU)
+    DX8Wrapper::Set_Requested_MultiSample_Level(msaaSamplesForLevel(TheGlobalData->m_msaaLevel));
+#else
+    DX8Wrapper::Set_Requested_MultiSample_Level(TheGlobalData->m_direct3D11
+        ? 0 : msaaSamplesForLevel(TheGlobalData->m_msaaLevel));
+    Direct3D11_Set_Sample_Count(msaaSamplesForLevel(TheGlobalData->m_msaaLevel));
+    Direct3D11_Set_VSync(TheGlobalData->m_vsync != FALSE);
+    Direct3D11_Enable(TheGlobalData->m_direct3D11 != FALSE);
+    Direct3D11_Present_Enable(TheGlobalData->m_direct3D11 != FALSE);
+    Direct3D11_Dump_Programs_To(TheGlobalData->m_direct3D11DumpPath.str());
+    Direct3D11_Set_Shader_Cache_Directory(TheGlobalData->getPath_UserData().str());
+#endif
+    DX8Wrapper::Set_Requested_VSync(TheGlobalData->m_vsync != FALSE);
+    DX8Wrapper::Set_Requested_Monitor(chosenMonitor().device);
+    DX8Wrapper::Set_Requested_Fullscreen_Keep_Aspect(TheGlobalData->m_fullscreenScaling == FULLSCREEN_SCALING_KEEP_ASPECT);
+    FixedFunctionProbe_Enable(true);
+    CombinerShaders_Enable(true);
+    applyRenderOptions();
 	// Classic graphics is read here once and not again: a tile size cannot change under a loaded
 	// map.  The menu says the setting waits for the next launch.
 	// Before any map is read: every tile and the atlas are sized by it.  A headless run draws no
@@ -1244,6 +1243,11 @@ void W3DDisplay::init( void )
 		return;
 	}
 
+#if defined(ZH_RENDERER_SDL_GPU)
+	const UnsignedInt deviceStart = Clock_Milliseconds();
+    const Int deviceTry = 1;
+    const Bool haveDevice = WW3D::Set_Render_Device(0, getWidth(), getHeight(), getBitDepth(), getWindowed(), true) == WW3D_ERROR_OK;
+#else
 	/* The first try is the only one a working machine ever makes, and it is what it always was.  The
 		 rest run only after a refusal, in this order, each logged with what refused it and on which
 		 adapter the wrapper ended up (a refused CreateDevice on another adapter falls back to adapter 0
@@ -1256,23 +1260,12 @@ void W3DDisplay::init( void )
 		   3. every adapter Direct3D 9 lists (one per monitor) not yet left current by a try, adapter 0
 		      included, Direct3D 9 alone.
 		 Try 1 waits out a held display for up to 3 s as before; every later try for 0.5 s, and no new
-		 try starts past 15 s, so a machine that can make no device sees the message in about that.
-		 EA's second try at 16 bits is kept off Windows only: a windowed device takes the desktop's
-		 format, so on Windows it was the first try again, and every device here is windowed. */
+		 try starts past 15 s, so a machine that can make no device sees the message in about that. */
 	const UnsignedInt deviceStart = Clock_Milliseconds();
 	enum { DEVICE_TRIES_MS = 15000, MAX_TRIED_ADAPTERS = 32 };
 	Bool adapterTried[MAX_TRIED_ADAPTERS] = { FALSE };
 	Int deviceTry = 1;
 	Bool haveDevice = WW3D::Set_Render_Device( 0, getWidth(), getHeight(), getBitDepth(), getWindowed(), true ) == WW3D_ERROR_OK;
-#if !defined(_WIN32)
-	if( !haveDevice )
-	{
-		// Getting the device at the default bit depth (32) didn't work, so try
-		// getting a 16 bit display.  (Voodoo 1-3 only supported 16 bit.) jba.
-		setBitDepth( 16 );
-		haveDevice = WW3D::Set_Render_Device( 0, getWidth(), getHeight(), getBitDepth(), getWindowed(), true ) == WW3D_ERROR_OK;
-	}
-#endif
 	if( !haveDevice )
 	{
 		DX8Wrapper::Set_Device_Retries( 2 );
@@ -1315,6 +1308,7 @@ void W3DDisplay::init( void )
 		haveDevice = WW3D::Set_Render_Device( -1, getWidth(), getHeight(), getBitDepth(), getWindowed(), true ) == WW3D_ERROR_OK;
 	}
 	DX8Wrapper::Set_Device_Retries( 12 );
+#endif
 	if( !haveDevice )
 	{
 		// WW3D2 logs nothing in a shipping build, so this line is all a crash report has to go on.
@@ -1347,15 +1341,23 @@ void W3DDisplay::init( void )
 							 deviceTry, WW3D::Get_Render_Device(), Clock_Milliseconds() - deviceStart));
 	}
 
-	// Which backend draws what is on screen.  d3d9.dll is loaded either way, because the Direct3D 9
-	// device is always made and the Direct3D 11 one mirrors it, so the loaded dll says nothing.
-#if defined(_WIN32)
-	DEBUG_LOG(("W3DDisplay::init - renderer runtime: %s\n",
-						 Direct3D11_Present_Is_Enabled() ? "Direct3D 11"
-						                                 : "Direct3D 9"));
-	DEBUG_LOG(("W3DDisplay::init - D3DX: %s\n", D3DX9_Runtime_Name()));
+#if defined(ZH_RENDERER_SDL_GPU)
+    DEBUG_LOG(("W3DDisplay::init - renderer runtime: SDL GPU (%s)\n", Renderer_GPU_Driver()));
+    DEBUG_LOG(("W3DDisplay::init - multisampling: %ux\n", DX8Wrapper::Get_MultiSample_Level()));
+    DEBUG_LOG(("W3DDisplay::init - vsync requested: %s\n", DX8Wrapper::Get_Requested_VSync() ? "on" : "off"));
 #else
-	DEBUG_LOG(("W3DDisplay::init - renderer runtime: the POSIX Direct3D 9 device (posixd3d9)\n"));
+    DEBUG_LOG(("W3DDisplay::init - renderer runtime: %s\n", Direct3D11_Present_Is_Enabled() ? "Direct3D 11" : "Direct3D 9"));
+    DEBUG_LOG(("W3DDisplay::init - D3DX: %s\n", D3DX9_Runtime_Name()));
+    DEBUG_LOG(("W3DDisplay::init - multisampling: %ux\n", Direct3D11_Present_Is_Enabled()
+        ? Direct3D11_Sample_Count() : DX8Wrapper::Get_MultiSample_Level()));
+    DEBUG_LOG(("W3DDisplay::init - vsync: %s\n", DX8Wrapper::Get_Requested_VSync() ? "on" : "off"));
+    DEBUG_LOG(("W3DDisplay::init - present: %s\n", DX8Wrapper::Is_Flip_Present() ? "flip" : "discard"));
+    if (Direct3D11_Present_Is_Enabled())
+        DEBUG_LOG(("W3DDisplay::init - dx11 swap chain: %s%s\n",
+            Direct3D11_Can_Tear() ? "flip, tearing allowed" : "blt, held to the refresh",
+            Direct3D11_Has_Frame_Wait() ? ", the frame waits for room in its queue" : ""));
+#endif
+#if !defined(_WIN32)
 	// On Windows Set_Render_Device's resize_window gives the window a client area of the resolution;
 	// off Windows dx8wrapper leaves the window to its owner, so the display asks for that here.
 	{
@@ -1365,24 +1367,6 @@ void W3DDisplay::init( void )
 												getWidth(), getHeight() );
 	}
 #endif
-	// multisampling is opt-in with "-msaa" / "-msaa N" and silently degrades to whatever the
-	// device supports, so log what was actually granted, by whichever device presents
-	DEBUG_LOG(("W3DDisplay::init - multisampling: %ux\n", Direct3D11_Present_Is_Enabled()
-		? Direct3D11_Sample_Count() : DX8Wrapper::Get_MultiSample_Level()));
-#if defined(_WIN32)
-	DEBUG_LOG(("W3DDisplay::init - vsync: %s\n", DX8Wrapper::Get_Requested_VSync() ? "on" : "off"));
-#else
-	// The POSIX device never reads D3D9's presentation interval: SdlGpuFrame claims the window with SDL's
-	// defaults, whose present mode is VSYNC.  So "off" was only the request, and read as the truth it sent a
-	// 119 fps reading (a locked session: no drawable) looking for a vsync bug.
-	DEBUG_LOG(("W3DDisplay::init - vsync: always on (the SDL GPU swapchain's VSYNC; D3D9 asked for %s, which is not used;"
-		" -offscreen paces by ZH_OFFSCREEN_HZ instead)\n", DX8Wrapper::Get_Requested_VSync() ? "on" : "off"));
-#endif
-	DEBUG_LOG(("W3DDisplay::init - present: %s\n", DX8Wrapper::Is_Flip_Present() ? "flip" : "discard"));
-	if (Direct3D11_Present_Is_Enabled())
-		DEBUG_LOG(("W3DDisplay::init - dx11 swap chain: %s%s\n",
-							 Direct3D11_Can_Tear() ? "flip, tearing allowed" : "blt, held to the refresh",
-							 Direct3D11_Has_Frame_Wait() ? ", the frame waits for room in its queue" : ""));
 	DEBUG_LOG(("W3DDisplay::init - adapter: %s\n",
 						 WW3D::Get_Render_Device_Name(WW3D::Get_Render_Device())));
 	{
@@ -2362,7 +2346,7 @@ static SmoothMotionLiveRate s_smoothLiveRate;
 
 static Bool smoothMotionLiveRateRequested()
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// The prototype's truthful swapchain submission hook currently exists only on SDL GPU.
 	return FALSE;
 #else
@@ -2384,19 +2368,13 @@ static double smoothMotionWallSeconds()
 	return (double)Clock_Ticks() / (double)Clock_Ticks_Per_Second();
 }
 
-#if !defined(_WIN32)
-static SdlGpuFrame *smoothMotionPresentFrame()
-{
-	PosixDevice9 *device = static_cast<PosixDevice9 *>(DX8Wrapper::_Get_D3D_Device());
-	return device != NULL ? device->Get_Gpu() : NULL;
-}
-
+#if defined(ZH_RENDERER_SDL_GPU)
 // End_Render returns OK even when it did not show a picture. Check the backend's serial instead.
 // Intervals are successful visible swapchain API-return cadence, not physical display scanout.
-static void smoothMotionPresented(SdlGpuFrame *before, uint64_t serial)
+static void smoothMotionPresented(RendererPresentation before)
 {
-	SdlGpuFrame *after = smoothMotionPresentFrame();
-	if (after != NULL && after == before && after->Visible_Present_Submissions() != serial)
+	const RendererPresentation after = Renderer_Current_Presentation();
+	if (after.Identity != NULL && after.Identity == before.Identity && after.Serial != before.Serial)
 	{
 		const Bool wasActive = s_smoothLiveRate.enabled();
 		if (s_smoothLiveRate.submittedPresent(smoothMotionWallSeconds()) && wasActive != s_smoothLiveRate.enabled())
@@ -2617,10 +2595,10 @@ static void smoothMotionDrawAgain()
 	 cadence.  Without vsync the held copy costs no refresh of its own and is still drawn. */
 static Bool drawAgainBesideTick( LogicThread::OverlapWindow &window, Real pictureMS )
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const Bool presentWaitsForRefresh = TheGlobalData->m_vsync;
 #else
-	const Bool presentWaitsForRefresh = TRUE;	// the SDL GPU swapchain's VSYNC, whatever was asked for
+	const Bool presentWaitsForRefresh = TRUE;	// preserve the SDL overlap scheduling policy
 #endif
 	Bool tickFitsRefresh = TheSmoothMotionActive;
 	if (!tickFitsRefresh && presentWaitsForRefresh)
@@ -2758,7 +2736,7 @@ void W3DDisplay::draw( void )
             TheGameText->fetch("GUI:HardwareRayTracingUnavailable"),NULL);
 #endif
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
     if (TheGlobalData) RenderLighting::AllowTeamGlow(TheGlobalData->m_teamGlow != FALSE);
 #endif
 #if defined(__linux__)
@@ -3400,16 +3378,17 @@ AGAIN:
 				// render is all done!  -directorrecord's corner window is for the recording only and is
 				// never presented: the frame drawn next over it is
 				const Bool presents = !TheObserverCamera.isDrawingSecond();
-#if !defined(_WIN32)
-				SdlGpuFrame *presentFrame = smoothMotionLiveRateRequested() && presents ? smoothMotionPresentFrame() : NULL;
-				const uint64_t presentSerial = presentFrame != NULL ? presentFrame->Visible_Present_Submissions() : 0;
+#if defined(ZH_RENDERER_SDL_GPU)
+				const RendererPresentation presentation = smoothMotionLiveRateRequested() && presents
+                    ? Renderer_Current_Presentation() : RendererPresentation{};
 #endif
 				WW3D::End_Render(presents);
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 				if (smoothMotionLiveRateRequested() && presents)
-					smoothMotionPresented(presentFrame, presentSerial);
+					smoothMotionPresented(presentation);
 #endif
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 				/* A pipeline is compiled and a texture copied the first time it reaches a Direct3D 11
 					 draw, which is the frame a new explosion first shows up on.  A frame that spent more
 					 than a few milliseconds doing that says so, with the logic frame to set beside the
@@ -3458,6 +3437,7 @@ AGAIN:
 						ReleaseCrash( reason );
 					}
 				}
+#endif
 
 				/* End_Render is where a lost device is noticed and reset, and that reset is the most
 					 dangerous thing this process does: it hands every default-pool resource back and asks
@@ -3631,7 +3611,9 @@ void W3DDisplay::createLightPulse( const Coord3D *pos, const RGBColor *color,
 
 void W3DDisplay::waitForFrameQueue( void )
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Wait_For_Frame();
+#endif
 }
 
 void W3DDisplay::stepDynamicLights( void )
@@ -4591,14 +4573,20 @@ Bool W3DDisplay::drawBackdropBlur( Int startX, Int startY, Int endX, Int endY )
 	if( isRecording() ) { record( [=]() { drawBackdropBlur( startX, startY, endX, endY ); } ); return FALSE; }
 	if( endX > startX && endY > startY )
 		flush2D();
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Draw_Backdrop( startX, startY, endX, endY, MENU_BACKDROP_BLUR_RADIUS ) ? TRUE : FALSE;
+#else
+    return FALSE;
+#endif
 
 }  // end drawBackdropBlur
 
 void W3DDisplay::staleBackdrop( void )
 {
 	if( isRecording() ) { record( [=]() { staleBackdrop(); } ); return; }
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Stale_Backdrop();
+#endif
 }
 
 //============================================================================
@@ -4805,6 +4793,7 @@ static char *captureFrameRows(Int *rowsWidth, Int *rowsHeight)
 	// screenshot has to be: reading the D3D9 back buffer here would photograph a frame nobody saw
 	// and quietly compare the old renderer against itself.  This runs before End_Render, while the
 	// D3D11 back buffer still holds the frame.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (Direct3D11_Present_Is_Enabled())
 	{
 		unsigned captureWidth = 0;
@@ -4832,6 +4821,7 @@ static char *captureFrameRows(Int *rowsWidth, Int *rowsHeight)
 		*rowsHeight = (Int)captureHeight;
 		return rows;
 	}
+#endif
 
 	RenderRect bounds;
 	IDirect3DSurface9 *fb = captureBackBuffer();
@@ -4999,8 +4989,10 @@ static char s_videoDirectory[_MAX_PATH];
 	 shows. */
 enum { VIDEO_RECORDS = 2 };
 enum { VIDEO_PIXEL_BYTES = 4 };		// blue, green, red and a byte nothing reads
+#if !defined(ZH_RENDERER_SDL_GPU)
 static_assert(VIDEO_RECORDS * OBSERVER_DRAWN_PANES <= DX11_FRAME_COPY_SLOTS,
 	"the main picture and the window of both records have a Direct3D 11 slot");
+#endif
 struct VideoRecord
 {
 	Bool pending;			///< the main picture's copy is made and the frame is still to be written
@@ -5090,7 +5082,9 @@ static void writeVideoRecord(Int recordIndex);
 
 static void releaseFrameCopies(void)
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Release_Frame_Copies();
+#endif
 	for (Int slot = 0; slot < VIDEO_RECORDS * OBSERVER_DRAWN_PANES; ++slot)
 	{
 		if (s_videoSystemCopies[slot] != NULL)
@@ -5303,14 +5297,17 @@ static Int videoCopySlot(Int recordIndex, Int pane)
 	* was no picture to copy, which is what a device that has gone away gives. */
 static Bool queueFrameCopy(Int slot)
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (Direct3D11_Present_Is_Enabled())
 		return Direct3D11_Queue_Frame_Copy((unsigned)slot);
+#endif
 	return copyBackBuffer(&s_videoSystemCopies[slot]);
 }
 
 /** slot's copy, VIDEO_PIXEL_BYTES a pixel, top row first, until unmapFrameCopy; NULL when it cannot be read. */
 static const UnsignedByte *mapFrameCopy(Int slot, Int *width, Int *height, Int *pitch)
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (Direct3D11_Present_Is_Enabled())
 	{
 		unsigned mappedWidth = 0;
@@ -5322,6 +5319,7 @@ static const UnsignedByte *mapFrameCopy(Int slot, Int *width, Int *height, Int *
 		*pitch = (Int)mappedPitch;
 		return pixels;
 	}
+#endif
 	IDirect3DSurface9 *copy = s_videoSystemCopies[slot];
 	D3DLOCKED_RECT locked;
 	if (copy == NULL || Render_Failed(copy->LockRect(&locked, NULL, D3DLOCK_READONLY)))
@@ -5336,9 +5334,11 @@ static const UnsignedByte *mapFrameCopy(Int slot, Int *width, Int *height, Int *
 
 static void unmapFrameCopy(Int slot)
 {
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (Direct3D11_Present_Is_Enabled())
 		Direct3D11_Unmap_Frame_Copy((unsigned)slot);
 	else
+#endif
 		s_videoSystemCopies[slot]->UnlockRect();
 }
 
@@ -5617,7 +5617,7 @@ Bool W3DDisplay::supportsBattleMarks(void) const
 	* A 64-bit exe names its architecture beside it. */
 const WideChar *W3DDisplay::getRendererName(void) const
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #if defined(_M_ARM64)
 	return Direct3D11_Is_Active() ? u"DX11 arm64" : u"DX9 arm64";
 #elif defined(_WIN64)
@@ -5628,7 +5628,7 @@ const WideChar *W3DDisplay::getRendererName(void) const
 #else
 	// Off Windows the picture is drawn by the SDL3 GPU device: its backend, "Metal arm64" or "Vulkan x64",
 	// or "Headless" with no window (Platform/RendererName.h).
-	return PosixRenderer_Name();
+	return Renderer_Name();
 #endif
 }
 
@@ -5728,7 +5728,7 @@ void W3DDisplay::preloadRenderPipelines()
 	if (!TheGlobalData->m_assetPreloading || TheGlobalData->m_noRenderDevice) return;
 	const char *enabled = getenv("ZH_RENDER_PRELOAD");
 	if (enabled && enabled[0] == '0') return;
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 	const bool modernWater = TheGlobalData->m_waterStyle == 1;
 	RenderWarmupWater water;
 	auto &waterConfiguration = WaterPerformanceSettings::Applied();
@@ -5746,10 +5746,10 @@ void W3DDisplay::preloadRenderPipelines()
 			DX11Post_Parse_Chain(TheGlobalData->m_direct3D11PostChain.str(), chain, count) &&
 			count && chain[0] == DX11_POST_BLOOM;
 	}
-	const RenderWarmupStats stats = Preload_Render_Pipelines(DX8Wrapper::_Get_D3D_Device(), modernWater, water);
+	const RenderWarmupStats stats = Preload_Render_Pipelines(modernWater, water);
 	waterConfiguration = previousWaterConfiguration;
 #else
-	const RenderWarmupStats stats = Preload_Render_Pipelines(DX8Wrapper::_Get_D3D_Device(), TheGlobalData->m_waterStyle == 1);
+	const RenderWarmupStats stats = Preload_Render_Pipelines(TheGlobalData->m_waterStyle == 1);
 #endif
 	DEBUG_LOG(("RENDER PRELOAD: %u programs, %u pipelines, %u attempts, %u unavailable, %.0f ms%s\n",
 		stats.Programs, stats.Pipelines, stats.Attempts, stats.Failed, stats.Milliseconds,

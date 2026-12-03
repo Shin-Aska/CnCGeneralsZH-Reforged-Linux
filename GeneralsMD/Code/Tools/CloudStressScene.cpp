@@ -32,7 +32,7 @@
 #include "WW3D2/ww3d.h"
 #include "WWMath/aabox.h"
 #include "WWMath/sphere.h"
-#include "../GameEngineDevice/Source/PosixDevice/Render/PosixDevice9.h"
+#include "../GameEngineDevice/Source/Renderer/LegacyAdapter/PosixDevice9.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <array>

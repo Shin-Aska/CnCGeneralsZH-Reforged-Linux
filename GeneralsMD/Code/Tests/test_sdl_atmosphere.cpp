@@ -132,7 +132,7 @@ static void waterHaze(SdlGpuFrame &frame)
     std::string error;std::vector<unsigned char> spirv;
     CHECK(SDL3_Compile_HLSL_To_SPIRV(vs,true,spirv,error));
     SDL_GPUShader *vertex=SDL3_Create_Shader(frame.Device(),spirv,true,error);CHECK(vertex);
-    SdlPipelineKey key={};key.VertexShader=vertex;key.FVF=D3DFVF_XYZ;
+    SdlPipelineKey key={};key.VertexShader=vertex;key.Layout.AttributeCount=1;key.Layout.Location[0]=0;key.Layout.Format[0]=SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;key.Layout.Stride=12;
     key.Primitive=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;key.Fill=SDL_GPU_FILLMODE_FILL;key.Cull=SDL_GPU_CULLMODE_NONE;
     key.SourceAlpha=SDL_GPU_BLENDFACTOR_ZERO;key.DestinationAlpha=SDL_GPU_BLENDFACTOR_ONE;key.AlphaOperation=SDL_GPU_BLENDOP_ADD;
     const float matrix[16]={1,0,0,0,0,1,0,0,0,0,-20,0,500,500,20,1};

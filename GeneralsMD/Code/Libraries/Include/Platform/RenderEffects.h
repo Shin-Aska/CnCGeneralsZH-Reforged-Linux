@@ -13,14 +13,3 @@ bool WorldEffectsAvailable();
 // Not under -d3d9, headless or the SDL GPU device, where the dead keep sinking into the ground.
 bool DissolveAvailable();
 }
-#if !defined(_WIN32)
-struct IDirect3DDevice9;
-namespace RenderEffects {
-void AllowDrawEffects(IDirect3DDevice9 *, bool);
-bool DrawEffectsAvailable(IDirect3DDevice9 *);
-bool TakesDrawEffect(IDirect3DDevice9 *, unsigned);
-void SetDrawEffect(IDirect3DDevice9 *, unsigned, const float[4]);
-unsigned RequestedDrawEffect(IDirect3DDevice9 *, float[4]);
-bool WorldEffectsAvailable(IDirect3DDevice9 *);
-}
-#endif

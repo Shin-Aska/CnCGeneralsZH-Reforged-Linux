@@ -33,7 +33,7 @@
 **     RenderWindow), and D3D9's UINT, INT, BOOL, WORD and BYTE are unsigned int, int, int,
 **     unsigned short and unsigned char.
 **   - The interfaces are abstract classes with the methods the renderer calls.  They are not COM:
-**     there is no vtable layout to match, since the only implementation is ours (PosixDevice/Render).
+**     there is no vtable layout to match, since the only implementation is ours (Renderer/LegacyAdapter).
 **
 ** POSIX only: on Windows the SDK's own d3d9.h is used, and this header refuses to compile.
 */

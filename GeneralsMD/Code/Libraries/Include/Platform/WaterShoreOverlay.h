@@ -120,38 +120,3 @@ float4 main(Input input) : SV_Target {
     return true;
 }
 } // namespace WaterShoreOverlay
-
-#ifndef _WIN32
-class IDirect3DDevice9;
-// Scope is one actual WaterRender call. Null tags clear pending metadata immediately.
-void PosixWaterShoreBegin(IDirect3DDevice9 *,bool enabled);
-void PosixWaterShoreEnd(IDirect3DDevice9 *);
-void PosixWaterShorePatch(IDirect3DDevice9 *,const WaterShoreOverlay::Quad *);
-void PosixWaterOpenSea(IDirect3DDevice9 *, bool enabled);
-void PosixWaterMarkTimingMirror(IDirect3DDevice9 *);
-void PosixWaterShoreTrack(IDirect3DDevice9 *,const WaterShoreOverlay::Quad *);
-namespace WaterShoreOverlay {
-struct Scope {
-    IDirect3DDevice9 *device;
-    Scope(IDirect3DDevice9 *d,bool enabled):device(d){PosixWaterShoreBegin(d,enabled);}
-    ~Scope(){PosixWaterShoreEnd(device);}
-    Scope(const Scope &)=delete;
-    Scope &operator=(const Scope &)=delete;
-};
-}
-#else
-// The Direct3D 11 backend draws the Modern water without the shore overlay's second pass yet: the
-// coast keeps the foam the surface shader draws itself.
-struct IDirect3DDevice9;
-inline void PosixWaterShorePatch(IDirect3DDevice9 *,const WaterShoreOverlay::Quad *) {}
-// The open-sea split only selects programs on the SDL device (port rule 2).
-inline void PosixWaterOpenSea(IDirect3DDevice9 *, bool) {}
-inline void PosixWaterShoreTrack(IDirect3DDevice9 *,const WaterShoreOverlay::Quad *) {}
-namespace WaterShoreOverlay {
-struct Scope {
-    Scope(IDirect3DDevice9 *,bool) {}
-    Scope(const Scope &)=delete;
-    Scope &operator=(const Scope &)=delete;
-};
-}
-#endif

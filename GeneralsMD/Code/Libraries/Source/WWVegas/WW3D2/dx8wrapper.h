@@ -65,7 +65,10 @@ namespace RigidOrderedRanges {struct Range;}
 #include "vector4.h"
 #include "cpudetect.h"
 #include "dx8caps.h"
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include "dx11runtime.h"
+#endif
+class DX11BufferTwinClass;
 
 #include "texture.h"
 #include "dx8vertexbuffer.h"
@@ -211,7 +214,7 @@ struct RenderStateStruct
 	TextureBaseClass * Textures[MAX_TEXTURE_STAGES];
 	D3DLIGHT9 Lights[4];
 	bool LightEnable[4];
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	bool HasLightingEnvironment = false, HasStaticLighting = false, HasNativeAmbient = false;
 	unsigned NativeAmbient = 0;
 	RenderLighting::VertexEnvironment FullLighting = {}, StaticLighting = {};
@@ -301,7 +304,9 @@ public:
 		VertexLockClass & operator = (const VertexLockClass &);
 		OwnedGeometryClass * Geometry;
 		void * Vertices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass DX11Lock;
+#endif
 	};
 
 	class IndexLockClass
@@ -316,7 +321,9 @@ public:
 		IndexLockClass & operator = (const IndexLockClass &);
 		OwnedGeometryClass * Geometry;
 		unsigned short * Indices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass DX11Lock;
+#endif
 	};
 
 private:
@@ -395,6 +402,16 @@ private:
 	AssembledPixelShaderClass & operator = (const AssembledPixelShaderClass &);
 	IDirect3DPixelShader9 * Shader;
 };
+
+// Native mirrored backend dispatch is independent of host window APIs.
+WWINLINE bool LegacyNativeRendererPresents()
+{
+#if defined(ZH_RENDERER_SDL_GPU)
+    return false;
+#else
+    return Direct3D11_Present_Is_Enabled();
+#endif
+}
 
 /**
 ** DX8Wrapper
@@ -499,7 +516,7 @@ public:
 	static void Set_Index_Buffer_Index_Offset(unsigned offset);
 
 	static void Get_Render_State(RenderStateStruct& state);
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	static void Apply_Queued_Light_Environment(const RenderStateStruct &state);
 #endif
 	static void Set_Render_State(const RenderStateStruct& state);
@@ -1126,15 +1143,19 @@ WWINLINE void DX8Wrapper::Set_Vertex_Format(uint32 fvf)
 	Vertex_Shader=NULL;
 	DX8CALL(SetVertexShader(NULL));
 	DX8CALL(SetFVF(Vertex_Format));
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Vertex_Shader(NULL);
 	Direct3D11_Mirror_Vertex_Format(Vertex_Format);
+#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Vertex_Shader(IDirect3DVertexShader9 * vertex_shader)
 {
 	Vertex_Shader=vertex_shader;
 	DX8CALL(SetVertexShader(Vertex_Shader));
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Vertex_Shader(vertex_shader);
+#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Pixel_Shader(IDirect3DPixelShader9 * pixel_shader)
@@ -1144,7 +1165,9 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader(IDirect3DPixelShader9 * pixel_shader)
 
 	Pixel_Shader=pixel_shader;
 	DX8CALL(SetPixelShader(Pixel_Shader));
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Pixel_Shader(pixel_shader);
+#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, int count)
@@ -1152,7 +1175,9 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, 
 	int memsize=sizeof(Vector4)*count;
 
 	// The mirrored backend owns its own cache and must see every requested update.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Vertex_Shader_Constant((unsigned)reg, (const float*)data, (unsigned)count);
+#endif
 
 #if defined(__linux__)
 	bool valid = true;
@@ -1205,7 +1230,9 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform,con
 		SNAPSHOT_SAY(("DX8 - SetTransform %d [%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f]\n",transform,m[0][0],m[0][1],m[0][2],m[0][3],m[1][0],m[1][1],m[1][2],m[1][3],m[2][0],m[2][1],m[2][2],m[2][3],m[3][0],m[3][1],m[3][2],m[3][3]));
 		DX8_RECORD_MATRIX_CHANGE();
 		DX8CALL(SetTransform(transform,(D3DMATRIX*)&m));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(transform, (const float*)&DX8Transforms[transform]);
+#endif
 	}
 }
 
@@ -1222,7 +1249,9 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform,con
 		SNAPSHOT_SAY(("DX8 - SetTransform %d [%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f]\n",transform,m[0][0],m[0][1],m[0][2],m[0][3],m[1][0],m[1][1],m[1][2],m[1][3],m[2][0],m[2][1],m[2][2],m[2][3]));
 		DX8_RECORD_MATRIX_CHANGE();
 		DX8CALL(SetTransform(transform,(D3DMATRIX*)&m));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(transform, (const float*)&DX8Transforms[transform]);
+#endif
 	}
 }
 
@@ -1288,7 +1317,7 @@ WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
 // read back - call Flush_Deferred_D3D9_State first.  True means mark the state pending, not call.
 WWINLINE bool DX8Wrapper::Defer_D3D9_State()
 {
-	if (!Direct3D11_Present_Is_Enabled()) return false;
+	if (!LegacyNativeRendererPresents()) return false;
 	D3D9StatePending=true;
 	return true;
 }
@@ -1311,8 +1340,10 @@ WWINLINE void DX8Wrapper::Set_DX8_Material(const D3DMATERIAL9* mat)
 
 	// D3DCOLORVALUE is four floats in red, green, blue, alpha order, which is the order the
 	// generated shader reads them, so each one goes across as it stands.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Material((const float*)&mat->Ambient, (const float*)&mat->Diffuse,
 		(const float*)&mat->Specular, (const float*)&mat->Emissive, mat->Power);
+#endif
 }
 
 WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT9* light)
@@ -1339,6 +1370,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT9* light)
 		// D3DLIGHT9 keeps the position and the direction as three floats each and the attenuation
 		// and the cone as loose scalars; ffvertex reads seven four-float fields, so they are packed
 		// here rather than in the backend, which never sees a D3DLIGHT9.
+#if !defined(ZH_RENDERER_SDL_GPU)
 		const float position[4] = { light->Position.x, light->Position.y, light->Position.z, 1.0f };
 		const float direction[4] = { light->Direction.x, light->Direction.y, light->Direction.z, 0.0f };
 		const float attenuation[4] = { light->Attenuation0, light->Attenuation1,
@@ -1348,6 +1380,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT9* light)
 		Direct3D11_Mirror_Light(index, light->Type, position, direction,
 			(const float*)&light->Diffuse, (const float*)&light->Specular, attenuation, spot,
 			(const float*)&light->Ambient);
+#endif
 	}
 	else if (CurrentDX8LightEnables[index]) {
 		DX8_RECORD_LIGHT_CHANGE();
@@ -1358,14 +1391,16 @@ WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT9* light)
 		else {
 			DX8CALL(LightEnable(index,false));
 		}
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Light_Disabled(index);
+#endif
 		SNAPSHOT_SAY(("DX8 - DisableLight %d\n",index));
 	}
 }
 
 WWINLINE void DX8Wrapper::Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigned value)
 {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	if (state==D3DRS_AMBIENT) { render_state.HasNativeAmbient=true;render_state.NativeAmbient=value; }
 #endif
 	// Can't monitor state changes because setShader call to GERD may change the states!
@@ -1391,7 +1426,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigne
 	else {
 		DX8CALL(SetRenderState( state, value ));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Render_State(state, value);
+#endif
 	DX8_RECORD_RENDER_STATE_CHANGE();
 }
 
@@ -1427,7 +1464,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURE
 	else {
 		DX8CALL(SetTextureStageState( stage, state, value ));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Texture_Stage_State(stage, state, value);
+#endif
 	DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE();
 }
 
@@ -1460,7 +1499,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, D3DSAMPLER
 	else {
 		DX8CALL(SetSamplerState( stage, state, value ));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Sampler_State(stage, state, value);
+#endif
 	DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE();
 }
 
@@ -1468,7 +1509,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTextu
 {
   	if (stage >= MAX_TEXTURE_STAGES)
   	{	DX8CALL(SetTexture(stage, texture));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Texture(stage, texture);
+#endif
   		return;
   	}
 
@@ -1485,7 +1528,9 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTextu
 	else {
 		DX8CALL(SetTexture(stage, texture));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Texture(stage, texture);
+#endif
 	DX8_RECORD_TEXTURE_CHANGE();
 }
 
@@ -1547,7 +1592,7 @@ WWINLINE void DX8Wrapper::Set_Alpha (const float alpha, unsigned int &color)
 WWINLINE void DX8Wrapper::Get_Render_State(RenderStateStruct& state)
 {
 	state=render_state;
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	state.HasNativeAmbient=true;
 	state.NativeAmbient=RenderStates[D3DRS_AMBIENT];
 #endif
@@ -1608,11 +1653,15 @@ WWINLINE void DX8Wrapper::Set_Projection_Transform_With_Z_Bias(const Matrix4x4& 
 		tmp_zbias*=1.0f / (ZFar - ZNear);
 		tmp[2][2]-=tmp_zbias*tmp[3][2];
 		DX8CALL(SetTransform(D3DTS_PROJECTION,(D3DMATRIX*)&tmp));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(D3DTS_PROJECTION,(const float*)&tmp);
+#endif
 	}
 	else {
 		DX8CALL(SetTransform(D3DTS_PROJECTION,(D3DMATRIX*)&ProjectionMatrix));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(D3DTS_PROJECTION,(const float*)&ProjectionMatrix);
+#endif
 	}
 }
 
@@ -1630,7 +1679,9 @@ WWINLINE void DX8Wrapper::Set_DX8_ZBias(int zbias)
 		tmp_zbias*=1.0f / (ZFar - ZNear);
 		tmp[2][2]-=tmp_zbias*tmp[3][2];
 		DX8CALL(SetTransform(D3DTS_PROJECTION,(D3DMATRIX*)&tmp));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(D3DTS_PROJECTION,(const float*)&tmp);
+#endif
 	}
 	else {
 		// D3D8's D3DRS_ZBIAS took a level from 0 to 16; D3D9's D3DRS_DEPTHBIAS takes a
@@ -1662,7 +1713,9 @@ WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Ma
 			ZFar=0.0f;
 			ZNear=0.0f;
 			DX8CALL(SetTransform(D3DTS_PROJECTION,(D3DMATRIX*)&ProjectionMatrix));
+#if !defined(ZH_RENDERER_SDL_GPU)
 			Direct3D11_Mirror_Transform(D3DTS_PROJECTION,(const float*)&ProjectionMatrix);
+#endif
 		}
 		break;
 	default:
@@ -1670,7 +1723,9 @@ WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Ma
 		Matrix4x4 m2=m.Transpose();
 		DX8CALL(SetTransform(transform,(D3DMATRIX*)&m2));
 		// the texture-stage transforms (the scrolling and projecting mappers) reach Direct3D 11 as they reach Direct3D 9
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(transform,(const float*)&m2);
+#endif
 		break;
 	}
 }
@@ -1693,7 +1748,9 @@ WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Ma
 		DX8_RECORD_MATRIX_CHANGE();
 		m2=m2.Transpose();
 		DX8CALL(SetTransform(transform,(D3DMATRIX*)&m2));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(transform,(const float*)&m2);
+#endif
 		break;
 	}
 }
@@ -1772,7 +1829,7 @@ WWINLINE void DX8Wrapper::Set_Render_State(const RenderStateStruct& state)
 
 	render_state=state;
 	render_state_changed=0xffffffff;
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	Apply_Queued_Light_Environment(state);
 #endif
 
@@ -1872,7 +1929,7 @@ WWINLINE RenderStateStruct& RenderStateStruct::operator= (const RenderStateStruc
 		REF_PTR_SET(Textures[i],src.Textures[i]);
 	}
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	HasLightingEnvironment=src.HasLightingEnvironment;
 	HasStaticLighting=src.HasStaticLighting;
 	HasNativeAmbient=src.HasNativeAmbient;

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Pipelines and samplers (PosixDevice/Render/SdlPipelineCache, A3c):
+// Pipelines and samplers (Renderer/SDL3/SdlPipelineCache, A3c):
 //   - the vertex layout: attributes at D3's locations and offsets, and every stride equal to D3DX's own
 //     vertex size (d3dx9posix.cpp's Get_FVF_Vertex_Size, an independent computation) for all thirteen of
 //     dx8fvf.h's formats; a blend-weighted position refused;
@@ -33,7 +33,7 @@
 
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"
-#include "SdlPipelineCache.h"
+#include "SdlLegacyPipeline.h"
 #include "SdlProgramCache.h"
 #include "d3dx9runtime.h"
 #include "dx8fvf.h"
@@ -120,6 +120,15 @@ static void check_keys(PosixDevice9 *device)
 	CHECK(key.DepthTest && key.DepthWrite && key.DepthCompare == SDL_GPU_COMPAREOP_LESS_OR_EQUAL);
 	CHECK(!key.BlendEnable && key.WriteMask == 0xF && !key.StencilEnable);
 	CHECK(key.Primitive == SDL_GPU_PRIMITIVETYPE_TRIANGLELIST);
+
+	// Draws supply a decoded layout. Warmup builds the same pipeline from the packed vertex format.
+	SdlVertexLayout layout;
+	CHECK(Sdl_Vertex_Layout(D3DFVF_XYZ, layout, refusal));
+	CHECK(Sdl_Pipeline_Key(states, D3DPT_TRIANGLELIST, NULL, NULL, layout, colour, depth, other, refusal));
+	CHECK(SdlPipelineKeyEqual()(key, other) && SdlPipelineKeyHash()(key) == SdlPipelineKeyHash()(other));
+	layout.Stride += sizeof(float);
+	CHECK(Sdl_Pipeline_Key(states, D3DPT_TRIANGLELIST, NULL, NULL, layout, colour, depth, other, refusal));
+	CHECK(!SdlPipelineKeyEqual()(key, other));
 
 	// A disabled blend is one key, whatever the factors say.
 	device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_DESTCOLOR);

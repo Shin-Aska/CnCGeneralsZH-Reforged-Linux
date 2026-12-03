@@ -66,7 +66,7 @@ static bool cancel_commands(SDL_GPUCommandBuffer *) { --commands; return true; }
 #define SDL_UploadToGPUBuffer upload
 #define SDL_EndGPUCopyPass end_copy
 #define SDL_CancelGPUCommandBuffer cancel_commands
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlGpuStorage.cpp"
+#include "../GameEngineDevice/Source/Renderer/SDL3/SdlGpuStorage.cpp"
 
 #define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #value); return 1; } } while (0)
 int main()

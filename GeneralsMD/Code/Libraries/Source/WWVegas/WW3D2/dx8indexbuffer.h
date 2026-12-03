@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 // Modified 2025-2026 by Olcay Seygan for Zero Hour Reforged; see the git history.
 
 /***********************************************************************************************
@@ -82,7 +83,9 @@ public:
 	{
 		IndexBufferClass* index_buffer;
 		unsigned short* indices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass dx11_lock;
+#endif
 	public:
 		WriteLockClass(IndexBufferClass* index_buffer, int flags=0);
 		~WriteLockClass();
@@ -94,7 +97,9 @@ public:
 	{
 		IndexBufferClass* index_buffer;
 		unsigned short* indices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass dx11_lock;
+#endif
 	public:
 		AppendLockClass(IndexBufferClass* index_buffer,unsigned start_index, unsigned index_range);
 		~AppendLockClass();
@@ -149,7 +154,9 @@ public:
 	{
 		DynamicIBAccessClass* DynamicIBAccess;
 		unsigned short* Indices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass DX11Lock;
+#endif
 	public:
 		WriteLockClass(DynamicIBAccessClass* ib_access);
 		~WriteLockClass();

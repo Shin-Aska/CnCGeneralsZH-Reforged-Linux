@@ -16,21 +16,17 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The engine's shaders by name, off Windows (A3e).  W3DShaderManager and the water register every shader
-// they make with Direct3D11_Register_Engine_Shader, under the file it was loaded from ("shaders\\Trees.vso")
-// or the name the water gives its run-time programs ("river water ps.1.1").  On Windows the Direct3D 11
-// backend maps that name to D3's HLSL transcription (engineshader.cpp).  Off Windows the POSIX device does
-// the same, because it never runs D3D bytecode: dx11runtime_posix.cpp passes the registration on here, and
-// the draw asks the shader it has bound for its name.
-//
-// Implemented by the POSIX device (posixd3d9).  A shader the device did not make is ignored.
+// Associates legacy engine shaders with their generated/native shader implementation.
+// Registration is required on both renderers even when no native Direct3D backend is linked.
 
 #pragma once
 
 #ifndef ENGINESHADERNAME_H
 #define ENGINESHADERNAME_H
 
-#if !defined(_WIN32)
+void Register_Engine_Shader(const void *shader, const char *name);
+
+#if defined(ZH_RENDERER_SDL_GPU)
 void PosixDevice_Name_Shader(const void *shader, const char *name);
 /// The engine's own D3D8 declaration a vertex declaration of the device's was decoded from
 /// (d3d8shadertranslate), through its D3DVSD_END: kept on the declaration for capture version 3, so

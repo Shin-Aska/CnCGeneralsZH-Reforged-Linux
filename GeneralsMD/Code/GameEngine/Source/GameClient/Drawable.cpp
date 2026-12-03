@@ -254,7 +254,7 @@ void Drawable::takeStealthClock( void )
 // once, as in 2003.
 static Bool stealthFadesByShader( void )
 {
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return TheGlobalData && TheGlobalData->m_direct3D11 && !TheGlobalData->m_classicGraphics;
 #else
 	return FALSE;

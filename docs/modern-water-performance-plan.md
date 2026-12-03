@@ -567,7 +567,5 @@ No game build, runtime test or performance benchmark was run during planning.
   `GeneralsMD/Code/Libraries/Include/Platform/`
 - `engineshader.cpp`:
   `GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/`
-- SDL backend:
-  `GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.cpp`
-  and `PosixDevice9Draw.cpp`, `PosixDevice9Timing.cpp`, `SdlGpuFrameBatch.cpp`
-  in the same directory.
+- SDL frame and batch submission live in `GameEngineDevice/Source/Renderer/SDL3`.
+  `PosixDevice9Draw.cpp` and `PosixDevice9Timing.cpp` live in the adjacent `LegacyAdapter` directory.

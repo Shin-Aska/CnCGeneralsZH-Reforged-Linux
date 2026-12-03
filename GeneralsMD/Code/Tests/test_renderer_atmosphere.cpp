@@ -24,7 +24,7 @@ static int gpu() {
     RenderPost::Settings settings;std::vector<uint8_t> presented;
         // A copied, same-frame environment owns an ungraded eight-bit scene even
         // with the user chain off. Haze runs before particles and preserves alpha.
-        RenderPost::Environment environment;
+        LegacyPostEnvironment environment;
         environment.MapIdentity = 1; environment.MapGeneration = 1;
         environment.Haze.Strength = 1; environment.Haze.Top = environment.Haze.Thickness = 1;
         environment.Haze.Reach = 1000;
@@ -74,7 +74,7 @@ static int gpu() {
         // An authoritative same-frame map reset invalidates prepared borrowed
         // haze before its old references retire; no old fade may run afterward.
         frame->Set_Target(hazed); frame->Clear_Back_Buffer(true, true, false, 0x40402010, 0.25f, 0);
-        device->Set_Post_Environment(RenderPost::Environment{});
+        device->Set_Post_Environment(LegacyPostEnvironment{});
         device->Post_Before_Transparent();
         CHECK(frame->Read_Back(hazed.Colour, 16, 8, presented));
         CHECK(presented.size() == 16 * 8 * 4 && presented[0] == 0x10 && presented[1] == 0x20 && presented[2] == 0x40 && presented[3] == 0x40);

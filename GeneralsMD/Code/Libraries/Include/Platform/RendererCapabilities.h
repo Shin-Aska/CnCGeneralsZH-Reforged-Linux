@@ -33,12 +33,5 @@ enum class RendererFeature
     Count
 };
 
-#if !defined(_WIN32)
-struct IDirect3DDevice9;
-// Null/headless devices and missing providers return false. Never reads user options.
-bool PosixRenderer_Supports_Feature(IDirect3DDevice9 *device, RendererFeature feature);
-// Program-lifetime provider registration; the query remains false when its module is not linked.
-// Callbacks only inspect implemented hardware/backend support, never options or active scene state.
-bool PosixRenderer_Register_Feature_Provider(RendererFeature feature, bool (*provider)(IDirect3DDevice9 *));
-#endif
+
 #endif

@@ -45,6 +45,7 @@
 //			  and alpha.
 //-----------------------------------------------------------------------------
 
+#include "Platform/WaterLegacyHooks.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "Lib/Clock.h"
 #include "W3DDevice/GameClient/W3DWaterTracks.h"
@@ -486,10 +487,12 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 		batchStart=0;	//reset start of page to first vertex
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11BufferLockClass dx11Lock;
 	void *mirror = dx11Lock.Begin(vertexBuffer->Get_DX11_Twin(),vb,byteOffset,byteCount,lockFlags);
 	if (mirror)
 		vb = (VertexFormatXYZDUV1 *)mirror;
+#endif
 
 	if (snapshot) {
 		waveTailOrigin=m_drawnWaveTail;waveFrontOrigin=m_drawnWaveFront;
@@ -547,7 +550,9 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	vb->v1=1.0f;
 	vb++;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	dx11Lock.End();
+#endif
 	vertexBuffer->Get_DX8_Vertex_Buffer()->Unlock();
 
 	Int idxCount=(m_y-1)*(m_x*2+2) - 2;	//index count

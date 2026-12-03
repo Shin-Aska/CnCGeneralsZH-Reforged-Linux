@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The program cache (PosixDevice/Render/SdlProgramCache, A3c) on this machine's GPU, with descriptions
+// The program cache (Renderer/SDL3/SdlProgramCache, A3c) on this machine's GPU, with descriptions
 // built by the device's own resolve from state set through D3D9 calls:
 //   - the device's defaults make a vertex and a pixel program the device accepts, with one uniform
 //     buffer each and at least one texture slot for the modulated stage;

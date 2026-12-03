@@ -4,6 +4,7 @@
 #include "W3DDevice/GameClient/GpuParticles.h"
 #include "SdlGpuParticles.h"
 #include "Platform/RendererCapabilities.h"
+#include "../../Renderer/LegacyAdapter/LegacyRenderDispatch.h"
 namespace {
 bool native_particles_available(IDirect3DDevice9 *device) {
     SdlGpuParticlesContext context;

@@ -1232,7 +1232,11 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 
     // On the Direct3D 11 frame the dynamic lights reach every pixel instead (handBlastLights), and
     // added here as well they would light the model twice.
-    if( draw && draw->getReceivesDynamicLights() && !Direct3D11_Lights_Per_Pixel() )
+    if( draw && draw->getReceivesDynamicLights()
+#if !defined(ZH_RENDERER_SDL_GPU)
+        && !Direct3D11_Lights_Per_Pixel()
+#endif
+      )
     {
 #if !defined(_WIN32)
 		if (DX8Wrapper::Supports_Renderer_Feature(RendererFeature::PerPixelLights))
@@ -1346,6 +1350,9 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	// before the trees, which no level ever lit, and before the sun, whose dark pixel guard reads a
 	// lit scene.
 	const Bool defaultPass = m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE;
+#if defined(ZH_RENDERER_SDL_GPU)
+	const Bool raysBeforeTrees = FALSE;
+#else
 	const Bool raysBeforeTrees = defaultPass && Direct3D11_Ray_Shade_Waiting();
 	if (raysBeforeTrees)
 		DoGrass(rinfo);
@@ -1353,6 +1360,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		Direct3D11_Ray_Traced_Lights();
 	if (raysBeforeTrees)
 		Direct3D11_Ray_Traced_Shadows();
+#endif
 
 	// Draw the trees last so they alpha blend onto everything correctly.
 	DoTrees(rinfo, !raysBeforeTrees);
@@ -1387,7 +1395,9 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		// translucent meshes: drawn after them it drained the placement ghost's red over black shroud
 		// to grey, the one picture that has to say "not here".  So every translucent mesh in the fog
 		// keeps its full colour, on purpose.
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Shroud_Memory();
+#endif
 		// The Direct3D 11 chain's ambient occlusion (and the haze and atmosphere with it) goes on
 		// here, over the world with every corner in its depth and under everything that blends:
 		// the fire and smoke, which write no depth, and the translucent meshes, which do.  Put on the

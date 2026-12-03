@@ -336,7 +336,7 @@ static Bool modernWaterSettingsSupported( void )
 // an existing Ray Traced preference when the player accepts an unchanged control.
 static Bool rayTracedShadowsHidden( const OptionDef& def )
 {
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const Bool traced = TheGlobalData->m_direct3D11;
 #else
 	const Bool traced = FALSE;
@@ -2596,7 +2596,7 @@ static void showSunShaftsAvailable( void )
 {
 	GameWindow *control = findOptionWidget( *findOptionDef( "SunShafts" ) );
 	if( control != NULL )
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		control->winEnable( TheGlobalData->m_direct3D11 && !GadgetCheckBoxIsChecked( classicGraphicsCheckBox() ) );
 #else
         control->winEnable(TheDisplay && TheDisplay->supportsRendererFeature(RendererFeature::SunShafts) &&
@@ -3022,7 +3022,7 @@ static void forgetOptionsControls( void )
 	}
 }
 
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 static const char *const TheDirect3D11OnlyRows[] = { "MapLight", "TeamGlow", "WaterFoam", "GroundMarks", "Firelight", "HemiAmbient",
 	"AmbientOcclusion", "InternalHdr", "Weather", "WaterSplashes", "Atmosphere", "StructureCollapse", "GroundFoliage", "SunShafts", "TerrainRelief" };
 #endif
@@ -3533,7 +3533,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 //			checkAudioHardware->winEnable(FALSE);
 	}
 
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// Preserve the existing Windows request-based option policy.
 	if( !TheGlobalData->m_direct3D11 )
 	{
@@ -3545,7 +3545,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	showSunShaftsAvailable();
 	showWaterRefractionAvailable();
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	// This existing next-map option has an actual native HDR provider as well.
 	// Enabling its widget never changes the saved value or retags already loaded meshes.
 	findOptionWidget(*findOptionDef("TeamGlow"))->winEnable(RenderTeamGlow::Available());
@@ -3556,8 +3556,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	findOptionWidget(*findOptionDef("Firelight"))->winEnable(TheDisplay && TheDisplay->supportsPerPixelLighting());
 	findOptionWidget(*findOptionDef("HemiAmbient"))->winEnable(TheDisplay && TheDisplay->supportsHemisphericAmbient());
 #endif
-#if defined(__linux__)
-	// The game side of the haze, the atmosphere and the weather is built for Linux only so far.
+#if defined(ZH_RENDERER_SDL_VULKAN)
+	// These game-side producers accompany the Vulkan environment provider.
 	findOptionWidget(*findOptionDef("TerrainRelief"))->winEnable(
 		TheDisplay && TheDisplay->supportsRendererFeature(RendererFeature::TerrainRelief));
 	findOptionWidget(*findOptionDef("Atmosphere"))->winEnable(RenderPost::EnvironmentAvailable());

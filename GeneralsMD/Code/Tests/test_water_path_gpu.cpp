@@ -1,4 +1,5 @@
 // The optional water tracer on the actual SDL GPU backend. No game or assets required.
+#include "Platform/WaterLegacyHooks.h"
 #include "SdlGpuFrame.h"
 #include "Platform/WaterPathTracing.h"
 #include "Platform/WaterHardwarePathTracingShader.h"

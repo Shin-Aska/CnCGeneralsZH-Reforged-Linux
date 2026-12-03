@@ -19,8 +19,6 @@
 // This creates shader/pipeline objects only: no scene draw, camera update or simulation tick.
 #pragma once
 
-struct IDirect3DDevice9;
-
 struct RenderWarmupStats
 {
     unsigned Programs = 0, Pipelines = 0, Attempts = 0, Failed = 0;
@@ -28,17 +26,15 @@ struct RenderWarmupStats
     bool Limited = false;
 };
 
-#if !defined(_WIN32)
 struct RenderWarmupWater
 {
     bool ScreenSpace = false;
     bool HdrScene = false;
     bool Additive = false;
 };
-#endif
 
-#if defined(_WIN32)
-inline RenderWarmupStats Preload_Render_Pipelines(IDirect3DDevice9 *, bool) { return {}; }
+#if !defined(ZH_RENDERER_SDL_GPU)
+inline RenderWarmupStats Preload_Render_Pipelines(bool, const RenderWarmupWater & = {}) { return {}; }
 #else
-RenderWarmupStats Preload_Render_Pipelines(IDirect3DDevice9 *device, bool modernWater, const RenderWarmupWater &water = {});
+RenderWarmupStats Preload_Render_Pipelines(bool modernWater, const RenderWarmupWater &water = {});
 #endif

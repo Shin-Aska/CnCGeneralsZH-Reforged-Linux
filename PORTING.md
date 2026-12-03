@@ -257,10 +257,69 @@ Unchanged: double-click `build.bat`, or see [README.md](README.md). An ARM64 mac
 tests in the desktop session, and E1's replay CRCs (`-DataDir`, `-ExpectCrc`), its runs side by side, each on its
 own farm with its own user data folder.
 
+### Standalone SDL GPU renderer and future Windows adoption
+
+`ZH_GAME_RENDERER` selects the game backend. POSIX defaults to `SDL_GPU` and Windows to
+`NATIVE_D3D`. The `game_renderer_config` interface target passes the selection to the engine
+and its renderer callers. Original and Modern both use the selected backend.
+`ZH_BUILD_SDL_GPU` builds the reusable library and can also be enabled alongside the Windows game.
+`ZH_SDL_GPU_DRIVER` selects Vulkan by default on Linux and Windows, and Metal on macOS.
+
+The `sdlgpu` static library (`ZH::SdlGpu`) owns GPU frames, pipeline and shader caches,
+post-processing and hardware ray passes in `GameEngineDevice/Source/Renderer/SDL3`. Its public
+headers in `GameEngineDevice/Include/Renderer/SDL3` accept `SDL_Window*`, SDL GPU resources and
+explicit draw and vertex-layout descriptions. It shares the game's vendored shader generators,
+glslang, SPIRV-Cross and SDL_shadercross. CMake enables the optional ray-query extensions when
+the selected Vulkan driver has the corresponding SDL patches. An ordinary SDL Vulkan build also works.
+
+The standalone configuration builds the renderer and its shader dependencies. From the repository root, run
+
+```sh
+cmake -S GeneralsMD/Code -B build-sdlgpu -G Ninja \
+  -DZH_SDL_GPU_ONLY=ON -DZH_BUILD_SDL_GPU=ON -DZH_SDL_GPU_DRIVER=vulkan \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build build-sdlgpu --target sdlgpu_standalone_smoke -j3
+ctest --test-dir build-sdlgpu -R '^sdlgpu_standalone_smoke$' --output-on-failure
+```
+
+A 64-bit native Windows GCC toolchain can use the same configuration with Ninja and the
+platform SDK dependencies for SDL. On macOS use `-DZH_SDL_GPU_DRIVER=metal`. The smoke program
+links the frame implementation directly. To check GPU output on Linux, run
+`SDL_VIDEO_DRIVER=offscreen build-sdlgpu/sdlgpu_standalone_smoke --gpu` for an offscreen clear and readback.
+
+The Linux game still uses `posixd3d9`, a separate legacy adapter in
+`GameEngineDevice/Source/Renderer/LegacyAdapter`, above `sdlgpu`. Startup runs from `PosixMain.cpp`
+through `SdlGameEngine` and `W3DDisplay::init`, then `WW3D::Init` / `WW3D::Set_Render_Device` and
+`DX8Wrapper` into the adapter's `Direct3DCreate9` / `PosixDirect3D9::CreateDevice`.
+`PosixDevice9::Create_Gpu_Frame` passes the window to the shared frame. The following code still uses
+the compatibility adapter.
+
+- WW3D draw and state submission, vertex and index buffers, texture mirrors, D3DX image helpers
+  and fixed-function vertex format (FVF) translation.
+- Mapped and hardware sun shadows (`SunShadow`, `HardwareRaySun`), ordered mesh draws
+  (`RigidOrdered`) and the FFT, shoreline, coastal, clean-water and ray-capture paths in
+  `W3DWater` and `W3DWaterTracks`.
+- The engine providers for clouds, reach overlays and particles.
+
+The lighting, effects, particle, post-processing, team-glow, water-foam, renderer-name and warmup
+interfaces accept renderer-neutral requests. Their legacy device and resource overloads live in
+`LegacyRenderDispatch.h`. The SDL game dispatches straight to its providers. The POSIX Direct3D 11
+stub (`dx11runtime_posix.cpp`) and its placeholder calls were removed.
+
+Today's native Windows renderer loads D3D9 through `DX8Wrapper`. Its D3D11 path uses
+`dx11runtime.cpp`, `dx11device` and `dx11backend`. The Windows GCC cutover needs a Windows-owned
+SDL window and the legacy resource and scene providers wired to the shared target. Select
+`SDL_GPU` for the Windows game once that integration exists. Verify window presentation in both
+graphics modes and seeded stock replays there before deleting the native Direct3D 9/11 backend.
+
 ### Build options
 
 | Option | Default | What it does |
 |:--|:--|:--|
+| `ZH_GAME_RENDERER` | SDL_GPU POSIX, NATIVE_D3D Windows | select the full-game backend; missing platform integration fails clearly |
+| `ZH_BUILD_SDL_GPU` | ON POSIX, OFF Windows | build the standalone SDL GPU renderer; currently required by the POSIX game |
+| `ZH_SDL_GPU_DRIVER` | Vulkan, or Metal on macOS | select the SDL GPU implementation independently of the host platform |
+| `ZH_SDL_GPU_ONLY` | OFF | configure renderer targets without the game and its platform dependencies |
 | `ZH_GAME_DATA` | empty | a folder holding a Zero Hour install's `zerohour/` (and `generals/`), for the tests that read game data; without it they skip |
 | `ZH_SANITIZE` | empty | Clang/GCC only: an `-fsanitize=` list; see [docs/porting/sanitizers.md](docs/porting/sanitizers.md) |
 | `ZH_APP_BUNDLE_ID`, `ZH_X86_64_GENERALS` | see above | the macOS app |
@@ -320,7 +379,8 @@ behind the same seam GDI uses on Windows, with GDI's line metrics for the substi
 
 **Renderer.** WW3D2 and W3DDevice are written in Direct3D 9: hundreds of its names and thousands of uses
 outside `DX8Wrapper`. Rather than rewrite them, the port gives them a D3D9-shaped device of its own
-(`GameEngineDevice/Source/PosixDevice/Render`, declared by `Libraries/Include/Platform/D3D9Posix.h`).
+(`GameEngineDevice/Source/Renderer/LegacyAdapter`, declared by `Libraries/Include/Platform/D3D9Posix.h`),
+which links the separate native `sdlgpu` backend described above.
 Resources live in CPU memory; draws resolve at draw time into cached SDL3 GPU pipelines, which are Metal on
 macOS and strictly Vulkan on Linux, for Classic and Modern graphics alike. Linux startup reports
 SDL's actual driver; optional RT failure retries ordinary Vulkan, and unavailable Vulkan is a startup

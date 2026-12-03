@@ -89,7 +89,6 @@
 #include "texture.h"
 #include "missingtexture.h"
 #include "ffprobe.h"
-#include "dx11runtime.h"
 
 // Main/PosixMain.cpp's, with its values: the test cannot link that file, which holds main().  The window
 // is null, as under -headless.
@@ -720,8 +719,6 @@ void set_up()
 	WW3D::Set_Texture_Bitdepth(32);
 	FixedFunctionProbe_Enable(true);
 	CombinerShaders_Enable(true);
-	Direct3D11_Enable(false);
-	Direct3D11_Present_Enable(false);
 	s_deviceResult = WW3D::Set_Render_Device(0, 800, 600, 32, 1, true);
 	atexit(tear_down);
 }

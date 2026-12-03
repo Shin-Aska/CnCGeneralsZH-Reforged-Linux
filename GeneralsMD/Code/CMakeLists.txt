@@ -35,6 +35,48 @@ else()
   endif()
 endif()
 
+# Backend availability and GPU driver are independent of the host platform. Windows keeps
+# its native D3D renderer by default; enabling this also makes the standalone SDL backend available.
+option(ZH_BUILD_SDL_GPU "Build the reusable SDL3 GPU renderer" ${ZH_PLATFORM_POSIX})
+option(ZH_SDL_GPU_ONLY "Configure the standalone SDL GPU renderer without the game" OFF)
+if(ZH_PLATFORM_WINDOWS)
+  set(_zh_game_renderer_default NATIVE_D3D)
+else()
+  set(_zh_game_renderer_default SDL_GPU)
+endif()
+set(ZH_GAME_RENDERER "${_zh_game_renderer_default}" CACHE STRING "Full-game renderer (SDL_GPU or NATIVE_D3D)")
+set_property(CACHE ZH_GAME_RENDERER PROPERTY STRINGS SDL_GPU NATIVE_D3D)
+if(NOT ZH_GAME_RENDERER MATCHES "^(SDL_GPU|NATIVE_D3D)$")
+  message(FATAL_ERROR "ZH_GAME_RENDERER must be SDL_GPU or NATIVE_D3D")
+endif()
+if(NOT ZH_SDL_GPU_ONLY)
+  if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+    if(NOT ZH_BUILD_SDL_GPU)
+      message(FATAL_ERROR "ZH_GAME_RENDERER=SDL_GPU requires ZH_BUILD_SDL_GPU=ON")
+    endif()
+    if(ZH_PLATFORM_WINDOWS)
+      message(FATAL_ERROR
+        "The Windows full-game SDL renderer still needs SDL window ownership and legacy resource/scene provider integration. "
+        "Keep ZH_GAME_RENDERER=NATIVE_D3D for the Windows game, or use ZH_SDL_GPU_ONLY=ON with ZH_BUILD_SDL_GPU=ON for the standalone renderer.")
+    endif()
+  elseif(NOT ZH_PLATFORM_WINDOWS)
+    message(FATAL_ERROR "ZH_GAME_RENDERER=NATIVE_D3D requires a Windows target")
+  endif()
+endif()
+if(ZH_PLATFORM_MACOS)
+  set(_zh_sdl_driver_default metal)
+else()
+  set(_zh_sdl_driver_default vulkan)
+endif()
+set(ZH_SDL_GPU_DRIVER "${_zh_sdl_driver_default}" CACHE STRING "SDL GPU backend driver (vulkan or metal)")
+set_property(CACHE ZH_SDL_GPU_DRIVER PROPERTY STRINGS vulkan metal)
+if(ZH_BUILD_SDL_GPU AND NOT ZH_SDL_GPU_DRIVER MATCHES "^(vulkan|metal)$")
+  message(FATAL_ERROR "ZH_SDL_GPU_DRIVER must be vulkan or metal")
+endif()
+if(ZH_BUILD_SDL_GPU AND ZH_SDL_GPU_DRIVER STREQUAL "metal" AND NOT APPLE)
+  message(FATAL_ERROR "ZH_SDL_GPU_DRIVER=metal requires an Apple target")
+endif()
+
 # The other half of the split.  A target that only Windows can build is gated out below; a target
 # whose sources do not compile under clang *yet* is a different thing, and this is it.  Those stay
 # defined on macOS, so that tasks B1-B6 have something to drive with --target and see real errors
@@ -110,6 +152,28 @@ endif()
 
 set(WW ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/WWVegas)
 set(COMP ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/Compression)
+set(ZH_LEGACY_RENDER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/Renderer/LegacyAdapter)
+set(LIBSRC ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/SdlGpuRenderer.cmake)
+if(ZH_SDL_GPU_ONLY)
+  if(NOT ZH_BUILD_SDL_GPU)
+    message(FATAL_ERROR "ZH_SDL_GPU_ONLY requires ZH_BUILD_SDL_GPU=ON")
+  endif()
+  enable_testing()
+  zh_add_shader_generators()
+  zh_add_sdl_gpu_renderer()
+  return()
+endif()
+
+# Propagate the selected game backend without a renderer binary dependency.
+# Building an extra standalone SDL backend does not change the cached game choice.
+add_library(game_renderer_config INTERFACE)
+if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  target_compile_definitions(game_renderer_config INTERFACE ZH_RENDERER_SDL_GPU=1)
+  if(ZH_SDL_GPU_DRIVER STREQUAL "vulkan")
+    target_compile_definitions(game_renderer_config INTERFACE ZH_RENDERER_SDL_VULKAN=1)
+  endif()
+endif()
 
 # Libraries/Include holds the handful of headers that belong to no library and are wanted by all
 # of them: Lib/BaseType.h, Lib/Trig.h and, since B2, Lib/Clock.h.  Thirteen targets read the clock
@@ -141,11 +205,15 @@ if(ZH_PLATFORM_WINDOWS)
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/miniaudio/miniaudio.c)
   set(VENDOR_HINT "Run Tools\\vendor.ps1 (build.bat does it for you).")
 else()
-  # SDL3 and miniaudio are the platform layer everywhere but Windows (decision 3).
+  list(APPEND VENDORED ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/miniaudio/miniaudio.c)
+  set(VENDOR_HINT "Run Tools/vendor.sh (build-macos.sh and build-linux.sh do it for you).")
+endif()
+if(ZH_BUILD_SDL_GPU)
   list(APPEND VENDORED
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/SDL3/CMakeLists.txt
-    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/miniaudio/miniaudio.c)
-  set(VENDOR_HINT "Run Tools/vendor.sh (build-macos.sh and build-linux.sh do it for you).")
+    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/glslang/CMakeLists.txt
+    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/SPIRV-Cross/CMakeLists.txt
+    ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/SDL_shadercross/src/SDL_shadercross.c)
 endif()
 foreach(vendored ${VENDORED})
   if(NOT EXISTS ${vendored})
@@ -156,7 +224,7 @@ endforeach()
 # it and never given a vendor.sh run since still builds, and -offscreen then fails on a host with no
 # window server with SDL's own "no supported SDL_GPU backend", which names nothing.  Said here instead.
 # Apple only: the patch is to the Metal backend.
-if(APPLE)
+if(ZH_BUILD_SDL_GPU AND ZH_SDL_GPU_DRIVER STREQUAL "metal")
   file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/SDL3/src/gpu/metal/SDL_gpu_metal.m _zh_sdl3_patched
        REGEX "ZH_SDL_GPU_METAL_WINDOWLESS")
   if(NOT _zh_sdl3_patched)
@@ -549,7 +617,8 @@ target_link_libraries(wwsaveload PRIVATE wwdebug wwlib wwmath)
 # The renderer core is the same files on Windows and off it (decision 7: off Windows it speaks D3D9 to
 # a device of our own).  Three are Windows's alone, and its block adds them back: FramGrab.cpp (AVI
 # capture through vfw32), dx8webbrowser.cpp (the embedded browser, an MSVC #import) and dx11runtime.cpp
-# (the Direct3D 11 backend's switchboard; dx11runtime_posix.cpp answers for it off Windows).
+# (the native Direct3D 11 backend's switchboard). SDL callers dispatch through their adapter
+# directly, without linking placeholder Direct3D 11 implementations.
 set(ZH_WW3D2_SOURCES
   ${WW}/WW3D2/aabtree.cpp ${WW}/WW3D2/aabtreebuilder.cpp ${WW}/WW3D2/agg_def.cpp
   ${WW}/WW3D2/animatedsoundmgr.cpp ${WW}/WW3D2/animobj.cpp ${WW}/WW3D2/assetmgr.cpp
@@ -590,10 +659,7 @@ set(ZH_WW3D2_SOURCES
   ${WW}/WW3D2/ww3dformat.cpp
 )
 
-# Shared post chain parsing, constant layout, and shader source; no graphics API dependency.
-add_library(postprocess STATIC ${WW}/WW3D2/postprocess.cpp ${WW}/WW3D2/postshader.cpp)
-set_target_properties(postprocess PROPERTIES CXX_STANDARD 17)
-target_include_directories(postprocess PUBLIC ${WW}/WW3D2)
+zh_add_shader_generators()
 
 # ===========================================================================
 # Windows only, from here down to dx9_smoke: every target in this block links d3d9, d3d11 or dxgi,
@@ -601,7 +667,7 @@ target_include_directories(postprocess PUBLIC ${WW}/WW3D2)
 # through D5 abstract the backend interface and add a Metal one behind the same seam, and they
 # bring these back one at a time.  Left unindented so the diff that added the guard is the guard.
 # ===========================================================================
-if(ZH_PLATFORM_WINDOWS)
+if(ZH_GAME_RENDERER STREQUAL "NATIVE_D3D")
 
 # ---- d3dx9runtime ---------------------------------------------------------
 # The D3DX9 entry points the renderer binds at run time, in a library of their own
@@ -610,42 +676,14 @@ if(ZH_PLATFORM_WINDOWS)
 # d3dx9portable.cpp is D3DX's arithmetic and d3dx9portable_texture.cpp its texture helpers, over the macOS and
 # Linux surface code (PosixImage, PosixImageOps, PosixPixelCodec), which Windows on ARM64 binds in place of the
 # DLL it does not have (and x64 with ZH_D3DX_PORTABLE=1); test_d3dx9portable_oracle holds both against the DLL.
-set(ZH_POSIX_RENDER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
 add_library(d3dx9runtime STATIC
   ${WW}/WW3D2/d3dx9runtime.cpp ${WW}/WW3D2/d3d8shadertranslate.cpp ${WW}/WW3D2/d3dx9portable.cpp
-  ${WW}/WW3D2/d3dx9portable_texture.cpp ${ZH_POSIX_RENDER_DIR}/PosixImage.cpp
-  ${ZH_POSIX_RENDER_DIR}/PosixImageOps.cpp ${ZH_POSIX_RENDER_DIR}/PosixPixelCodec.cpp)
+  ${WW}/WW3D2/d3dx9portable_texture.cpp ${ZH_LEGACY_RENDER_DIR}/PosixImage.cpp
+  ${ZH_LEGACY_RENDER_DIR}/PosixImageOps.cpp ${ZH_LEGACY_RENDER_DIR}/PosixPixelCodec.cpp)
 set_target_properties(d3dx9runtime PROPERTIES CXX_STANDARD 17)
-target_include_directories(d3dx9runtime PUBLIC ${WW}/WW3D2 PRIVATE ${ZH_POSIX_RENDER_DIR})
+target_include_directories(d3dx9runtime PUBLIC ${WW}/WW3D2 PRIVATE ${ZH_LEGACY_RENDER_DIR})
 target_link_libraries(d3dx9runtime PUBLIC d3d9)
-
-# ---- ffshader -------------------------------------------------------------
-# The fixed-function texture stages written out as HLSL, phase 2's replacement for
-# combiners D3D11 does not have.  Its own library because it is string building over
-# a description and nothing else: the test links this alone rather than all of WW3D2.
-add_library(ffshader STATIC ${WW}/WW3D2/ffshader.cpp)
-set_target_properties(ffshader PROPERTIES CXX_STANDARD 17)
-target_include_directories(ffshader PUBLIC ${WW}/WW3D2)
-target_link_libraries(ffshader PUBLIC d3d9)
-
-# ---- ffvertex -------------------------------------------------------------
-# The other half of the same job: the fixed-function vertex pipeline as HLSL.  It
-# generates for both profiles so the D3D9 form can be compared against the pipeline
-# it replaces before the D3D11 one is trusted.
-add_library(ffvertex STATIC ${WW}/WW3D2/ffvertex.cpp)
-set_target_properties(ffvertex PROPERTIES CXX_STANDARD 17)
-target_include_directories(ffvertex PUBLIC ${WW}/WW3D2)
-target_link_libraries(ffvertex PUBLIC d3d9)
-
-# ---- engineshader ---------------------------------------------------------
-# The shipped .vso and .pso files transcribed as HLSL, for the draws that bind one
-# of the engine's own shaders and set no fixed-function state a generator could read.
-# Its own library for the same reason ffvertex is: string building over an enum, and
-# the test compiles what it writes without a device anywhere near it.
-add_library(engineshader STATIC ${WW}/WW3D2/engineshader.cpp)
-set_target_properties(engineshader PROPERTIES CXX_STANDARD 17)
-target_include_directories(engineshader PUBLIC ${WW}/WW3D2)
-target_link_libraries(engineshader PUBLIC ffshader)
+target_sources(d3dx9runtime PRIVATE ${WW}/WW3D2/ffstate_d3d9_asserts.cpp)
 
 # ---- dx11device -----------------------------------------------------------
 # The Direct3D 11 device, its swap chain and the views on it: the bottom of phase 2.
@@ -729,6 +767,7 @@ add_library(ww3d2 STATIC
   ${WW}/WW3D2/FramGrab.cpp ${WW}/WW3D2/dx8webbrowser.cpp ${WW}/WW3D2/dx11runtime.cpp
   ${ZH_WW3D2_SOURCES}
 )
+target_link_libraries(ww3d2 PUBLIC game_renderer_config)
 target_include_directories(ww3d2
   PUBLIC ${WW}/WW3D2
   PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WWSaveLoad ${WW}/Wwutil
@@ -768,7 +807,7 @@ target_include_directories(dx9_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Tests)
 # and the shader tools ARM64 binds.  Where the DLL does not bind (ARM64, or no DirectX redistributable), there
 # is nothing to compare, and the test exits 77, which ctest reports as skipped rather than passed.
 add_executable(test_d3dx9portable_oracle ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_d3dx9portable_oracle.cpp)
-target_include_directories(test_d3dx9portable_oracle PRIVATE ${ZH_POSIX_RENDER_DIR})
+target_include_directories(test_d3dx9portable_oracle PRIVATE ${ZH_LEGACY_RENDER_DIR})
 target_link_libraries(test_d3dx9portable_oracle PRIVATE d3dx9runtime user32)
 add_test(NAME test_d3dx9portable_oracle COMMAND test_d3dx9portable_oracle)
 set_tests_properties(test_d3dx9portable_oracle PROPERTIES SKIP_RETURN_CODE 77)
@@ -898,37 +937,13 @@ if(ZH_PLATFORM_WINDOWS)
   target_link_libraries(mbedtls PUBLIC ws2_32 bcrypt)
 endif()
 
-# ---- SDL3 and miniaudio: the platform layer off Windows (decision 3) -------------------------------
-# Both are fetched by Tools/vendor.sh and neither is fetched on Windows, which keeps Win32Device and
-# Miles.  Nothing links either yet: C2/C3 take SDL3's window and events, D4 its GPU API, C4 miniaudio.
-# They are built by default all the same, so that a break shows up in the build that caused it
-# rather than in the first task to link them.
-if(ZH_PLATFORM_POSIX)
-  # SDL3 static, and only the subsystems decision 3 uses.  On: video (window, events, message boxes),
-  # GPU (the renderer - Metal on macOS, Vulkan on Linux) and dialog (the first launch's folder chooser,
-  # PosixMain.cpp: NSOpenPanel on macOS, the portal or zenity on Linux; with it off, SDL answers every
-  # dialog at once with "not built with dialog support", and the chooser quit before showing anything).
-  # Off: audio (miniaudio has that job), render (SDL's 2D renderer; D4 uses the GPU API directly),
-  # camera, joystick, haptic, hidapi, power, sensor and tray, and the OpenGL/GLES video drivers, which
-  # the GPU API does not use.  Tests, examples and install are off.
-  foreach(_sdl_off SDL_SHARED SDL_TEST_LIBRARY SDL_TESTS SDL_EXAMPLES SDL_INSTALL SDL_UNINSTALL
-                   SDL_AUDIO SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER
-                   SDL_SENSOR SDL_TRAY SDL_OPENGL SDL_OPENGLES)
-    set(${_sdl_off} OFF CACHE BOOL "" FORCE)
-  endforeach()
-  foreach(_sdl_on SDL_STATIC SDL_VIDEO SDL_GPU SDL_DIALOG)
-    set(${_sdl_on} ON CACHE BOOL "" FORCE)
-  endforeach()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # The Vulkan bridge includes private sidecars copied by vendor.sh. Keep the
-    # generated copies current when rebuilding directly through CMake or an IDE.
-    foreach(_sidecar SDL_gpu_vulkan_rayquery.h SDL_gpu_vulkan_rayquery.inc
-                     SDL_gpu_vulkan_water_ray_filter.h SDL_gpu_vulkan_water_ray_filter.inc)
-      configure_file("${LIBSRC}/${_sidecar}" "${LIBSRC}/SDL3/src/gpu/vulkan/${_sidecar}" COPYONLY)
-    endforeach()
-  endif()
-  add_subdirectory(${LIBSRC}/SDL3 ${CMAKE_CURRENT_BINARY_DIR}/SDL3)
+# The reusable renderer is independent of the platform audio/input/game setup below.
+if(ZH_BUILD_SDL_GPU)
+  zh_add_sdl_gpu_renderer()
+endif()
 
+# Platform audio and fonts remain independent of the renderer backend.
+if(ZH_PLATFORM_POSIX)
   # miniaudio: one C file.  Its own CMakeLists builds extras and examples this does not want.
   # It opens the platform's audio libraries at run time by default, so the static library needs
   # nothing at link beyond threads, libm and libdl, which are its consumers' to carry.
@@ -938,17 +953,6 @@ if(ZH_PLATFORM_POSIX)
   # libm on every POSIX system: separate from libc on Linux and the BSDs, part of libSystem on macOS,
   # where -lm is accepted and does nothing.  Not keyed on Linux, so the next platform needs no edit.
   target_link_libraries(miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m)
-
-  # ---- The shader generators and what compiles their SDL3 GPU target (decision 4, D3) -----------
-  # The generators are string building over a description; since ffstate.h they need nothing from
-  # the DirectX SDK, so off Windows they are the same three libraries without d3d9.
-  add_library(ffshader STATIC ${WW}/WW3D2/ffshader.cpp)
-  target_include_directories(ffshader PUBLIC ${WW}/WW3D2)
-  add_library(ffvertex STATIC ${WW}/WW3D2/ffvertex.cpp)
-  target_include_directories(ffvertex PUBLIC ${WW}/WW3D2)
-  add_library(engineshader STATIC ${WW}/WW3D2/engineshader.cpp)
-  target_include_directories(engineshader PUBLIC ${WW}/WW3D2)
-  target_link_libraries(engineshader PUBLIC ffshader)
 
   # ---- Text off Windows (decision 6, D6) -----------------------------------------------------------
   # FreeType 2.14.3, fetched and pinned by vendor.sh, with none of its optional dependencies: the game's
@@ -1007,57 +1011,6 @@ if(ZH_PLATFORM_POSIX)
   # will compile them (D3).
   target_link_libraries(w3d_view PRIVATE SDL3::SDL3-static wwmath wwlib wwsaveload wwdebug
     ffvertex engineshader sdl3shadercompile)
-endif()
-
-# ---- The shader compilers for the SDL3 GPU target (decision 4, D3) ------------------------------------
-# They compile the generators' SDL3 GPU target for Metal and Vulkan.
-if(ZH_PLATFORM_POSIX)
-  # glslang (HLSL to SPIR-V) and SPIRV-Cross (SPIR-V to MSL), fetched and pinned by vendor.sh, with
-  # only the parts decision 4 uses.  Their options are set inside a function so they stay out of the
-  # rest of this file, and both are EXCLUDE_FROM_ALL: what gets built is what links against them.
-  function(zh_add_shader_compilers)
-    # Both read options with the old CMP0077 behaviour, under which option() ignores a normal
-    # variable its parent set.  Without this, every setting below would silently not apply.
-    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-    set(BUILD_SHARED_LIBS OFF)
-    set(ENABLE_HLSL ON)
-    set(ENABLE_OPT OFF)
-    set(ENABLE_SPIRV ON)
-    set(ENABLE_GLSLANG_BINARIES OFF)
-    set(ENABLE_PCH OFF)
-    set(GLSLANG_TESTS OFF)
-    set(GLSLANG_ENABLE_INSTALL OFF)
-    set(BUILD_EXTERNAL OFF)
-    add_subdirectory(${LIBSRC}/glslang ${CMAKE_CURRENT_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
-    set(SPIRV_CROSS_CLI OFF)
-    set(SPIRV_CROSS_ENABLE_TESTS OFF)
-    set(SPIRV_CROSS_SHARED OFF)
-    set(SPIRV_CROSS_STATIC ON)
-    set(SPIRV_CROSS_ENABLE_HLSL OFF)
-    set(SPIRV_CROSS_ENABLE_CPP OFF)
-    set(SPIRV_CROSS_ENABLE_REFLECT OFF)
-    set(SPIRV_CROSS_ENABLE_UTIL OFF)
-    set(SPIRV_CROSS_ENABLE_MSL ON)
-    set(SPIRV_CROSS_ENABLE_GLSL ON)
-    set(SPIRV_CROSS_ENABLE_C_API ON)
-    set(SPIRV_CROSS_SKIP_INSTALL ON)
-    add_subdirectory(${LIBSRC}/SPIRV-Cross ${CMAKE_CURRENT_BINARY_DIR}/SPIRV-Cross EXCLUDE_FROM_ALL)
-  endfunction()
-  zh_add_shader_compilers()
-
-  # SDL_shadercross is one C file, built here rather than through its own CMakeLists, whose vendored
-  # mode insists on DXC's source even with DXC off.  No SDL_SHADERCROSS_DXC: it takes the SPIR-V glslang
-  # wrote.  DXIL (and so DXC) is not used.
-  add_library(sdl3_shadercross STATIC ${LIBSRC}/SDL_shadercross/src/SDL_shadercross.c)
-  target_include_directories(sdl3_shadercross PUBLIC ${LIBSRC}/SDL_shadercross/include)
-  target_link_libraries(sdl3_shadercross PUBLIC SDL3::SDL3-static PRIVATE spirv-cross-c)
-
-  # HLSL to SPIR-V to what a device takes, behind the one function that names the HLSL front end.
-  add_library(sdl3shadercompile STATIC ${WW}/WW3D2/sdl3shadercompile.cpp ${WW}/WW3D2/sdl3storage.cpp)
-  target_include_directories(sdl3shadercompile PUBLIC ${WW}/WW3D2)
-  target_link_libraries(sdl3shadercompile PUBLIC SDL3::SDL3-static
-    PRIVATE sdl3_shadercross glslang::glslang glslang::glslang-default-resource-limits)
-
 endif()
 
 # d3d8to9 is no longer built.  It was a d3d8.dll next to generals.exe that translated
@@ -1160,6 +1113,7 @@ file(GLOB_RECURSE ZH_ONLINE_SOURCES ${GE}/Source/GameNetwork/GeneralsOnline/*.cp
 list(REMOVE_ITEM GAMEENGINE_SOURCES ${ZH_ONLINE_SOURCES})
 
 add_library(gameengine STATIC ${ZH_NOT_YET_PORTABLE} ${GAMEENGINE_SOURCES})
+target_link_libraries(gameengine PUBLIC game_renderer_config)
 # Linux's native HD archive downloader uses the already vendored TLS/SHA-256 implementation.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(gameengine PRIVATE mbedtls Threads::Threads)
@@ -1443,9 +1397,7 @@ endif()
 # so drive it with --target.
 if(ZH_PLATFORM_POSIX)
   file(GLOB_RECURSE POSIXDEVICE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/*.cpp)
-  # PosixDevice/Render is the Direct3D 9-shaped device (decision 7), a library of its own below: WW3D2
-  # links it the way it links d3d9.lib on Windows, and posixdevice needs none of it.
-  list(FILTER POSIXDEVICE_SOURCES EXCLUDE REGEX "/PosixDevice/Render/")
+  # Renderer sources live in Source/Renderer and cannot enter this platform-only list.
   # PosixDevice/Install is where the player's Zero Hour is (P1 step 4): plain logic over the file system
   # and Registry.ini, no engine state, so a library of its own that test_install_root links alone.
   list(FILTER POSIXDEVICE_SOURCES EXCLUDE REGEX "/PosixDevice/Install/")
@@ -1467,13 +1419,11 @@ if(ZH_PLATFORM_POSIX)
 endif()
 
 # ===========================================================================
-# The renderer off Windows (decision 7): WW3D2 and W3DDevice against a Direct3D 9-shaped device
+# SDL game renderer: WW3D2 and W3DDevice through the private legacy adapter
 # ===========================================================================
-# WW3D2 and W3DDevice compile unchanged in their D3D9 calls: <d3d9.h> is Platform/PosixD3D9's, which is
-# Platform/D3D9Posix.h, and the device behind it is posixd3d9.  Phase A1 builds and links them; the
-# device has no resources until A2 and no draw until A3.  All of it is in the default build, the link
-# probe included, so a change that breaks the renderer off Windows fails the Mac build.
-if(ZH_PLATFORM_POSIX)
+# The compatibility headers and posixd3d9 translate existing WW3D resources and draws into sdlgpu.
+# The adapter, engine providers and link probe are part of the normal SDL game build.
+if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   set(ZH_POSIX_D3D9_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include/Platform/PosixD3D9)
 
   # ---- d3dx9runtime: the same library name as Windows's, with d3dx9posix.cpp's bodies ---------------
@@ -1485,7 +1435,7 @@ if(ZH_PLATFORM_POSIX)
   target_include_directories(d3dx9runtime PUBLIC ${WW}/WW3D2 ${ZH_POSIX_D3D9_INCLUDE}
     # The texture helpers are CPU work over the device's own images (PosixImageOps), so they see
     # the device's headers - privately: nothing else outside the device does.
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(d3dx9runtime PRIVATE posixd3d9)
 
   # The matrix functions and the FVF size against independent answers, and the binding's contract;
@@ -1504,35 +1454,33 @@ if(ZH_PLATFORM_POSIX)
   target_link_libraries(d3dx_assemble_stub_selfcheck PRIVATE d3dx9runtime)
   add_test(NAME d3dx_assemble_stub_selfcheck COMMAND d3dx_assemble_stub_selfcheck)
 
-  # ---- posixd3d9: the device, in the place d3d9.lib has on Windows -----------------------------------
-  set(ZH_POSIX_RENDER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
-  file(GLOB_RECURSE POSIXD3D9_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render/*.cpp)
-  # Hazard clouds bridge the scene and SDL device; keep that bridge above the
-  # D3D compatibility library so low-level device tests stay independent.
+  # ---- Legacy D3D9-shaped adapter, private implementation above the native SDL core ---------
+  file(GLOB POSIXD3D9_SOURCES ${ZH_LEGACY_RENDER_DIR}/*.cpp)
+  # The engine scene bridges belong to w3ddevice, above this low-level adapter.
   list(FILTER POSIXD3D9_SOURCES EXCLUDE REGEX "/SdlHazardCloud[^/]*\\.cpp$")
   list(FILTER POSIXD3D9_SOURCES EXCLUDE REGEX "/SdlReachOverlay[^/]*\\.cpp$")
-  list(REMOVE_ITEM POSIXD3D9_SOURCES
-    ${ZH_POSIX_RENDER_DIR}/SdlHardwareRayTracing.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlPostSceneEffects.cpp)
   add_library(posixd3d9 STATIC ${POSIXD3D9_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/ParticleGpuShader.cpp)
-  target_sources(posixd3d9 PRIVATE
-    ${ZH_POSIX_RENDER_DIR}/SdlHardwareRayTracing.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlPostSceneEffects.cpp)
   set_target_properties(posixd3d9 PROPERTIES CXX_STANDARD 17)
+  target_link_libraries(posixd3d9 PUBLIC game_renderer_config)
+  get_target_property(_zh_sidecar sdlgpu ZH_SDL_GPU_HAS_VULKAN_SIDECAR)
+  if(_zh_sidecar)
+    # PosixDevice9 has capability-specific members, so every adapter caller needs this definition.
+    target_compile_definitions(posixd3d9 PUBLIC ZH_SDL_GPU_VULKAN_SIDECAR=1)
+  endif()
   target_include_directories(posixd3d9 PUBLIC ${ZH_POSIX_D3D9_INCLUDE}
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
-  # A3: with a window the device draws through SDL3 GPU, and compiles its own small programs (the gamma
-  # pass) the way the generated ones are compiled.
-  target_link_libraries(posixd3d9 PRIVATE SDL3::SDL3-static sdl3shadercompile engineshader ffshader ffvertex postprocess)
+            ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include
+            ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/Renderer/SDL3 ${CMAKE_CURRENT_BINARY_DIR}/sdlgpu-sidecar)
+  target_link_libraries(posixd3d9 PUBLIC sdlgpu
+    PRIVATE sdl3shadercompile engineshader ffshader ffvertex postprocess)
 
   if(ZH_PLATFORM_LINUX)
     add_executable(test_baseline_weather ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_baseline_weather.cpp)
     set_target_properties(test_baseline_weather PROPERTIES CXX_STANDARD 17)
     target_include_directories(test_baseline_weather PRIVATE
       ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WW3D2
-      ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+      ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(test_baseline_weather PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
     add_test(NAME test_baseline_weather COMMAND test_baseline_weather)
     add_test(NAME test_baseline_weather_gpu COMMAND test_baseline_weather --gpu)
@@ -1541,14 +1489,14 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_renderer_atmosphere ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_atmosphere.cpp)
   set_target_properties(test_renderer_atmosphere PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_renderer_atmosphere PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(test_renderer_atmosphere PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_atmosphere PRIVATE posixd3d9 SDL3::SDL3-static)
   add_test(NAME test_renderer_atmosphere COMMAND test_renderer_atmosphere)
   add_test(NAME test_renderer_atmosphere_gpu COMMAND test_renderer_atmosphere --gpu)
   set_tests_properties(test_renderer_atmosphere_gpu PROPERTIES RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 
   add_executable(test_sdl_gpu_particles_context ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_gpu_particles_context.cpp)
-  target_include_directories(test_sdl_gpu_particles_context PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(test_sdl_gpu_particles_context PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_sdl_gpu_particles_context PRIVATE posixd3d9 SDL3::SDL3-static)
   set_target_properties(test_sdl_gpu_particles_context PROPERTIES CXX_STANDARD 17)
   add_test(NAME test_sdl_gpu_particles_context COMMAND test_sdl_gpu_particles_context)
@@ -1556,7 +1504,7 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_team_glow ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_team_glow.cpp)
   set_target_properties(test_team_glow PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_team_glow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(test_team_glow PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_team_glow PRIVATE posixd3d9 ffshader sdl3shadercompile SDL3::SDL3-static)
   add_test(NAME test_team_glow COMMAND test_team_glow)
   add_test(NAME test_team_glow_gpu COMMAND test_team_glow --gpu)
@@ -1566,8 +1514,8 @@ if(ZH_PLATFORM_POSIX)
   add_executable(sdl_gpu_depth_format_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_gpu_depth_format.cpp)
   set_target_properties(sdl_gpu_depth_format_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(sdl_gpu_depth_format_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
-  target_link_libraries(sdl_gpu_depth_format_selfcheck PRIVATE SDL3::Headers)
+    ${ZH_LEGACY_RENDER_DIR})
+  target_link_libraries(sdl_gpu_depth_format_selfcheck PRIVATE sdlgpu_headers SDL3::Headers)
   add_test(NAME sdl_gpu_depth_format_selfcheck COMMAND sdl_gpu_depth_format_selfcheck)
 
   # A3a's frame: a clear read back, and the gamma pass through a picture that shows any flip.  Needs a GPU
@@ -1575,7 +1523,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(sdl_gpu_frame_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_gpu_frame.cpp)
   set_target_properties(sdl_gpu_frame_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(sdl_gpu_frame_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(sdl_gpu_frame_selfcheck PRIVATE posixd3d9 SDL3::SDL3-static)
   add_test(NAME sdl_gpu_frame_selfcheck COMMAND sdl_gpu_frame_selfcheck)
 
@@ -1591,7 +1539,7 @@ if(ZH_PLATFORM_POSIX)
     add_executable(test_hardware_sun_shadow ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_hardware_sun_shadow.cpp)
     set_target_properties(test_hardware_sun_shadow PROPERTIES CXX_STANDARD 17)
     target_include_directories(test_hardware_sun_shadow PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+      ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(test_hardware_sun_shadow PRIVATE posixd3d9 SDL3::SDL3-static)
     add_test(NAME test_hardware_sun_shadow COMMAND test_hardware_sun_shadow)
     set_tests_properties(test_hardware_sun_shadow PROPERTIES SKIP_RETURN_CODE 77)
@@ -1600,7 +1548,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_water_path_gpu ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_water_path_gpu.cpp)
   set_target_properties(test_water_path_gpu PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_water_path_gpu PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_water_path_gpu PRIVATE posixd3d9 SDL3::SDL3-static wwmath wwsaveload wwlib wwdebug)
   add_test(NAME test_water_path_gpu COMMAND test_water_path_gpu)
   set_tests_properties(test_water_path_gpu PROPERTIES SKIP_RETURN_CODE 77)
@@ -1613,7 +1561,7 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_renderer_water_foam ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_water_foam.cpp)
   set_target_properties(test_renderer_water_foam PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_renderer_water_foam PRIVATE ${ZH_POSIX_RENDER_DIR})
+  target_include_directories(test_renderer_water_foam PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_water_foam PRIVATE posixd3d9 SDL3::SDL3-static)
   add_test(NAME test_renderer_water_foam COMMAND test_renderer_water_foam)
   add_test(NAME test_renderer_water_foam_gpu COMMAND test_renderer_water_foam --gpu)
@@ -1621,7 +1569,7 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_renderer_effects ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_effects.cpp)
   set_target_properties(test_renderer_effects PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_renderer_effects PRIVATE ${ZH_POSIX_RENDER_DIR})
+  target_include_directories(test_renderer_effects PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_effects PRIVATE posixd3d9 ffshader sdl3shadercompile SDL3::SDL3-static)
   if(ZH_PLATFORM_LINUX)
     target_link_options(test_renderer_effects PRIVATE
@@ -1634,7 +1582,7 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_renderer_particles ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_particles.cpp)
   set_target_properties(test_renderer_particles PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_renderer_particles PRIVATE ${ZH_POSIX_RENDER_DIR})
+  target_include_directories(test_renderer_particles PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_particles PRIVATE posixd3d9 ffshader ffvertex sdl3shadercompile SDL3::SDL3-static)
   add_test(NAME test_renderer_particles COMMAND test_renderer_particles)
   add_test(NAME test_renderer_particles_gpu COMMAND test_renderer_particles --gpu)
@@ -1643,7 +1591,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_renderer_foundation ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_foundation.cpp)
   set_target_properties(test_renderer_foundation PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_renderer_foundation PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_foundation PRIVATE posixd3d9 SDL3::SDL3-static)
   add_test(NAME test_renderer_foundation COMMAND test_renderer_foundation)
   add_test(NAME test_renderer_foundation_gpu COMMAND test_renderer_foundation --gpu)
@@ -1652,7 +1600,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_renderer_lighting ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_lighting.cpp)
   set_target_properties(test_renderer_lighting PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_renderer_lighting PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_renderer_lighting PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
   add_test(NAME test_renderer_lighting COMMAND test_renderer_lighting)
   add_test(NAME test_renderer_lighting_gpu COMMAND test_renderer_lighting --gpu)
@@ -1661,7 +1609,7 @@ if(ZH_PLATFORM_POSIX)
   if(ZH_PLATFORM_LINUX)
     add_executable(test_renderer_ordered ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_renderer_ordered.cpp)
     set_target_properties(test_renderer_ordered PROPERTIES CXX_STANDARD 17)
-    target_include_directories(test_renderer_ordered PRIVATE ${ZH_POSIX_RENDER_DIR}
+    target_include_directories(test_renderer_ordered PRIVATE ${ZH_LEGACY_RENDER_DIR}
       ${WW}/WW3D2 ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include/Precompiled)
     target_link_libraries(test_renderer_ordered PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
     target_link_options(test_renderer_ordered PRIVATE "-Wl,--wrap=calloc")
@@ -1680,7 +1628,7 @@ if(ZH_PLATFORM_POSIX)
       ENVIRONMENT "ZH_RIGID_ORDERED_ALLOC_FAIL=plan")
     add_executable(test_sdl_ordered_indirect ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_ordered_indirect.cpp)
     set_target_properties(test_sdl_ordered_indirect PROPERTIES CXX_STANDARD 17)
-    target_include_directories(test_sdl_ordered_indirect PRIVATE ${ZH_POSIX_RENDER_DIR})
+    target_include_directories(test_sdl_ordered_indirect PRIVATE ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(test_sdl_ordered_indirect PRIVATE posixd3d9 ffvertex engineshader sdl3shadercompile SDL3::SDL3-static)
     add_test(NAME test_sdl_ordered_indirect_gpu COMMAND test_sdl_ordered_indirect)
     set_tests_properties(test_sdl_ordered_indirect_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -1697,7 +1645,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_sdl_post ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_post.cpp)
   set_target_properties(test_sdl_post PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_sdl_post PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_sdl_post PRIVATE posixd3d9 postprocess SDL3::SDL3-static)
   add_test(NAME test_sdl_post COMMAND test_sdl_post)
   add_test(NAME test_sdl_post_gpu COMMAND test_sdl_post --gpu)
@@ -1706,7 +1654,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_sdl_ao ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_ao.cpp)
   set_target_properties(test_sdl_ao PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_sdl_ao PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_sdl_ao PRIVATE posixd3d9 postprocess SDL3::SDL3-static)
   add_test(NAME test_sdl_ao COMMAND test_sdl_ao)
   add_test(NAME test_sdl_ao_gpu COMMAND test_sdl_ao --gpu)
@@ -1715,7 +1663,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_sdl_atmosphere ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_atmosphere.cpp)
   set_target_properties(test_sdl_atmosphere PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_sdl_atmosphere PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(test_sdl_atmosphere PRIVATE posixd3d9 postprocess SDL3::SDL3-static)
   add_test(NAME test_sdl_atmosphere COMMAND test_sdl_atmosphere)
   add_test(NAME test_sdl_atmosphere_gpu COMMAND test_sdl_atmosphere --gpu)
@@ -1724,7 +1672,7 @@ if(ZH_PLATFORM_POSIX)
   foreach(_post_test distortion heat)
     add_executable(test_sdl_${_post_test} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_${_post_test}.cpp)
     set_target_properties(test_sdl_${_post_test} PROPERTIES CXX_STANDARD 17)
-    target_include_directories(test_sdl_${_post_test} PRIVATE ${ZH_POSIX_RENDER_DIR})
+    target_include_directories(test_sdl_${_post_test} PRIVATE ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(test_sdl_${_post_test} PRIVATE posixd3d9 postprocess SDL3::SDL3-static)
     add_test(NAME test_sdl_${_post_test} COMMAND test_sdl_${_post_test})
     add_test(NAME test_sdl_${_post_test}_gpu COMMAND test_sdl_${_post_test} --gpu)
@@ -1732,20 +1680,20 @@ if(ZH_PLATFORM_POSIX)
   endforeach()
 
   add_executable(test_sdl_reach ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_reach.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlReachOverlay.cpp ${ZH_POSIX_RENDER_DIR}/SdlReachOverlayShader.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlay.cpp ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlayShader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/HazardCloudShader.cpp)
   set_target_properties(test_sdl_reach PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_sdl_reach PRIVATE ${ZH_POSIX_RENDER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+  target_include_directories(test_sdl_reach PRIVATE ${ZH_LEGACY_RENDER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
   target_link_libraries(test_sdl_reach PRIVATE posixd3d9 sdl3shadercompile SDL3::SDL3-static)
   add_test(NAME test_sdl_reach COMMAND test_sdl_reach)
   add_test(NAME test_sdl_reach_gpu COMMAND test_sdl_reach --gpu)
   set_tests_properties(test_sdl_reach_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 
   add_executable(test_sdl_owner_release ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_owner_release.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlReachOverlay.cpp ${ZH_POSIX_RENDER_DIR}/SdlReachOverlayShader.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlay.cpp ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlayShader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/HazardCloudShader.cpp)
   set_target_properties(test_sdl_owner_release PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_sdl_owner_release PRIVATE ${ZH_POSIX_RENDER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+  target_include_directories(test_sdl_owner_release PRIVATE ${ZH_LEGACY_RENDER_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
   target_link_libraries(test_sdl_owner_release PRIVATE posixd3d9 sdl3shadercompile SDL3::SDL3-static)
   add_test(NAME test_sdl_owner_release COMMAND test_sdl_owner_release)
   add_test(NAME test_sdl_owner_release_gpu COMMAND test_sdl_owner_release --gpu)
@@ -1756,7 +1704,7 @@ if(ZH_PLATFORM_POSIX)
   foreach(name test_sdl_gpu_particles test_post_environment_producers)
     add_executable(${name} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/${name}.cpp)
     set_target_properties(${name} PROPERTIES CXX_STANDARD 17)
-    target_include_directories(${name} PRIVATE ${ZH_POSIX_RENDER_DIR}
+    target_include_directories(${name} PRIVATE ${ZH_LEGACY_RENDER_DIR}
       ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
       $<TARGET_PROPERTY:gameengine,INCLUDE_DIRECTORIES>)
     if(ZH_PLATFORM_LINUX)
@@ -1773,18 +1721,17 @@ if(ZH_PLATFORM_POSIX)
 
   add_executable(test_sdl_classic_foam ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_classic_foam.cpp)
   set_target_properties(test_sdl_classic_foam PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_sdl_classic_foam PRIVATE ${ZH_POSIX_RENDER_DIR})
-  target_link_libraries(test_sdl_classic_foam PRIVATE engineshader sdl3shadercompile spirv-cross-c SDL3::SDL3-static)
+  target_include_directories(test_sdl_classic_foam PRIVATE ${ZH_LEGACY_RENDER_DIR})
+  target_link_libraries(test_sdl_classic_foam PRIVATE sdlgpu_headers engineshader sdl3shadercompile spirv-cross-c SDL3::SDL3-static)
   add_test(NAME test_sdl_classic_foam COMMAND test_sdl_classic_foam)
   add_test(NAME test_sdl_classic_foam_gpu COMMAND test_sdl_classic_foam --gpu)
   set_tests_properties(test_sdl_classic_foam_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 
-  add_executable(test_sdl_storage ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_storage.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render/SdlGpuStorage.cpp)
+  add_executable(test_sdl_storage ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_storage.cpp)
   set_target_properties(test_sdl_storage PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_sdl_storage PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
-  target_link_libraries(test_sdl_storage PRIVATE sdl3shadercompile)
+    ${ZH_LEGACY_RENDER_DIR})
+  target_link_libraries(test_sdl_storage PRIVATE sdlgpu)
   add_test(NAME test_sdl_storage COMMAND test_sdl_storage)
   add_test(NAME test_sdl_storage_gpu COMMAND test_sdl_storage --gpu)
   set_tests_properties(test_sdl_storage_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -1793,9 +1740,9 @@ if(ZH_PLATFORM_POSIX)
   add_executable(test_sdl_storage_allocation ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_storage_allocation.cpp)
   set_target_properties(test_sdl_storage_allocation PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_sdl_storage_allocation PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render
+    ${ZH_LEGACY_RENDER_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include)
-  target_link_libraries(test_sdl_storage_allocation PRIVATE sdl3shadercompile)
+  target_link_libraries(test_sdl_storage_allocation PRIVATE sdlgpu)
   add_test(NAME test_sdl_storage_allocation COMMAND test_sdl_storage_allocation)
 
   # A3c's resolve: the device's state into the generators' descriptions and the constants their
@@ -1803,7 +1750,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(posix_draw_resolve_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_posix_draw_resolve.cpp)
   set_target_properties(posix_draw_resolve_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(posix_draw_resolve_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(posix_draw_resolve_selfcheck PRIVATE posixd3d9 ffshader ffvertex)
   add_test(NAME posix_draw_resolve_selfcheck COMMAND posix_draw_resolve_selfcheck)
 
@@ -1812,7 +1759,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(sdl_program_cache_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_program_cache.cpp)
   set_target_properties(sdl_program_cache_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(sdl_program_cache_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(sdl_program_cache_selfcheck PRIVATE posixd3d9 ffshader ffvertex SDL3::SDL3-static)
   add_test(NAME sdl_program_cache_selfcheck COMMAND sdl_program_cache_selfcheck)
   set_tests_properties(sdl_program_cache_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
@@ -1822,7 +1769,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(sdl_pipeline_state_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sdl_pipeline_state.cpp)
   set_target_properties(sdl_pipeline_state_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(sdl_pipeline_state_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render ${WW}/WWLib ${WW}/WWDebug ${WW}/WWMath)
+    ${ZH_LEGACY_RENDER_DIR} ${WW}/WWLib ${WW}/WWDebug ${WW}/WWMath)
   target_link_libraries(sdl_pipeline_state_selfcheck PRIVATE posixd3d9 d3dx9runtime ffshader ffvertex SDL3::SDL3-static)
   add_test(NAME sdl_pipeline_state_selfcheck COMMAND sdl_pipeline_state_selfcheck)
   set_tests_properties(sdl_pipeline_state_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
@@ -1832,7 +1779,7 @@ if(ZH_PLATFORM_POSIX)
   add_executable(posix_gpu_draw_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_posix_gpu_draw.cpp)
   set_target_properties(posix_gpu_draw_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(posix_gpu_draw_selfcheck PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render
+    ${ZH_LEGACY_RENDER_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
   target_link_libraries(posix_gpu_draw_selfcheck PRIVATE posixd3d9 SDL3::SDL3-static)
   add_test(NAME posix_gpu_draw_selfcheck COMMAND posix_gpu_draw_selfcheck)
@@ -1842,7 +1789,7 @@ if(ZH_PLATFORM_POSIX)
     add_executable(posix_reset_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_posix_reset.cpp)
     set_target_properties(posix_reset_selfcheck PROPERTIES CXX_STANDARD 17)
     target_include_directories(posix_reset_selfcheck PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+      ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(posix_reset_selfcheck PRIVATE posixd3d9 SDL3::SDL3-static)
     target_link_options(posix_reset_selfcheck PRIVATE
       "LINKER:--wrap=SDL_AcquireGPUCommandBuffer" "LINKER:--wrap=SDL_CreateGPUTexture")
@@ -1856,7 +1803,7 @@ if(ZH_PLATFORM_POSIX)
       ${CMAKE_CURRENT_SOURCE_DIR}/Tools/water_preview.cpp)
     set_target_properties(water_preview PROPERTIES CXX_STANDARD 17)
     target_include_directories(water_preview PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render
+      ${ZH_LEGACY_RENDER_DIR}
       ${WW}/WW3D2 ${ZH_POSIX_D3D9_INCLUDE})
     target_link_libraries(water_preview PRIVATE posixd3d9 SDL3::SDL3-static)
     # Preserve the original proposal's build-target name for existing local workflows.
@@ -1867,7 +1814,7 @@ if(ZH_PLATFORM_POSIX)
   # with two armed controls that must fail (77 without a GPU).
   add_executable(ffref_gpu_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_ffref_gpu.cpp)
   set_target_properties(ffref_gpu_selfcheck PROPERTIES CXX_STANDARD 17)
-  target_include_directories(ffref_gpu_selfcheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(ffref_gpu_selfcheck PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(ffref_gpu_selfcheck PRIVATE posixd3d9 ffreference SDL3::SDL3-static)
   add_test(NAME ffref_gpu_selfcheck COMMAND ffref_gpu_selfcheck)
   set_tests_properties(ffref_gpu_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
@@ -1876,7 +1823,7 @@ if(ZH_PLATFORM_POSIX)
   # ZH_FFREF_CAPTURE_DIR; the captures come from the user's install and stay out of the repository).
   add_executable(ffref_capture_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_ffref_capture.cpp)
   set_target_properties(ffref_capture_selfcheck PROPERTIES CXX_STANDARD 17)
-  target_include_directories(ffref_capture_selfcheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(ffref_capture_selfcheck PRIVATE ${ZH_LEGACY_RENDER_DIR})
   target_link_libraries(ffref_capture_selfcheck PRIVATE posixd3d9 ffreference SDL3::SDL3-static)
   add_test(NAME ffref_capture_selfcheck COMMAND ffref_capture_selfcheck)
   set_tests_properties(ffref_capture_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
@@ -1885,13 +1832,14 @@ if(ZH_PLATFORM_POSIX)
   # A2's half of the device: the resources, the pixel codec, the image operations, the device's
   # resource methods and Clear, the caps, and D3DX's texture helpers, against D3D9's and D3DX's rules.  See Tests/test_posix_resources.cpp.
   add_executable(test_posix_resources ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_posix_resources.cpp)
-  target_include_directories(test_posix_resources PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+  target_include_directories(test_posix_resources PRIVATE ${ZH_LEGACY_RENDER_DIR})
   set_target_properties(test_posix_resources PROPERTIES CXX_STANDARD 17)
   target_link_libraries(test_posix_resources PRIVATE posixd3d9 d3dx9runtime ffshader test_harness)
   add_test(NAME test_posix_resources COMMAND test_posix_resources)
 
   # ---- ww3d2 -----------------------------------------------------------------------------------------
-  add_library(ww3d2 STATIC ${ZH_WW3D2_SOURCES} ${WW}/WW3D2/dx11runtime_posix.cpp)
+  add_library(ww3d2 STATIC ${ZH_WW3D2_SOURCES})
+  target_link_libraries(ww3d2 PUBLIC game_renderer_config)
   set_target_properties(ww3d2 PROPERTIES CXX_STANDARD 17)
   # FontCharsClass draws its glyphs with FreeType through it (D6b)
   target_link_libraries(ww3d2 PRIVATE glyphrasteriser)
@@ -1986,25 +1934,25 @@ if(ZH_PLATFORM_POSIX)
   list(REMOVE_ITEM W3DDEVICE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/W3DHardwareSunScene.cpp)
   add_library(w3ddevice STATIC ${W3DDEVICE_SOURCES})
+  target_link_libraries(w3ddevice PUBLIC game_renderer_config)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(w3ddevice PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/W3DHardwareSunScene.cpp)
   endif()
-  set(ZH_POSIX_RENDER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
   # Linux and macOS share the SDL cloud backend; retain the fork preview helpers.
   target_sources(w3ddevice PRIVATE
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloud.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloudShader.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloudFlow.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloudEmbers.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloudShared.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlHazardCloudSharedShader.cpp)
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloud.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudShader.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudFlow.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudEmbers.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudShared.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudSharedShader.cpp)
   target_sources(w3ddevice PRIVATE
-    ${ZH_POSIX_RENDER_DIR}/SdlReachOverlay.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlReachOverlayShader.cpp
-    ${ZH_POSIX_RENDER_DIR}/SdlReachOverlayAdapter.cpp)
+    ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlay.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlayShader.cpp
+    ${ZH_LEGACY_RENDER_DIR}/SdlReachOverlayAdapter.cpp)
   set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/SdlGpuParticlesAdapter.cpp
-    PROPERTIES INCLUDE_DIRECTORIES "${ZH_POSIX_RENDER_DIR}")
+    PROPERTIES INCLUDE_DIRECTORIES "${ZH_LEGACY_RENDER_DIR}")
   set_target_properties(w3ddevice PROPERTIES CXX_STANDARD 17)
   target_include_directories(w3ddevice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Stubs ${CMAKE_CURRENT_SOURCE_DIR}/Main
@@ -2063,7 +2011,7 @@ if(ZH_PLATFORM_POSIX)
     set_target_properties(test_sun_shadow_sorting PROPERTIES CXX_STANDARD 17)
     target_include_directories(test_sun_shadow_sorting PRIVATE
       ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WW3D2
-      ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+      ${ZH_LEGACY_RENDER_DIR})
     target_link_libraries(test_sun_shadow_sorting PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
     add_test(NAME test_sun_shadow_sorting COMMAND test_sun_shadow_sorting)
     set_tests_properties(test_sun_shadow_sorting PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -2109,6 +2057,8 @@ list(REMOVE_ITEM GAMEENGINEDEVICE_SOURCES
   ${GED}/Source/Win32Device/GameClient/Win32DIMouse.cpp)
 # PosixDevice is the POSIX platform layer (C1), built below as posixdevice, never on Windows.
 list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/PosixDevice/")
+# The standalone SDL backend and legacy adapter have their own targets.
+list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/Renderer/")
 # SdlDevice is the same for SDL3 (C2, C3), built below as sdldevice, never on Windows either; the glob
 # above took it in, and W2's first MSVC build found no SDL3 to compile it against.
 list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/SdlDevice/")
@@ -2159,6 +2109,7 @@ target_include_directories(milesaudio PRIVATE ${WW}/Miles6/include ${FFMPEG_DIR}
 target_link_libraries(milesaudio PRIVATE ${FFMPEG_CORE} xaudio2 miniaudio)
 
 add_library(gameenginedevice STATIC ${GAMEENGINEDEVICE_SOURCES})
+target_link_libraries(gameenginedevice PUBLIC game_renderer_config)
 
 target_include_directories(gameenginedevice PUBLIC
   ${GED}/Include ${STUBS} ${CMAKE_CURRENT_SOURCE_DIR}/Main
@@ -2527,7 +2478,7 @@ if(ZH_PLATFORM_POSIX)
       ${CMAKE_CURRENT_SOURCE_DIR}/Tools/CloudStressScene.cpp)
     set_target_properties(cloud_stress_preview PROPERTIES CXX_STANDARD 17)
     target_include_directories(cloud_stress_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Main
-      ${GENERATED} ${ZH_POSIX_RENDER_DIR})
+      ${GENERATED} ${ZH_LEGACY_RENDER_DIR})
     target_compile_definitions(cloud_stress_preview PRIVATE
       CLOUD_STRESS_DIRECTORY="${ZH_CLOUD_STRESS_DIR}"
       CLOUD_STRESS_GAME_OVERLAY="${CMAKE_BINARY_DIR}/overlay")
@@ -2748,11 +2699,12 @@ foreach(name test_rigid_ordered_plan test_rigid_task_lifetime test_sun_repeat_ge
   add_lib_test(${name})
   set_target_properties(${name} PROPERTIES CXX_STANDARD 17)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${name} PRIVATE -ffp-contract=off)
   endif()
 endforeach()
+target_link_libraries(test_sdl_gpu_flush_policy PRIVATE sdlgpu_headers)
 target_include_directories(test_optional_render_allocation PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 find_package(Threads REQUIRED)
 target_link_libraries(test_water_shore_work PRIVATE Threads::Threads)
@@ -3104,7 +3056,7 @@ set_target_properties(test_water_grid PROPERTIES CXX_STANDARD 17)
 if(ZH_PLATFORM_POSIX)
   target_link_libraries(test_water_grid PRIVATE posixdevice w3ddevice)
   target_include_directories(test_water_grid PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render)
+    ${ZH_LEGACY_RENDER_DIR})
 endif()
 # Off Windows the device layer's hooks are the game's own: the renderer's from W3DDevice, the CD
 # manager from PosixDevice.  On Windows the test's own stubs stand in for gameenginedevice, which it
@@ -3398,7 +3350,7 @@ find_program(ZH_SPIRV_VAL spirv-val)
 add_lib_test(test_shader_sdl ffvertex engineshader sdl3shadercompile)
 target_sources(test_shader_sdl PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/HazardCloudShader.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/PosixDevice/Render/SdlHazardCloudSharedShader.cpp)
+  ${ZH_LEGACY_RENDER_DIR}/SdlHazardCloudSharedShader.cpp)
 # Reflect the Linux Modern water blocks against their CPU upload structures.
 if(ZH_PLATFORM_LINUX)
   target_link_libraries(test_shader_sdl PRIVATE spirv-cross-c)
@@ -3528,7 +3480,7 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(water_clean_defaults_probe ${TESTS}/water_clean_defaults_probe.cpp)
-    target_include_directories(water_clean_defaults_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include ${ZH_POSIX_RENDER_DIR})
+    target_link_libraries(water_clean_defaults_probe PRIVATE sdlgpu_headers)
     set_target_properties(water_clean_defaults_probe PROPERTIES CXX_STANDARD 17)
     add_test(NAME test_water_clean_defaults COMMAND ${Python3_EXECUTABLE}
       ${TESTS}/test_water_clean_defaults.py $<TARGET_FILE:water_clean_defaults_probe>)

@@ -1621,7 +1621,7 @@ static Real shroudLight( Real x, Real y )
 	const Real s = fx - (Real)baseX, t = fy - (Real)baseY;
 	Real across[ 4 ], down[ 4 ];
 	Int first, taps;
-	if( Direct3D11_Present_Is_Enabled() && !TheGlobalData->m_classicGraphics )
+	if( LegacyNativeRendererPresents() && !TheGlobalData->m_classicGraphics )
 	{
 		auto spline = []( Real f, Real *w )
 		{

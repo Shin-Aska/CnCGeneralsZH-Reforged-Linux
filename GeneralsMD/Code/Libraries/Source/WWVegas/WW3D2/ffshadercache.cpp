@@ -32,6 +32,15 @@
 static const char * const COMPILE_PROFILE = "ps_2_0";
 static const char * const COMPILE_ENTRY_POINT = "main";
 
+// Native DWORD may be a distinct 32-bit C++ type from the generator ABI. Never
+// pass a FixedFunctionValue* through the SDK's DWORD* output parameter.
+static FixedFunctionValue texture_stage_state(IDirect3DDevice9 *device, unsigned stage, D3DTEXTURESTAGESTATETYPE state)
+{
+    RenderUInt32 value = 0;
+    device->GetTextureStageState(stage, state, &value);
+    return static_cast<FixedFunctionValue>(value);
+}
+
 static std::map<std::string, IDirect3DPixelShader9 *> _Shaders;
 static unsigned _Compiled = 0;
 static unsigned _RefusedDescriptions = 0;
@@ -60,14 +69,14 @@ void CombinerShaderCache_Read_Device(IDirect3DDevice9 * device, CombinerDescript
 
 		CombinerStage & target = description.Stages[stage];
 		target.ColourOperation = colour_operation;
-		device->GetTextureStageState(stage, D3DTSS_COLORARG0, &target.ColourArgument0);
-		device->GetTextureStageState(stage, D3DTSS_COLORARG1, &target.ColourArgument1);
-		device->GetTextureStageState(stage, D3DTSS_COLORARG2, &target.ColourArgument2);
-		device->GetTextureStageState(stage, D3DTSS_ALPHAOP, &target.AlphaOperation);
-		device->GetTextureStageState(stage, D3DTSS_ALPHAARG0, &target.AlphaArgument0);
-		device->GetTextureStageState(stage, D3DTSS_ALPHAARG1, &target.AlphaArgument1);
-		device->GetTextureStageState(stage, D3DTSS_ALPHAARG2, &target.AlphaArgument2);
-		device->GetTextureStageState(stage, D3DTSS_TEXCOORDINDEX, &target.TextureCoordinateIndex);
+		target.ColourArgument0 = texture_stage_state(device, stage, D3DTSS_COLORARG0);
+		target.ColourArgument1 = texture_stage_state(device, stage, D3DTSS_COLORARG1);
+		target.ColourArgument2 = texture_stage_state(device, stage, D3DTSS_COLORARG2);
+		target.AlphaOperation = texture_stage_state(device, stage, D3DTSS_ALPHAOP);
+		target.AlphaArgument0 = texture_stage_state(device, stage, D3DTSS_ALPHAARG0);
+		target.AlphaArgument1 = texture_stage_state(device, stage, D3DTSS_ALPHAARG1);
+		target.AlphaArgument2 = texture_stage_state(device, stage, D3DTSS_ALPHAARG2);
+		target.TextureCoordinateIndex = texture_stage_state(device, stage, D3DTSS_TEXCOORDINDEX);
 
 		IDirect3DBaseTexture9 * texture = NULL;
 		device->GetTexture(stage, &texture);

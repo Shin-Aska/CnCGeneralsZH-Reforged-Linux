@@ -21,11 +21,11 @@ The heat effects option takes the nuclear shimmer off.
   half: `initialize`, `render`, `estimatedCacheBytes` and `shutdown`.
 - **Shared SDL volume**, Linux and macOS: `Platform/HazardCloudShared.h`,
   `Platform/HazardCloudSharedModel.h`, `HazardCloudSharedModel.cpp` and
-  `PosixDevice/Render/SdlHazardCloudShared*.cpp`. Gameplay and `cloud_stress_preview`
+  `Renderer/LegacyAdapter/SdlHazardCloudShared*.cpp`. Gameplay and `cloud_stress_preview`
   use the same renderer. Source snapshots and variable-length spatial bins have no eight-field
   admission limit. `Platform/HazardCloudBake.h` bounds injection to eight slices per render.
 - **SDL GPU backend**, built where the SDL GPU renderer is (Linux and macOS):
-  `PosixDevice/Render/SdlHazardCloud*.cpp`. `Supported()` is true when the device in use is the SDL
+  `Renderer/LegacyAdapter/SdlHazardCloud*.cpp`. `Supported()` is true when the device in use is the SDL
   GPU device and it provides a sampleable scene depth plus the R16F/RGBA16F/RGBA32F formats the
   clouds use. Its shaders go through `SDL3_Create_Shader`, so Metal gets them transpiled from SPIR-V.
 - **Direct3D 11 backend**, Windows: `W3DDevice/GameClient/DX11HazardCloud.cpp`. `Supported()` is

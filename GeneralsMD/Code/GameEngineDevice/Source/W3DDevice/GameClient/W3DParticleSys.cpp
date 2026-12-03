@@ -3226,7 +3226,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 #if defined(__linux__)
             DX8Wrapper::Supports_Renderer_Feature(RendererFeature::HeatBlastDistortion))
 #else
-            Direct3D11_Present_Is_Enabled())
+            LegacyNativeRendererPresents())
 #endif
 			gatherHeatHaze( rinfo.Camera, m_frameFires, m_frameFireFades, m_frameExhausts, m_frameExhaustFades );
 	}
@@ -3271,7 +3271,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		}
 		fillJob.lightCount = gatherSmokeLights( fillJob.lights, bbox );
 	}
-	fillJob.glowAfterShade = Direct3D11_Present_Is_Enabled();
+	fillJob.glowAfterShade = LegacyNativeRendererPresents();
 #if defined(__linux__)
 	fillJob.glowAfterShade = fillJob.glowAfterShade
 		// The native ordinary-particle shader carries smoke glow even with the user post chain off.

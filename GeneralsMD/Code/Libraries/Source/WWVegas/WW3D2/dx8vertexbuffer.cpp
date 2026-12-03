@@ -203,11 +203,15 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 			0,
 			(void**)&Vertices,
 			flags));	//flags
+#if !defined(ZH_RENDERER_SDL_GPU)
 		{
+#if !defined(ZH_RENDERER_SDL_GPU)
 			void* mirror=DX11Lock.Begin(
 				static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX11_Twin(),Vertices,0,0,flags);
 			if (mirror) Vertices=mirror;
+#endif
 		}
+#endif
 		break;
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer;
@@ -230,7 +234,9 @@ VertexBufferClass::WriteLockClass::~WriteLockClass()
 #endif
 		DX8_Assert();
 		if (static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()==NULL) break;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11Lock.End();
+#endif
 		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
@@ -282,6 +288,7 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 			index_range*VertexBuffer->FVF_Info().Get_FVF_Size(),
 			(void**)&Vertices,
 			0));	// Default (no) flags
+#if !defined(ZH_RENDERER_SDL_GPU)
 		{
 			void* mirror=DX11Lock.Begin(
 				static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX11_Twin(),
@@ -291,6 +298,7 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 				0);	// Default (no) flags, as above
 			if (mirror) Vertices=mirror;
 		}
+#endif
 		break;
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer+start_index;
@@ -313,7 +321,9 @@ VertexBufferClass::AppendLockClass::~AppendLockClass()
 		WWDEBUG_SAY(("VertexBuffer->Unlock()\n"));
 #endif
 		if (static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()==NULL) break;
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11Lock.End();
+#endif
 		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
@@ -454,7 +464,9 @@ DX8VertexBufferClass::~DX8VertexBufferClass()
 #endif
 	if (VertexBuffer) VertexBuffer->Release();
 	if (ScratchVertices) delete [] ScratchVertices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (DX11Twin) delete DX11Twin;
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -492,8 +504,10 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 		return;
 	}
 	ScratchVertices=NULL;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11Twin=Direct3D11_Twin_Vertex_Buffer(FVF_Info().Get_FVF_Size()*VertexCount,
 		(usage&USAGE_DYNAMIC)!=0);
+#endif
 
 	unsigned usage_flags=
 		D3DUSAGE_WRITEONLY|
@@ -563,7 +577,9 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 	DX8_ErrorCode(ret);
 	VertexBuffer=NULL;
 	ScratchVertices=W3DNEWARRAY unsigned char[FVF_Info().Get_FVF_Size()*VertexCount];
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete DX11Twin;
+#endif
 	DX11Twin=NULL;
 
 	/* Old Code
@@ -945,7 +961,11 @@ void DynamicVBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 // refused for keeps its Direct3D 9 lock, which is then the only memory there is to write.
 static bool d3d9_reads_dynamic_buffer(DX8VertexBufferClass* buffer)
 {
-	return !Direct3D11_Present_Is_Enabled() || buffer->Get_DX11_Twin()==NULL;
+#if defined(ZH_RENDERER_SDL_GPU)
+	return true;
+#else
+	return !LegacyNativeRendererPresents() || buffer->Get_DX11_Twin()==NULL;
+#endif
 }
 
 static int dx8_lock;
@@ -992,8 +1012,10 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 				DX8_ErrorCode(buffer->Get_DX8_Vertex_Buffer()->Lock(byte_offset,byte_count,(void**)&Vertices,
 					D3DLOCK_NOSYSLOCK|lock_flags));
 			}
+#if !defined(ZH_RENDERER_SDL_GPU)
 			void* mirror=DX11Lock.Begin(buffer->Get_DX11_Twin(),Vertices,byte_offset,byte_count,lock_flags,d3d9_reads);
 			if (mirror) Vertices=(VertexFormatXYZNDUV2*)mirror;
+#endif
 		}
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
@@ -1022,7 +1044,9 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 #endif
 		if (static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()==NULL) break;
 		DX8_Assert();
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11Lock.End();
+#endif
 		if (d3d9_reads_dynamic_buffer(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer))) {
 			DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
 		}

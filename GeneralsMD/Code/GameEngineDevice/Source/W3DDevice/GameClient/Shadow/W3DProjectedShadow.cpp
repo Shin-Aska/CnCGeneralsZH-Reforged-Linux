@@ -163,7 +163,7 @@ static std::chrono::steady_clock::time_point shadowGpuRetryAfter;
 
 static bool prepareShadowGpuTerrain()
 {
-    if (!TheTerrainRenderObject || Direct3D11_Present_Is_Enabled()) return false;
+    if (!TheTerrainRenderObject || LegacyNativeRendererPresents()) return false;
     WorldHeightMap *map = TheTerrainRenderObject->getMap();
     if (!map) return false;
     auto *device = DX8Wrapper::_Get_D3D_Device();
@@ -440,7 +440,9 @@ Bool W3DProjectedShadowManager::ReAcquireResources(void)
 		return FALSE;
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	shadowDecalIndexTwin = Direct3D11_Twin_Index_Buffer(SHADOW_DECAL_INDEX_SIZE*sizeof(WORD), true);
+#endif
 
 	if (shadowDecalVertexBufferD3D == NULL)
 	{	// Create vertex buffer
@@ -461,8 +463,10 @@ Bool W3DProjectedShadowManager::ReAcquireResources(void)
 			return FALSE;
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		shadowDecalVertexTwin = Direct3D11_Twin_Vertex_Buffer(
 			SHADOW_DECAL_VERTEX_SIZE*sizeof(SHADOW_DECAL_VERTEX), true);
+#endif
 	}
 
 	return TRUE;
@@ -484,8 +488,10 @@ void W3DProjectedShadowManager::ReleaseResources(void)
 		shadowDecalVertexBufferD3D->Release();
 	shadowDecalIndexBufferD3D=NULL;
 	shadowDecalVertexBufferD3D=NULL;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete shadowDecalIndexTwin;
 	delete shadowDecalVertexTwin;
+#endif
 	shadowDecalIndexTwin=NULL;
 	shadowDecalVertexTwin=NULL;
 }
@@ -576,7 +582,9 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 		if (numVerts > SHADOW_VERTEX_SIZE || (vertsPerRow-1)*(vertsPerColumn-1)*6 > SHADOW_INDEX_SIZE)
 			return 0;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass vertexLock;
+#endif
 		const UnsignedInt vertexStride = sizeof(SHADOW_VOLUME_VERTEX);
 		UnsignedInt vertexOffset;
 		UnsignedInt vertexFlags;
@@ -596,10 +604,12 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 				return 0;
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		void *vertexTarget = vertexLock.Begin(shadowVertexTwin, pvVertices, vertexOffset,
 			numVerts*vertexStride, vertexFlags);
 		if (vertexTarget != NULL)
 			pvVertices = (SHADOW_VOLUME_VERTEX *)vertexTarget;
+#endif
 
 		if(pvVertices)
 		{
@@ -618,12 +628,16 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 			}
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		vertexLock.End();
+#endif
 		shadowVertexBufferD3D->Unlock();
 
 		Int numIndex=(endX - startX) * (endY-startY)*6;	//6 indices per terrain cell (2 triangles).
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11BufferLockClass indexLock;
+#endif
 		UnsignedInt indexOffset;
 		UnsignedInt indexFlags;
 		if (nShadowIndicesInBuf > (SHADOW_INDEX_SIZE-numIndex))	//check if room for model verts
@@ -642,10 +656,12 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 				return 0;
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		void *indexTarget = indexLock.Begin(shadowIndexTwin, pvIndices, indexOffset,
 			numIndex*sizeof(short), indexFlags);
 		if (indexTarget != NULL)
 			pvIndices = (UnsignedShort *)indexTarget;
+#endif
 
 		if(pvIndices)
 		{		//fill each cell's vertex indices
@@ -691,18 +707,26 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 				}
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		indexLock.End();
+#endif
 		shadowIndexBufferD3D->Unlock();
 
 		// D3D9 takes the base vertex index on the draw call, not here.
 		m_pDev->SetIndices(shadowIndexBufferD3D);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Indices(shadowIndexTwin);
+#endif
 
 		m_pDev->SetTransform(D3DTS_WORLD,(D3DMATRIX *)&mWorld);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Transform(D3DTS_WORLD,(const float *)&mWorld);
+#endif
 
 		m_pDev->SetStreamSource(0,shadowVertexBufferD3D,0,vertexStride);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Stream_Source(shadowVertexTwin, vertexStride, 0);
+#endif
 		DX8Wrapper::Set_Vertex_Format(SHADOW_VOLUME_FVF);
 
 		Int numPolys = (endX - startX)*(endY - startY)*2;	//2 triangles per cell
@@ -725,9 +749,11 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 		if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 		{
 			Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-			if (!Direct3D11_Present_Is_Enabled())
+			if (!LegacyNativeRendererPresents())
 				m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,nShadowStartBatchVertex,0,numVerts,nShadowStartBatchIndex,numPolys);
+#if !defined(ZH_RENDERER_SDL_GPU)
 			Direct3D11_Draw_Indexed_Triangles(numIndex,nShadowStartBatchIndex,nShadowStartBatchVertex);
+#endif
 		}
 
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHATESTENABLE, FALSE);	//should reject background pixels
@@ -984,17 +1010,23 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 
 	// D3D9 takes the base vertex index on the draw call, not here.
 	m_pDev->SetIndices(shadowDecalIndexBufferD3D);
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Indices(shadowDecalIndexTwin);
+#endif
 
 	m_pDev->SetTransform(D3DTS_WORLD,(D3DMATRIX *)&mWorld);
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Transform(D3DTS_WORLD,(const float *)&mWorld);
+#endif
 
 	m_pDev->SetStreamSource(0,shadowDecalVertexBufferD3D,0,sizeof(SHADOW_DECAL_VERTEX));
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Stream_Source(shadowDecalVertexTwin, sizeof(SHADOW_DECAL_VERTEX), 0);
+#endif
 	DX8Wrapper::Set_Vertex_Format(SHADOW_DECAL_FVF);
 
 #if defined(__linux__)
-    if (shadowGpuBatch && shadowGpuDescriptorCount && !Direct3D11_Present_Is_Enabled()
+    if (shadowGpuBatch && shadowGpuDescriptorCount && !LegacyNativeRendererPresents()
         && DX8Wrapper::_Is_Triangle_Draw_Enabled()) {
         if (ProjectedShadowGpu::Draw(m_pDev, shadowGpuDescriptors, shadowGpuDescriptorCount,
             nShadowDecalVertsInBatch, nShadowDecalPolysInBatch * 3)) {
@@ -1032,10 +1064,12 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	if (uploaded && DX8Wrapper::_Is_Triangle_Draw_Enabled())
 	{
 		Debug_Statistics::Record_DX8_Polys_And_Vertices(nShadowDecalPolysInBatch,nShadowDecalVertsInBatch,ShaderClass::_PresetOpaqueShader);
-		if (!Direct3D11_Present_Is_Enabled())
+		if (!LegacyNativeRendererPresents())
 			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,nShadowDecalStartBatchVertex,0,nShadowDecalVertsInBatch,nShadowDecalStartBatchIndex,nShadowDecalPolysInBatch);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Triangles(nShadowDecalPolysInBatch*3,nShadowDecalStartBatchIndex,
 			nShadowDecalStartBatchVertex);
+#endif
 	}
 
 //	m_pDev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);	//should reject background pixels

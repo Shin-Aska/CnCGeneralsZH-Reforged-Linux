@@ -146,9 +146,11 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 	DEBUG_ASSERTCRASH( m_pSrcTexture == NULL, ("ReAcquire of existing shroud textures"));
 	DEBUG_ASSERTCRASH( pMap != NULL, ("Shroud init with NULL WorldHeightMap"));
 
-	// Prepare the Direct3D 11 shroud shaders while the map loads.
+#if !defined(ZH_RENDERER_SDL_GPU)
+	// Prepare the native Direct3D shroud shaders while the map loads.
 	if (!TheGlobalData->m_classicGraphics)
 		Direct3D11_Prepare_Shroud();
+#endif
 
 	Int dstTextureWidth=0;
 	Int dstTextureHeight=0;
@@ -254,9 +256,9 @@ void W3DShroud::reset()
 		return;
 
 	// Direct3D 11's soft picture goes with the map, so the next one's starts from its own cells.
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 	RenderPost::SetShroud(NULL, 0.0f, false, 0.0f, true);
-#else
+#elif !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Shroud(NULL, 0.0f, false, 0.0f, true);
 #endif
 
@@ -288,9 +290,9 @@ void W3DShroud::reset()
 void W3DShroud::ReleaseResources(void)
 {
 	// Direct3D 11 binds its soft picture for this texture by its address; the address goes with it.
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 	RenderPost::SetShroud(NULL, 0.0f, false, 0.0f, true);
-#else
+#elif !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Shroud(NULL, 0.0f, false, 0.0f, true);
 #endif
 	REF_PTR_RELEASE (m_pDstTexture);
@@ -937,10 +939,10 @@ void W3DShroud::pushDirect3D11(Bool written)
 	const Bool soft = !TheGlobalData->m_classicGraphics && m_pDstTexture != NULL;
 	// fogged: some cell is below clear, so the memory look has ground to grey (the black border round
 	// the map takes nothing from it)
-#if defined(__linux__)
-	RenderPost::SetShroud(soft ? m_pDstTexture->Peek_D3D_Base_Texture() : NULL, seconds, written != FALSE,
+#if defined(ZH_RENDERER_SDL_VULKAN)
+	RenderPost::SetShroud(soft ? m_pDstTexture : NULL, seconds, written != FALSE,
 		(Real)TheGlobalData->m_fogAlpha / 255.0f, m_fogCellCount > 0);
-#else
+#elif !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Shroud(soft ? m_pDstTexture->Peek_D3D_Base_Texture() : NULL, seconds, written != FALSE,
 		(Real)TheGlobalData->m_fogAlpha / 255.0f, m_fogCellCount > 0);
 #endif

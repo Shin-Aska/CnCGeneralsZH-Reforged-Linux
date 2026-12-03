@@ -298,7 +298,9 @@ void SurfaceClass::Unlock(void)
 		return;
 	}
 	DX8_ErrorCode(D3DSurface->UnlockRect());
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mark_Surface_Dirty(D3DSurface);
+#endif
 }
 
 /***********************************************************************************************

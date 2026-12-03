@@ -215,11 +215,13 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 			index_buffer->Get_Index_Count()*sizeof(WORD),
 			(void**)&indices,
 			flags));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		{
 			void* mirror=dx11_lock.Begin(
 				static_cast<DX8IndexBufferClass*>(index_buffer)->Get_DX11_Twin(),indices,0,0,flags);
 			if (mirror) indices=(unsigned short*)mirror;
 		}
+#endif
 		break;
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer;
@@ -242,7 +244,9 @@ IndexBufferClass::WriteLockClass::~WriteLockClass()
 	case BUFFER_TYPE_DX8:
 		if (static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer==NULL) break;
 		DX8_Assert();
+#if !defined(ZH_RENDERER_SDL_GPU)
 		dx11_lock.End();
+#endif
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
@@ -278,6 +282,7 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 			index_range*sizeof(unsigned short),
 			(void**)&indices,
 			0));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		{
 			void* mirror=dx11_lock.Begin(
 				static_cast<DX8IndexBufferClass*>(index_buffer)->Get_DX11_Twin(),
@@ -287,6 +292,7 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 				0);	// Default (no) flags, as above
 			if (mirror) indices=(unsigned short*)mirror;
 		}
+#endif
 		break;
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer+start_index;
@@ -306,7 +312,9 @@ IndexBufferClass::AppendLockClass::~AppendLockClass()
 	case BUFFER_TYPE_DX8:
 		if (static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer==NULL) break;
 		DX8_Assert();
+#if !defined(ZH_RENDERER_SDL_GPU)
 		dx11_lock.End();
+#endif
 		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
@@ -340,7 +348,9 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 		return;
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	dx11_twin=Direct3D11_Twin_Index_Buffer(sizeof(WORD)*index_count,(usage&USAGE_DYNAMIC)!=0);
+#endif
 
 	unsigned usage_flags=
 		D3DUSAGE_WRITEONLY|
@@ -395,7 +405,9 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 	DX8_ErrorCode(ret);
 	index_buffer=NULL;
 	scratch_indices=W3DNEWARRAY unsigned short[index_count];
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete dx11_twin;
+#endif
 	dx11_twin=NULL;
 }
 
@@ -405,7 +417,9 @@ DX8IndexBufferClass::~DX8IndexBufferClass()
 {
 	if (index_buffer) index_buffer->Release();
 	if (scratch_indices) delete [] scratch_indices;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (dx11_twin) delete dx11_twin;
+#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -493,7 +507,11 @@ void DynamicIBAccessClass::_Deinit()
 // on the vertex buffer's copy of this in dx8vertexbuffer.cpp.
 static bool d3d9_reads_dynamic_buffer(DX8IndexBufferClass* buffer)
 {
-	return !Direct3D11_Present_Is_Enabled() || buffer->Get_DX11_Twin()==NULL;
+#if defined(ZH_RENDERER_SDL_GPU)
+	return true;
+#else
+	return !LegacyNativeRendererPresents() || buffer->Get_DX11_Twin()==NULL;
+#endif
 }
 
 DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_access_)
@@ -522,8 +540,10 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 			if (d3d9_reads) {
 				DX8_ErrorCode(buffer->Get_DX8_Index_Buffer()->Lock(byte_offset,byte_count,(void**)&Indices,lock_flags));
 			}
+#if !defined(ZH_RENDERER_SDL_GPU)
 			void* mirror=DX11Lock.Begin(buffer->Get_DX11_Twin(),Indices,byte_offset,byte_count,lock_flags,d3d9_reads);
 			if (mirror) Indices=(unsigned short*)mirror;
+#endif
 		}
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
@@ -543,7 +563,9 @@ DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 	case BUFFER_TYPE_DYNAMIC_DX8:
 		if (static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()==NULL) break;
 		DX8_Assert();
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11Lock.End();
+#endif
 		if (d3d9_reads_dynamic_buffer(static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer))) {
 			DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Unlock());
 		}

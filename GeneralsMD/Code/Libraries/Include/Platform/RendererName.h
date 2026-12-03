@@ -16,25 +16,25 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The graphics backend drawing the picture off Windows, for the HUD corner that reads "DX9" or "DX11" on
-// Windows (W3DDisplay::getRendererName).  Off Windows the device underneath is the SDL3 GPU one, so this
-// names the SDL3 backend it runs on, with the architecture as Windows' names carry theirs: "Metal arm64"
-// on an Apple silicon Mac, "Vulkan x64" on Linux, and "Headless" when there is no window and so no GPU.
-//
-// Implemented by the POSIX device (posixd3d9), which sets it when it makes its GPU frame.  The string is
-// the device's, UTF-16, and lives as long as the program; asking for it never allocates.
+// Renderer identity and optional visible-presentation observation for the engine.
+// The SDL adapter resolves the current frame internally; callers never downcast a legacy device.
+// Identity is compared only, and Serial advances after a successful visible swapchain submission.
 
 #pragma once
 
 #ifndef RENDERERNAME_H
 #define RENDERERNAME_H
 
-#if !defined(_WIN32)
-const char16_t *PosixRenderer_Name(void);
-
-struct IDirect3DDevice9;
-// Query the current device, including an offscreen GPU. A headless device has no GPU.
-bool PosixRenderer_Has_Gpu(IDirect3DDevice9 *device);
+#include <cstdint>
+struct RendererPresentation {
+    const void *Identity = nullptr;
+    std::uint64_t Serial = 0;
+};
+#if defined(ZH_RENDERER_SDL_GPU)
+const char16_t *Renderer_Name();
+bool Renderer_Has_Gpu();
+const char *Renderer_GPU_Driver();
+RendererPresentation Renderer_Current_Presentation();
 #endif
 
 #endif // RENDERERNAME_H

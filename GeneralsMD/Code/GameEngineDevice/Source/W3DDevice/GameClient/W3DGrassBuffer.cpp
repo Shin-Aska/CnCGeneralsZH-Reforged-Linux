@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 // Modified 2026 by Olcay Seygan for Zero Hour Reforged; see the git history.
 
 // FILE: W3DGrassBuffer.cpp
@@ -50,6 +51,7 @@
 #include <texture.h>
 #include "WW3D2/camera.h"
 #include "WW3D2/dx8wrapper.h"
+#include "Platform/EngineShaderName.h"
 #include "WW3D2/dx11runtime.h"
 #include "WW3D2/shader.h"
 #include "wwmath.h"
@@ -453,7 +455,7 @@ Bool W3DGrassBuffer::available(void)
 		return FALSE;
 	}
 #if defined(_WIN32)
-	return Direct3D11_Present_Is_Enabled();
+	return LegacyNativeRendererPresents();
 #else
 	return DX8Wrapper::Supports_Renderer_Feature(RendererFeature::GroundFoliage);
 #endif
@@ -1009,7 +1011,7 @@ Bool W3DGrassBuffer::makeDeviceObjects(void)
 		// The loader registered this object as Trees.vso; a second registration overwrites it, so
 		// Direct3D 11 draws it with the grass program (distance fold, shadow receiving) and the
 		// trees keep theirs.
-		Direct3D11_Register_Engine_Shader(m_vertexShader, GRASS_SHADER_NAME);
+		Register_Engine_Shader(m_vertexShader, GRASS_SHADER_NAME);
 	}
 	return TRUE;
 }

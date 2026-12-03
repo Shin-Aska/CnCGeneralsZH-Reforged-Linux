@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The draw's resolve (PosixDevice/Render/PosixDevice9Draw.cpp, A3c) on a real headless device made
+// The draw's resolve (Renderer/LegacyAdapter/PosixDevice9Draw.cpp, A3c) on a real headless device made
 // through CreateDevice, its state set through the D3D9 calls the engine makes:
 //   - D3D9's documented initial states;
 //   - the combiner walk: stage count, the arguments carried as set, whether a texture is bound, a

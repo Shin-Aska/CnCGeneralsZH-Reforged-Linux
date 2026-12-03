@@ -28,25 +28,7 @@ void SetEmissive(bool emissive);
 void SetTeamGlow(bool glow);
 void AllowTeamGlow(bool allowed);
 }
-#if !defined(_WIN32)
-struct IDirect3DDevice9;
 namespace RenderLighting {
-void SetHeadlights(IDirect3DDevice9 *, const float *, unsigned, const float[3]);
-void SetBlastLights(IDirect3DDevice9 *, const float *, unsigned);
-bool LightsPerPixel(IDirect3DDevice9 *);
-bool PrepareTerrainLighting(IDirect3DDevice9 *);
-void UseTerrainCpuLighting(IDirect3DDevice9 *);
-bool SetTerrainHeights(IDirect3DDevice9 *, const unsigned char *, unsigned, unsigned);
-bool HoldsTerrainHeights(IDirect3DDevice9 *);
-void SetTerrainLight(IDirect3DDevice9 *, const float *);
-void SetTerrainRelight(IDirect3DDevice9 *, bool);
-bool SetTerrainReliefMap(IDirect3DDevice9 *, const unsigned char *, unsigned, unsigned);
-bool HoldsTerrainRelief(IDirect3DDevice9 *);
-void SetTerrainRelief(IDirect3DDevice9 *, bool);
-void SetHemiAmbient(IDirect3DDevice9 *, bool);
-void SetEmissive(IDirect3DDevice9 *, bool);
-void SetTeamGlow(IDirect3DDevice9 *, bool);
-void AllowTeamGlow(IDirect3DDevice9 *, bool);
 // Pure, bounded environment packets. Types are backend-independent.
 enum class LightType { Point, Spot, Directional };
 struct VertexLight {
@@ -59,8 +41,5 @@ struct VertexEnvironment {
     unsigned Count, Ambient;
     VertexLight Lights[4];
 };
-void SetEnvironments(IDirect3DDevice9 *, const VertexEnvironment &full, const VertexEnvironment *staticOnly);
-
 }
-#endif
 #endif

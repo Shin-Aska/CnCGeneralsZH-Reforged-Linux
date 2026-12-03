@@ -45,7 +45,7 @@
 
 //#define CREATE_DX8_MULTI_THREADED
 //#define CREATE_DX8_FPU_PRESERVE
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #define WW3D_DEVTYPE Requested_Device_Type()	// HAL unless ZH_D3D9_DEVTYPE says otherwise: see below
 #else
 #define WW3D_DEVTYPE D3DDEVTYPE_HAL
@@ -93,15 +93,16 @@
 #include <new>
 #include "ffprobe.h"
 #include "ffshadercache.h"
-#include "dx11runtime.h"
 #include "Platform/RenderLighting.h"
+#include "Platform/EngineShaderName.h"
 #include "Platform/RenderPost.h"
 #include "Platform/RenderParticles.h"
 #include "Platform/RenderEffects.h"
 #include "Platform/RenderTeamGlow.h"
 #include "Platform/RenderWaterFoam.h"
+#include "../../../../GameEngineDevice/Source/Renderer/LegacyAdapter/LegacyRenderDispatch.h"
 #include "postprocess.h"
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 struct SdlMainViewSnapshot;
 struct SdlGpuParticlesContext;
 bool PosixGpuParticles_Context(IDirect3DDevice9 *, SdlGpuParticlesContext &);
@@ -109,7 +110,7 @@ enum class SdlSceneCapturePhase;
 bool PosixRenderer_Main_View(IDirect3DDevice9 *, SdlMainViewSnapshot &);
 bool PosixRenderer_Capture_Main_View(IDirect3DDevice9 *, SdlSceneCapturePhase, SdlMainViewSnapshot &);
 #endif
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include "dx11device.h"
 #endif
 #if defined(__linux__)
@@ -129,7 +130,7 @@ bool PosixRenderer_Capture_Main_View(IDirect3DDevice9 *, SdlSceneCapturePhase, S
 #include "shdlib.h"
 #include <string.h>	// memset, strcpy, strlen
 
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include <stdlib.h>	// getenv
 
 /* ZH_D3D9_DEVTYPE=nullref is for measuring, not playing: the reference rasterizer's NULL device
@@ -233,20 +234,24 @@ void DX8Wrapper::_Set_DX8_Render_Target(IDirect3DSurface9 * render_target, IDire
 	// Every render target the engine sets passes through here, the device's own back buffer
 	// included; the backend works out which is which from whether the surface has a texture behind
 	// it.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Render_Target(render_target);
+#endif
 }
 
 void DX8Wrapper::_Draw_DX8_Primitive_UP(D3DPRIMITIVETYPE type, unsigned primitive_count,
 	const void * vertices, unsigned stride, bool d3d9_reads_back)
 {
-	if (!Direct3D11_Present_Is_Enabled() || d3d9_reads_back) {
+	if (!LegacyNativeRendererPresents() || d3d9_reads_back) {
 		Flush_Deferred_D3D9_State();
 		Open_D3D9_Scene();
 		DX8CALL(DrawPrimitiveUP(type, primitive_count, vertices, stride));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (type == D3DPT_TRIANGLESTRIP) {
 		Direct3D11_Draw_User_Strip(vertices, primitive_count, stride);
 	}
+#endif
 }
 
 // D3D9 has no CopyRects.  Which call replaces it depends on where the two surfaces live,
@@ -331,9 +336,11 @@ void DX8Wrapper::_Copy_DX8_Rects(
 		// The same copy into the D3D11 twin of whatever texture the destination belongs to.  It
 		// reads the source surface rather than the destination, because a default-pool destination
 		// is exactly the one D3D9 will not let anything read back.
+#if !defined(ZH_RENDERER_SDL_GPU)
 		const RenderPoint destination_point={destination_rect.left,destination_rect.top};
 		Direct3D11_Mirror_Surface_Copy(pDestinationSurface,pSourceSurface,&source_rect,
 			&destination_point);
+#endif
 	}
 }
 IDirect3DBaseTexture9 *		DX8Wrapper::Textures[MAX_TEXTURE_STAGES];
@@ -454,7 +461,7 @@ static DynamicVectorClass<StringClass>					_RenderDeviceShortNameTable;
 static DynamicVectorClass<RenderDeviceDescClass>	_RenderDeviceDescriptionTable;
 
 
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 // d3d9.dll is loaded by hand rather than imported, the way d3d8.dll was, so a machine
 // without it gets the engine's own "no Direct3D" path instead of a loader error box.
 typedef IDirect3D9* (WINAPI *Direct3DCreate9Type) (UINT SDKVersion);
@@ -642,7 +649,7 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 	Invalidate_Cached_Render_States();
 
 	if (!lite) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		D3D9Lib = LoadLibrary("D3D9.DLL");
 
 		if (D3D9Lib == NULL) {
@@ -661,7 +668,7 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 		** Create the D3D interface object
 		*/
 		WWDEBUG_SAY(("Create Direct3D9\n"));
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		D3DInterface = Direct3DCreate9Ptr(D3D_SDK_VERSION);
 #else
 		D3DInterface = Direct3DCreate9(D3D_SDK_VERSION);	// the device is linked in (posixd3d9): nothing to load
@@ -693,7 +700,9 @@ void DX8Wrapper::Shutdown(void)
 	CombinerShaderCache_Release();
 	// The setters stop deferring once Direct3D 11 is gone, so nothing may be left owed across it.
 	Flush_Deferred_D3D9_State();
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Release();
+#endif
 	restore_desktop_display();
 
 	if (D3DDevice) {
@@ -862,7 +871,9 @@ void DX8Wrapper::Invalidate_Cached_Render_States(void)
 		// The Direct3D 11 backend borrows the view the D3D9 texture owns, and the release above can
 		// be that texture's last reference: a reset drops the render targets first.  Left bound, the
 		// view dangles, and the next draw into a target (the water's reflection) reads it and dies.
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Texture(a, NULL);
+#endif
 	}
 
 	ShaderClass::Invalidate();
@@ -1035,7 +1046,7 @@ bool DX8Wrapper::Create_Device(void)
 			CurRenderDevice, CurrentAdapterIdentifier.Description, Get_D3D_Error_String(hr), (unsigned)hr,
 			_PresentParameters.BackBufferWidth, _PresentParameters.BackBufferHeight,
 			(int)_PresentParameters.BackBufferFormat, (int)_PresentParameters.AutoDepthStencilFormat,
-			(unsigned)Vertex_Processing_Behavior, lost_retries, Direct3D11_Is_Active() ? "active" : "off");
+			(unsigned)Vertex_Processing_Behavior, lost_retries, LegacyNativeRendererPresents() ? "active" : "off");
 
 		// The device selection may fail because the device lied that it supports 32 bit zbuffer with 16 bit
 		// display. This happens at least on Voodoo2.
@@ -1402,7 +1413,7 @@ void DX8Wrapper::Enumerate_Devices()
 			desc.set_driver_name(id.Driver);
 
 			char buf[64];
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 			sprintf(buf,"%d.%d.%d.%d", //"%04x.%04x.%04x.%04x",
 				HIWORD(id.DriverVersion.HighPart),
 				LOWORD(id.DriverVersion.HighPart),
@@ -1656,21 +1667,23 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	// Direct3D 9 device makes has a Direct3D 11 copy, and only with a new device: a device refused
 	// at startup and created on a reset (an Alt-Tab) drew every building already standing as its
 	// shadow alone.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (!reset_device && Direct3D11_Is_Enabled() && !Direct3D11_Is_Active()) {
 		const bool created = Direct3D11_Create(_Hwnd, ResolutionWidth, ResolutionHeight);	// RenderWindow: the HWND on Windows
 		WWDEBUG_SAY(("-dx11: Direct3D 11 device %s\n", created ? "created" : "refused"));
 	}
 
+#endif
 	// The Direct3D 9 device is windowed even in a fullscreen game.  One that owns the display refuses
 	// the Direct3D 11 swap chain its window, which kept every fullscreen game on the old picture, and
 	// under -d3d9 it would change the monitor's mode, which is what fullscreen no longer does (see
 	// Apply_Fullscreen_Display).  A windowed device's Present stretches its back buffer to the window.
 	// A player who alt-tabbed away during the splash is not handed a topmost window over whatever he
 	// went to.  The game's activation applies the display when he comes back.
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const bool device_windowed = true;
 #else
-	const bool device_windowed = IsWindowed || Direct3D11_Present_Is_Enabled();
+	const bool device_windowed = IsWindowed || LegacyNativeRendererPresents();
 #endif
 #if defined(_WIN32)
 	if (::GetForegroundWindow() == _Hwnd) {
@@ -1822,7 +1835,9 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 
 	WWDEBUG_SAY(("Reset/Create_Device done, reset_device=%d, restore_assets=%d\n", reset_device, restore_assets));
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Resize(ResolutionWidth, ResolutionHeight);
+#endif
 	return ret;
 }
 
@@ -1911,25 +1926,25 @@ bool DX8Wrapper::Supports_Battle_Marks(void)
 
 bool DX8Wrapper::Supports_Renderer_Feature(RendererFeature feature)
 {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	return PosixRenderer_Supports_Feature(_Get_D3D_Device(), feature);
 #else
 	if (feature == RendererFeature::GpuParticles) {
 		// Match the existing GPU-particle provider without depending on GameEngineDevice.
 		DX11DeviceClass *device = Direct3D11_Device();
-		return Direct3D11_Present_Is_Enabled() && Direct3D11_Backend() && device && device->Get_Device()
+		return LegacyNativeRendererPresents() && Direct3D11_Backend() && device && device->Get_Device()
 			&& device->Get_Device()->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0;
 	}
 	// These enhancement providers are the DX11 presentation path on Windows.
 	return feature >= RendererFeature::BattleMarks && feature < RendererFeature::Count
-		&& Direct3D11_Present_Is_Enabled();
+		&& LegacyNativeRendererPresents();
 #endif
 }
 
 namespace RenderLighting {
 void SetHeadlights(const float *lights, unsigned count, const float gain[3])
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Headlights(lights,count,gain);
 #else
 	SetHeadlights(DX8Wrapper::_Get_D3D_Device(),lights,count,gain);
@@ -1937,7 +1952,7 @@ void SetHeadlights(const float *lights, unsigned count, const float gain[3])
 }
 void SetBlastLights(const float *lights, unsigned count)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Blast_Lights(lights,count);
 #else
 	SetBlastLights(DX8Wrapper::_Get_D3D_Device(),lights,count);
@@ -1945,7 +1960,7 @@ void SetBlastLights(const float *lights, unsigned count)
 }
 bool LightsPerPixel()
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Lights_Per_Pixel();
 #else
 	return LightsPerPixel(DX8Wrapper::_Get_D3D_Device());
@@ -1953,7 +1968,7 @@ bool LightsPerPixel()
 }
 bool PrepareTerrainLighting()
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Lights_Per_Pixel();
 #else
 	return PrepareTerrainLighting(DX8Wrapper::_Get_D3D_Device());
@@ -1961,13 +1976,13 @@ bool PrepareTerrainLighting()
 }
 void UseTerrainCpuLighting()
 {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	UseTerrainCpuLighting(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 bool SetTerrainHeights(const unsigned char *data, unsigned width, unsigned height)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Set_Terrain_Heights(data,width,height);
 #else
 	return SetTerrainHeights(DX8Wrapper::_Get_D3D_Device(),data,width,height);
@@ -1975,7 +1990,7 @@ bool SetTerrainHeights(const unsigned char *data, unsigned width, unsigned heigh
 }
 bool HoldsTerrainHeights()
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Holds_Terrain_Heights();
 #else
 	return HoldsTerrainHeights(DX8Wrapper::_Get_D3D_Device());
@@ -1983,7 +1998,7 @@ bool HoldsTerrainHeights()
 }
 void SetTerrainLight(const float *light)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Terrain_Light(light);
 #else
 	SetTerrainLight(DX8Wrapper::_Get_D3D_Device(),light);
@@ -1991,7 +2006,7 @@ void SetTerrainLight(const float *light)
 }
 void SetTerrainRelight(bool enabled)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Terrain_Relight(enabled);
 #else
 	SetTerrainRelight(DX8Wrapper::_Get_D3D_Device(),enabled);
@@ -1999,7 +2014,7 @@ void SetTerrainRelight(bool enabled)
 }
 bool SetTerrainReliefMap(const unsigned char *data, unsigned width, unsigned height)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Set_Terrain_Relief_Map(data,width,height);
 #else
 	return SetTerrainReliefMap(DX8Wrapper::_Get_D3D_Device(),data,width,height);
@@ -2007,7 +2022,7 @@ bool SetTerrainReliefMap(const unsigned char *data, unsigned width, unsigned hei
 }
 bool HoldsTerrainRelief()
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Holds_Terrain_Relief();
 #else
 	return HoldsTerrainRelief(DX8Wrapper::_Get_D3D_Device());
@@ -2015,7 +2030,7 @@ bool HoldsTerrainRelief()
 }
 void SetTerrainRelief(bool enabled)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Terrain_Relief(enabled);
 #else
 	SetTerrainRelief(DX8Wrapper::_Get_D3D_Device(),enabled);
@@ -2023,7 +2038,7 @@ void SetTerrainRelief(bool enabled)
 }
 void SetHemiAmbient(bool enabled)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Hemi_Ambient(enabled);
 #else
 	SetHemiAmbient(DX8Wrapper::_Get_D3D_Device(),enabled);
@@ -2031,7 +2046,7 @@ void SetHemiAmbient(bool enabled)
 }
 void SetEmissive(bool emissive)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Emissive(emissive);
 #else
 	SetEmissive(DX8Wrapper::_Get_D3D_Device(),emissive);
@@ -2039,7 +2054,7 @@ void SetEmissive(bool emissive)
 }
 void AllowTeamGlow(bool allowed)
 {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
     AllowTeamGlow(DX8Wrapper::_Get_D3D_Device(), allowed);
 #else
     (void)allowed; // Windows keeps the original initial-load mesh tagging policy.
@@ -2047,7 +2062,7 @@ void AllowTeamGlow(bool allowed)
 }
 void SetTeamGlow(bool glow)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Team_Glow(glow);
 #else
 	SetTeamGlow(DX8Wrapper::_Get_D3D_Device(),glow);
@@ -2143,7 +2158,9 @@ bool DX8Wrapper::Set_Device_Resolution(int width,int height,int bits,int windowe
 #pragma message("TODO: support changing windowed status and changing the bit depth")
 		Apply_Fullscreen_Display(true);
 		const bool reset = Reset_Device();
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Resize(ResolutionWidth, ResolutionHeight);
+#endif
 		return reset;
 	} else {
 		return false;
@@ -2606,10 +2623,12 @@ void DX8Wrapper::Begin_Scene(void)
 
 	// With Direct3D 11 presenting, the smudge test's two quads are what is left for the Direct3D 9
 	// device to draw, and those begin its scene themselves.
-	if (!Direct3D11_Present_Is_Enabled()) {
+	if (!LegacyNativeRendererPresents()) {
 		Open_D3D9_Scene();
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Begin_Scene();
+#endif
 
 #if defined(_WIN32)
 	DX8WebBrowser::Update();
@@ -2623,7 +2642,9 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 		DX8CALL(EndScene());
 		D3D9SceneOpen=false;
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_End_Scene(flip_frames);
+#endif
 
 #if defined(_WIN32)
 	DX8WebBrowser::Render(0);
@@ -2643,7 +2664,7 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 			// be asked for: a display mode change loses a windowed device too, and every view update
 			// waits for TestCooperativeLevel to say D3D_OK before it draws anything.
 			//
-			if (Direct3D11_Present_Is_Enabled()) {
+			if (LegacyNativeRendererPresents()) {
 				hr = _Get_D3D_Device()->TestCooperativeLevel();
 				if (hr == D3DERR_DEVICENOTRESET) {
 					hr = D3DERR_DEVICELOST;
@@ -2671,10 +2692,13 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 		// If the device was lost we need to check for cooperative level and possibly reset the device.
 		// Not when the Direct3D 11 device was removed: a driver reset loses this twin too, and a fault in
 		// Reset_Device would end the process before the display reports the DXGI reason next frame.
+#if !defined(ZH_RENDERER_SDL_GPU)
 		if (Direct3D11_Device_Removed_Reason() != 0) {
 			// the display's ReleaseCrash names it
 		}
-		else if (hr==D3DERR_DEVICELOST) {
+		else
+#endif
+		if (hr==D3DERR_DEVICELOST) {
 			hr=_Get_D3D_Device()->TestCooperativeLevel();
 			if (hr==D3DERR_DEVICENOTRESET) {
 				Reset_Device();
@@ -2759,8 +2783,10 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 
 	// Nothing reads a cleared Direct3D 9 target while Direct3D 11 presents: the smudge test reads back
 	// only the corner its own quad covers.
-	if (Direct3D11_Present_Is_Enabled()) {
+	if (LegacyNativeRendererPresents()) {
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Clear(clear_color, clear_z_stencil, color.X, color.Y, color.Z, dest_alpha);
+#endif
 		return;
 	}
 
@@ -2800,7 +2826,9 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 	{
 		DX8CALL(Clear(0, NULL, flags, Convert_Color(color,dest_alpha), z, stencil));
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Clear(clear_color, clear_z_stencil, color.X, color.Y, color.Z, dest_alpha);
+#endif
 }
 
 void DX8Wrapper::Set_Viewport(const D3DVIEWPORT9* pViewport)
@@ -3015,7 +3043,7 @@ void DX8Wrapper::Draw_Sorting_IB_VB(
 	DX8_RECORD_INDEX_BUFFER_CHANGE();
 
 	DX8_RECORD_DRAW_CALLS();
-	if (!Direct3D11_Present_Is_Enabled()) {
+	if (!LegacyNativeRendererPresents()) {
 		DX8CALL(DrawIndexedPrimitive(
 			D3DPT_TRIANGLELIST,
 			dyn_vb_access.VertexBufferOffset,	// base vertex index, was SetIndices' second argument
@@ -3055,7 +3083,7 @@ public:
 		// While Direct3D 11 presents, this device skips the indexed draw the shader would be bound
 		// for, and reading the stages back to format a cache key for it was a string build and a map
 		// lookup per draw for nothing.
-		if (!CombinerShaders_Are_Enabled() || Device == NULL || Direct3D11_Present_Is_Enabled()) {
+		if (!CombinerShaders_Are_Enabled() || Device == NULL || LegacyNativeRendererPresents()) {
 			return;
 		}
 
@@ -3124,7 +3152,7 @@ void DX8Wrapper::Draw(
 	// deferred state to it and read forty-odd back, an eighth of the mesh pass's draw time for a
 	// device nothing presents; the D3D11 frame has its own count of what it drew (-dx11 drew), and
 	// -d3d9 still takes the inventory.
-	if (!Direct3D11_Present_Is_Enabled() && FixedFunctionProbe_Samples_Draw()) {
+	if (!LegacyNativeRendererPresents() && FixedFunctionProbe_Samples_Draw()) {
 		Flush_Deferred_D3D9_State();
 		FixedFunctionProbe_Record(D3DDevice);
 	}
@@ -3233,7 +3261,7 @@ void DX8Wrapper::Draw(
 				// deferred as well (Defer_D3D9_State) and sent only before the probe's sampled draws.
 				// _Draw_DX8_Primitive_UP keeps its D3D9 draw for the smudge hardware test alone,
 				// which reads the D3D9 target back.
-				if (!Direct3D11_Present_Is_Enabled()) {
+				if (!LegacyNativeRendererPresents()) {
 					DX8CALL(DrawIndexedPrimitive(
 						(D3DPRIMITIVETYPE)primitive_type,
 						render_state.index_base_offset+render_state.vba_offset,	// base vertex index, was SetIndices' second argument
@@ -3250,6 +3278,7 @@ void DX8Wrapper::Draw(
 				// skipped and no draw replaced it, and the shell map's waves were drawn nowhere.
 				// A fan is still dropped: Direct3D 11 has no fan topology, and its indices would
 				// have to be rebuilt.
+#if !defined(ZH_RENDERER_SDL_GPU)
 				if (primitive_type==D3DPT_TRIANGLELIST) {
 					Direct3D11_Draw_Indexed_Triangles(
 						polygon_count*3,
@@ -3263,6 +3292,7 @@ void DX8Wrapper::Draw(
 						start_index+render_state.iba_offset,
 						render_state.index_base_offset+render_state.vba_offset);
 				}
+#endif
 			}
 			break;
 		case BUFFER_TYPE_SORTING:
@@ -3306,7 +3336,7 @@ bool DX8Wrapper::Supports_Ordered_Ranges()
 {
 #if defined(__linux__)
     if (!RigidOrderedRanges::Enabled() || !_Is_Triangle_Draw_Enabled()
-        || Direct3D11_Present_Is_Enabled()
+        || LegacyNativeRendererPresents()
         || (CombinerShaders_Are_Enabled() && !D3DX9_Bytecode_Compiler_Known_Unavailable())
         || render_state.vertex_buffer_types[0] != BUFFER_TYPE_DX8
         || render_state.index_buffer_type != BUFFER_TYPE_DX8
@@ -3520,7 +3550,7 @@ void DX8Wrapper::Apply_Render_State_Changes()
 	// skips while Direct3D 11 presents, and nothing reads either back off the device.  The draws that
 	// set their own buffers behind this wrapper's back (water, shadows, snow) set them on the device
 	// themselves.
-	const bool d3d9_draws_indexed=!Direct3D11_Present_Is_Enabled();
+	const bool d3d9_draws_indexed=!LegacyNativeRendererPresents();
 	if (render_state_changed&VERTEX_BUFFER_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply vb change\n"));
 		for (i=0;i<MAX_VERTEX_STREAMS;++i) {
@@ -3539,10 +3569,12 @@ void DX8Wrapper::Apply_Render_State_Changes()
 					// The backend reads one stream.  Streams above the first carry the skinning
 					// and shadow data the .vso files take, and nothing generated consumes them yet.
 					if (i==0) {
+#if !defined(ZH_RENDERER_SDL_GPU)
 						Direct3D11_Mirror_Stream_Source(
 							static_cast<DX8VertexBufferClass*>(render_state.vertex_buffers[i])->Get_DX11_Twin(),
 							render_state.vertex_buffers[i]->FVF_Info().Get_FVF_Size(),
 							0);
+#endif
 					}
 					{
 						// If the VB format is FVF, set the FVF as a vertex shader
@@ -3563,7 +3595,9 @@ void DX8Wrapper::Apply_Render_State_Changes()
 					DX8CALL(SetStreamSource(i,NULL,0,0));
 				}
 				if (i==0) {
+#if !defined(ZH_RENDERER_SDL_GPU)
 					Direct3D11_Mirror_Stream_Source(NULL,0,0);
+#endif
 				}
 				DX8_RECORD_VERTEX_BUFFER_CHANGE();
 			}
@@ -3580,8 +3614,10 @@ void DX8Wrapper::Apply_Render_State_Changes()
 					DX8CALL(SetIndices(
 						static_cast<DX8IndexBufferClass*>(render_state.index_buffer)->Get_DX8_Index_Buffer()));
 				}
+#if !defined(ZH_RENDERER_SDL_GPU)
 				Direct3D11_Mirror_Indices(
 					static_cast<DX8IndexBufferClass*>(render_state.index_buffer)->Get_DX11_Twin());
+#endif
 				DX8_RECORD_INDEX_BUFFER_CHANGE();
 				break;
 			case BUFFER_TYPE_SORTING:
@@ -3595,7 +3631,9 @@ void DX8Wrapper::Apply_Render_State_Changes()
 			if (d3d9_draws_indexed) {
 				DX8CALL(SetIndices(NULL));
 			}
+#if !defined(ZH_RENDERER_SDL_GPU)
 			Direct3D11_Mirror_Indices(NULL);
+#endif
 			DX8_RECORD_INDEX_BUFFER_CHANGE();
 		}
 	}
@@ -4425,7 +4463,7 @@ static D3DLIGHT9 convert_environment_light(const LightEnvironmentClass &environm
 	return light;
 }
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 static RenderLighting::VertexEnvironment environment_packet(const LightEnvironmentClass &environment)
 {
 	RenderLighting::VertexEnvironment result = {};
@@ -4449,7 +4487,7 @@ static RenderLighting::VertexEnvironment environment_packet(const LightEnvironme
 }
 #endif
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 void DX8Wrapper::Apply_Queued_Light_Environment(const RenderStateStruct &state)
 {
 	render_state.HasLightingEnvironment=state.HasLightingEnvironment;
@@ -4470,7 +4508,7 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* light_env)
 //	if (Light_Environment && light_env && (*Light_Environment)==(*light_env)) return;
 
 	Light_Environment=light_env;
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	RenderLighting::VertexEnvironment full = {}, staticPacket = {};
 	LightEnvironmentClass alternate;
 	const bool hasAlternate = light_env && light_env->Get_Static_Lighting(alternate);
@@ -5117,7 +5155,7 @@ void DX8Wrapper::Set_Gamma(float gamma,float bright,float contrast,bool calibrat
 
 	if (Get_Current_Caps()->Support_Gamma() && !_PresentParameters.Windowed)	{
 		DX8Wrapper::_Get_D3D_Device()->SetGammaRamp(PRIMARY_SWAP_CHAIN,flag,&ramp);
-	} else if (!IsWindowed || Direct3D11_Present_Is_Enabled()) {
+	} else if (!IsWindowed || LegacyNativeRendererPresents()) {
 		// A windowed Direct3D 9 device ignores its gamma ramp, and a fullscreen game's device is a
 		// windowed one under either renderer, so the fullscreen display sets the desktop's, keeps the
 		// desktop's own to give back on the way out, and puts the game's on again when it comes back.
@@ -5941,7 +5979,9 @@ bool OwnedGeometryClass::Create_Vertices(unsigned byte_count, bool refilled_ever
 
 	VertexByteCount=byte_count;
 	VerticesAreDynamic=refilled_every_frame;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	VertexTwin=Direct3D11_Twin_Vertex_Buffer(byte_count, refilled_every_frame);
+#endif
 	return true;
 }
 
@@ -5969,7 +6009,9 @@ bool OwnedGeometryClass::Create_Indices(unsigned index_count, bool refilled_ever
 
 	IndexCount=index_count;
 	IndicesAreDynamic=refilled_every_frame;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	IndexTwin=Direct3D11_Twin_Index_Buffer(byte_count, refilled_every_frame);
+#endif
 	return true;
 }
 
@@ -5983,9 +6025,13 @@ void OwnedGeometryClass::Release()
 		Indices->Release();
 		Indices=NULL;
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete VertexTwin;
+#endif
 	VertexTwin=NULL;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete IndexTwin;
+#endif
 	IndexTwin=NULL;
 	VertexByteCount=0;
 	IndexCount=0;
@@ -6015,8 +6061,12 @@ OwnedGeometryClass::VertexLockClass::VertexLockClass(OwnedGeometryClass & geomet
 
 	// With a Direct3D 11 copy the write is redirected into the copy's block and written out to
 	// both buffers on unlock; without one this answers null and the Direct3D 9 pointer stands.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	void * redirected=DX11Lock.Begin(geometry.VertexTwin, memory, byte_offset, byte_count, flags);
 	Vertices=(redirected!=NULL) ? redirected : memory;
+#else
+	Vertices=memory;
+#endif
 }
 
 OwnedGeometryClass::VertexLockClass::~VertexLockClass()
@@ -6024,7 +6074,9 @@ OwnedGeometryClass::VertexLockClass::~VertexLockClass()
 	if (Vertices==NULL) return;
 
 	// The copy has to be written while the Direct3D 9 memory is still mapped.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11Lock.End();
+#endif
 	Geometry->Vertices->Unlock();
 	Vertices=NULL;
 }
@@ -6047,15 +6099,21 @@ OwnedGeometryClass::IndexLockClass::IndexLockClass(OwnedGeometryClass & geometry
 		return;
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	void * redirected=DX11Lock.Begin(geometry.IndexTwin, memory, byte_offset, byte_count, flags);
 	Indices=(unsigned short *)((redirected!=NULL) ? redirected : memory);
+#else
+	Indices=(unsigned short *)memory;
+#endif
 }
 
 OwnedGeometryClass::IndexLockClass::~IndexLockClass()
 {
 	if (Indices==NULL) return;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11Lock.End();
+#endif
 	Geometry->Indices->Unlock();
 	Indices=NULL;
 }
@@ -6092,7 +6150,7 @@ bool AssembledPixelShaderClass::Assemble(const char * source, const char * name)
 	// In the same call as the creation on purpose.  Registering is what lets the backend's reports
 	// name the file a refused draw had bound, and a registration that is left out is not an error
 	// anywhere - it turns into a draw refused under a cause that names nothing.
-	Direct3D11_Register_Engine_Shader(Shader, (name!=NULL) ? name : "assembled pixel shader");
+	Register_Engine_Shader(Shader, (name!=NULL) ? name : "assembled pixel shader");
 	return true;
 }
 
@@ -6113,11 +6171,15 @@ void DX8Wrapper::Set_Owned_Geometry(const OwnedGeometryClass & geometry, unsigne
 	WWASSERT(geometry.Vertices!=NULL);
 
 	DX8CALL(SetStreamSource(0, geometry.Vertices, first_vertex_byte, vertex_stride));
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Stream_Source(geometry.VertexTwin, vertex_stride, first_vertex_byte);
+#endif
 
 	if (geometry.Indices!=NULL) {
 		DX8CALL(SetIndices(geometry.Indices));
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Mirror_Indices(geometry.IndexTwin);
+#endif
 	}
 
 	// What the device holds is no longer what this wrapper's cache says it holds.  Without this
@@ -6136,8 +6198,6 @@ void DX8Wrapper::Draw_Owned_Triangles(unsigned first_index, unsigned triangle_co
 	// A strip of n triangles is n+2 indices; a list is three each.  Direct3D 9 counts primitives
 	// and the backend counts indices, so both forms are spelled out here rather than at the call
 	// sites, which had them written out by hand and not always the same way.
-	const unsigned index_count=as_strip ? (triangle_count+2) : (triangle_count*3);
-
 	Flush_Deferred_D3D9_State();
 	Open_D3D9_Scene();
 	DX8CALL(DrawIndexedPrimitive(
@@ -6148,12 +6208,15 @@ void DX8Wrapper::Draw_Owned_Triangles(unsigned first_index, unsigned triangle_co
 		first_index,
 		triangle_count));
 
+#if !defined(ZH_RENDERER_SDL_GPU)
+	const unsigned index_count=as_strip ? (triangle_count+2) : (triangle_count*3);
 	if (as_strip) {
 		Direct3D11_Draw_Indexed_Strip(index_count, first_index, 0);
 	}
 	else {
 		Direct3D11_Draw_Indexed_Triangles(index_count, first_index, 0);
 	}
+#endif
 
 	DX8_RECORD_DRAW_CALLS();
 }
@@ -6305,41 +6368,45 @@ SurfaceClass * DX8Wrapper::Copy_Surface_To_System_Memory(IDirect3DSurface9 * sou
 }
 
 namespace RenderPost {
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_GPU)
 bool SunShaftsAvailable() {
     return SunShaftsAvailable(DX8Wrapper::_Get_D3D_Device());
 }
 bool SoftShroudAvailable() {
     return SoftShroudAvailable(DX8Wrapper::_Get_D3D_Device());
 }
-void SetShroud(IDirect3DBaseTexture9 *texture,float seconds,bool written,float fogLight,bool fogged) {
-    SetShroud(DX8Wrapper::_Get_D3D_Device(),texture,seconds,written,fogLight,fogged);
+void SetShroud(TextureClass *texture,float seconds,bool written,float fogLight,bool fogged) {
+    SetShroud(DX8Wrapper::_Get_D3D_Device(),texture ? texture->Peek_D3D_Base_Texture() : nullptr,seconds,written,fogLight,fogged);
 }
 #endif
 
 bool DistortionAvailable() {
-#if defined(_WIN32)
-    return Direct3D11_Present_Is_Enabled();
+#if !defined(ZH_RENDERER_SDL_GPU)
+    return LegacyNativeRendererPresents();
 #else
     return DistortionAvailable(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 bool EnvironmentAvailable() {
-#if defined(_WIN32)
-	return Direct3D11_Present_Is_Enabled();
+#if !defined(ZH_RENDERER_SDL_GPU)
+	return LegacyNativeRendererPresents();
 #else
 	return EnvironmentAvailable(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 void SetEnvironment(const Environment &environment) {
-#if !defined(_WIN32)
-	SetEnvironment(DX8Wrapper::_Get_D3D_Device(), environment);
+#if defined(ZH_RENDERER_SDL_GPU)
+	LegacyPostEnvironment legacy;
+    static_cast<EnvironmentValues &>(legacy) = environment;
+    legacy.Sky = environment.Sky ? environment.Sky->Peek_D3D_Base_Texture() : nullptr;
+    legacy.Shroud = environment.Shroud ? environment.Shroud->Peek_D3D_Base_Texture() : nullptr;
+    SetEnvironment(DX8Wrapper::_Get_D3D_Device(), legacy);
 #else
 	(void)environment;
 #endif
 }
 bool SetChain(const char *chain) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Post_Chain(chain);
 #else
 	DX11PostEffect effects[DX11_POST_CHAIN_LIMIT]; unsigned count = 0;
@@ -6347,14 +6414,14 @@ bool SetChain(const char *chain) {
 #endif
 }
 void BeginMain(const Settings &settings) {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	BeginMain(DX8Wrapper::_Get_D3D_Device(), settings);
 #else
 	(void)settings;
 #endif
 }
 unsigned BeginView(bool eligible, float nearPlane, float farPlane, bool reflection) {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
     IDirect3DDevice9 *device = DX8Wrapper::_Get_D3D_Device();
     if (!device) return 0;
     // Camera::Apply defers VIEW through the wrapper while PROJECTION is immediate.
@@ -6366,35 +6433,35 @@ unsigned BeginView(bool eligible, float nearPlane, float farPlane, bool reflecti
 #endif
 }
 void EndView(unsigned previous) {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	EndView(DX8Wrapper::_Get_D3D_Device(), previous);
 #else
 	(void)previous;
 #endif
 }
 void SetWarps(const Warp *warps, unsigned count) {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	SetWarps(DX8Wrapper::_Get_D3D_Device(), warps, count);
 #else
 	(void)warps; (void)count; // Windows producer keeps its original DX11 call.
 #endif
 }
 void SetHeatSplats(const float *records, unsigned count) {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	SetHeatSplats(DX8Wrapper::_Get_D3D_Device(), records, count);
 #else
 	Direct3D11_Set_Heat_Splats(records, count);
 #endif
 }
 void Sky() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Atmosphere_Sky();
 #else
 	Sky(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 void OpaqueScene(bool allowWorldAO) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Ray_Traced_Shadows();
 	if (allowWorldAO) Direct3D11_Ambient_Occlusion();
 	Direct3D11_Weather_Haze();
@@ -6403,49 +6470,49 @@ void OpaqueScene(bool allowWorldAO) {
 #endif
 }
 void BeforeTransparent() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Occlude_Scene();
 #else
 	BeforeTransparent(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 void FinishScene() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Finish_Scene();
 #else
 	FinishScene(DX8Wrapper::_Get_D3D_Device(), false);
 #endif
 }
 void FinishFrame() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Finish_Scene(false);
 #else
 	FinishScene(DX8Wrapper::_Get_D3D_Device(), true);
 #endif
 }
 bool ReplacesLegacyBloom() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Is_Active();
 #else
 	return ReplacesLegacyBloom(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 bool SceneActive() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Is_Active();
 #else
 	return SceneActive(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 void SetSceneStandIn(IDirect3DBaseTexture9 *texture, IDirect3DSurface9 *surface) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Scene_Stand_In(texture, surface);
 #else
 	SetSceneStandIn(DX8Wrapper::_Get_D3D_Device(), texture, surface);
 #endif
 }
 void SetGlowDraw(bool enabled) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Set_Glow_Draw(enabled);
 #else
 	SetGlowDraw(DX8Wrapper::_Get_D3D_Device(), enabled);
@@ -6453,7 +6520,7 @@ void SetGlowDraw(bool enabled) {
 }
 }
 
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 bool PosixGpuParticles_Context(SdlGpuParticlesContext &context)
 {
 	return PosixGpuParticles_Context(DX8Wrapper::_Get_D3D_Device(), context);
@@ -6481,28 +6548,28 @@ bool DX8Wrapper::Device_Is_Ready()
 
 namespace RenderParticles {
 void AllowEnhancements(bool allowed) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Allow_Soft_Particles(allowed);
 #else
     AllowEnhancements(DX8Wrapper::_Get_D3D_Device(), allowed);
 #endif
 }
 void SetSoftParticles(bool enabled) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Set_Soft_Particles(enabled);
 #else
     SetSoftParticles(DX8Wrapper::_Get_D3D_Device(), enabled);
 #endif
 }
 void SetFireLook(bool enabled) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Set_Fire_Look(enabled);
 #else
     SetFireLook(DX8Wrapper::_Get_D3D_Device(), enabled);
 #endif
 }
 void TakeSceneDepth() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Take_Scene_Depth();
 #else
     TakeSceneDepth(DX8Wrapper::_Get_D3D_Device());
@@ -6512,49 +6579,49 @@ void TakeSceneDepth() {
 
 namespace RenderEffects {
 bool WorldEffectsAvailable() {
-#if defined(_WIN32)
-    return Direct3D11_Present_Is_Enabled();
+#if !defined(ZH_RENDERER_SDL_GPU)
+    return LegacyNativeRendererPresents();
 #else
     return WorldEffectsAvailable(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 void AllowDrawEffects(bool allowed) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Allow_Draw_Effects(allowed);
 #else
     AllowDrawEffects(DX8Wrapper::_Get_D3D_Device(), allowed);
 #endif
 }
 bool DrawEffectsAvailable() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     return Direct3D11_Draw_Effects();
 #else
     return DrawEffectsAvailable(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 bool TakesDrawEffect(unsigned effect) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     return Direct3D11_Takes_Draw_Effect(effect);
 #else
     return TakesDrawEffect(DX8Wrapper::_Get_D3D_Device(), effect);
 #endif
 }
 void SetDrawEffect(unsigned effect,const float parameters[4]) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     Direct3D11_Set_Draw_Effect(effect,parameters);
 #else
     SetDrawEffect(DX8Wrapper::_Get_D3D_Device(),effect,parameters);
 #endif
 }
 unsigned RequestedDrawEffect(float parameters[4]) {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     return Direct3D11_Requested_Draw_Effect(parameters);
 #else
     return RequestedDrawEffect(DX8Wrapper::_Get_D3D_Device(),parameters);
 #endif
 }
 bool DissolveAvailable() {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	return Direct3D11_Draw_Effects();
 #else
 	return false;
@@ -6565,8 +6632,8 @@ bool DissolveAvailable() {
 namespace RenderTeamGlow {
 void SetDraw(bool marked) { RenderLighting::SetTeamGlow(marked); }
 bool Available() {
-#if defined(_WIN32)
-    return Direct3D11_Present_Is_Enabled();
+#if !defined(ZH_RENDERER_SDL_GPU)
+    return LegacyNativeRendererPresents();
 #else
     return Available(DX8Wrapper::_Get_D3D_Device());
 #endif
@@ -6574,29 +6641,29 @@ bool Available() {
 }
 namespace RenderWaterFoam {
 bool Available() {
-#if defined(_WIN32)
-    return Direct3D11_Present_Is_Enabled();
+#if !defined(ZH_RENDERER_SDL_GPU)
+    return LegacyNativeRendererPresents();
 #else
     return Available(DX8Wrapper::_Get_D3D_Device());
 #endif
 }
 bool Ready() {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
     return Ready(DX8Wrapper::_Get_D3D_Device());
 #else
-    return Direct3D11_Present_Is_Enabled();
+    return LegacyNativeRendererPresents();
 #endif
 }
 }
 
 // Native capability queries never depend on this frame's optional receiver state.
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 extern bool PosixPerPixelLightingAvailable(IDirect3DDevice9 *);
 extern bool PosixHemisphericAmbientAvailable(IDirect3DDevice9 *);
 #endif
 bool DX8Wrapper::Supports_Per_Pixel_Lighting(void)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     return Direct3D11_Is_Active();
 #else
     return PosixPerPixelLightingAvailable(_Get_D3D_Device());
@@ -6604,9 +6671,42 @@ bool DX8Wrapper::Supports_Per_Pixel_Lighting(void)
 }
 bool DX8Wrapper::Supports_Hemispheric_Ambient(void)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     return Direct3D11_Is_Active();
 #else
     return PosixHemisphericAmbientAvailable(_Get_D3D_Device());
 #endif
 }
+
+#if defined(ZH_RENDERER_SDL_GPU)
+RendererPresentation Renderer_Current_Presentation()
+{
+    return Renderer_Current_Presentation(DX8Wrapper::_Get_D3D_Device());
+}
+const char *Renderer_GPU_Driver()
+{
+    const char *driver = Renderer_GPU_Driver(DX8Wrapper::_Get_D3D_Device());
+    return driver ? driver : "headless";
+}
+
+RenderWarmupStats Preload_Render_Pipelines(bool modernWater, const RenderWarmupWater &water)
+{
+    return Preload_Render_Pipelines(DX8Wrapper::_Get_D3D_Device(), modernWater, water);
+}
+#endif
+
+void Register_Engine_Shader(const void *shader, const char *name)
+{
+#if defined(ZH_RENDERER_SDL_GPU)
+    PosixDevice_Name_Shader(shader, name);
+#else
+    Direct3D11_Register_Engine_Shader(shader, name);
+#endif
+}
+
+#if defined(ZH_RENDERER_SDL_GPU)
+bool Renderer_Has_Gpu()
+{
+    return PosixRenderer_Has_Gpu(DX8Wrapper::_Get_D3D_Device());
+}
+#endif

@@ -55,7 +55,9 @@
 //
 //-----------------------------------------------------------------------------
 
+#include "Platform/EngineShaderName.h"
 #include "Platform/RenderPost.h"
+#include "../../Renderer/LegacyAdapter/LegacyRenderDispatch.h"
 #include "dx8wrapper.h"
 #include "Lib/Clock.h"
 #include "assetmgr.h"
@@ -81,13 +83,13 @@
 #include "GameLogic/DayNightCycle.h"
 #include "Common/GlobalData.h"
 #include "Common/OptionsCatalog.h"
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Common/EarlyOptions.h"	// findEarlyOptionValue: the sun shafts' hidden tuning keys
 #endif
 #include "Common/GameLOD.h"
 #include "d3dx9runtime.h"
 #include "WW3D2/dx11runtime.h"
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include "dx11post.h"	//DX11Post_Set_Bloom; the library is not built off Windows
 #include "dx11device.h"	//adapterIsIntegrated: the device's adapter and its memory
 #endif
@@ -287,7 +289,7 @@ static GlowTuning glowTuning(void)
 	return tuning;
 }
 
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 /* The Warm Light option's ground haze (MapLight, DX11Post_Set_Haze).  It lies in the ground below the level most
 	of the map stands on: full at the lowest ground, thinning to nothing PROTO_HAZE_ABOVE_MIDDLE over
 	the median height of the playable cells, never thinner than PROTO_HAZE_MIN_RISE.  The median and
@@ -306,7 +308,7 @@ static const Real PROTO_HAZE_RELIEF = 60.0f;		// depth at which the haze is at f
 static const Real PROTO_HAZE_REACH = 700.0f;		// eye distance at which it stops thickening
 static const Real PROTO_HAZE_COLOUR[3] = { 0.88f, 0.84f, 0.76f };
 
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 static RenderPost::Environment s_nativeEnvironment;
 static NativePostEnvironmentPolicy::MapEpoch s_nativeMapEpoch;
 #endif
@@ -315,7 +317,7 @@ static Real s_transitionWarmWeight = 0.0f;
 static void setGroundHaze(const float colour[3], float top, float thickness, float strength,
     float reach, float water, const float towardSun[3], float warmth, bool beforeWater = false)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     if (s_collectTransitionWarmHaze) {
         DX11Post_Set_Transition_Warm_Haze(colour,top,thickness,strength*s_transitionWarmWeight,reach,water,towardSun,warmth);
         return;
@@ -331,10 +333,10 @@ static void setGroundHaze(const float colour[3], float top, float thickness, flo
 #endif
 }
 static void setAtmosphere(const float horizon[3], const float tint[3], float start, float scale,
-    float strength, float ground, float width, float height, IDirect3DBaseTexture9 *sky)
+    float strength, float ground, float width, float height, TextureClass *sky)
 {
-#if defined(_WIN32)
-    Direct3D11_Set_Atmosphere(horizon, tint, start, scale, strength, ground, width, height, sky);
+#if !defined(ZH_RENDERER_SDL_GPU)
+    Direct3D11_Set_Atmosphere(horizon, tint, start, scale, strength, ground, width, height, sky ? sky->Peek_D3D_Base_Texture() : NULL);
 #else
     RenderPost::AtmosphereSettings &atmosphere = s_nativeEnvironment.Atmosphere;
     memcpy(atmosphere.Horizon, horizon, sizeof(atmosphere.Horizon)); memcpy(atmosphere.Tint, tint, sizeof(atmosphere.Tint));
@@ -390,7 +392,7 @@ static Real s_hazeLevelMiddle = 0.0f;
 // An area above the top has no layer air over it and takes no slot.
 // ponytail: a map with more water areas than that under the top loses the rest (a DEBUG_LOG line says
 // so), so their beds glow; rank by size if one shows.
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 static const Real SUN_SHAFT_TOP = 150.0f;					// world units the dust reaches above the median ground
 static Int s_shaftWaterCount = 0;
 // The look the shafts draw with this map: the SUN_SHAFT_* constants below, or the hidden Options.ini
@@ -401,7 +403,7 @@ struct SunShaftTuning
 };
 static SunShaftTuning s_shaftTuning;
 static void readSunShaftTuning(void);
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 static const unsigned SUN_SHAFT_WATER_AREAS = DX11_POST_SUN_SHAFT_WATER_AREAS;
 #else
 static const unsigned SUN_SHAFT_WATER_AREAS = RenderPost::SunShaftWaterAreas;
@@ -427,7 +429,7 @@ static void updateHazeLevels(WorldHeightMap *map)
 	s_hazeLevelRise = max(s_hazeLevelMiddle + PROTO_HAZE_ABOVE_MIDDLE - low, PROTO_HAZE_MIN_RISE);
 	s_hazeLevelTop = low + s_hazeLevelRise;
 	s_hazeLevelWater = -1.0e6f;
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 	s_shaftWaterCount = 0;
 	readSunShaftTuning();
 #endif
@@ -444,7 +446,7 @@ static void updateHazeLevels(WorldHeightMap *map)
 		const Real surface = (Real)area->getPoint(0)->z;
 		if (surface < s_hazeLevelTop && surface > s_hazeLevelWater)
 			s_hazeLevelWater = surface;
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 		if (surface >= s_hazeLevelMiddle + s_shaftTuning.top)
 			continue;
 		if (s_shaftWaterCount >= SUN_SHAFT_WATER_AREAS)
@@ -520,17 +522,17 @@ static void pushShroudFrame(void)
 	{
 		const float shroudRect[4] = { shroud->getDrawOriginX() - shroud->getCellWidth(), shroud->getDrawOriginY() - shroud->getCellHeight(),
 			1.0f / (shroud->getCellWidth() * shroud->getTextureWidth()), 1.0f / (shroud->getCellHeight() * shroud->getTextureHeight()) };
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Set_Haze_Shroud(shroud->getShroudTexture()->Peek_D3D_Base_Texture(), shroudRect);
 #else
-        s_nativeEnvironment.Shroud = shroud->getShroudTexture()->Peek_D3D_Base_Texture();
+        s_nativeEnvironment.Shroud = shroud->getShroudTexture();
         memcpy(s_nativeEnvironment.ShroudRect, shroudRect, sizeof(shroudRect));
 #endif
 	}
 	else
 	{
 		const float wholeRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Set_Haze_Shroud(NULL, wholeRect);
 #else
         s_nativeEnvironment.Shroud = NULL;
@@ -561,7 +563,7 @@ static const Real ATMOSPHERE_SKY_FLOOR = 0.7f;		// a night's sky keeps this much
 static Bool pushAtmosphere(Bool weatherHaze)
 {
 	static Bool s_on = FALSE;
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const Bool on = TheGlobalData->m_atmosphere && !TheGlobalData->m_classicGraphics && Direct3D11_Present_Is_Enabled()
 		&& !TheGlobalData->m_drawSkyBox && !TheGlobalData->m_isometricCamera
 		&& TheTerrainRenderObject != NULL && TheTerrainRenderObject->getMap() != NULL
@@ -604,7 +606,7 @@ static Bool pushAtmosphere(Bool weatherHaze)
 		setAtmosphere(horizon, tint, ATMOSPHERE_START, ATMOSPHERE_SCALE, ATMOSPHERE_STRENGTH,
 			TheTerrainRenderObject->getMinHeight(),
 			(map->getXExtent() - 1 - map->getBorderSizeInline() * 2) * MAP_XY_FACTOR,
-			(map->getYExtent() - 1 - map->getBorderSizeInline() * 2) * MAP_XY_FACTOR, sky->Peek_D3D_Base_Texture());
+			(map->getYExtent() - 1 - map->getBorderSizeInline() * 2) * MAP_XY_FACTOR, sky);
 		Real skirtBorder = 0.0f;
 		Real skirtReach = 0.0f;
 		if (TheGlobalData->m_terrainSkirt)
@@ -612,7 +614,7 @@ static Bool pushAtmosphere(Bool weatherHaze)
 			skirtBorder = map->getBorderSizeInline() * MAP_XY_FACTOR;
 			skirtReach = TerrainSkirt::REACH;
 		}
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		DX11Post_Set_Atmosphere_Edge(skirtBorder, skirtReach);
 #else
         s_nativeEnvironment.Atmosphere.MapSize[2] = skirtBorder;
@@ -622,7 +624,7 @@ static Bool pushAtmosphere(Bool weatherHaze)
 	else if (s_on)
 	{
 		const float none[3] = { 0.0f, 0.0f, 0.0f };
-		#if defined(_WIN32)
+		#if !defined(ZH_RENDERER_SDL_GPU)
         DX11Post_Set_Atmosphere(none, none, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, NULL);
 #else
         setAtmosphere(none, none, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, NULL);
@@ -633,7 +635,7 @@ static Bool pushAtmosphere(Bool weatherHaze)
 }
 #endif
 
-#if defined(_WIN32) || defined(__linux__)
+#if !defined(ZH_RENDERER_SDL_GPU) || defined(ZH_RENDERER_SDL_VULKAN)
 /* The SunShafts option (DX11Post_Set_Sun_Shafts): the sunlight that comes through between objects.  A
 	sunlit surface with cast shadows close on both sides across the sun's bearing (a lane between houses,
 	grass between two tree shadows) takes a warm band in soft streaks along the bearing, the sunlit border
@@ -711,14 +713,14 @@ static void readSunShaftTuning(void)
 
 static void pushSunShafts(Bool denserDust)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11PostSunShafts shafts;
 #else
 	RenderPost::SunShaftSettings shafts;
 #endif
 	memset(&shafts, 0, sizeof(shafts));
 	const Int level = TheGlobalData->m_sunShafts;
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	if (level > 0 && level < SUN_SHAFTS_LEVEL_COUNT && !TheGlobalData->m_classicGraphics && Direct3D11_Present_Is_Enabled()
 #else
 	if (level > 0 && level < SUN_SHAFTS_LEVEL_COUNT && !TheGlobalData->m_classicGraphics && RenderPost::SunShaftsAvailable()
@@ -774,7 +776,7 @@ static void pushSunShafts(Bool denserDust)
 		shafts.ShallowTop = SUN_SHAFT_GLARE_STEEPEST;
 		shafts.ShallowSpan = SUN_SHAFT_GLARE_SPAN;
 	}
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
     DX11Post_Set_Sun_Shafts(shafts);
 #else
     s_nativeEnvironment.Shafts=shafts;
@@ -782,7 +784,7 @@ static void pushSunShafts(Bool denserDust)
 }
 #endif
 
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 void W3DShaderManager::invalidateNativePostEnvironment(void)
 {
     s_nativeMapEpoch.invalidate(); s_nativeEnvironment = {};m_atmosphereDrawn = FALSE;
@@ -809,7 +811,7 @@ void W3DShaderManager::getHorizonColour(float rgb[3])
 
 void W3DShaderManager::pushProtoHaze(void)
 {
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const float zero[3]={0,0,0};
 	DX11Post_Set_Transition_Warm_Haze(zero,0,1,0,1,-1.0e6f,zero,0);
 	// The kind is NONE unless the option is on and Direct3D 11 presents.  Weather's haze takes the place
@@ -840,7 +842,7 @@ void W3DShaderManager::pushProtoHaze(void)
 	if ((TheGlobalData->m_mapLight || TheGlobalData->m_ambientOcclusion || TheGlobalData->m_atmosphere || weatherHaze
 			|| !TheGlobalData->m_classicGraphics) && Direct3D11_Is_Active())
 		pushShroudFrame();
-#elif defined(__linux__)
+#elif defined(ZH_RENDERER_SDL_VULKAN)
     s_nativeEnvironment = {};
     m_atmosphereDrawn = FALSE;
     WorldHeightMap *map = TheTerrainRenderObject != NULL ? TheTerrainRenderObject->getMap() : NULL;
@@ -866,7 +868,7 @@ void W3DShaderManager::pushProtoHaze(void)
     }
     else if (haze == NativePostEnvironmentPolicy::WarmLight) pushProtoHazeFrame();
     m_atmosphereDrawn = pushAtmosphere(haze == NativePostEnvironmentPolicy::Weather);
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
     pushSunShafts(haze != NativePostEnvironmentPolicy::None);
     // The fog memory and shafts also need shroud with the post chain and haze off.
     pushShroudFrame();
@@ -883,7 +885,7 @@ void W3DShaderManager::pushProtoHaze(void)
 	glows.  Everywhere else it is the option. */
 void W3DShaderManager::beginMainPostScene(void)
 {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 	if (!TheGlobalData) return;
 	const GlowTuning tuning = glowTuning();
 	RenderPost::Settings settings;
@@ -903,9 +905,9 @@ void W3DShaderManager::beginMainPostScene(void)
 
 static Int fixedFunctionBloomIntensity(void)
 {
-	if (Direct3D11_Is_Active())
+	if (RenderPost::ReplacesLegacyBloom())
 	{
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		//Pushed every frame, so a change on the options screen shows at once.
 		const GlowTuning tuning = glowTuning();
 		DX11Post_Set_Bloom(tuning.threshold, tuning.intensity, tuning.additiveGain, tuning.blurPasses,
@@ -1111,7 +1113,7 @@ Bool ScreenDefaultFilter::postRender(enum FilterModes mode, Coord2D &scrollDelta
 	if (!tex) return false;
 	// Direct3D 11 never left its own scene target (Direct3D11_Set_Scene_Stand_In): there is nothing
 	// to copy back, and the copy would clip the Glow option's fires at white.
-	if (Direct3D11_Is_Active() || RenderPost::ReplacesLegacyBloom()) return true;
+	if (RenderPost::ReplacesLegacyBloom()) return true;
 	if (!set(mode)) return false;
 
 
@@ -3553,7 +3555,7 @@ W3DShaderManager::W3DShaderManager(void)
 //=============================================================================
 void W3DShaderManager::init(void)
 {
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
     invalidateNativePostEnvironment();
 #endif
 	int i,j;
@@ -3629,7 +3631,7 @@ void W3DShaderManager::init(void)
 //=============================================================================
 void W3DShaderManager::shutdown(void)
 {
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
     invalidateNativePostEnvironment();
 #endif
 	RenderPost::SetSceneStandIn(NULL, NULL);
@@ -4078,7 +4080,7 @@ RenderResult W3DShaderManager::LoadAndCreateD3DPixelShader(const char* strFilePa
 
 	// Nothing transcribes a .pso yet, so this registration buys one thing: a refused draw can say
 	// which shader it was refused for instead of only that it was one of them.
-	Direct3D11_Register_Engine_Shader(*shader, strFilePath);
+	Register_Engine_Shader(*shader, strFilePath);
 
 	return D3D_OK;
 }
@@ -4112,7 +4114,7 @@ RenderResult W3DShaderManager::LoadAndCreateD3DVertexShader(const char* strFileP
 
 	// The Direct3D 11 backend has a hand-written HLSL copy of some of these; the pointer is what
 	// tells a later bind which file it is looking at.
-	Direct3D11_Register_Engine_Shader(*shader, strFilePath);
+	Register_Engine_Shader(*shader, strFilePath);
 
 	return D3D_OK;
 }
@@ -4158,7 +4160,7 @@ ChipsetType chipsetForPresets(ChipsetType detected, Bool overridden)
 	return detected;
 }
 
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 /* Whether the Direct3D 11 device draws on an integrated GPU: the driver says its memory is the processor's
 	 (UnifiedMemoryArchitecture), or the adapter has 512 MB or less of its own (an Intel UHD reports 128, an AMD
 	 APU its BIOS carve-out, WARP none).  Crash reports 5051-5053 and 5071-5073 were such adapters hanging
@@ -4211,7 +4213,7 @@ Bool W3DShaderManager::testMinimumRequirements(ChipsetType *videoChipType, CpuTy
 		// (chipsetForPresets), on every platform.
 		const Bool overridden = TheGlobalData != NULL && TheGlobalData->m_chipSetType != DC_UNKNOWN;
 		*videoChipType = chipsetForPresets(getChipset(), overridden);
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 		// An integrated GPU is rated below every LODPreset (all ask a GF3 or better), so a first launch
 		// picks Low.  Only a launch with no IdealStaticGameLOD saved asks; a saved rating or preset stands.
 		if (!overridden && adapterIsIntegrated())

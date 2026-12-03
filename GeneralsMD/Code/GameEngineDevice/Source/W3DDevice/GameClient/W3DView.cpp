@@ -5030,9 +5030,9 @@ void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType )
 	// MaxShakeIntensity, and no rumble after it. Classic and Windows Direct3D 9 keep the old shake.
 	const Bool kick = shakeType == SHAKE_SEVERE && !TheGlobalData->m_classicGraphics
 #if defined(__linux__)
-		&& PosixRenderer_Has_Gpu(DX8Wrapper::_Get_D3D_Device());
+		&& Renderer_Has_Gpu();
 #else
-		&& Direct3D11_Present_Is_Enabled();
+		&& LegacyNativeRendererPresents();
 #endif
 	const Real range = TheGlobalData->m_maxShakeRange * (kick ? 3.0f : 1.0f);
 	if (dist > range)

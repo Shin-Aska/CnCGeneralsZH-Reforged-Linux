@@ -11,7 +11,7 @@
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"
 #include "dx8wrapper.h"
-#include "dx11runtime.h"
+#include "Platform/RendererName.h"
 #include "ww3d.h"
 #include "wwmath.h"
 #include <SDL3/SDL.h>
@@ -56,7 +56,8 @@ static int gpu() {
     if(!device || !device->Get_Gpu() || !device->Get_Gpu()->Supports_Scene_Depth()) {
         DX8Wrapper::Shutdown();WWMath::Shutdown();SDL_Quit();return 77;
     }
-    CHECK(!Direct3D11_Present_Is_Enabled()); // baseline's gate rejects this actual renderer
+    CHECK(Renderer_Has_Gpu());
+    CHECK(DX8Wrapper::Supports_Renderer_Feature(RendererFeature::Weather));
     CHECK(RenderPost::EnvironmentAvailable());
     {
         GlobalData data;auto *savedData=TheWritableGlobalData;TheWritableGlobalData=&data;

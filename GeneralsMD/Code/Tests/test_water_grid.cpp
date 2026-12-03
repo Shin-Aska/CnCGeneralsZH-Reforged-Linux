@@ -6375,12 +6375,12 @@ TEST(water_coastal_domain_stride_two_capacity_preserves_fine_connectivity_and_te
 #ifndef _WIN32
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "GameClient/Water.h"
-#include "../GameEngineDevice/Source/PosixDevice/Render/PosixDevice9.h"
+#include "../GameEngineDevice/Source/Renderer/LegacyAdapter/PosixDevice9.h"
 #include "../Libraries/Source/WWVegas/WW3D2/engineshader.h"
 #if defined(__linux__)
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlConstants.h"
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.h"
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlResourceMirror.h"
+#include "../GameEngineDevice/Include/Renderer/SDL3/SdlConstants.h"
+#include "../GameEngineDevice/Include/Renderer/SDL3/SdlGpuFrame.h"
+#include "../GameEngineDevice/Source/Renderer/LegacyAdapter/SdlResourceMirror.h"
 #include "../GameEngineDevice/Source/W3DDevice/GameClient/Water/W3DWaterPathScene.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "GameClient/GameClient.h"

@@ -1669,7 +1669,9 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 	// backend is told separately, which is all it needs.
 	Matrix4x4 mWorldTransposed = mWorld.Transpose();
 	m_pDev->SetTransform(D3DTS_WORLD,(D3DMATRIX *)&mWorldTransposed);
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Transform(D3DTS_WORLD,(const float *)&mWorldTransposed);
+#endif
 
 	W3DBufferManager::W3DVertexBufferSlot *vbSlot=m_shadowVolumeVB[lightIndex][ meshIndex ];
 	if (!vbSlot)
@@ -1683,7 +1685,9 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 	// The stream is set behind DX8Wrapper's back above, so the Direct3D 11 backend is told about it
 	// here.  Unconditionally, not only when the buffer changes: the backend's stream is set by
 	// everything else that draws between two shadow volumes.
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Stream_Source(vbSlot->m_VB->m_DX8VertexBuffer->Get_DX11_Twin(), vertexSize, 0);
+#endif
 
 	DEBUG_ASSERTCRASH(vbSlot->m_size >= numVerts,("Overflowing Shadow Vertex Buffer Slot"));
 
@@ -1695,14 +1699,18 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 
 	// D3D9 takes the base vertex index on the draw call, not here.
 	m_pDev->SetIndices(ibSlot->m_IB->m_DX8IndexBuffer->Get_DX8_Index_Buffer());
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Indices(ibSlot->m_IB->m_DX8IndexBuffer->Get_DX11_Twin());
+#endif
 
 	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 	{
 		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-		if (!Direct3D11_Present_Is_Enabled())
+		if (!LegacyNativeRendererPresents())
 			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,vbSlot->m_start,0,numVerts,ibSlot->m_start,numPolys);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Triangles(numIndex,ibSlot->m_start,vbSlot->m_start);
+#endif
 	}
 
 }
@@ -1770,7 +1778,7 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 	Matrix4x4 mWorldTransposed = mWorld.Transpose();
 
 	// D3D9 takes the base vertex index on the draw call, not here.
-	if (!Direct3D11_Present_Is_Enabled())
+	if (!LegacyNativeRendererPresents())
 	{
 		m_pDev->SetIndices(shadowIndexBufferD3D);
 		m_pDev->SetTransform(D3DTS_WORLD,(D3DMATRIX *)&mWorldTransposed);
@@ -1779,16 +1787,20 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 			lastActiveVertexBuffer = shadowVertexBufferD3D;
 		}
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Indices(shadowIndexTwin);
 	Direct3D11_Mirror_Transform(D3DTS_WORLD,(const float *)&mWorldTransposed);
 	Direct3D11_Mirror_Stream_Source(shadowVertexTwin, vertexStride, 0);
+#endif
 
 	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 	{
 		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-		if (!Direct3D11_Present_Is_Enabled())
+		if (!LegacyNativeRendererPresents())
 			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,nShadowStartBatchVertex,0,numVerts,nShadowStartBatchIndex,numPolys);
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Triangles(numIndex,nShadowStartBatchIndex,nShadowStartBatchVertex);
+#endif
 	}
 
 	nShadowVertsInBuf += numVerts;
@@ -1828,7 +1840,7 @@ void W3DVolumetricShadowManager::renderWorldVolume( const Vector3 *vertices, Int
 		nShadowStartBatchIndex = 0;
 	}
 	Matrix4x4 identity( true );
-	if( !Direct3D11_Present_Is_Enabled() )
+	if( !LegacyNativeRendererPresents() )
 	{
 		dev->SetIndices( shadowIndexBufferD3D );
 		dev->SetTransform( D3DTS_WORLD, (D3DMATRIX *)&identity );
@@ -1838,15 +1850,19 @@ void W3DVolumetricShadowManager::renderWorldVolume( const Vector3 *vertices, Int
 			lastActiveVertexBuffer = shadowVertexBufferD3D;
 		}
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Direct3D11_Mirror_Indices( shadowIndexTwin );
 	Direct3D11_Mirror_Transform( D3DTS_WORLD, (const float *)&identity );
 	Direct3D11_Mirror_Stream_Source( shadowVertexTwin, vertexStride, 0 );
+#endif
 	if( DX8Wrapper::_Is_Triangle_Draw_Enabled() )
 	{
 		Debug_Statistics::Record_DX8_Polys_And_Vertices( numIndex / 3, numVerts, ShaderClass::_PresetOpaqueShader );
-		if( !Direct3D11_Present_Is_Enabled() )
+		if( !LegacyNativeRendererPresents() )
 			dev->DrawIndexedPrimitive( D3DPT_TRIANGLELIST, nShadowStartBatchVertex, 0, numVerts, nShadowStartBatchIndex, numIndex / 3 );
+#if !defined(ZH_RENDERER_SDL_GPU)
 		Direct3D11_Draw_Indexed_Triangles( numIndex, nShadowStartBatchIndex, nShadowStartBatchVertex );
+#endif
 	}
 	nShadowVertsInBuf += numVerts;
 	nShadowStartBatchVertex = nShadowVertsInBuf;
@@ -1996,7 +2012,7 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 	m_pDev->SetStreamSource(0,shadowVertexBufferD3D,0,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
 	m_pDev->SetFVF(SHADOW_DYNAMIC_VOLUME_FVF);
 
-	if (!Direct3D11_Present_Is_Enabled())
+	if (!LegacyNativeRendererPresents())
 		m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,nShadowStartBatchVertex,0,numVerts,nShadowStartBatchIndex,numPolys);
 
 	nShadowVertsInBuf += numVerts;
@@ -5070,12 +5086,13 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		Matrix4x4 view;
 		DX8Wrapper::Get_Transform( D3DTS_VIEW, view );
 		const Matrix4x4 deviceView = view.Transpose();
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_GPU)
 		// Camera::Apply defers the view in render_state, outside the D3D9 state
 		// queue. Publish this one transform before snapshotting receiver coordinates.
 		DX8Wrapper::_Set_DX8_Transform(D3DTS_VIEW, deviceView);
-#endif
+#else
 		Direct3D11_Set_Scene_View( (const float *)&deviceView );
+#endif
 	}
 
 	/* And what turns the map into a shadow.  The matrix that takes a pixel from the frame's clip
@@ -5556,8 +5573,10 @@ void W3DVolumetricShadowManager::ReleaseResources(void)
 		shadowVertexBufferD3D->Release();
 	shadowIndexBufferD3D=NULL;
 	shadowVertexBufferD3D=NULL;
+#if !defined(ZH_RENDERER_SDL_GPU)
 	delete shadowIndexTwin;
 	delete shadowVertexTwin;
+#endif
 	shadowIndexTwin=NULL;
 	shadowVertexTwin=NULL;
 	if (TheW3DBufferManager)
@@ -5592,7 +5611,9 @@ Bool W3DVolumetricShadowManager::ReAcquireResources(void)
 		return FALSE;
 	}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	shadowIndexTwin = Direct3D11_Twin_Index_Buffer(SHADOW_INDEX_SIZE*sizeof(WORD), true);
+#endif
 
 	if (shadowVertexBufferD3D == NULL)
 	{	// Create vertex buffer
@@ -5613,8 +5634,10 @@ Bool W3DVolumetricShadowManager::ReAcquireResources(void)
 			return FALSE;
 		}
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 		shadowVertexTwin = Direct3D11_Twin_Vertex_Buffer(
 			SHADOW_VERTEX_SIZE*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), true);
+#endif
 	}
 
 	if (TheW3DBufferManager)

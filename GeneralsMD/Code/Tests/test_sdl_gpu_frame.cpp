@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// A3a's frame (PosixDevice/Render/SdlGpuFrame), on this machine's GPU, offscreen, read back:
+// A3a's frame (Renderer/SDL3/SdlGpuFrame), on this machine's GPU, offscreen, read back:
 //   - a colour clear lands as D3D9's ARGB in the back buffer's B8G8R8A8 bytes, every pixel;
 //   - a depth-only clear leaves the colour as it was (the colour is loaded, not cleared);
 //   - the gamma pass maps each channel through its own ramp, on a picture where every pixel differs, so
@@ -31,7 +31,7 @@
 
 #include "SdlGpuFrame.h"
 #include "SdlPresentMode.h"
-#include "SdlPipelineCache.h"
+#include "SdlLegacyPipeline.h"
 #include "SdlConstants.h"
 #include "SdlResourceMirror.h"
 #include "PosixResources9.h"

@@ -15,6 +15,7 @@
 **	You should have received a copy of the GNU General Public License
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+// Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 
 ////////////////////////////////////////////////////////////////////////////////
 //																																						//
@@ -48,30 +49,7 @@
 #ifndef __ERRORS_H_
 #define __ERRORS_H_
 
-/**
-	An ErrorCode is the repository for failure modes. In almost all situations,
-	these values will  be THROWN, not returned as error codes. Feel free
-	to add to this list as necessary; however, there should generally be very
-	few codes needed.
-*/
-enum ErrorCode
-{
-	ERROR_BASE									= 0xdead0001,								// a nice, distinctive value
-
-	ERROR_BUG										= (ERROR_BASE + 0x0000),		///< should not be possible under normal operation
-	ERROR_OUT_OF_MEMORY					= (ERROR_BASE + 0x0001),		///< unable to allocate memory.
-	ERROR_BAD_ARG								= (ERROR_BASE + 0x0002),		///< generic "bad argument".
-	ERROR_INVALID_FILE_VERSION	= (ERROR_BASE + 0x0003),		///< Unrecognized file version.
-	ERROR_CORRUPT_FILE_FORMAT		= (ERROR_BASE + 0x0004),		///< Invalid file format.
-	ERROR_BAD_INI								= (ERROR_BASE + 0x0005),		///< Bad INI data.
-	ERROR_INVALID_D3D						= (ERROR_BASE + 0x0006),    ///< Error initing D3D 
-	ERROR_UNSUPPORTED_CONTENT = (ERROR_BASE + 0x0007), ///< Removed built-in faction or directed mode.
-
-	ERROR_UNSUPPORTED_MATCH_RULES = (ERROR_BASE + 0x0008), ///< Match fields require a disabled enhancement.
-
-	ERROR_UNSUPPORTED_PALETTE = (ERROR_BASE + 0x0009), ///< Saved player color outside the original eight.
-
-	ERROR_LAST
-};
+// Shared with standalone renderer allocation recovery.
+#include "Lib/GameError.h"
 
 #endif // __ERRORS_H_

@@ -57,7 +57,7 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 
 #include "Common/file.h"
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/RenderPost.h"
 #endif
 
@@ -482,12 +482,15 @@ Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo 
 				after.lightPos.x, after.lightPos.y, after.lightPos.z));
 		}
 		// a Direct3D 11 look like the haze that goes with it, so -d3d9 keeps the map's own sun
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
         // Map lighting is loaded before a post scene exists. Use stable renderer
         // admission, never the transient main-scene route or a DX11 identity.
         if (TheGlobalData->m_mapLight && !TheGlobalData->m_classicGraphics && RenderPost::EnvironmentAvailable()) {
-#else
+#elif !defined(ZH_RENDERER_SDL_GPU)
 		if (TheGlobalData->m_mapLight && TheGlobalData->m_direct3D11) {
+#else
+        // Metal keeps its existing map-light colour policy without a Direct3D request.
+        if (TheGlobalData->m_mapLight) {
 #endif
 			// the Reforged style keeps the sun's own colour: gold on top of it turned lit snow cream
 			const Bool goldSun = TheGlobalData->m_lightingStyle != LIGHTING_STYLE_REFORGED;

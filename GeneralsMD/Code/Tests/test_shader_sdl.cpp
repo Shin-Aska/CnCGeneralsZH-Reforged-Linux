@@ -63,7 +63,7 @@
 #include <SDL3/SDL.h>
 #if defined(__linux__)
 #include <spirv_cross_c.h>
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlConstants.h"
+#include "../GameEngineDevice/Include/Renderer/SDL3/SdlConstants.h"
 #include "Platform/WaterPathTracingView.h"
 #endif
 
@@ -2462,7 +2462,7 @@ TEST(fft_local_water_preserves_original_swell_medium_and_compiles_numerical_fixt
 #endif
 
 #include "Platform/HazardCloudCore.h"
-#include "../GameEngineDevice/Source/PosixDevice/Render/SdlHazardCloudSharedShader.h"
+#include "../GameEngineDevice/Source/Renderer/LegacyAdapter/SdlHazardCloudSharedShader.h"
 
 TEST(direct3d11_modern_water_source_matches_the_material_controls_baseline)
 {

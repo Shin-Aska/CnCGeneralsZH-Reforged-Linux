@@ -52,9 +52,9 @@
 #if defined(_WIN32)
 #include <windows.h>
 #endif
-// RenderWindow, RenderRect and RenderPoint: on Windows HWND, RECT and POINT themselves (A0).  Off
-// Windows there is no Direct3D 11, and dx11runtime_posix.cpp answers every call as a machine without
-// it would: nothing is ever active.
+// RenderWindow, RenderRect and RenderPoint carry the host window geometry types.
+// These entry points belong to the native Direct3D backend; SDL builds exclude their callers
+// and do not link a dummy Direct3D runtime.
 #include "Platform/RenderTypes.h"
 
 #include <string>
