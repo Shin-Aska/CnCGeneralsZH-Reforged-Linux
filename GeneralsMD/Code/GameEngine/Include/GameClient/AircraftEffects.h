@@ -1,7 +1,7 @@
 // Aircraft effects the data cannot key (AircraftEffects.cpp): wingtip vortices in a hard turn, a low
 // pass's spray, runway smoke and dust, the grey smoke of a hurt jet, the fall of a shot-down one, rotor wash by the ground
 // under it, the light under a decoy flare, a hot gun barrel's shimmer, a falling bomb's trail and the
-// Aurora's contrail.  Client only, drawn under the Reforged look.
+// Aurora's contrail and supersonic vapor cone.  Client only, drawn under the Reforged look.
 // Distributed under the repository's GPL-3.0 terms; see LICENSE.md.
 
 #pragma once
@@ -39,6 +39,8 @@ extern void AircraftEffects_rotorSprayBorn(const AircraftSurfacePolicy::RotorSpr
 extern const AircraftWaterSurface::Snapshot &AircraftEffects_waterSurface();
 
 class Drawable;
+/// Supersonic attack state captured at the client sync point for the aircraft's model.
+extern bool AircraftEffects_hasVapourCone( const Drawable *draw );
 /// Flight-induced surface wash and aircraft crash visuals, including legacy aircraft FX.
 extern bool AircraftEffects_surfaceEffectsEnabled();
 /// Reforged aircraft crash effects for either water style; Classic Graphics keeps the original FX.

@@ -86,6 +86,7 @@
 #include "WW3D2/pointgr.h"
 #include "WW3D2/hanim.h"
 #include "WW3D2/hlod.h"
+#include "WW3D2/dynamesh.h"
 #include "WW3D2/htree.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/mesh.h"
@@ -2529,6 +2530,47 @@ void W3DModelDraw::adjustTransformMtx(Matrix3D& mtx) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// A feathered shell in model space follows the same bank and interpolated pose as the wings.
+static RenderObjClass *createAuroraVapourCone()
+{
+	struct Ring { float x, radius, opacity; };
+	static const Ring rings[] = {
+		{ 10.0f, 1.4f, 0.0f }, { 6.0f, 4.3f, 0.10f }, { 0.0f, 9.5f, 0.22f },
+		{ -4.0f, 13.3f, 0.46f }, { -5.5f, 14.5f, 0.26f }, { -8.5f, 16.5f, 0.0f }
+	};
+	const int segments = 24;
+	const int bands = ARRAY_SIZE(rings) - 1;
+	DynamicMeshClass *cone = NEW_REF(DynamicMeshClass, (bands * segments * 2, bands * (segments + 1) * 2));
+	VertexMaterialClass *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+	cone->Set_Vertex_Material(material);
+	material->Release_Ref();
+	ShaderClass shader = ShaderClass::_PresetAlphaSolidShader;
+	shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	cone->Set_Shader(shader);
+	cone->Enable_Sort();
+	cone->Set_Translucent(true);
+
+	for (int band = 0; band < bands; ++band)
+	{
+		cone->Begin_Tri_Strip();
+		for (int segment = 0; segment <= segments; ++segment)
+		{
+			const float angle = 2.0f * PI * segment / segments;
+			const float y = WWMath::Cos(angle), z = WWMath::Sin(angle);
+			for (int edge = 0; edge < 2; ++edge)
+			{
+				const Ring &ring = rings[band + edge];
+				cone->Location(ring.x, ring.radius * y, 1.5f + ring.radius * z);
+				cone->Normal(0.0f, y, z);
+				cone->Color(0.91f, 0.95f, 1.0f, ring.opacity);
+				cone->End_Vertex();
+			}
+		}
+		cone->End_Tri_Strip();
+	}
+	return cone;
+}
+
 void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 {
 	// update whether or not we should be animating.
@@ -2590,6 +2632,21 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 	}
 
 	adjustAnimSpeedToMovementSpeed();
+
+	if (m_renderObject && getDrawable()->isKindOf(KINDOF_AIRCRAFT))
+	{
+		const bool showCone = !TheGlobalData->m_classicGraphics && AircraftEffects_hasVapourCone(getDrawable());
+		if (showCone && !m_vapourCone && m_renderObject->Class_ID() == RenderObjClass::CLASSID_HLOD)
+		{
+			m_vapourCone = createAuroraVapourCone();
+			m_renderObject->Add_Sub_Object(m_vapourCone);
+		}
+		else if (!showCone && m_vapourCone)
+		{
+			m_renderObject->Remove_Sub_Object(m_vapourCone);
+			REF_PTR_RELEASE(m_vapourCone);
+		}
+	}
 
 	// set our position in the render object to our position of the drawable
 	if (m_renderObject)
@@ -3813,6 +3870,7 @@ void W3DModelDraw::setTerrainDecalOpacity(Real o)
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::nukeCurrentRender(Matrix3D* xform)
 {
+	REF_PTR_RELEASE(m_vapourCone);
 	// this needs to be "dirtied" so that the new pausing of the animation will be triggered.
 	m_pauseAnimation = false;
 

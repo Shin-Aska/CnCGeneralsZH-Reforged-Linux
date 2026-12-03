@@ -70,6 +70,7 @@ namespace
 		Real heading, pitch, speed;
 		UnsignedInt at;			///< the logic frame pos was read on
 		Bool known, overWater,rotor;
+		Bool supersonicRun;
 		UnsignedInt seen;
 		UnsignedInt turnedAt;
 		UnsignedInt airborneAt;
@@ -435,8 +436,12 @@ namespace
 			if( height <= GROUND_HEIGHT ) s.scorched = TRUE;
 		}
 
+		const Bool flyingAurora = !dead && nameHas( obj, "Aurora" ) && height > AIRBORNE_HEIGHT;
+		const AIUpdateInterface *ai = obj->getAI();
+		s.supersonicRun = flyingAurora && ai && ai->getCurLocomotorSetType() == LOCOMOTORSET_SUPERSONIC;
+
 		// the Aurora's own contrail, high and straight; the built jets keep none in level flight
-		if( !dead && nameHas( obj, "Aurora" ) && height > CONTRAIL_HEIGHT && speed > 60.0f )
+		if( flyingAurora && height > CONTRAIL_HEIGHT && speed > 60.0f )
 		{
 			hold( s.contrail[ 0 ], "ReforgedAuroraContrail", draw, s.tip[ 0 ] );
 			hold( s.contrail[ 1 ], "ReforgedAuroraContrail", draw, s.tip[ 1 ] );
@@ -515,6 +520,12 @@ void AircraftEffects_reset( void )
 	s_lastFrame = 0;
     ++s_sprayGeneration;if(!s_sprayGeneration) ++s_sprayGeneration;
     s_rotorSprayCount=0;
+}
+
+bool AircraftEffects_hasVapourCone( const Drawable *draw )
+{
+	const auto it = s_air.find( draw->getID() );
+	return it != s_air.end() && it->second.known && it->second.supersonicRun;
 }
 
 void AircraftEffects_rotorSprayBorn(const AircraftSurfacePolicy::RotorSpray &spray)
@@ -772,12 +783,12 @@ void AircraftEffects_update( void )
 
 		if( flare )
 		{
-			// a decoy flare lights the ground under it, warm white, while it falls
-			if( height > 1.0f && ( now & 1 ) == 0 )
+			// A flare lights nearby surfaces. A fixed reach lets the ground fall out of range at altitude.
+			if( height > 1.0f && ( (now + draw->getID()) & 1 ) == 0 )
 			{
 				RGBColor warm;
-				warm.red = 1.0f; warm.green = 0.86f; warm.blue = 0.62f;
-				TheDisplay->createLightPulse( pos, &warm, height + 15.0f, 40.0f, 0, 3 );
+				warm.red = 0.36f; warm.green = 0.29f; warm.blue = 0.20f;
+				TheDisplay->createLightPulse( pos, &warm, 1.0f, 48.0f, 0, 3 );
 			}
 			s.known = TRUE;
 			continue;
