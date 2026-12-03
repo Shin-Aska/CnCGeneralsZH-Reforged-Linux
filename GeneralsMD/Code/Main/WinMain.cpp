@@ -1455,7 +1455,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	{
 		if( startLauncher() )
 			return 0;
-		::MessageBoxA( NULL, "Please start Zero Hour Reforged from its launcher.", "Zero Hour Reforged", MB_OK | MB_ICONINFORMATION );
+		::MessageBoxA( NULL, "Please start Generals Modernized from its launcher.", "Generals Modernized", MB_OK | MB_ICONINFORMATION );
 		return 1;
 	}
 

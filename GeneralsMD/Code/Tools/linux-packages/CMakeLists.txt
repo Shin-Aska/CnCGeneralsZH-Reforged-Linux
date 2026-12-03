@@ -86,10 +86,10 @@ install(DIRECTORY "${ZH_PORTABLE_DIR}/share/zero-hour-reforged/licenses/" DESTIN
 
 set(CPACK_PACKAGE_NAME zero-hour-reforged)
 set(CPACK_PACKAGE_VERSION ${ZH_PACKAGE_VERSION})
-set(CPACK_PACKAGE_VENDOR "Zero Hour Reforged")
+set(CPACK_PACKAGE_VENDOR "Generals Modernized")
 set(CPACK_PACKAGE_CONTACT "${ZH_PACKAGE_MAINTAINER}")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Command & Conquer Generals Zero Hour engine (needs your own copy of the game)")
-set(CPACK_PACKAGE_DESCRIPTION "Zero Hour Reforged runs Command & Conquer Generals Zero Hour natively, from the
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Generals Modernized, a Command & Conquer Generals Zero Hour engine (needs your own copy of the game)")
+set(CPACK_PACKAGE_DESCRIPTION "Generals Modernized runs Command & Conquer Generals Zero Hour natively, from the
 player's own copy of the game (Steam, EA App, CD or The First Decade), which it finds or asks for on its first
 start.  No game files are included, and no upscaled art.")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/olcayseygan/CnCGeneralsZH-Reforged")

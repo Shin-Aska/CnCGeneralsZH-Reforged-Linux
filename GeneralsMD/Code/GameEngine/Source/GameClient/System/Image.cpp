@@ -353,9 +353,15 @@ Bool ImageCollection::loadOriginalMenuImages()
 	for (Int i = 0; i < (Int)ARRAY_SIZE(requiredImages); ++i)
 		if (!originals.findImageByName(requiredImages[i])) return FALSE;
 	std::map<std::string, Bool> texturesPresent;
-	for (std::map<unsigned,Image *>::iterator it = originals.m_imageMap.begin(); it != originals.m_imageMap.end(); ++it)
+	for (auto it = originals.m_imageMap.begin(); it != originals.m_imageMap.end();)
 	{
-		Image *image = it->second;
+		const auto current = it++;
+		Image *image = current->second;
+		AsciiString name("OriginalGeneralsMenu_");
+		name.concat(image->getName());
+		// An explicitly mapped Original skin image (such as the title) owns this name.
+		if (findImageByName(name))
+			continue;
 		// The retail INIs also contain obsolete definitions whose textures never shipped
 		// (MainMenuBlackBorder among them). Do not namespace a missing texture into a live menu.
 		const std::string filename(image->getFilename().str());
@@ -368,19 +374,14 @@ Bool ImageCollection::loadOriginalMenuImages()
 			present = texturesPresent.insert(std::make_pair(filename, exists)).first;
 		}
 		if (!present->second)
-		{
-			image->deleteInstance();
 			continue;
-		}
-		AsciiString name("OriginalGeneralsMenu_");
-		name.concat(image->getName());
 		image->setName(name);
 		AsciiString texture("__generals_menu__");
 		texture.concat(image->getFilename());
 		image->setFilename(texture);
 		addImage(image);
+		originals.m_imageMap.erase(current); // ownership transferred; unused images stay with originals
 	}
-	originals.m_imageMap.clear(); // ownership transferred; pointers remain stable for live windows
 	m_originalMenuImagesLoaded = TRUE;
 	return TRUE;
 }

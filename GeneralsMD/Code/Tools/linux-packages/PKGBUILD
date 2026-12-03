@@ -8,7 +8,7 @@
 pkgname=zero-hour-reforged
 pkgver="${ZH_PACKAGE_VERSION:-3.0.0}"
 pkgrel=1
-pkgdesc="Command & Conquer Generals Zero Hour engine (needs your own copy of the game)"
+pkgdesc="Generals Modernized, a Command & Conquer Generals Zero Hour engine (needs your own copy of the game)"
 arch=('x86_64')
 url="https://github.com/olcayseygan/CnCGeneralsZH-Reforged"
 # the game, then what is built into it (usr/share/licenses/zero-hour-reforged has each text)

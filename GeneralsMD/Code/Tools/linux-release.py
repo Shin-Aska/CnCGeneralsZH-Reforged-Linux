@@ -43,7 +43,7 @@ GPU_TESTS = {
     "ffref_gpu_selfcheck", "ffref_capture_selfcheck",
     "test_water_path_gpu", "test_sun_shadow_sorting", "sdl_water_compute_fft", "sdl_water_raster_fft",
 }
-GENERIC_RELEASE_NOTES = """Engine-only Linux x86_64 packages for Zero Hour Reforged.
+GENERIC_RELEASE_NOTES = """Engine-only Linux x86_64 packages for Generals Modernized.
 
 Built in Valve's Steam Runtime Sniper SDK with a glibc 2.31 ABI ceiling and static C++ runtime.
 Supply your own legally owned Command & Conquer Generals and Zero Hour installation. Original game data and Reforged art are not included.
@@ -133,7 +133,7 @@ def extract_portable(archive, destination):
 
 
 def version_from_text(text):
-    match = re.search(r"^Zero Hour Reforged (\d+\.\d+\.\d+) for Linux \(x86_64\)$", text, re.M)
+    match = re.search(r"^(?:Generals Modernized|Zero Hour Reforged) (\d+\.\d+\.\d+) for Linux \(x86_64\)$", text, re.M)
     require(match, "VERSION must identify an x86_64 Linux engine and x.y.z version")
     require("art left out" in text, "VERSION must declare that art was left out")
     return match.group(1)

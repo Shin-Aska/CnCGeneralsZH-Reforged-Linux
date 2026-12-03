@@ -86,7 +86,7 @@ F="$W/ZeroHourReforged-linux-x86_64"
 if [ -n "$PORTABLE" ]; then
 	python3 "$CODE/Tools/linux-release.py" extract-portable "$PORTABLE" "$W" || fail "unsafe or invalid portable archive"
 	glibc="$(package_check_linux_abi "$F/bin/generals" 0 x86_64)" || fail "the imported binary failed the portable ABI/dependency checks"
-	grep -Eq '^Zero Hour Reforged [0-9]+\.[0-9]+\.[0-9]+ for Linux \(x86_64\)$' "$F/VERSION" \
+	grep -Eq '^(Generals Modernized|Zero Hour Reforged) [0-9]+\.[0-9]+\.[0-9]+ for Linux \(x86_64\)$' "$F/VERSION" \
 		|| fail "the imported VERSION must describe an x86_64 Linux build"
 	grep -Eq '^built in registry\.gitlab\.steamos\.cloud/steamrt/sniper/sdk([:@][^[:space:]]+)?$' "$F/VERSION" \
 		|| fail "the imported package must have been built in the sniper SDK, not with --host"
@@ -104,7 +104,7 @@ python3 "$CODE/Tools/linux-release.py" audit-portable "$F" || fail "the engine-o
 if wants appimage; then
 	package_make_appimage "$F" "$APPIMAGETOOL" "$RUNTIME" x86_64 || fail "AppImage creation failed"
 fi
-VERSION="$(sed -n 's/^Zero Hour Reforged \([0-9.]*\) for Linux.*/\1/p' "$F/VERSION")"
+VERSION="$(sed -En 's/^(Generals Modernized|Zero Hour Reforged) ([0-9]+\.[0-9]+\.[0-9]+) for Linux \(x86_64\)$/\2/p' "$F/VERSION")"
 [ -n "$VERSION" ] || fail "no version in $F/VERSION"
 TARBALL_SHA="$(sha256sum "$F.tar.zst" | cut -d ' ' -f 1)"
 cp "$F.tar.zst" "$OUT/" || fail "cannot copy the tarball"

@@ -185,7 +185,7 @@ static bool inSteamGameMode()
 
 /// What Game Mode says when the Zero Hour folder is found nowhere; the package's README.txt says the same
 static const char GAME_MODE_NO_ROOT[] =
-	"Zero Hour Reforged could not find your Command & Conquer Generals Zero Hour folder.\n\n"
+	"Generals Modernized could not find your Command & Conquer Generals Zero Hour folder.\n\n"
 	"In Steam, open this game's Properties and enter under Launch Options:\n\n"
 	"-root \"/home/you/Games/Command & Conquer Generals Zero Hour\"\n\n"
 	"with the path of your own Zero Hour folder (the one with INIZH.big in it) between the quotes. Or start "
@@ -204,7 +204,7 @@ static bool chooseFolderWithSdl( PosixInstallQuestion question, const std::strin
 	}
 	activateThisApp();
 	if (!why.empty())
-		SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_WARNING, "Zero Hour Reforged", why.c_str(), NULL );
+		SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_WARNING, "Generals Modernized", why.c_str(), NULL );
 
 	FolderAnswer answer;
 	answer.state = 0;
@@ -338,7 +338,7 @@ static Bool chooseInstallRoot( int argc, char *argv[], const std::vector<std::st
 		if (request.insideAppBundle && !unattended && !scripted)
 		{
 			activateThisApp();
-			SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, "Zero Hour Reforged", problem.c_str(), NULL );
+			SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, "Generals Modernized", problem.c_str(), NULL );
 		}
 		return FALSE;
 	}
@@ -486,7 +486,7 @@ int main( int argc, char *argv[] )
 	// and desktops match it to the .desktop file of that name for the icon and the dock entry.  SDL's own
 	// default is the executable's name, generals, which no .desktop file has.  The Flatpak's is its id.
 	const char *flatpakId = getenv( "FLATPAK_ID" );
-	SDL_SetAppMetadata( "Zero Hour Reforged", VERSION_STRING,
+	SDL_SetAppMetadata( "Generals Modernized", VERSION_STRING,
 		flatpakId != NULL && flatpakId[0] != 0 ? flatpakId : "zero-hour-reforged" );
 #endif
 

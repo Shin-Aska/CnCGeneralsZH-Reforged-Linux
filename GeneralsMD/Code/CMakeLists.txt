@@ -2329,7 +2329,7 @@ if(ZH_PLATFORM_POSIX)
     add_custom_command(OUTPUT ${ZH_WINDOW_ICON_HEADER}
       COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/generated
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Tools/generals-icon.py header
-              ${CMAKE_CURRENT_SOURCE_DIR}/Main/Generals.ico ${ZH_WINDOW_ICON_HEADER}
+              ${CMAKE_CURRENT_SOURCE_DIR}/Main/Generals.ico ${ZH_WINDOW_ICON_HEADER} 48
       DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Main/Generals.ico ${CMAKE_CURRENT_SOURCE_DIR}/Tools/generals-icon.py
       COMMENT "Window icon from Main/Generals.ico")
     target_sources(sdldevice PRIVATE ${ZH_WINDOW_ICON_HEADER})

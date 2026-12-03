@@ -194,7 +194,7 @@ done
 
 cat > "$OUT/zero-hour-reforged.sh" <<'LAUNCHER'
 #!/bin/sh
-# Zero Hour Reforged's launcher (P3): the game finds its overlay beside it and the player's Zero Hour by itself
+# Generals Modernized's launcher (P3): the game finds its overlay beside it and the player's Zero Hour by itself
 # (Registry.ini, then ~/Games, the Steam libraries and the rest; see README.txt).  Arguments pass through,
 # so Steam's launch options reach the game: -root "<your Zero Hour folder>" names the install.
 #
@@ -218,12 +218,12 @@ exec "$here/bin/generals" "$@"
 LAUNCHER
 chmod +x "$OUT/zero-hour-reforged.sh"
 
-python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png" \
+python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png" 48 \
 	&& python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" 128 \
 	|| fail "cannot make the icon"
 
 cat > "$OUT/UserData/README.txt" <<'USERDATA'
-This folder holds Zero Hour Reforged's settings, saves, replays, screenshots and logs while it is here
+This folder holds Generals Modernized's settings, saves, replays, screenshots and logs while it is here
 (the portable mode): copy the whole game folder and they go with it. Delete this folder to keep them in
 ~/.local/share/Command and Conquer Generals Zero Hour Data instead.
 
@@ -234,8 +234,8 @@ USERDATA
 cat > "$OUT/share/applications/zero-hour-reforged.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=Zero Hour Reforged
-Comment=Command & Conquer Generals Zero Hour, reforged
+Name=Generals Modernized
+Comment=Play Command & Conquer Generals and Zero Hour
 Exec=zero-hour-reforged.sh
 Icon=zero-hour-reforged
 # a template: to use it, put the folder's path in Exec and copy this file to ~/.local/share/applications
@@ -254,7 +254,7 @@ fi
 compiler="$(in_sdk "$CXX --version | head -1")"
 version="$(awk '/#define VERSION_MAJOR/ {a=$3} /#define VERSION_MINOR/ {b=$3} /#define VERSION_BUILDNUM/ {c=$3} END {print a"."b"."c}' "$BUILD/generated/BuildVersion.h")"
 cat > "$OUT/VERSION" <<VERSION_EOF
-Zero Hour Reforged $version for Linux ($ARCH)
+Generals Modernized $version for Linux ($ARCH)
 commit $commit
 built $built
 built in $image_id
@@ -263,7 +263,7 @@ needs glibc $glibc or newer, and fontconfig; art $( [ "$ART" -eq 1 ] && echo inc
 VERSION_EOF
 
 cat > "$OUT/README.txt" <<'README_EOF'
-Zero Hour Reforged for Linux and the Steam Deck
+Generals Modernized for Linux and the Steam Deck
 ===============================================
 
 This folder is the whole game engine; nothing is installed. It needs your own copy of Command & Conquer

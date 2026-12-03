@@ -37,7 +37,7 @@ refresh() {
 if [ "${1:-}" = "--remove" ]; then
   rm -f "$desktop" "$data/icons/hicolor/48x48/apps/zero-hour-reforged.png" "$data/icons/hicolor/128x128/apps/zero-hour-reforged.png"
   refresh
-  echo "[menu] removed Zero Hour Reforged from the app menu"
+  echo "[menu] removed Generals Modernized from the app menu"
   exit 0
 fi
 
@@ -54,8 +54,8 @@ mkdir -p "$data/applications"
 cat > "$desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Zero Hour Reforged
-Comment=Command & Conquer Generals Zero Hour, reforged
+Name=Generals Modernized
+Comment=Play Command & Conquer Generals and Zero Hour
 Exec="$exec_path"
 Icon=zero-hour-reforged
 StartupWMClass=zero-hour-reforged
@@ -63,4 +63,4 @@ Categories=Game;StrategyGame;
 Terminal=false
 DESKTOP
 refresh
-echo "[menu] added Zero Hour Reforged to the app menu, starting $here/bin/generals"
+echo "[menu] added Generals Modernized to the app menu, starting $here/bin/generals"

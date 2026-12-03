@@ -1,42 +1,56 @@
 #!/usr/bin/env python3
 """Main/Generals.ico for the platforms that do not read .ico files.
 
-    generals-icon.py png <ico> <out.png> [size]   a PNG, at the .ico's own size or scaled to size
-    generals-icon.py header <ico> <out.h>         the pixels as a C array, for SDL_SetWindowIcon
+    generals-icon.py png <ico> <out.png> [size]
+    generals-icon.py header <ico> <out.h> [size]   pixels for SDL_SetWindowIcon
 
-Takes the .ico's largest 24-bit image (48 px) with its AND mask as alpha. Scaling is bilinear over
-premultiplied alpha; AppStream, which the Flatpak's metadata goes through, wants 64 px or more.
+Use the native 24- or 32-bit bitmap for the requested size, or the largest bitmap if size is
+omitted. For other sizes, prefer downsampling the next larger bitmap over enlarging a smaller one.
 """
 import struct
 import sys
 import zlib
 
 
-def read_ico(path):
-    d = open(path, "rb").read()
+def read_ico(path, size=None):
+    with open(path, "rb") as source:
+        d = source.read()
     count = struct.unpack("<H", d[4:6])[0]
     best = None
     for i in range(count):
-        w, h, c, r, planes, bpp, size, off = struct.unpack("<BBBBHHII", d[6 + 16 * i:22 + 16 * i])
+        w, h, _, _, _, _, _, off = struct.unpack_from("<BBBBHHII", d, 6 + 16 * i)
         w, h = w or 256, h or 256
-        if d[off:off + 4] == b"\x89PNG":
+        if w != h or d[off:off + 4] == b"\x89PNG":
             continue
         header = struct.unpack("<IiiHHIIiiII", d[off:off + 40])
-        if header[4] == 24 and (best is None or w > best[0]):
-            best = (w, h, off + header[0])
-    w, h, pixels = best
-    row = (w * 3 + 3) & ~3
+        bits = header[4]
+        if bits not in (24, 32) or header[5] != 0:
+            continue
+        rank = (w < size, abs(w - size), -bits) if size is not None else (False, -w, -bits)
+        if best is None or rank < best[0]:
+            best = (rank, w, h, off + header[0], bits // 8)
+    if best is None:
+        raise ValueError(f"{path} contains no supported square icon bitmap")
+    _, w, h, pixels, stride = best
+    row = (w * stride + 3) & ~3
     mask_row = ((w + 31) // 32) * 4
     mask = pixels + row * h
+    # Older 32-bit icons can leave the entire alpha channel zero and use the AND mask.
+    has_alpha = stride == 4 and any(d[pixels + 3:mask:4])
     rgba = []  # rows of (r, g, b, a), top first
     for y in range(h):
         src = pixels + row * (h - 1 - y)
         msrc = mask + mask_row * (h - 1 - y)
         line = []
         for x in range(w):
-            b, g, r = d[src + 3 * x:src + 3 * x + 3]
-            transparent = (d[msrc + x // 8] >> (7 - x % 8)) & 1
-            line.append((r, g, b, 0 if transparent else 255))
+            pixel = src + stride * x
+            b, g, r = d[pixel:pixel + 3]
+            if has_alpha:
+                alpha = d[pixel + 3]
+            else:
+                transparent = d[msrc + x // 8] & (128 >> (x % 8))
+                alpha = 0 if transparent else 255
+            line.append((r, g, b, alpha))
         rgba.append(line)
     return rgba
 
@@ -85,10 +99,11 @@ def main():
     if len(sys.argv) < 4 or sys.argv[1] not in ("png", "header"):
         print(__doc__, file=sys.stderr)
         return 2
-    image = read_ico(sys.argv[2])
+    size = int(sys.argv[4]) if len(sys.argv) > 4 else None
+    image = read_ico(sys.argv[2], size)
+    if size is not None and size != len(image):
+        image = scaled(image, size)
     if sys.argv[1] == "png":
-        if len(sys.argv) > 4:
-            image = scaled(image, int(sys.argv[4]))
         write_png(sys.argv[3], image)
     else:
         write_header(sys.argv[3], image)

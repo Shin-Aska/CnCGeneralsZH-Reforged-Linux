@@ -1,4 +1,7 @@
 CMakeLists.txt
+Data/Art/Textures/GeneralsModernizedLoadPage.tga
+Data/Art/Textures/GeneralsModernizedTitleCard.tga
+Data/Art/Textures/GeneralsModernizedTitles.tga
 Data/Art/Textures/LWFort_Concrete.tga
 Data/Art/Textures/LWFort_ConcreteD.tga
 Data/Art/Textures/LWFort_Decal.tga
@@ -1513,6 +1516,8 @@ Data/INI/ControlBarProReforged.ini
 Data/INI/ControlBarSchemeReforged.ini
 Data/INI/FXListFixesReforged.ini
 Data/INI/FXListReforged.ini
+Data/INI/MappedImages/HandCreated/GeneralsModernizedTitles.ini
+Data/INI/MappedImages/HandCreated/ModernizedLoading.ini
 Data/INI/MappedImages/HandCreated/ReforgedBarChinaBeacon.ini
 Data/INI/MappedImages/HandCreated/ReforgedFactionPortraits.ini
 Data/INI/MappedImages/HandCreated/ReforgedForceAttack.ini
@@ -4969,6 +4974,7 @@ Libraries/Source/sdl3-vulkan-rayquery.patch
 Libraries/Source/template.cpp
 Libraries/Source/template.h
 Main/Generals.ico
+Main/GeneralsModernized.png
 Main/PosixMain.cpp
 Main/RTS.RC
 Main/WinMain.cpp

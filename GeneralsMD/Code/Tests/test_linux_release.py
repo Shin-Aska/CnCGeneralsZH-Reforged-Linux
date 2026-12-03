@@ -61,7 +61,7 @@ class LinuxReleaseTests(unittest.TestCase):
             "bin/generals": b"#!/bin/sh\nexit 0\n",
             "bin/generals.debug": b"synthetic debug marker\n",
             "zero-hour-reforged.sh": b"#!/bin/sh\nexit 0\n",
-            "VERSION": ("Zero Hour Reforged 3.2.0 for Linux (x86_64)\n"
+            "VERSION": ("Generals Modernized 3.2.0 for Linux (x86_64)\n"
                         "needs glibc GLIBC_2.31 or newer, and fontconfig; art left out\n").encode(),
             "README.txt": b"synthetic engine-only fixture\n",
             "UserData/README.txt": b"empty user folder description\n",
@@ -295,6 +295,10 @@ class LinuxReleaseTests(unittest.TestCase):
         package.symlink_to(target)
         with self.assertRaisesRegex(ValueError, "missing/nonregular package"):
             release.verify_checksums(folder)
+
+    def test_pre_rename_portable_version(self):
+        legacy = self.files["VERSION"].decode().replace("Generals Modernized", "Zero Hour Reforged")
+        self.assertEqual(release.version_from_text(legacy), "3.2.0")
 
     def test_tag_requires_the_matching_numeric_engine_version(self):
         version = self.portable / "VERSION"

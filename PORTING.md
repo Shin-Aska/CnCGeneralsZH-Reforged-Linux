@@ -469,7 +469,6 @@ MSVC's own casts on Windows), `license-headers.py --check`, `fingerprint-manifes
 - Retail replays (32-bit `time_t` in the header) are probably misread by both 64-bit builds; unverified.
 - On a case-sensitive file system, a user data folder with a capital letter in its path may break the random
   map's path, which the engine lowercases whole.
-- The app icon comes from `Main/Generals.ico`'s 48 px image, which is soft on a Retina display.
 - The macOS app is ad-hoc signed, not notarised.
 
 ## Defects found while porting

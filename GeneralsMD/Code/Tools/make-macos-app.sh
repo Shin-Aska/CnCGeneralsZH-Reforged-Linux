@@ -20,7 +20,7 @@
 #
 #   Contents/Info.plist, PkgInfo       with ZHReforgedCommit and ZHReforgedBuildDate: which build this is
 #   Contents/MacOS/generals            stripped; its dSYM beside the bundle (<out>.dSYM), not in it, for C5
-#   Contents/Resources/AppIcon.icns    from Main/Generals.ico's 48 px image (soft on Retina: an open item)
+#   Contents/Resources/AppIcon.icns    from the desktop icon's native frames and high-resolution master
 #   Contents/Resources/Overlay/        the staged overlay (zh_overlay), without the art archives
 #   Contents/Resources/Licenses/       from macos-app-licenses.txt, checked against the link line
 #
@@ -168,21 +168,21 @@ source_dir="$(cd "$(dirname "$0")/.." && pwd)"
 commit="$(git -C "$source_dir" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
 if [ "$commit" != unknown ] && ! git -C "$source_dir" diff --quiet HEAD -- . 2>/dev/null; then commit="$commit-dirty"; fi
 built="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-network_usage_en='Zero Hour Reforged uses the local network to find and host LAN games and connect to other players.'
-network_usage_de='Zero Hour Reforged verwendet das lokale Netzwerk, um LAN-Spiele zu finden, zu hosten und mit anderen Spielern zu spielen.'
+network_usage_en='Generals Modernized uses the local network to find and host LAN games and connect to other players.'
+network_usage_de='Generals Modernized verwendet das lokale Netzwerk, um LAN-Spiele zu finden, zu hosten und mit anderen Spielern zu spielen.'
 cat > "$C/Info.plist" <<PLIST_EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>		<string>en</string>
-	<key>CFBundleDisplayName</key>			<string>Zero Hour Reforged</string>
+	<key>CFBundleDisplayName</key>			<string>Generals Modernized</string>
 	<key>CFBundleExecutable</key>			<string>generals</string>
-	<key>CFBundleGetInfoString</key>		<string>Zero Hour Reforged $version, $commit, built $built</string>
+	<key>CFBundleGetInfoString</key>		<string>Generals Modernized $version, $commit, built $built</string>
 	<key>CFBundleIconFile</key>			<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>			<string>$BUNDLE_ID</string>
 	<key>CFBundleInfoDictionaryVersion</key>	<string>6.0</string>
-	<key>CFBundleName</key>				<string>Zero Hour Reforged</string>
+	<key>CFBundleName</key>				<string>Generals Modernized</string>
 	<key>CFBundlePackageType</key>			<string>APPL</string>
 	<key>CFBundleShortVersionString</key>		<string>$version</string>
 	<key>CFBundleVersion</key>			<string>$version</string>
@@ -208,17 +208,22 @@ for locale in en de; do
 done
 printf 'APPL????' > "$C/PkgInfo"
 
-# the icon: the .ico's 48 px image scaled to every size an .icns holds
+# Use the Windows icon's native sizes and the full-resolution artwork for Retina.
 icons="$(mktemp -d "${TMPDIR:-/tmp}/zh-icon.XXXXXX")" || icons=""
 [ -n "$icons" ] && [ -d "$icons" ] || fail "cannot make a work folder under ${TMPDIR:-/tmp}"
 iconset="$icons/AppIcon.iconset"
 mkdir -p "$iconset"
-sips -s format png "$CODE/Main/Generals.ico" --out "$iconset/base.png" >/dev/null 2>&1 || fail "cannot read Main/Generals.ico"
+write_icon() {
+	if [ "$1" -le 256 ]; then
+		python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$2" "$1"
+	else
+		sips -z "$1" "$1" "$CODE/Main/GeneralsModernized.png" --out "$2" >/dev/null
+	fi
+}
 for s in 16 32 128 256 512; do
-	sips -z $s $s "$iconset/base.png" --out "$iconset/icon_${s}x${s}.png" >/dev/null 2>&1 &&
-	sips -z $((s * 2)) $((s * 2)) "$iconset/base.png" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null 2>&1 || fail "sips failed at $s px"
+	write_icon "$s" "$iconset/icon_${s}x${s}.png" &&
+	write_icon "$((s * 2))" "$iconset/icon_${s}x${s}@2x.png" || fail "cannot write the $s px app icons"
 done
-rm -f "$iconset/base.png"
 iconutil -c icns "$iconset" -o "$C/Resources/AppIcon.icns" || fail "iconutil failed"
 rm -rf -- "$(dirname "$iconset")"
 
