@@ -1,10 +1,10 @@
 # Volumetric hazard clouds
 
-**Options → Graphics → Cloud style** selects **Classic** or **Volumetric**. Classic, the original
-toxin and radiation ground effects, is the default; Volumetric is an opt-in. Switching applies live
+**Options → Effects → Smoke & Particles → Toxin & Radiation Clouds** selects **Original** or **Volumetric**.
+Original uses the stock toxin and radiation ground effects by default. Switching applies live
 and persists as `CloudStyle = 0` or `CloudStyle = 1` in Options.ini. The choice is independent of
-the particle and smoke-shadow settings. The Classic graphics setting overrides it: that is the
-game's own picture, puddles included. The heat effects option takes the nuclear shimmer off.
+the particle and smoke-shadow settings. **Original Graphics** uses the stock clouds and puddles.
+The heat effects option takes the nuclear shimmer off.
 
 ## How it is split
 

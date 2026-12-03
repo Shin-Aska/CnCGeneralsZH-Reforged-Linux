@@ -364,10 +364,10 @@ retains the previous target or tries 512×512 on initial allocation.
 The synthetic comparison renders separate 512 and 1024 targets. Existing scene banks
 keep their captured resolution and demonstrate the filtering change only.
 
-In the Linux game, turn off **Options → Graphics → Classic graphics** and restart, then select
-**Modern** under **Water style**. **Options → Water → Water reflection** selects
+In the Linux game, turn off **Options → Graphics → Original Graphics** and restart, then select
+**Modern** under **Water → Surface → Water Style**. **Water → Reflections & Clarity → Reflection mode** selects
 Legacy, SSR, Hybrid or **Path Tracing**. **Accept** applies the change live and saves
-`WaterReflection=0..3`. Hybrid remains the default. The Water page requires the Modern SDL renderer.
+`WaterReflection=0..3`. Hybrid remains the default. These reflection modes require the Modern SDL renderer.
 
 **Graphics → Image → Hardware RT** also controls acceleration for Modern water.
 Checking it tests the active Vulkan device. **Accept** applies a successful choice.

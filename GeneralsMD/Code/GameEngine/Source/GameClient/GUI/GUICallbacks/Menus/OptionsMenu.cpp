@@ -268,7 +268,7 @@ static NameKeyType optionsReturnFocusID = NAMEKEY_INVALID;
 // this is the two arrays that name them and the one function that decides which one you are
 // looking at.  Shell::optionsLayoutFile names the file, OptionsMenuClassic.wnd.
 //-------------------------------------------------------------------------------------------------
-enum { OPTIONS_PAGE_COUNT = 9 };
+enum { OPTIONS_PAGE_EFFECTS = 2, OPTIONS_PAGE_WATER = 3, OPTIONS_PAGE_COUNT = 9 };
 
 static const char *TheOptionsPageNames[ OPTIONS_PAGE_COUNT ] =
 {
@@ -304,7 +304,7 @@ static NameKeyType		optionsTabID[ OPTIONS_PAGE_COUNT ] =
 	NAMEKEY_INVALID, NAMEKEY_INVALID, NAMEKEY_INVALID
 };
 
-// Supplemental pages keep controls added since v4.2 without changing the original pages.
+// Tabs can have a supplemental page within the same Options layout.
 static GameWindow *optionsMorePage[OPTIONS_PAGE_COUNT] = { NULL };
 static GameWindow *optionsMoreButton[OPTIONS_PAGE_COUNT] = { NULL };
 static Bool optionsMoreShown[OPTIONS_PAGE_COUNT] = { FALSE };
@@ -326,7 +326,7 @@ Bool OptionsHotkeysKey( UnsignedByte key, Int state );
 void OptionsHotkeysSave( void );
 void OptionsHotkeysClose( void );
 
-// The Water page's rows drive the SDL Modern water, which only Linux draws.
+// The wave and reflection controls require the SDL Modern water backend.
 static Bool modernWaterSettingsSupported( void )
 {
 	return WaterScreenReflection::Supported();
@@ -344,36 +344,49 @@ static Bool rayTracedShadowsHidden( const OptionDef& def )
 	return !traced && strcmp(def.iniKey, "ShadowQuality") == 0;
 }
 
-// Nine tabs leave less space for translated captions. Fit the actual glyphs,
-// keeping the normal font wherever it already fits the button.
-static void fitOptionsTabCaption( GameWindow *tab )
+// Measure translated captions in their native font. Checkbox text starts after the square.
+static void fitOptionsCaption( GameWindow *window, DisplayString *measure )
 {
-	if( !TheFontLibrary || !TheDisplayStringManager ) return;
-	GameFont *font = tab->winGetFont();
+	GameFont *font = window->winGetFont();
 	if( !font ) return;
+	const UnsignedInt style = window->winGetStyle();
+	const UnicodeString text = BitTest(style, GWS_STATIC_TEXT) ? GadgetStaticTextGetText(window) : window->winGetText();
+	if( text.isEmpty() ) return;
 	Int width, height;
-	tab->winGetSize( &width, &height );
-	DisplayString *caption = TheDisplayStringManager->newDisplayString();
-	if( !caption ) return;
-	caption->setText( tab->winGetText() );
+	window->winGetSize( &width, &height );
+	const Int available = width - (BitTest(style, GWS_CHECK_BOX) ? height : 8);
+	measure->setUseHotkey( BitTest(window->winGetStatus(), WIN_STATUS_HOTKEY_TEXT) );
+	measure->setText( text );
+	measure->setFont( font );
+	Int captionWidth;
+	measure->getSize( &captionWidth, NULL );
 	const Int minimum = 8;
-	for( ;; )
+	while( captionWidth > available && font->pointSize > minimum )
 	{
-		caption->setFont( font );
-		if( caption->getWidth() <= (width > 8 ? width - 8 : 1) || font->pointSize <= minimum ) break;
 		GameFont *smaller = TheFontLibrary->getFont( font->nameString, font->pointSize - 1, font->bold );
 		if( !smaller ) break;
 		font = smaller;
+		measure->setFont( font );
+		measure->getSize( &captionWidth, NULL );
 	}
-	tab->winSetFont( font );
-	TheDisplayStringManager->freeDisplayString( caption );
+	if( font != window->winGetFont() ) window->winSetFont( font );
 }
 
-// The authored nine tabs remain in the header; fit translated captions to their native buttons.
-static void layoutOptionsTabs( void )
+static void fitOptionsCaptions( void )
 {
+	if( !TheFontLibrary || !TheDisplayStringManager ) return;
+	DisplayString *measure = TheDisplayStringManager->newDisplayString();
+	if( !measure ) return;
 	for( Int i = 0; i < OPTIONS_PAGE_COUNT; ++i )
-		if( optionsTab[i] ) fitOptionsTabCaption( optionsTab[i] );
+	{
+		if( optionsTab[i] ) fitOptionsCaption( optionsTab[i], measure );
+		// Effects and Water use single-line labels and checkboxes in three fixed columns.
+		if( (i != OPTIONS_PAGE_EFFECTS && i != OPTIONS_PAGE_WATER) || !optionsPage[i] ) continue;
+		for( GameWindow *row = optionsPage[i]->winGetChild(); row; row = row->winGetNext() )
+			if( row->winGetStyle() & (GWS_STATIC_TEXT | GWS_CHECK_BOX) )
+				fitOptionsCaption( row, measure );
+	}
+	TheDisplayStringManager->freeDisplayString( measure );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2944,7 +2957,7 @@ static void refreshOptionsDependencies( void )
 	static const char *const modernRows[] = {
 		"ShadowQuality", "VolumetricSmokeShadows", "LightingStyle",
 		"FullDetailAtDistance", "SunShafts", "AmbientOcclusion", "HemiAmbient",
-		"InternalHdr", "Atmosphere", "Weather", "GroundFoliage", "TerrainRelief", "WaterFoam", "WaterSplashes",
+		"InternalHdr", "Atmosphere", "Weather", "GroundFoliage", "TerrainRelief",
 		"Firelight", "GroundMarks", "StructureCollapse", "Ragdoll"
 	};
 	for( Int i = 0; i < ARRAY_SIZE(modernRows); ++i )
@@ -2974,14 +2987,14 @@ static void refreshOptionsDependencies( void )
 	GameWindow *windowMode = findOptionWidget(*findOptionDef("WindowMode"));
 	if( !optionsControlLocked(edgeScroll) )
 		edgeScroll->winEnable(optionsControlValue(windowMode) != WINDOW_MODE_BORDERLESS);
-	GameWindow *style = findOptionWidget(*findOptionDef("WaterStyle"));
-	static const char *const classicWater[] = { "WaterFoam", "WaterSplashes" };
-	for( Int i = 0; i < ARRAY_SIZE(classicWater); ++i )
-	{
-		GameWindow *control = findOptionWidget(*findOptionDef(classicWater[i]));
-		if( !optionsControlLocked(control) )
-			control->winEnable(!classic && optionsControlValue(style) == 0);
-	}
+	const Bool originalWater = optionsControlValue(findOptionWidget(*findOptionDef("WaterStyle"))) == 0;
+	GameWindow *foam = findOptionWidget(*findOptionDef("WaterFoam"));
+	if( !optionsControlLocked(foam) )
+		foam->winEnable(!classic && originalWater);
+	// Original water uses splashes for general impacts. SDL Modern water uses them for aircraft.
+	GameWindow *splashes = findOptionWidget(*findOptionDef("WaterSplashes"));
+	if( !optionsControlLocked(splashes) )
+		splashes->winEnable(!classic && (originalWater || modernWaterSettingsSupported()));
 	showSunShaftsAvailable();
 	showWaterRefractionAvailable();
 }
@@ -3466,7 +3479,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	graphicsQualitySlider()->winEnable(TRUE);
 	for( Int control = 0; control < GRAPHICS_DETAIL_CONTROL_COUNT; ++control )
 		if( *TheGraphicsDetailControls[control] ) (*TheGraphicsDetailControls[control])->winEnable(TRUE);
-	layoutOptionsTabs();
+	fitOptionsCaptions();
 	showOptionsPage( 0 );
 
 	// show menu

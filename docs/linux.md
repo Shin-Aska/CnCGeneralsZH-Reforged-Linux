@@ -45,10 +45,11 @@ user data and run without a visible window.
 
 Options has nine tabs across the top: Display, Graphics, Effects, Water, Audio, Controls,
 Interface, Network and Hotkeys. **More...** in the upper right opens additional settings on
-Graphics, Effects, Controls and Interface. **Back** returns to that tab’s first page.
+Graphics, Controls and Interface. **Back** returns to that tab’s first page.
 **Cancel** discards changes and **Accept** applies and saves them. **Manage HD Assets** appears
-in the footer on Graphics. Water style remains on Graphics. Modern water tuning and reflection
-controls are on Water. The version line reads **Generals Modernized v1.0.0**.
+in the footer on Graphics. Effects shows **Shadows**, **Battlefield**, and **Smoke & Particles**
+on one page. Water shows **Surface**, **Waves**, and **Reflections & Clarity**.
+The version line reads **Generals Modernized v1.0.0**.
 
 HD packs start disabled, including for profiles that only have the older HD settings.
 **Graphics → More... → HD Artwork** has separate choices for **HD Textures & Terrain**,
@@ -76,7 +77,12 @@ lighting per pixel, subdivided terrain geometry and **Ground Foliage**. Full-det
 roads use the sampled heights for lighting; subdivision gives the ground a smoother surface.
 Original Graphics and the lower-detail terrain paths keep their existing geometry and vertex light.
 
-**Options → Display → Ground Foliage** adds grass, shrubs, twigs, pebbles and rocks on eligible ground.
+**Options → Effects → Battlefield → Ground Relief** uses sunlight to bring out stones,
+cracks and ridges on full-detail terrain. Turn off **Options → Graphics → Original Graphics**
+to enable the checkbox. Ground Relief works with either water style and either main menu.
+The High preset leaves it off and Ultra turns it on. You can also set it by hand.
+
+**Options → Effects → Battlefield → Ground Foliage** adds grass, shrubs, twigs, pebbles and rocks on eligible ground.
 It starts off for new profiles and is selected only by Ultra among the presets; the existing High
 preset remains unchanged. Foliage requires full-detail, subdivided terrain and is suppressed by
 Original Graphics and headless runs. Its native shader includes wind sway, distance folding and
@@ -212,7 +218,7 @@ meaning; player-facing settings call the two looks **Original** and **Modern**.
 ## Water reflections
 
 New profiles use Original Graphics and Original water. To play with modern rendering, turn off
-**Options → Graphics → Original Graphics** and restart. Select **Modern** under **Water style** for
+**Options → Graphics → Original Graphics** and restart. Select **Modern** under **Water → Surface → Water Style** for
 modern water and reflections. The original armies, rules, faction command bars and cursors work
 with either preset. Each multiplayer participant can choose their own graphics.
 
@@ -220,7 +226,7 @@ Modern water always uses map-aware wave movement. The former **Water Movement Be
 switch has been removed; old `WaterMovementBehavior` preferences are ignored and removed
 when you next Accept the options menu.
 
-**Options → Water → Reflections → Water reflection** selects **Legacy**, **SSR**,
+**Options → Water → Reflections & Clarity → Reflection mode** selects **Legacy**, **SSR**,
 **Hybrid** or **Path Tracing**. **Accept** applies the choice during
 the current game and saves it for later sessions.
 
@@ -233,7 +239,7 @@ See the [reflection guide](water-preview.md#reflections) for details and preview
 
 ## Aircraft wash and crash effects
 
-**Options → Effects → More... → Extras → Air Wash/Crash** is one switch for aircraft
+**Options → Effects → Smoke & Particles → Air Wash/Crash** is one switch for aircraft
 wash over ground and water and aircraft crash visuals. It starts enabled, including for profiles
 created before the switch was added. It is available with **Original Graphics** enabled and with
 either water style. Press **Accept** to apply the choice to the current match and save
@@ -250,11 +256,15 @@ admission suppresses it. Without spray, a helicopter claims no pressure slot
 and adds neither pressure nor foam. Existing waves and foam settle naturally.
 Qualifying jet surface effects keep their independent 140–220 envelope.
 
-**Water Splashes** is independent: aircraft impact spray and foam, Classic-water crash sprite
-rings, and Modern-water low-jet spray additionally require it. Modern-water rotor and jet surface
-displacement, their surface foam, and crash rings still work with Water Splashes off. Helicopter
-water spray keeps its existing behavior and does not require Water Splashes. Turning off the
-aircraft switch suppresses wash and crash effects on both surfaces. Wreck models, normal flight
+**Options → Water → Surface → Water Splashes** is editable with **Original Graphics** off. High leaves
+it off and Ultra turns it on. With **Air Wash/Crash** enabled, this adds aircraft impact spray
+and foam on either water style, impact sprite rings on Original water, and spray from low jet
+passes on Modern water. Original water also shows shell and debris splashes even with
+**Air Wash/Crash** off.
+
+With **Water Splashes** off, helicopters can still kick up spray. Modern water still shows
+rotor and jet wakes, their surface foam, and crash rings. Turning off **Air Wash/Crash**
+suppresses aircraft wash and crash effects on both surfaces. Wreck models, normal flight
 contrails and exhaust remain. Aircraft movement, damage and combat results stay the same. Each
 player can choose their own visual setting.
 
@@ -457,7 +467,7 @@ All game runs use private profiles and copied/file-linked data. The installed ga
 
 ## Hazard clouds
 
-**Options → Graphics → Cloud style**, directly below **Water style**, selects
+**Options → Effects → Smoke & Particles → Toxin & Radiation Clouds**, directly below **Smoke**, selects
 **Original** or **Volumetric**. Original is the default. To enable Volumetric clouds, turn off
 **Original Graphics** and restart first; the individual cloud-style selector then applies live and
 persists as `CloudStyle = 0` or `CloudStyle = 1` in the player's Options.ini.

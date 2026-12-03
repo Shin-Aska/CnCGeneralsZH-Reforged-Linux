@@ -15870,7 +15870,7 @@ GUI:DetailNote3
 END
 
 GUI:DetailNote4
-"Votre propre combinaison des cases de cette page et de la page Effets, ou un point du curseur entre deux préréglages. Accepter la garde telle quelle."
+"Votre combinaison de réglages graphiques ou une position du curseur entre deux préréglages. Cliquez sur Accepter pour la conserver."
 END
 
 GUI:Shadows3D
@@ -16934,7 +16934,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Style nuages"
+"Nuages toxiques et radioactifs"
 END
 
 GUI:CloudStyle0
@@ -17078,7 +17078,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Écume sur l'eau"
+"Écume de l’eau d’origine"
 END
 
 TOOLTIP:WaterFoam
@@ -18997,6 +18997,18 @@ GUI:OptionsTabWater
 "Eau"
 END
 
+GUI:OptionsGroupSurface
+"Surface"
+END
+
+GUI:OptionsGroupWaves
+"Vagues"
+END
+
+GUI:OptionsGroupReflectionsClarity
+"Reflets et clarté"
+END
+
 GUI:OptionsGroupReflections
 "Reflets"
 END
@@ -19378,7 +19390,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"Un obus, une bombe ou un corps qui tombe dans l'eau soulève une gerbe et envoie des cercles à la surface. Seule votre image change : rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 et eau d’origine seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
+"Quand le Rendu d’origine est désactivé, les obus et les débris soulèvent des gerbes dans l’eau d’origine. Si les Effets aériens sont activés dans l’onglet Effets, un avion qui s’écrase produit des gerbes et de l’écume avec les deux styles d’eau. Les avions à réaction qui volent à basse altitude soulèvent aussi des embruns dans l’eau moderne."
 END
 
 GUI:Weather
@@ -22794,11 +22806,11 @@ GUI:AircraftSurfaceEffects
 END
 
 TOOLTIP:AircraftSurfaceEffects
-"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets visuels en cas de crash. S’applique quand vous cliquez sur Accepter."
+"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets en cas de crash. Activez Éclaboussures pour ajouter des gerbes et de l’écume quand un avion tombe à l’eau."
 END
 
 OPTIONTIP:AircraftSurfaceEffects
-"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets visuels en cas de crash. S’applique quand vous cliquez sur Accepter."
+"Affiche le souffle des hélicoptères et des avions à réaction sur le sol et l’eau, ainsi que les effets en cas de crash. Activez Éclaboussures pour ajouter des gerbes et de l’écume quand un avion tombe à l’eau."
 END
 
 GUI:EnhancedProjectileFlight

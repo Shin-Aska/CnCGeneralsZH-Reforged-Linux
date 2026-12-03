@@ -37,7 +37,7 @@ from earlier releases do not enable them. Türkiye’s art archive is excluded.
 The manager shows current sizes and checks its inventory when opened.
 [HD asset setup](docs/releases/v4.2.0.md#optional-hd-assets)
 
-Options uses nine tabs across the top. On Graphics, Effects, Controls and Interface, **More...**
+Options uses nine tabs across the top. On Graphics, Controls and Interface, **More...**
 opens additional settings. **Back** returns to the first page. **Cancel** discards changes and
 **Accept** applies and saves them. The version line reads **Generals Modernized v1.0.0**.
 
@@ -50,18 +50,18 @@ This choice is independent of graphics, HD artwork and match rules.
 
 Turn off **Options → Graphics → Original Graphics** and restart to use these settings.
 
-- Choose **Modern** under **Water style** for Clean FFT waves that bend along shores, ship foam and optional
+- Choose **Modern** under **Options → Water → Surface → Water Style** for Clean FFT waves that bend along shores, ship foam and optional
   path-traced reflections. Supported Vulkan GPUs use compute shaders for the waves by default.
   [Water settings](docs/linux.md#modern-water-options) · [Reflection modes](docs/linux.md#water-reflections)
-- Turn on **Options → Effects → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
-  **Cloud style** for volumetric toxin impacts and puddles.
+- Turn on **Options → Effects → Battlefield → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
+  **Effects → Smoke & Particles → Toxin & Radiation Clouds** for volumetric toxin impacts and puddles.
   [Weather settings](docs/linux.md#weather) · [Cloud effects](docs/hazard-clouds.md)
 - **Hardware RT**, under **Options → Graphics → More... → Detail**, is opt-in on compatible
   Vulkan GPUs for water reflections and some sun shadows. [Ray tracing settings](docs/linux.md#hardware-ray-tracing-and-lighting)
 
-**Options → Effects → More... → Extras → Air Wash/Crash** controls aircraft wash over
+**Options → Effects → Smoke & Particles → Air Wash/Crash** controls aircraft wash over
 ground and water and crash visuals, including with Original Graphics enabled. It starts on. Press
-**Accept** to apply and save a change. **Water Splashes** remains a separate setting for impact
+**Accept** to apply and save a change. **Water → Surface → Water Splashes** controls impact
 spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)
 
 Some of these options are still only in this fork, including path-traced reflections,

@@ -902,15 +902,14 @@ const OptionDef TheOptionCatalog[] =
 		get_m_teamGlow, set_m_teamGlow },
 
 	// Foam, a shore band and the sun's shadow on rivers and lakes; the water asks every frame.  Off
-	// under Classic graphics too.  On Options > Effects beside Soft Shorelines.
+	// under Classic graphics too. On Options > Water beside Soft Shorelines.
 	{ "WaterFoam",								OPT_WND( "CheckWaterFoam" ), "GUI:WaterFoam",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_waterFoam, set_m_waterFoam },
 
 	// Grass tufts on grass ground, swaying in the map's breeze; the tree pass draws them every frame
 	// and reads this as it does.  Client only.  Off under Classic graphics; under -d3d9 it stays set,
-	// draws nothing, and the menu greys it.  On Options > Display, the Graphics and Effects columns
-	// being full.
+	// draws nothing, and the menu greys it.
 	{ "GroundFoliage",						OPT_WND( "CheckGroundFoliage" ), "GUI:GroundFoliage",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_groundFoliage, set_m_groundFoliage },
@@ -918,7 +917,7 @@ const OptionDef TheOptionCatalog[] =
 	// The ground's tiles lit by the map's sun as relief made from their own pixels as the map loads,
 	// and the higher texel winning where two textures blend (TERRAIN_RELIEF_SAMPLING).  Read by the
 	// terrain draw every frame; rides on the ground's sun per pixel on Direct3D 11 or supported SDL
-	// GPU devices. Off under Classic graphics, greyed on unsupported renderers. On Options > World.
+	// GPU devices. Off under Original Graphics.
 	{ "TerrainRelief",						OPT_WND( "CheckTerrainRelief" ), "GUI:TerrainRelief",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_terrainRelief, set_m_terrainRelief },
@@ -927,7 +926,7 @@ const OptionDef TheOptionCatalog[] =
 	// W3DRagdoll asks at each death, so a switch mid-match reaches the next one and a body already
 	// falling finishes.  Client only: the logic never reads it, and the dead object is the same with
 	// it on or off.  Off under Classic graphics; -ragdoll turns it on for a run over both.  Either
-	// renderer.  On Options > Display beside Ground Foliage.  No quality slider row: it is a taste,
+	// renderer. No quality slider row: it is a taste,
 	// a few microseconds of CPU a body, not a picture's price.
 	{ "Ragdoll",									OPT_WND( "CheckRagdoll" ), "GUI:Ragdoll",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
@@ -942,19 +941,19 @@ const OptionDef TheOptionCatalog[] =
 
 	// Burning buildings, wrecks and blasts as flickering point lights on the ground, walls and units.
 	// The particle draw asks every frame.  Off under Classic graphics and -d3d9, which light nothing
-	// per pixel.  On Options > Effects.
+	// per pixel.
 	{ "Firelight",								OPT_WND( "CheckFirelight" ), "GUI:Firelight",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_firelight, set_m_firelight },
 
 	// Models take the map's ambient from the sky above and the ground below instead of evenly.  The
-	// scene hands it to the backend every frame.  Off under Classic graphics and -d3d9.  On Options > Effects.
+	// scene hands it to the backend every frame. Off under Classic graphics and -d3d9.
 	{ "HemiAmbient",							OPT_WND( "CheckHemiAmbient" ), "GUI:HemiAmbient",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_hemiAmbient, set_m_hemiAmbient },
 
 	// Corners and the ground under what stands on it darken.  The scene reads it every frame.  Off under
-	// Classic graphics and -d3d9.  On Options > Effects.
+	// Classic graphics and -d3d9.
 	{ "AmbientOcclusion",					OPT_WND( "CheckAmbientOcclusion" ), "GUI:AmbientOcclusion",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_ambientOcclusion, set_m_ambientOcclusion },
@@ -979,9 +978,8 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_weatherEffects, set_m_weatherEffects },
 
-	// A splash and rings where a blast or a falling body meets water: W3DGameClient::splashInWater makes
-	// particle systems, and no sim reads them.  Off under Classic graphics, -d3d9 and Modern water.  On
-	// Options > Effects.
+	// Original water shows splashes from general impacts. AircraftEffects also reads this switch for
+	// aircraft impact particles on either water style and for low jet spray on SDL Modern water.
 	{ "WaterSplashes",						OPT_WND( "CheckWaterSplashes" ), "GUI:WaterSplashes",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_waterSplashes, set_m_waterSplashes },
@@ -994,8 +992,7 @@ const OptionDef TheOptionCatalog[] =
 		get_m_atmosphere, set_m_atmosphere },
 
 	// A building's last model goes into the ground: StructureCollapse.cpp moves a copy no drawable owns,
-	// and no sim reads it.  Off under Classic graphics and -d3d9.  On Options > Display, under Picture:
-	// every column of Graphics and Effects is full.
+	// and no sim reads it. Off under Classic graphics and -d3d9.
 	{ "StructureCollapse",				OPT_WND( "CheckStructureCollapse" ), "GUI:StructureCollapse",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_structureCollapse, set_m_structureCollapse },
@@ -1010,8 +1007,7 @@ const OptionDef TheOptionCatalog[] =
 		get_m_smoothMotion, set_m_smoothMotion },
 
 	// What passes white keeps its colour on the way to the eight bit screen; no HDR monitor output.  The
-	// post chain is told every frame.  Classic graphics has no half float scene and -d3d9 no chain.  On
-	// Options > Effects.
+	// post chain is told every frame. Classic graphics has no half float scene and -d3d9 no chain.
 	{ "InternalHdr",							OPT_WND( "CheckInternalHdr" ), "GUI:InternalHdr",
 		OPTION_BOOL, APPLY_LIVE, 0, 1,
 		get_m_internalHdr, set_m_internalHdr },

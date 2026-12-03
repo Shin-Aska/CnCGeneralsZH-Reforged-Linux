@@ -238,7 +238,7 @@ GUI:DetailNote3
 END
 
 GUI:DetailNote4
-"Your own mix of the boxes on this page and on Effects, or a point on the slider between two presets. Accept keeps it as it is."
+"Your own mix of graphics settings, or a point between two presets on the slider. Press Accept to keep it."
 END
 
 GUI:Shadows3D
@@ -390,7 +390,7 @@ GUI:OptionsGroupPlacement
 END
 
 GUI:OptionsGroupLighting
-"Light And Glow"
+"Light & Glow"
 END
 
 GUI:OptionsGroupOrders
@@ -422,7 +422,19 @@ GUI:OptionsGroupExtras
 END
 
 GUI:OptionsGroupParticles
-"Smoke And Particles"
+"Smoke & Particles"
+END
+
+GUI:OptionsGroupSurface
+"Surface"
+END
+
+GUI:OptionsGroupWaves
+"Waves"
+END
+
+GUI:OptionsGroupReflectionsClarity
+"Reflections & Clarity"
 END
 
 GUI:OptionsGroupReflections
@@ -2007,7 +2019,7 @@ CONTROLBAR:Demo_ToolTipGLAScienceRebelAmbush
 END
 
 GUI:WaterStyle
-"Water style"
+"Water Style"
 END
 
 GUI:WaterStyle0
@@ -2123,7 +2135,7 @@ TOOLTIP:WaterReflection
 END
 
 GUI:CloudStyle
-"Cloud style"
+"Toxin & Radiation Clouds"
 END
 
 GUI:CloudStyle0
@@ -2267,7 +2279,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Water Foam"
+"Original Water Foam"
 END
 
 TOOLTIP:WaterFoam
@@ -2327,7 +2339,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"A shell, a bomb or a falling body that comes down in water throws up a splash and sends rings across the surface. Only your picture changes: nothing in the game reads it, and other players see their own setting. Original water only, and off under Original Graphics. Applies when you press Accept."
+"With Original Graphics off, shells and debris splash on Original water. With Air Wash/Crash enabled under Effects, aircraft impacts throw up spray and foam on either water style. Low jets also kick up spray on Modern water."
 END
 
 GUI:Atmosphere
@@ -2387,7 +2399,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Works with Direct3D 11 on Windows and supported SDL GPU renderers on Linux. Requires full terrain detail with Original Graphics off. Applies when you press Accept."
+"With Original Graphics off, sunlight brings out stones, cracks and ridges on full-detail terrain. Where ground textures meet, sand settles between the rocks. Works with either water style."
 END
 
 GUI:Ragdoll
@@ -9728,7 +9740,7 @@ OPTIONTIP:GroundFoliage
 END
 
 OPTIONTIP:TerrainRelief
-"Stones and ridges on the ground catch the sun. Where two grounds meet, sand settles between the rocks."
+"With Original Graphics off, sunlight brings out stones and ridges on full-detail terrain."
 END
 
 OPTIONTIP:GroundLighting
@@ -9752,7 +9764,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Shells and falling bodies splash and send rings across water. Original water only."
+"With Modern graphics, Air Wash/Crash under Effects adds impact spray and foam on either water style. Shells and debris also splash on Original water."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -10957,11 +10969,11 @@ GUI:AircraftSurfaceEffects
 END
 
 TOOLTIP:AircraftSurfaceEffects
-"Show helicopter and jet wash over ground and water, and visual effects when aircraft crash. Applies when you press Accept."
+"Show helicopter and jet wash over ground and water, and effects when aircraft crash. Enable Water Splashes for extra spray and foam when an aircraft hits water."
 END
 
 OPTIONTIP:AircraftSurfaceEffects
-"Show helicopter and jet wash over ground and water, and visual effects when aircraft crash. Applies when you press Accept."
+"Show helicopter and jet wash over ground and water, and effects when aircraft crash. Enable Water Splashes for extra spray and foam when an aircraft hits water."
 END
 
 GUI:AutomaticTunnelRouting

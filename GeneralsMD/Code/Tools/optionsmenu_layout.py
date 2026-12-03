@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the native nine-tab Options screen, authored on the original 800x600 grid.
 
-The first pages retain the v4.2.0 groups, native art and geometry. Additional settings use
-ordinary controls on a second page, reached by that tab's More button in the heading area.
+The tabs use the v4.2.0 native art and geometry. Effects and Water each fit on one page.
+Graphics, Controls and Interface expose additional settings through their More button.
 Pages and their More counterparts share one bounds rectangle; OptionsMenu.cpp shows one.
 All controls keep their existing IDs so changing presentation does not change saved options.
 
@@ -27,8 +27,7 @@ from wndlayout import clone
 # Effects' Shadows column and Graphics' Quality column both end 312 pixels below their heading, on the
 # page's last pixel - plus the title, the tabs and the buttons, and it is centred on the 600 line: 58
 # above it, 58 below.  A column that runs past the page is refused when the layout is built.  Nine tabs
-# share the inner width. OptionsMenu.cpp hides the Linux Water tab where unsupported and restores
-# the original eight-tab widths.
+# share the inner width.
 PANEL = (20, 58, 760, 484)          # left, top, width, height
 INNER_LEFT, INNER_WIDTH = 36, 728
 TITLE = (INNER_LEFT, 64, 400, 32)
@@ -385,11 +384,8 @@ GROUP_LAYOUT = [
             ("check", "CheckVSync")]),
         ("GUI:OptionsGroupPicture", [
             setting("GammaLabel", "SliderGamma", "ValueGamma"),
-            # every column of Graphics and Effects is full
-            ("check", "CheckStructureCollapse"),
             ("check", "CheckSmoothMotion"),
             ("check", "CheckHeatHaze"),
-            ("check", "CheckGroundFoliage"),
             # beside Classic Graphics on the Graphics page if there were room
             # the Screen column is full with the monitor and the resolution note
             setting("LabelFrameRateLimit", "ComboBoxFrameRateLimit")]),
@@ -411,7 +407,6 @@ GROUP_LAYOUT = [
             setting("LabelMSAA", "ComboBoxMSAA"),
             setting("LabelTextureFilter", "ComboBoxTextureFilter"),
             setting("LabelAnisotropy", "SliderAnisotropy", "ValueAnisotropy"),
-            # the Lighting column is full with the water and cloud styles
             ("check", "CheckMapLight"),
             ("check", "CheckTeamGlow"),
             ("check", "CheckAtmosphere")]),
@@ -420,45 +415,52 @@ GROUP_LAYOUT = [
             setting("LabelBloom", "ComboBoxBloom"),
             ("check", "CheckGroundLighting"),
             ("check", "CheckHeatEffects"),
-            setting("LabelWaterStyle", "ComboBoxWaterStyle"),
-            setting("LabelCloudStyle", "ComboBoxCloudStyle")])]),
+            ("check", "CheckHemiAmbient"),
+            ("check", "CheckAmbientOcclusion"),
+            ("check", "CheckInternalHdr"),
+            ("check", "CheckFirelight")])]),
 
     ("PageEffects", [
         ("GUI:OptionsGroupShadows",
             [setting("LabelShadowQuality", "ComboBoxShadowQuality")]
             + [("check", name) for name in SHADOW_CHECKS]
             + [("check", "CheckVolumetricSmoke")]),
-        ("GUI:OptionsGroupExtras", [
+        ("GUI:OptionsGroupBattlefield", [
             ("check", "CheckShowProps"),
-            ("check", "CheckSmoothWater"),
-            ("check", "CheckWaterFoam"),
-            ("check", "CheckGroundMarks"),
-            ("check", "CheckHemiAmbient"),
-            ("check", "CheckAmbientOcclusion"),
-            ("check", "CheckInternalHdr"),
-            ("check", "CheckExtraAnimations"),
+            ("check", "CheckGroundFoliage"),
+            ("check", "CheckTerrainRelief"),
             ("check", "CheckTreeSway"),
-            ("check", "CheckBehindBuilding")]),
+            ("check", "CheckWeather"),
+            ("check", "CheckGroundMarks"),
+            ("check", "CheckExtraAnimations"),
+            ("check", "CheckStructureCollapse"),
+            ("check", "CheckBehindBuilding"),
+            ("check", "CheckRagdoll")]),
         ("GUI:OptionsGroupParticles", [
             setting("LabelParticleCap", "ParticleCapSlider", "ValueParticleCap"),
             setting("LabelSmoke", "ComboBoxSmoke"),
+            setting("LabelCloudStyle", "ComboBoxCloudStyle"),
             ("check", "CheckParticleBounce"),
             ("check", "CheckSmokeFireLighting"),
-            ("check", "CheckFirelight"),
             ("check", "CheckDebrisTrails"),
-            ("check", "CheckWeather"),
-            ("check", "CheckWaterSplashes")])]),
+            ("check", "CheckAircraftSurfaceEffects")])]),
 
     ("PageWater", [
-        ("GUI:OptionsGroupModernWater", [
+        ("GUI:OptionsGroupSurface", [
+            setting("LabelWaterStyle", "ComboBoxWaterStyle"),
+            ("check", "CheckSmoothWater"),
+            ("check", "CheckWaterFoam"),
+            ("check", "CheckWaterSplashes")]),
+        ("GUI:OptionsGroupWaves", [
             ("check", "CheckWaterShoreWaveTurning"),
             ("check", "CheckWaterWaveFiltering"),
-            setting("LabelWaterFftResolution", "ComboBoxWaterFftResolution"),
-            setting("LabelWaterRefractionQuality", "ComboBoxWaterRefractionQuality")]),
-        ("GUI:OptionsGroupReflections", [
+            setting("LabelWaterFftResolution", "ComboBoxWaterFftResolution")]),
+        ("GUI:OptionsGroupReflectionsClarity", [
             ("check", "CheckWaterReflectionEnabled"),
             setting("LabelWaterReflection", "ComboBoxWaterReflection"),
-            setting("LabelWaterReflectionDetail", "ComboBoxWaterReflectionDetail")])]),
+            setting("LabelWaterReflectionDetail", "ComboBoxWaterReflectionDetail"),
+            ("check", "CheckUnderwaterClarity"),
+            setting("LabelWaterRefractionQuality", "ComboBoxWaterRefractionQuality")])]),
 
     ("PageAudio", [
         ("GUI:OptionsGroupVolume", [
@@ -542,8 +544,6 @@ GROUP_LAYOUT = [
 # New controls that fit an existing group use its remaining space. Crowded historical pages
 # keep their first-page placement and put additions on an ordinary second native page.
 dict(GROUP_LAYOUT)["PageAudio"][1][1].append(("check", "CheckIncomeSound"))
-dict(GROUP_LAYOUT)["PageWater"].append(("GUI:OptionsHeadWater", [
-    ("check", "CheckUnderwaterClarity")]))
 MORE_GROUP_LAYOUT = [
     ("PageGraphicsMore", [
         ("GUI:OptionsGroupDetail", [("check", "CheckFullDetailAtDistance"),
@@ -553,10 +553,6 @@ MORE_GROUP_LAYOUT = [
                                        ("check", "CheckHDPackUnits"),
                                        ("check", "CheckHDPackMaps"),
                                        ("check", "CheckHDPackSkins")])]),
-    ("PageEffectsMore", [
-        ("GUI:OptionsGroupExtras", [("check", "CheckTerrainRelief"),
-                                   ("check", "CheckRagdoll"),
-                                   ("check", "CheckAircraftSurfaceEffects")])]),
     ("PageControlsMore", [
         ("GUI:OptionsGroupCamera", [("check", "CheckIdleWorkerCamera")])]),
     ("PageInterfaceMore", [
@@ -1197,7 +1193,7 @@ def selfcheck():
     quality = read_quality_table()
     if len(quality) < 9:
         problems.append("only %d quality rows parsed, the regex has stopped matching" % len(quality))
-    on_pages = set(short(child) for page in ("PageGraphics", "PageEffects", "PageDisplay", "PageWater", "PageGraphicsMore", "PageEffectsMore")
+    on_pages = set(short(child) for page in ("PageGraphics", "PageEffects", "PageDisplay", "PageWater", "PageGraphicsMore")
                    for child in layout.find(page).children)
     for control, values in quality:
         if control not in on_pages:
@@ -1210,34 +1206,30 @@ def selfcheck():
                         % (os.path.basename(LAYOUT), ADVANCED))
     problems.extend(overlaps(layout))
 
-    # Hazard cloud style belongs directly beneath water, independent of the
-    # separate particle thickness and smoke-shadow controls on Effects.
-    graphics = layout.find("PageGraphics")
-    water = layout.find("ComboBoxWaterStyle")
-    cloud_label = layout.find("LabelCloudStyle")
-    cloud = layout.find("ComboBoxCloudStyle")
-    if graphics and water and cloud_label and cloud:
-        if cloud not in graphics.children or cloud_label not in graphics.children:
-            problems.append("CloudStyle must be on the Graphics page")
-        if cloud.rect[0] != water.rect[0] or cloud.rect[1] != water.rect[1] + SETTING_PITCH:
-            problems.append("CloudStyle must be directly below WaterStyle in the same column")
-        if cloud_label.rect[1] != cloud.rect[1] - ROW_HEIGHT:
-            problems.append("CloudStyle label must sit above its combo box")
-
-    # Modern water performance controls have their own page: Effects has no room for them.
-    # Its bounds and the tab widths are checked independently of the generic overlap checks.
-    water_page = layout.find("PageWater")
-    water_controls = ["CheckWaterShoreWaveTurning", "CheckWaterWaveFiltering", "LabelWaterFftResolution", "ComboBoxWaterFftResolution",
-                      "LabelWaterRefractionQuality", "ComboBoxWaterRefractionQuality",
-                      "CheckWaterReflectionEnabled", "LabelWaterReflection", "ComboBoxWaterReflection",
-                      "LabelWaterReflectionDetail", "ComboBoxWaterReflectionDetail"]
-    for name in water_controls:
-        control = layout.find(name)
-        if not water_page or not control or control not in water_page.children:
-            problems.append("%s must be on the Water page" % name)
-        elif (control.rect[0] < PAGE[0] - TEXT_NUDGE or control.rect[1] < PAGE[1]
-              or control.rect[2] > PAGE[0] + PAGE[2] or control.rect[3] > PAGE[1] + PAGE[3]):
-            problems.append("%s extends beyond the Water page" % name)
+    if {"PageEffectsMore", "ButtonMoreEffects"} & controls:
+        problems.append("Effects must fit on its first page")
+    for page_name, column, names in (
+        ("PageGraphics", 2, ("CheckHemiAmbient", "CheckAmbientOcclusion", "CheckInternalHdr", "CheckFirelight")),
+        ("PageEffects", 1, ("CheckTerrainRelief", "CheckGroundFoliage", "CheckStructureCollapse", "CheckRagdoll")),
+        ("PageEffects", 2, ("ComboBoxSmoke", "LabelCloudStyle", "ComboBoxCloudStyle", "CheckAircraftSurfaceEffects")),
+        ("PageWater", 0, ("LabelWaterStyle", "ComboBoxWaterStyle", "CheckSmoothWater", "CheckWaterFoam", "CheckWaterSplashes")),
+        ("PageWater", 1, ("CheckWaterShoreWaveTurning", "CheckWaterWaveFiltering", "LabelWaterFftResolution", "ComboBoxWaterFftResolution")),
+        ("PageWater", 2, ("CheckWaterReflectionEnabled", "LabelWaterReflection", "ComboBoxWaterReflection",
+                          "LabelWaterReflectionDetail", "ComboBoxWaterReflectionDetail", "CheckUnderwaterClarity",
+                          "LabelWaterRefractionQuality", "ComboBoxWaterRefractionQuality")),
+    ):
+        page = layout.find(page_name)
+        for name in names:
+            control = layout.find(name)
+            left = COLUMNS[column] - (TEXT_NUDGE if name.startswith("Label") else 0)
+            if not page or control not in page.children or control.rect[0] != left or "HIDDEN" in (control.prop("STATUS") or ""):
+                problems.append("%s must be visible in column %d of %s" % (name, column + 1, page_name))
+    water_label = layout.find("LabelWaterStyle")
+    if water_label and water_label.rect[1] != CONTENT_TOP:
+        problems.append("Water Style must be the first setting on Water")
+    smoke, cloud = layout.find("ComboBoxSmoke"), layout.find("ComboBoxCloudStyle")
+    if smoke and cloud and cloud.rect[1] != smoke.rect[1] + SETTING_PITCH:
+        problems.append("Toxin & Radiation Clouds must sit directly below Smoke")
     for name in ("CheckWaterMovementBehavior", "LabelWaterQuality", "ComboBoxWaterQuality"):
         if name in controls:
             problems.append("obsolete %s must not remain on the Water page" % name)
@@ -1245,7 +1237,7 @@ def selfcheck():
         control = layout.find(name)
         if control and control.prop("WINDOWTYPE") != "WINDOWTYPE = CHECKBOX;":
             problems.append("%s must be a native checkbox" % name)
-    for stem in ("WaterFftResolution", "WaterRefractionQuality", "WaterReflection", "WaterReflectionDetail"):
+    for stem in ("CloudStyle", "WaterStyle", "WaterFftResolution", "WaterRefractionQuality", "WaterReflection", "WaterReflectionDetail"):
         label, combo = layout.find("Label" + stem), layout.find("ComboBox" + stem)
         if label and combo and (label.rect[0] != combo.rect[0] - TEXT_NUDGE
                                 or label.rect[1] != combo.rect[1] - ROW_HEIGHT):

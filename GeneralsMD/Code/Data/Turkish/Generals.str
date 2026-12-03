@@ -15107,7 +15107,7 @@ GUI:DetailNote3
 END
 
 GUI:DetailNote4
-"Bu sayfadaki ve Efektler sayfasındaki kutuları kendiniz seçtiniz ya da sürgü iki hazır ayarın arasında duruyor. Kabul Et'e basınca olduğu gibi kaydedilir."
+"Kendi grafik ayarlarınız veya sürgüde iki hazır ayar arasında bir konum. Seçiminizi kaydetmek için Kabul Et'e basın."
 END
 
 GUI:TextureFilter
@@ -16777,7 +16777,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Bulut Görünümü"
+"Zehir ve Radyasyon Bulutları"
 END
 
 GUI:CloudStyle0
@@ -16817,7 +16817,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Su Köpüğü"
+"Orijinal Su Köpüğü"
 END
 
 TOOLTIP:WaterFoam
@@ -16877,7 +16877,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"Suya düşen mermi, bomba ya da ceset su sıçratır ve yüzeyde halkalar yayar. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Yalnızca Orijinal su ile, Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Orijinal Grafik kapalıyken mermiler ve enkaz Orijinal suda su sıçratır. Efektler sekmesinde Uçak Efektleri açıkken suya düşen uçaklar her iki su stilinde de su ve köpük sıçratır. Modern suda alçaktan geçen jetler de su sıçratır."
 END
 
 GUI:Atmosphere
@@ -16937,7 +16937,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"Zemindeki taşlar, çatlaklar ve sırtlar güneşi yakalar, kendi gölgelerini düşürür. İki zemin buluştuğunda kum kayaların üstüne yayılmaz, aralarına dolar. Windows'ta Direct3D 11 ve Linux'ta desteklenen SDL GPU işleyicileriyle çalışır. Tam arazi ayrıntısı gerekir ve Orijinal Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
+"Orijinal Grafik kapalıyken güneş ışığı tam ayrıntılı arazideki taşları, çatlakları ve sırtları belirginleştirir. Zemin dokularının birleştiği yerlerde kum kayaların arasına dolar. Her iki su stiliyle de çalışır."
 END
 
 GUI:Ragdoll
@@ -19413,6 +19413,18 @@ END
 
 GUI:OptionsTabWater
 "Su"
+END
+
+GUI:OptionsGroupSurface
+"Yüzey"
+END
+
+GUI:OptionsGroupWaves
+"Dalgalar"
+END
+
+GUI:OptionsGroupReflectionsClarity
+"Yansımalar ve Berraklık"
 END
 
 GUI:OptionsGroupReflections
@@ -23670,7 +23682,7 @@ OPTIONTIP:GroundFoliage
 END
 
 OPTIONTIP:TerrainRelief
-"Zemindeki taşlar ve sırtlar güneşi yakalar. İki zemin buluştuğunda kum kayaların arasına dolar."
+"Orijinal Grafik kapalıyken güneş ışığı tam ayrıntılı arazideki taşları ve sırtları belirginleştirir."
 END
 
 OPTIONTIP:GroundLighting
@@ -23694,7 +23706,7 @@ OPTIONTIP:WaterFoam
 END
 
 OPTIONTIP:WaterSplashes
-"Suya düşen mermi ve cesetler su sıçratır, halkalar yayar. Yalnızca Orijinal suda."
+"Modern grafiklerde Efektler sekmesinde Uçak Efektleri açıkken suya düşen uçaklar her iki su stilinde de su ve köpük sıçratır. Mermiler ve enkaz da Orijinal suda su sıçratır."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -24912,11 +24924,11 @@ GUI:AircraftSurfaceEffects
 END
 
 TOOLTIP:AircraftSurfaceEffects
-"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan görsel efektleri gösterir. Kabul Et düğmesine bastığınızda uygulanır."
+"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan efektleri gösterir. Suya düşen uçakların daha fazla su ve köpük sıçratması için Su Sıçramaları seçeneğini açın."
 END
 
 OPTIONTIP:AircraftSurfaceEffects
-"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan görsel efektleri gösterir. Kabul Et düğmesine bastığınızda uygulanır."
+"Helikopter ve jetlerin kara ve su üzerindeki rüzgâr efektlerini ve uçaklar düştüğünde oluşan efektleri gösterir. Suya düşen uçakların daha fazla su ve köpük sıçratması için Su Sıçramaları seçeneğini açın."
 END
 
 GUI:EnhancedProjectileFlight

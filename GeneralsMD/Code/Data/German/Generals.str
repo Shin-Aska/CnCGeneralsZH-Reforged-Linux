@@ -14302,7 +14302,7 @@ GUI:DetailNote3
 END
 
 GUI:DetailNote4
-"Deine eigene Mischung der Felder auf dieser Seite und unter Effekte, oder ein Punkt auf dem Regler zwischen zwei Vorgaben. Annehmen behält sie bei."
+"Deine eigenen Grafikeinstellungen oder eine Reglerposition zwischen zwei Vorgaben. Mit Annehmen speicherst du deine Auswahl."
 END
 
 GUI:TextureFilter
@@ -15158,7 +15158,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Wolkenstil"
+"Toxin- und Strahlungswolken"
 END
 
 GUI:CloudStyle0
@@ -15198,7 +15198,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Wasserschaum"
+"Schaum im Originalwasser"
 END
 
 TOOLTIP:WaterFoam
@@ -15739,6 +15739,18 @@ END
 
 GUI:OptionsTabWater
 "Wasser"
+END
+
+GUI:OptionsGroupSurface
+"Oberfläche"
+END
+
+GUI:OptionsGroupWaves
+"Wellen"
+END
+
+GUI:OptionsGroupReflectionsClarity
+"Reflexionen und Klarheit"
 END
 
 GUI:OptionsGroupReflections
@@ -17830,7 +17842,7 @@ TOOLTIP:UnderwaterClarity
 END
 
 TOOLTIP:WaterSplashes
-"Eine Granate, eine Bombe oder ein fallender Körper, der im Wasser landet, wirft eine Fontäne auf und schickt Ringe über die Oberfläche. Nur dein Bild ändert sich: Das Spiel liest nichts davon, und andere Spieler sehen ihre eigene Einstellung. Nur mit Direct3D 11 und originalem Wasser, aus unter Originalgrafik. Gilt, sobald du Annehmen drückst."
+"Bei ausgeschalteter Originalgrafik spritzt beim Einschlag von Granaten und Trümmern im Originalwasser Gischt auf. Sind die Flugzeugeffekte unter Effekte aktiv, erzeugen Flugzeugabstürze bei beiden Wasserstilen Gischt und Schaum. Im modernen Wasser wirbeln auch tief fliegende Jets Gischt auf."
 END
 
 TOOLTIP:Weather
@@ -21283,11 +21295,11 @@ GUI:AircraftSurfaceEffects
 END
 
 TOOLTIP:AircraftSurfaceEffects
-"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie die visuellen Effekte bei Abstürzen. Gilt, sobald du Annehmen drückst."
+"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie Effekte bei Abstürzen. Aktiviere Wasserspritzer für zusätzliche Gischt und Schaum, wenn ein Flugzeug ins Wasser stürzt."
 END
 
 OPTIONTIP:AircraftSurfaceEffects
-"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie die visuellen Effekte bei Abstürzen. Gilt, sobald du Annehmen drückst."
+"Zeigt die Wirkung des Luftstroms von Hubschraubern und Jets auf Boden und Wasser sowie Effekte bei Abstürzen. Aktiviere Wasserspritzer für zusätzliche Gischt und Schaum, wenn ein Flugzeug ins Wasser stürzt."
 END
 
 GUI:EnhancedProjectileFlight
