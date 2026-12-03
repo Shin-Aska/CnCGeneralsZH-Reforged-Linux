@@ -41,6 +41,25 @@ not tracked by Git, so a fresh clone uses the staged executable directly. The ga
 above open a window for interactive play; the automated checks later in this guide use isolated
 user data and run without a visible window.
 
+## Options navigation
+
+Options has nine tabs across the top: Display, Graphics, Effects, Water, Audio, Controls,
+Interface, Network and Hotkeys. **More...** in the upper right opens additional settings on
+Graphics, Effects, Controls and Interface. **Back** returns to that tab’s first page.
+**Cancel** discards changes and **Accept** applies and saves them. **Manage HD Assets** appears
+in the footer on Graphics. Water style remains on Graphics. Modern water tuning and reflection
+controls are on Water. The version line reads **Generals Modernized v1.0.0**.
+
+HD packs start disabled, including for profiles that only have the older HD settings.
+**Graphics → More... → HD Artwork** has separate choices for **HD Textures & Terrain**,
+**Detailed Unit Models**, **Detailed Map Models** and **Online Skins**. Select installed packs,
+press **Accept**, then restart. **Cancel** preserves the saved choices and **Defaults** clears all
+four. Original Graphics and quality presets do not change them. Türkiye’s art archive is excluded.
+
+**Manage HD Assets** downloads files without enabling them. It checks the inventory when opened
+and explains the enable-and-restart steps. The manager keeps **Download Sources** and shows sizes
+from the current pack list, including the invitation and **Download Full Set** total.
+
 ## Simulation speed
 
 The current integration runs the simulation at 30 ticks per wall-clock second. Game speed controls
@@ -55,12 +74,12 @@ its frame-rate limit remain separate from the simulation clock.
 Native SDL3/Vulkan now supplies the three newer upstream terrain features: height-derived sun
 lighting per pixel, subdivided terrain geometry and **Ground Foliage**. Full-detail terrain and its
 roads use the sampled heights for lighting; subdivision gives the ground a smoother surface.
-Classic graphics and the lower-detail terrain paths keep their existing geometry and vertex light.
+Original Graphics and the lower-detail terrain paths keep their existing geometry and vertex light.
 
 **Options → Display → Ground Foliage** adds grass, shrubs, twigs, pebbles and rocks on eligible ground.
 It starts off for new profiles and is selected only by Ultra among the presets; the existing High
 preset remains unchanged. Foliage requires full-detail, subdivided terrain and is suppressed by
-Classic graphics and headless runs. Its native shader includes wind sway, distance folding and
+Original Graphics and headless runs. Its native shader includes wind sway, distance folding and
 alpha-tested shadows. Feature availability queries the native providers.
 
 The existing Linux enhancements remain: particles and lighting, model effects, HDR/AO/post effects,
@@ -173,10 +192,20 @@ fixture evidence alongside the final affected-check reruns. The GPU group preced
 diagnostic-only provenance fix; renderer/shader sources and the native GPU fixture hash were unchanged.
 The final native application scenes were repeated separately.
 
+## Menu appearance
+
+**Options → Interface → Menus → Original Main Menu** selects the original C&C Generals
+menu and warm colours. It starts enabled for fresh and existing profiles. Clear it for the
+Zero Hour menu, then press **Accept**. The change applies immediately in menus, or when you
+return to the main menu during a match. **Cancel** discards edits; **Defaults** selects Original.
+The independent `UseOriginalMainMenu = yes/no` preference does not change graphics, HD packs or rules.
+Existing graphics preference keys and numeric option values keep their prior meaning; player-facing
+settings now call the two looks **Original** and **Modern**.
+
 ## Water reflections
 
-New profiles use Classic graphics and Classic water. To play with modern rendering, turn off
-**Options → Graphics → Classic graphics** and restart. Select **Modern** under **Water style** for
+New profiles use Original Graphics and Original water. To play with modern rendering, turn off
+**Options → Graphics → Original Graphics** and restart. Select **Modern** under **Water style** for
 modern water and reflections. The original armies, rules, faction command bars and cursors work
 with either preset. Each multiplayer participant can choose their own graphics.
 
@@ -197,9 +226,9 @@ See the [reflection guide](water-preview.md#reflections) for details and preview
 
 ## Aircraft wash and crash effects
 
-**Options → Effects → Particles → Air Wash/Crash** is one switch for aircraft
+**Options → Effects → More... → Extras → Air Wash/Crash** is one switch for aircraft
 wash over ground and water and aircraft crash visuals. It starts enabled, including for profiles
-created before the switch was added. It is available with **Classic graphics** enabled and with
+created before the switch was added. It is available with **Original Graphics** enabled and with
 either water style. Press **Accept** to apply the choice to the current match and save
 `AircraftSurfaceEffects = yes/no` in Options.ini. Graphics quality presets leave this choice alone.
 
@@ -224,7 +253,7 @@ player can choose their own visual setting.
 
 ## Hardware ray tracing and lighting
 
-On Linux with SDL Vulkan, **Options → Graphics → Image → Hardware RT**
+On Linux with SDL Vulkan, **Options → Graphics → More... → Detail → Hardware RT**
 starts off. Checking it tests the current graphics device. **Accept** saves a
 successful choice. A failed test clears the checkbox and shows a message. The
 game checks saved enables again when it starts.
@@ -237,9 +266,9 @@ game checks saved enables again when it starts.
   uses hardware ray queries when available and otherwise traces with software
   shaders. See the [water reflection guide](water-preview.md#reflections).
 
-**Options → Display → Picture → Sun Shafts** offers **Off**, **Low** and **High**
-with Classic graphics off. The SDL renderer also softens fog-of-war edges
-automatically with Classic graphics off on supported devices. Both effects are
+**Options → Graphics → More... → Lighting → Sun Shafts** offers **Off**, **Low** and **High**
+with Original Graphics off. The SDL renderer also softens fog-of-war edges
+automatically with Original Graphics off on supported devices. Both effects are
 independent of the hardware ray tracing checkbox. Fog smoothing affects only the
 picture. The game still uses the same visibility rules.
 
@@ -251,7 +280,7 @@ soft transitions. Maps can start clear or rainy; the opening varies with the mat
 reproducible for a fixed seed or replay. Maps with their own authored rain or snow keep that behavior. Low blowing dust stays on
 dry ground rather than crossing water, and rain can leave brief ground splashes and water rings.
 
-The option starts off for new profiles. Classic graphics suppresses it while retaining the saved preference.
+The option starts off for new profiles. Original Graphics suppresses it while retaining the saved preference.
 Only client presentation changes; other players may choose their own setting. The separate Heat Haze option
 is unchanged. See the [weather qualification guide](reference/weather-enhancements-2026-11-15/README.md) for
 the implementation boundaries and current validation status.
@@ -263,7 +292,7 @@ fog of war and the rain transition, and works with AO and Atmosphere disabled.
 
 ## Battle marks
 
-The native Linux renderer supports **Options → Effects → Battle Marks** when Classic graphics is off.
+The native Linux renderer supports **Options → Effects → Battle Marks** when Original Graphics is off.
 The option starts off for new profiles. Accepting a change applies it to the current match and saves it
 as `GroundMarks = yes/no` in Options.ini.
 
@@ -274,7 +303,7 @@ turning it back on allows new marks. Map-authored scorches keep their existing b
 
 Battle marks use the shared terrain/scorch renderer. Linux requires an active SDL GPU device,
 including offscreen rendering; a headless run draws none. Windows retains its Direct3D 11 requirement.
-Classic graphics suppresses the feature while retaining the saved preference.
+Original Graphics suppresses the feature while retaining the saved preference.
 
 Validation on 2026-11-14 used the native Vulkan executable and isolated game data. The option-off and
 Classic pictures matched the previous executable pixel for pixel. Paired scenes with marks on/off
@@ -319,7 +348,7 @@ mapped sun shadow and projected silhouette share the same per-vertex weight. Pro
 shadows also follow the vertical component of branch movement.
 
 Water is sampled at the tree's position before logic/render overlap, and changes refresh
-the affected vertex data. Dry foliage keeps its original sway payload. Classic graphics
+the affected vertex data. Dry foliage keeps its original sway payload. Original Graphics
 and legacy Windows D3D9 retain their existing behavior; the cache is client-only and the
 save format is unchanged.
 
@@ -335,7 +364,7 @@ Metal runtime qualification and performance measurements remain unrun.
 The SDL3/Vulkan renderer now has native providers for the enhanced lighting, particles,
 model appearances, post-processing, environment effects and Classic-water foam. Options use
 individual renderer capabilities; Linux does not pretend to be the Direct3D 11 backend.
-Classic graphics keeps its existing exclusions and saved preferences. Feature availability is
+Original Graphics keeps its existing exclusions and saved preferences. Feature availability is
 independent of whether its checkbox is currently selected.
 
 The current validation candidate is `c7503c364f05364026d1b485ae21d9ff6aaa68bd71dd7fa95d799486cf381cfd`
@@ -371,7 +400,7 @@ layering below later bridges/models and shroud. The overlay hook captures ground
 not a later bridge deck.
 
 Classic-water foam passed **12 real-game runs in six on/off pairs** on the current candidate:
-pond, river, their HDR variants, Classic graphics and Modern water. The foam appears at the
+pond, river, their HDR variants, Original Graphics and Modern water. The foam appears at the
 shallow banks; deep water and the lower HUD remain unchanged. Classic and Modern on/off
 pictures are pixel-identical, and every pair retained gameplay CRC `A00B3F2F` at frame 300.
 A separate 2,108-check GPU fixture covers whole plain-water/feather fallback and admission of
@@ -422,8 +451,8 @@ All game runs use private profiles and copied/file-linked data. The installed ga
 ## Hazard clouds
 
 **Options → Graphics → Cloud style**, directly below **Water style**, selects
-**Classic** or **Volumetric**. Classic is the default. To enable Volumetric clouds, turn off
-**Classic graphics** and restart first; the individual cloud-style selector then applies live and
+**Original** or **Volumetric**. Original is the default. To enable Volumetric clouds, turn off
+**Original Graphics** and restart first; the individual cloud-style selector then applies live and
 persists as `CloudStyle = 0` or `CloudStyle = 1` in the player's Options.ini.
 The Linux package uses the same renderer as the [isolated preview](cloud-preview.md),
 including the approved green toxin, blue beta, purple gamma and amber nuclear colors.

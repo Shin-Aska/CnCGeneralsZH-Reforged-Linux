@@ -78,6 +78,11 @@ enum PosixPathIntent
 void PosixPath_Set_Overlays(const std::vector<std::string> & real_directories);
 std::vector<std::string> PosixPath_Overlays();
 
+// Selected user art is registered as individual archives, never as a loose-file overlay.
+// Absolute physical paths; consumed only by the archive loader after retail archives.
+void PosixPath_Set_Art_Archives(const std::vector<std::string> & real_archives);
+std::vector<std::string> PosixPath_Art_Archives();
+
 // P1 step 2: the roots are read-only.  With this set, every zh_* call that would write a RELATIVE
 // path - create, truncate, append, update, remove, unlink, rename (either end), mkdir - is refused
 // with EROFS and logged once per path, so nothing the engine addresses relative to the install can

@@ -34,8 +34,8 @@
 #      one built for a newer macOS is refused, and so is an arm64 file passed as the x86_64 one;
 #   6. the art, never bundled (a project rule: the app carries none): a fresh bundle built without --no-art
 #      holds no Reforged*.big, whatever the staged overlay links; and the bundle's game, started headless on an
-#      empty root with a ReforgedArt folder in its user data, reads that folder as an overlay and writes
-#      nothing into the bundle (its seal still verifies).
+#      empty root with an explicitly selected known pack in its user data, never registers the
+#      ReforgedArt folder as a loose overlay and writes nothing into the bundle (its seal still verifies).
 # What it cannot see: a quarantined download and Gatekeeper (E2), and the dialog of the root chooser (by hand).
 # Usage: test_macos_app.sh <generals> <staged overlay> <build dir> <deployment target>.
 # Exit 0, 1, or 77 off macOS.
@@ -148,17 +148,23 @@ check '[ $status -eq 1 ] && printf "%s" "$out" | grep -q "the x86_64 executable 
 out="$(bash "$SCRIPT" --generals "$GENERALS" --overlay "$OVERLAY" --build "$BUILD" --out "$T/eight/Zero Hour Reforged.app" --bundle-id "$ID" --min-macos "$TARGET" --no-art --x86-64-generals "$T/not-x86" 2>&1)"; status=$?
 check '[ $status -eq 1 ] && printf "%s" "$out" | grep -q "is not an x86_64 executable"' "an arm64 file passed as the x86_64 slice is refused (exit $status)"
 
-# 6. the art, never bundled, read from the user data folder
+# 6. art is never bundled; selected user archives never expose a loose art-directory overlay
 N="$T/nine/Zero Hour Reforged.app"
 out="$(bash "$SCRIPT" --generals "$GENERALS" --overlay "$OVERLAY" --build "$BUILD" --out "$N" --bundle-id "$ID" --min-macos "$TARGET" 2>&1)"; status=$?
 check '[ $status -eq 0 ] && [ -z "$(find "$N" -name "Reforged*.big")" ]' \
 	"a bundle holds no Reforged*.big (the staged overlay links $(find -L "$OVERLAY" -maxdepth 1 -name 'Reforged*.big' | wc -l | tr -d ' ')) (exit $status)"
-mkdir -p "$T/artuser/ReforgedArt" "$T/emptyroot"
-head -c 200000 /dev/urandom > "$T/artuser/ReforgedArt/ReforgedTest.big"
+mkdir -p "$T/artuser/ReforgedArt/Data/INI" "$T/emptyroot"
+# A valid empty known archive is sufficient for this startup/discovery check. Gameplay mounting
+# and pack isolation are covered by test_bigfilesystem and packaging_resolution_check.
+printf 'BIGF\000\000\000\020\000\000\000\000\000\000\000\020' > "$T/artuser/ReforgedArt/ReforgedSkins.big"
+printf 'HDPackSkins = Yes\n' > "$T/artuser/Options.ini"
+printf '; must not become a loose runtime override\n' > "$T/artuser/ReforgedArt/Data/INI/MacOSArtLooseProbe.ini"
+printf 'unrelated archive candidate\n' > "$T/artuser/ReforgedArt/Unrelated.big"
+printf 'retired archive candidate\n' > "$T/artuser/ReforgedArt/ReforgedTurkiye.big"
 ( ZH_UNATTENDED=1 ZH_USER_DATA_DIR="$T/artuser/" perl -e 'alarm shift; exec @ARGV' 120 "$N/Contents/MacOS/generals" -headless \
 	-root "$T/emptyroot" -maxframes 1 > "$T/start.out" 2> "$T/start.err" )
 art_real="$(cd "$T/artuser/ReforgedArt" && pwd -P)"
-check 'grep -q "^generals: overlay $art_real, searched before the install" "$T/start.err" && codesign --verify --deep --strict "$N" 2>/dev/null' \
-	"the bundle's game reads <user data>/ReforgedArt as an overlay, and writes nothing into the bundle"
+check '! grep -Fq "generals: overlay $art_real, searched before the install" "$T/start.err" && codesign --verify --deep --strict "$N" 2>/dev/null' \
+	"an explicit Skins choice never exposes ReforgedArt as a loose overlay or writes into the signed bundle"
 
 exit $failed

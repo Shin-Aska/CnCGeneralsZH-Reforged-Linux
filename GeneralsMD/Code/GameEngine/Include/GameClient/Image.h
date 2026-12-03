@@ -130,6 +130,9 @@ public:
 	virtual void reset( void ) { };				///< reset system
 	virtual void update( void ) { };			///< update system
 
+	Bool loadOriginalMenuImages(); ///< private base-game artwork, ordinary image names stay untouched
+	const Image *findOriginalMenuImage(const AsciiString& name);
+
 	void load( Int textureSize );												 ///< load images
 		
 	const Image *findImageByName( const AsciiString& name );					 ///< find image based on name
@@ -147,6 +150,8 @@ public:
   }
 
 protected:
+  Bool m_originalMenuImagesLoaded = FALSE;
+  Bool m_originalMenuImagesTried = FALSE;
   std::map<unsigned,Image *> m_imageMap;  ///< maps named keys to images
 };  // end ImageCollection
 
@@ -170,6 +175,9 @@ inline UnsignedInt Image::getStatus( void ) const { return m_status; }
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////
 extern ImageCollection *TheMappedImageCollection;  ///< mapped images
+
+/// Original shell art, or NULL when the owner's base installation has no such image.
+const Image *FindOriginalGeneralsMenuImage(const AsciiString& name);
 
 #endif // __IMAGE_H_
 

@@ -728,9 +728,12 @@ GlobalData::GlobalData()
 	m_shadowQuality = 1;					//medium, the 2048 map the shadows always had
 	m_graphicsQuality = TheGraphicsQualityAnchors[ STATIC_GAME_LOD_HIGH ];	//a preset moves it to its own step as the menu opens
 	// Start with the upstream Classic picture on every platform. Options.ini can opt into Reforged.
+	m_useOriginalMainMenu = TRUE; // A new independent preference; existing profiles also start with the original menus.
 	m_classicGraphics = TRUE;
-	m_detailedModels = TRUE;			//on, as the download was asked for: only a player who has the archives sees it, and only off Classic
-	m_hdTextures = TRUE;					//the same for the upscaled textures and ground
+	m_hdPackTextures = FALSE;
+	m_hdPackUnits = FALSE;
+	m_hdPackMaps = FALSE;
+	m_hdPackSkins = FALSE;
 	m_lightingStyle = LIGHTING_STYLE_CLASSIC;
 	m_shadowMap = TRUE;						//the sun's own shadows, once ClassicGraphics is off; parseGameDataDefinition takes them back while it is on
 	m_shadowMapOnly = TRUE;				//and they replace the stencil volumes rather than joining them

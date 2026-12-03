@@ -25258,8 +25258,10 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 	CHECK_EQ( findOptionDef( "SmoothMotion" )->get(), LOGICFRAMES_PER_SECOND < 60 ? 1 : 0 );
 
 	CHECK_EQ( findOptionDef( "ClassicGraphics" )->get(), 1 );
-	CHECK_EQ( findOptionDef( "DetailedModels" )->get(), 1 );		// mounts nothing under Classic, and only what was downloaded
-	CHECK_EQ( findOptionDef( "HDTextures" )->get(), 1 );
+	CHECK_EQ( findOptionDef( "HDPackTextures" )->get(), 0 );
+	CHECK_EQ( findOptionDef( "HDPackUnits" )->get(), 0 );
+	CHECK_EQ( findOptionDef( "HDPackMaps" )->get(), 0 );
+	CHECK_EQ( findOptionDef( "HDPackSkins" )->get(), 0 );
 	CHECK_EQ( findOptionDef( "LegacySound" )->get(), 1 );
 	CHECK_EQ( findOptionDef( "HealthBars" )->get(), (Int)HEALTH_BAR_SELECTION );
 	CHECK_EQ( findOptionDef( "AmbientVolume" )->get(), 80 );
@@ -29965,24 +29967,30 @@ TEST(reforged_archives_mount_base_art_first_then_batches_by_name)
 	CHECK( !ArchiveFileSystem::isReforgedBaseArt( AsciiString( "ReforgedNeutralA.big" ) ) );
 }
 
-/* Classic Graphics shuts every Reforged archive, HD Textures off the base art and Detailed Models off the
-	 model batches.  ReforgedSkins.big holds only the online skins' sheets, a Classic and a Reforged copy
-	 each, and no model, so every combination mounts it: the Classic gold would never load otherwise.
-	 ReforgedFracture.big, the structures' fracture sets, likewise: a retail model breaks under Classic too. */
-TEST(reforged_archives_wanted_by_options_and_the_skins_always)
+// Every official archive belongs to exactly one explicit pack, independent of renderer mode.
+TEST(hd_packs_all_sixteen_selections_use_only_official_basenames)
 {
-	for( Int i = 0; i < 8; ++i )
-	{
-		const Bool classic = ( i & 1 ) != 0, hd = ( i & 2 ) != 0, detailed = ( i & 4 ) != 0;
-		CHECK(!ArchiveFileSystem::reforgedArchiveWanted(AsciiString("ReforgedTurkiye.big"), classic, hd, detailed));
-		CHECK(!ArchiveFileSystem::reforgedArchiveWanted(AsciiString("C:\\Run\\reforgedturkiye.BIG"), classic, hd, detailed));
-		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedSkins.big" ), classic, hd, detailed ) );
-		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "C:\\Run\\reforgedskins.BIG" ), classic, hd, detailed ) );
-		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedFracture.big" ), classic, hd, detailed ) );
-		CHECK( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedOptionPreviews.big" ), classic, hd, detailed ) );
-		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedTextures.big" ), classic, hd, detailed ), !classic && hd );
-		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedUSA.big" ), classic, hd, detailed ), !classic && detailed );
-		CHECK_EQ( ArchiveFileSystem::reforgedArchiveWanted( AsciiString( "ReforgedSkinsExtra.big" ), classic, hd, detailed ), !classic && detailed );
+	static const char *const names[] = {"ReforgedTextures.big", "ReforgedTerrain.big",
+		"ReforgedUSA.big", "ReforgedChina.big", "ReforgedGLA.big", "ReforgedNeutralA.big",
+		"ReforgedNeutralB.big", "ReforgedNeutralC.big", "ReforgedNeutralD.big", "ReforgedNeutralE.big",
+		"ReforgedNeutralF.big", "ReforgedNeutralG.big", "ReforgedSkins.big"};
+	static const unsigned packs[] = {1,1,2,2,2,4,4,4,4,4,4,4,8};
+	static const char *const denied[] = {"ReforgedTurkiye.big", "ReforgedNormals.big", "ReforgedFracture.big",
+		"ReforgedOptionPreviews.big", "ReforgedNeutralZ.big", "ReforgedSkinsExtra.big", "ReforgedUnknown.big"};
+	for (unsigned mask = 0; mask < 16; ++mask) {
+		for (unsigned i = 0; i < 13; ++i) {
+			CHECK_EQ(ArchiveFileSystem::reforgedArchiveWanted(AsciiString(names[i]), mask), (mask & packs[i]) != 0);
+			std::string mixed = std::string("/tmp/Overlay/") + names[i];
+			for (size_t c = 0; c < mixed.size(); ++c) if (c % 2 == 0) mixed[c] = (char)tolower((unsigned char)mixed[c]);
+			CHECK_EQ(HDPacks::archivePack(mixed.c_str()), packs[i]);
+			CHECK_EQ(HDPacks::archiveAllowed(mixed.c_str(), mask), (mask & packs[i]) != 0);
+		}
+		for (const char *name : denied) {
+			CHECK(!ArchiveFileSystem::reforgedArchiveWanted(AsciiString(name), mask));
+			CHECK(!HDPacks::archiveAllowed((std::string("C:\\Root\\") + name).c_str(), mask));
+		}
+		CHECK(HDPacks::archiveAllowed("C:\\Mods\\UnrelatedMod.big", mask));
+		CHECK(HDPacks::archiveAllowed("/tmp/INIZH.big", mask));
 	}
 }
 
@@ -30015,6 +30023,7 @@ namespace {
 	class MountOrderFileSystem : public ArchiveFileSystem
 	{
 	public:
+		explicit MountOrderFileSystem(unsigned selection = HDPacks::All) { m_hdPackSelection = selection; }
 		virtual void init( void ) {}
 		virtual void update( void ) {}
 		virtual void reset( void ) {}
@@ -30063,7 +30072,7 @@ TEST(optional_art_enumeration_keeps_only_mounted_names_and_preserves_other_provi
 	static const char *const normal[] = { "Data\\INI\\shared.ini", "Data\\INI\\normal.ini", NULL };
 	static const char *const retired[] = { "Data\\INI\\shared.ini", "Art\\Textures\\retired.tga", NULL };
 	MountOrderFileSystem fs;
-	fs.mountReforged(new ListingOnlyArchive(art), "ReforgedNeutralZ.big");
+	fs.mountReforged(new ListingOnlyArchive(art), "ReforgedNeutralG.big");
 	fs.mountRetail(new ListingOnlyArchive(normal), "OtherMod.big", FALSE);
 	// Exercise a retained raw archive entry as well as mountReforged's early retirement refusal.
 	fs.mountRetail(new ListingOnlyArchive(retired), "ReforgedTurkiye.big", TRUE);
@@ -30085,6 +30094,22 @@ TEST(optional_art_enumeration_keeps_only_mounted_names_and_preserves_other_provi
 	fs.getFileListInDirectory(AsciiString(""), AsciiString("Art\\Textures"), AsciiString("*"), textures, TRUE);
 	CHECK_EQ(textures.size(), 1u);
 	CHECK(textures.find(AsciiString("Art\\Textures\\accepted.tga")) != textures.end());
+}
+
+TEST(hd_packs_shared_mount_route_preserves_stock_unselected_and_crc_selected)
+{
+	static const char *const retail[] = {"Art\\W3D\\AVTank.w3d", "Art\\Textures\\AVTank.dds", NULL};
+	static const char *const art[] = {"Art\\W3D\\AVTank.w3d", "Art\\Textures\\AVTank.dds", "Data\\INI\\blocked.ini", NULL};
+	for (unsigned mask = 0; mask < 16; ++mask) {
+		MountOrderFileSystem fs(mask);
+		fs.mountRetail(new ListingOnlyArchive(retail), "W3DZH.big", FALSE);
+		// This enters through loadIntoDirectoryTree, the same shared path an explicit mod uses.
+		fs.mountRetail(new ListingOnlyArchive(art), "/tmp/Merged/rEfOrGeDuSa.BIG", TRUE);
+		CHECK_STR(fs.getArchiveFilenameForFile(AsciiString("Art\\W3D\\AVTank.w3d")).str(),
+			(mask & HDPacks::Units) ? "/tmp/Merged/rEfOrGeDuSa.BIG" : "W3DZH.big");
+		CHECK_STR(fs.getRetailArchiveFilenameForFile(AsciiString("Art\\W3D\\AVTank.w3d")).str(), "W3DZH.big");
+		CHECK(!fs.doesFileExist("Data\\INI\\blocked.ini"));
+	}
 }
 
 /* The INI CRC hashes each model as retail resolves it, so a player with the rebuilt models and one
@@ -30459,13 +30484,13 @@ TEST(a_retail_texture_comes_only_from_the_games_own_sources)
 
 	// only the fork's own archive names mount over retail; a reskin renamed Reforged*.big is not one
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedSkins.big" ) ) );
-	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedFracture.big" ) ) );
+	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedFracture.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "C:\\Run\\reforgedusa.BIG" ) ) );
-	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTurkiye.big" ) ) );
+	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTurkiye.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedNeutralG.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTextures.big" ) ) );
 	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedTerrain.big" ) ) );
-	CHECK( ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedOptionPreviews.big" ) ) );
+	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedOptionPreviews.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedZSkins.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedNeutral.big" ) ) );
 	CHECK( !ArchiveFileSystem::isForkArchive( AsciiString( "ReforgedNeutralAB.big" ) ) );

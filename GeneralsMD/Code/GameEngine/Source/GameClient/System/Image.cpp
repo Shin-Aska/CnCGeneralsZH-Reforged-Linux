@@ -41,6 +41,8 @@
 #include "Common/Debug.h"
 #include "Common/INI.h"
 #include "Common/GlobalData.h"
+#include "Common/ArchiveFileSystem.h"
+#include "Common/file.h"
 #include "GameClient/Image.h"
 #include "Common/NameKeyGenerator.h"
 
@@ -269,3 +271,88 @@ void ImageCollection::load( Int textureSize )
 
 
 }  // end load
+
+const Image *ImageCollection::findOriginalMenuImage(const AsciiString& name)
+{
+	AsciiString original("OriginalGeneralsMenu_");
+	original.concat(name);
+	const Image *image = findImageByName(original);
+	return image;
+}
+
+Bool ImageCollection::loadOriginalMenuImages()
+{
+	if (m_originalMenuImagesTried) return m_originalMenuImagesLoaded;
+	if (!TheArchiveFileSystem || TheArchiveFileSystem->getArchiveFileMap().empty()) return FALSE;
+	m_originalMenuImagesTried = TRUE; // negative availability is cached for this collection's lifetime
+	File *layout = TheArchiveFileSystem->openBaseGameFile("Window\\Menus\\MainMenu.wnd", "Window.big");
+	if (!layout) return FALSE;
+	layout->close();
+	// These atlases contain the menu skin, logo, backdrop and faction panels. Missing base art
+	// selects the complete Zero Hour fallback, never an original layout with invisible controls.
+	static const char *const textures[] = {
+		"MainMenuBackdropuserinterface.tga", "SCSmShellUserInterface512_001.tga", "SCLogosUserInterface512_001.tga"
+	};
+	for (Int i = 0; i < 13; ++i)
+	{
+		AsciiString path;
+		if (i < 3) path.format("Art\\Textures\\%s", textures[i]);
+		else path.format("Art\\Textures\\SCShellUserInterface512_%03d.tga", i - 2);
+		File *texture = TheArchiveFileSystem->openBaseGameFile(path, "Textures.big");
+		if (!texture) return FALSE;
+		texture->close();
+	}
+	static const char *const files[] = {
+		"Data\\INI\\MappedImages\\TextureSize_512\\HandCreatedMappedImages.INI",
+		"Data\\INI\\MappedImages\\HandCreated\\HandCreatedMappedImages.INI",
+		"Data\\INI\\MappedImages\\TextureSize_512\\SCLogosUserInterface512.INI",
+		"Data\\INI\\MappedImages\\TextureSize_512\\SCShellUserInterface512.INI",
+		"Data\\INI\\MappedImages\\TextureSize_512\\SCSmShellUserInterface512.INI"
+	};
+	// Check every source before parsing: a partial installation falls back to Zero Hour.
+	for (Int i = 0; i < (Int)ARRAY_SIZE(files); ++i)
+	{
+		File *file = TheArchiveFileSystem->openBaseGameFile(files[i], "INI.big");
+		if (!file) return FALSE;
+		file->close();
+	}
+	ImageCollection originals;
+	ImageCollection *normal = TheMappedImageCollection;
+	TheMappedImageCollection = &originals;
+	try
+	{
+		INI ini;
+		for (Int i = 0; i < (Int)ARRAY_SIZE(files); ++i)
+		{
+			AsciiString path("__generals_menu__");
+			path.concat(files[i]);
+			ini.load(path, INI_LOAD_OVERWRITE, NULL);
+		}
+	}
+	catch (...)
+	{
+		TheMappedImageCollection = normal;
+		throw;
+	}
+	TheMappedImageCollection = normal;
+	for (std::map<unsigned,Image *>::iterator it = originals.m_imageMap.begin(); it != originals.m_imageMap.end(); ++it)
+	{
+		Image *image = it->second;
+		AsciiString name("OriginalGeneralsMenu_");
+		name.concat(image->getName());
+		image->setName(name);
+		AsciiString texture("__generals_menu__");
+		texture.concat(image->getFilename());
+		image->setFilename(texture);
+		addImage(image);
+	}
+	originals.m_imageMap.clear(); // ownership transferred; pointers remain stable for live windows
+	m_originalMenuImagesLoaded = TRUE;
+	return TRUE;
+}
+
+const Image *FindOriginalGeneralsMenuImage(const AsciiString& name)
+{
+	return TheMappedImageCollection && TheMappedImageCollection->loadOriginalMenuImages()
+		? TheMappedImageCollection->findOriginalMenuImage(name) : NULL;
+}

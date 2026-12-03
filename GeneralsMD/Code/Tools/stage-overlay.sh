@@ -20,7 +20,7 @@
 # zh_overlay target, the app bundle and every harness (replay-check.sh, overlay-crc-check.sh,
 # root-readonly-check.sh, packaging-resolution-check.sh) stage the same files the same way.
 #
-#   stage-overlay.sh <Code/Data> <Run folder, or ""> <out> [--dev]
+#   stage-overlay.sh <Code/Data> <Run folder, or ""> <out> [--dev|--with-art]
 #
 # The shipped overlay, from generals' Windows post-build list (CMakeLists.txt) less what package.bat
 # leaves out, as P1 inferred it (to be confirmed against upstream's release tooling):
@@ -28,8 +28,8 @@
 #   Data/Ukrainian/, Data/Russian/, Data/French/, Install_Final.bmp, Art/Textures/, Art/W3D/, Window/
 # A folder the post-build list gains has to be added here too: Art/W3D is in the multiplayer INI CRC
 # (GameEngine.cpp's checksumModels), and an overlay without it was refused by every Windows player.
-# and the fork's art archives, Reforged*.big from the Run folder when vendor.sh has fetched them,
-# LINKED here (1.65 GB): the bundle step copies them through the links.
+# Optional HD archives are excluded by default. --with-art intentionally links only the four
+# official packs for development; Linux build and publish routes never request it.
 # --dev stages the development-only folders instead, Scenarios/ and Cinema/ (-scenario, -cinema),
 # which never ship: a second overlay the tools pass, so E1 runs exactly the shipped one.
 #
@@ -38,7 +38,7 @@
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-	echo "usage: $0 <Code/Data> <Run folder, or \"\"> <out> [--dev]" >&2
+	echo "usage: $0 <Code/Data> <Run folder, or \"\"> <out> [--dev|--with-art]" >&2
 	exit 2
 fi
 data="$(cd "$1" && pwd)"
@@ -161,11 +161,14 @@ PYSTR
 		python3 "$(dirname "${BASH_SOURCE[0]}")/optionsmenu_layout.py" --linux \
 			"$data/Window/Menus/OptionsMenuClassic.wnd" "$out/Window/Menus/OptionsMenuClassic.wnd"
 	fi
-	if [ -n "$run" ] && [ -d "$run" ]; then
-		for big in "$run"/Reforged*.big; do
-			case "$(basename "$big" | tr '[:upper:]' '[:lower:]')" in reforgedturkiye.big) continue ;; esac
-			[ -f "$big" ] && ln -s "$(cd "$(dirname "$big")" && pwd)/$(basename "$big")" "$out/$(basename "$big")"
-		done
-	fi
+
+    if [ "$dev" = --with-art ] && [ -n "$run" ] && [ -d "$run" ]; then
+        for big in "$run"/*; do
+            case "$(basename "$big" | tr '[:upper:]' '[:lower:]')" in
+                reforgedtextures.big|reforgedterrain.big|reforgedusa.big|reforgedchina.big|reforgedgla.big|reforgedskins.big|reforgedneutral[a-g].big)
+                    [ ! -f "$big" ] || ln -s "$(cd "$(dirname "$big")" && pwd)/$(basename "$big")" "$out/$(basename "$big")" ;;
+            esac
+        done
+    fi
 fi
 touch "$out.staged"	# beside, not inside: the game would see a file inside as a loose file

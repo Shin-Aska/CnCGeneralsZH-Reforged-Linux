@@ -12,6 +12,7 @@
 #include <thread>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 using namespace HDAssets;
 namespace fs = std::filesystem;
@@ -30,6 +31,7 @@ struct Temp {
 void put(const std::string &path, const std::string &data) { std::ofstream f(path); f << data; REQUIRE(f.good()); }
 std::string get(const std::string &path) { std::ifstream f(path); return std::string(std::istreambuf_iterator<char>(f), {}); }
 Snapshot idle(Manager &m) {
+    m.inspectPacks(); // Every existing fixture deliberately enters asset management.
     for (unsigned i = 0; i < 500; ++i) { auto s = m.snapshot(); if (!s.busy) return s; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
     throw std::runtime_error("manager did not become idle");
 }
@@ -69,6 +71,31 @@ static void responseTests() {
     REQUIRE(!restart);
     REQUIRE(Transport::validateResponse("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n", 3, 1, restart, error)); REQUIRE(restart);
     for (const auto *bad : {"HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nContent-Range: bytes 0-1/3\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 3\r\ncontent-length: 3\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n", "HTTP/1.1 302 Found\r\nContent-Length: 3\r\n\r\n"}) REQUIRE(!Transport::validateResponse(bad, 3, 1, restart, error));
+}
+static void startupDoesNotInspect() {
+    Temp t; std::string error; resetCalls(0);
+    fs::create_directory(t.art());
+    const std::string skin = t.art() + "/ReforgedSkins.big";
+    put(skin, "abc");
+    int events = inotify_init1(IN_NONBLOCK | IN_CLOEXEC); REQUIRE(events >= 0);
+    REQUIRE(inotify_add_watch(events, skin.c_str(), IN_OPEN | IN_ACCESS) >= 0);
+    Manager m; m.initialize(t.path);
+    auto before = m.snapshot();
+    REQUIRE(!before.busy && !before.inspected);
+    for (const auto &p : before.packs) REQUIRE(p.state == PackState::Unchecked);
+    REQUIRE(!m.download({PackId::Skins}, error));
+    // snapshot(), invitations and saving mirror settings also must not trigger verification.
+    REQUIRE(m.invitationNeeded()); m.dismissInvitation();
+    REQUIRE(m.setSources({"https://mirror.test/v4.2.0/"}, error));
+    char bytes[4096]; REQUIRE(read(events, bytes, sizeof(bytes)) < 0 && errno == EAGAIN);
+    { std::lock_guard<std::mutex> guard(callsMutex); REQUIRE(calls.empty()); }
+    m.inspectPacks();
+    auto after = idle(m);
+    REQUIRE(after.inspected && !after.busy);
+    REQUIRE(pack(m, PackId::Skins).state == PackState::InstalledManual);
+    REQUIRE(read(events, bytes, sizeof(bytes)) > 0); // Explicit management opens/verifies the archive.
+    m.inspectPacks(); REQUIRE(!m.snapshot().busy); // Idempotent after a completed inspection.
+    close(events);
 }
 static void ownershipAndRestart() {
     Temp t; std::string error; resetCalls(0);
@@ -211,6 +238,6 @@ static void pauseCancelResume() {
     REQUIRE(offsets == int(bytes)); REQUIRE(pack(m, PackId::Skins).state == PackState::InstalledManaged);
 }
 int main() {
-    try { responseTests(); ownershipAndRestart(); manualAndReplacement(); fallbackAndSafety(); partialMixedAndFailedSave(); retiredUnitsAndLegacyOwnership(); pauseCancelResume(); std::cout << "HD Assets deterministic fixtures passed\n"; return 0; }
+    try { responseTests(); startupDoesNotInspect(); ownershipAndRestart(); manualAndReplacement(); fallbackAndSafety(); partialMixedAndFailedSave(); retiredUnitsAndLegacyOwnership(); pauseCancelResume(); std::cout << "HD Assets deterministic fixtures passed\n"; return 0; }
     catch (const std::exception &e) { std::cerr << e.what() << '\n'; return 1; }
 }

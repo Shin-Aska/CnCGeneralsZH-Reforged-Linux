@@ -55,6 +55,7 @@
 #include "Common/Debug.h"
 #include "Common/EarlyCommandLine.h"
 #include "Common/EarlyOptions.h"
+#include "Common/HDPackSelection.h"
 #ifdef __linux__
 #include "Common/HDAssetsManager.h"
 #endif
@@ -71,6 +72,7 @@
 #include "GeneratedVersion.h"
 
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <locale.h>
@@ -82,6 +84,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -351,37 +354,53 @@ static Bool chooseInstallRoot( int argc, char *argv[], const std::vector<std::st
 	return TRUE;
 }
 
-/** A package's optional artwork, verified by Linux's native manager or supplied manually. */
-static void appendUserArtOverlay( std::vector<std::string> &overlays )
+/** Register only enabled, known user artwork archives; never expose loose user-art files. */
+static void registerUserArtArchives()
 {
+    std::vector<std::string> archives;
+    const unsigned selected = getEarlyHDPackMask();
+    PosixPath_Set_Art_Archives(archives);
+    if (selected == HDPacks::None)
+        return;
 #ifdef __linux__
-	// Empty when the manager could not acquire a safe lifetime live-instance lock.
-	std::string candidate = HDAssets::manager().snapshot().artDirectory;
-	if (candidate.empty())
-		return;
+    // Empty when the manager could not acquire a safe lifetime live-instance lock.
+    std::string candidate = HDAssets::manager().snapshot().artDirectory;
+    if (candidate.empty())
+        return;
 #else
-	char folder[ 4096 ];
-	if (!findUserDataDirectory( folder, sizeof( folder ) ))
-		return;
-	std::string candidate( folder );
-	while (!candidate.empty() && (candidate[candidate.size() - 1] == '\\' || candidate[candidate.size() - 1] == '/'))
-		candidate.erase( candidate.size() - 1 );
-	candidate += "/ReforgedArt";
+    char folder[4096];
+    if (!findUserDataDirectory(folder, sizeof(folder)))
+        return;
+    std::string candidate(folder);
+    while (!candidate.empty() && (candidate.back() == '\\' || candidate.back() == '/'))
+        candidate.pop_back();
+    candidate += "/ReforgedArt";
 #endif
-	char real[ PATH_MAX ];
-	struct stat status;
-	if (realpath( candidate.c_str(), real ) != NULL && stat( real, &status ) == 0 && S_ISDIR( status.st_mode ))
-		overlays.push_back( real );
+    DIR *directory = opendir(candidate.c_str());
+    if (!directory)
+        return;
+    while (struct dirent *entry = readdir(directory))
+    {
+        // Classify names before touching files: disabled or unrelated archives are never opened.
+        if ((HDPacks::archivePack(entry->d_name) & selected) == 0)
+            continue;
+        std::string path = candidate + "/" + entry->d_name;
+        struct stat status;
+        if (stat(path.c_str(), &status) == 0 && S_ISREG(status.st_mode))
+            archives.push_back(path);
+    }
+    closedir(directory);
+    // Stable byte ordering also settles duplicate case spellings consistently with POSIX paths.
+    std::sort(archives.begin(), archives.end());
+    PosixPath_Set_Art_Archives(archives);
 }
 
 /** The fork's overlay (P1, decision 9): read roots searched before the install for every relative path
 	* that is read.  "-overlay <dir>", repeatable, in the order given; with none, the one a package puts
 	* beside the executable: "<exe>/../Resources/Overlay" in a macOS app bundle, or
-	* "<exe>/../share/zero-hour-reforged/overlay" in a Linux package, and after it the package's upscaled
-	* art, which lives in the user data folder, never in the package, and is read from
-	* "<user data>/ReforgedArt" when it is there (appendUserArtOverlay).  Linux also mounts user artwork
-	* for an unpackaged build, after the manager holds its live-instance lock. Resolved to real paths
-	* here, before the chdir to the root,
+	* "<exe>/../share/zero-hour-reforged/overlay" in a Linux package. Optional user artwork is registered
+	* separately as selected archive paths, after the manager holds its live-instance lock on Linux.
+	* Overlay directories are resolved to real paths here, before the chdir to the root,
 	* so a relative -overlay means what it meant where the command was typed.  FALSE for an -overlay
 	* that is not a directory. */
 static Bool chooseOverlays( int argc, char *argv[], std::vector<std::string> &overlays )
@@ -501,7 +520,7 @@ int main( int argc, char *argv[] )
 #else
 		if (!explicitOverlay && !overlays.empty())
 #endif
-			appendUserArtOverlay(overlays);
+			registerUserArtArchives();
 		if (chdir( root ) != 0)
 		{
 			fprintf( stderr, "generals: cannot use '%s' as the install root: %s\n", root, strerror( errno ) );

@@ -57,7 +57,7 @@ public:
 
 	virtual Bool loadBigFilesFromDirectory(AsciiString dir, AsciiString fileMask, Bool overwrite = FALSE, Bool searchSubdirectories = TRUE);
 protected:
-	std::vector<AsciiString> m_reforgedArt;		///< the Reforged*.big beside the exe this run mounts, held for the end of init
+	std::vector<AsciiString> m_reforgedArt;		///< selected root/package and registered user archives, held for the final mount pass
 
 };
 

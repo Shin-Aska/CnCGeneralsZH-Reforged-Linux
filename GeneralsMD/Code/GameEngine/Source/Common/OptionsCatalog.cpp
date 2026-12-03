@@ -104,6 +104,7 @@ OPTION_BOOL_ACCESSORS( m_legacySound )
 OPTION_BOOL_ACCESSORS( m_muteInBackground )
 OPTION_BOOL_ACCESSORS( m_assetPreloading )
 OPTION_BOOL_ACCESSORS( m_incomeSound )
+OPTION_BOOL_ACCESSORS( m_useOriginalMainMenu )
 OPTION_BOOL_ACCESSORS( m_skipIntro )
 OPTION_BOOL_ACCESSORS( m_skipCutscenes )
 // The missions' game speed, in percent of retail; Options.ini and the combo hold the index.  The
@@ -157,8 +158,10 @@ OPTION_INT_ACCESSORS( m_waterRefractionQuality )
 OPTION_INT_ACCESSORS( m_waterReflectionDetail )
 OPTION_INT_ACCESSORS( m_cloudStyle )
 OPTION_BOOL_ACCESSORS( m_classicGraphics )
-OPTION_BOOL_ACCESSORS( m_detailedModels )
-OPTION_BOOL_ACCESSORS( m_hdTextures )
+OPTION_BOOL_ACCESSORS( m_hdPackTextures )
+OPTION_BOOL_ACCESSORS( m_hdPackUnits )
+OPTION_BOOL_ACCESSORS( m_hdPackMaps )
+OPTION_BOOL_ACCESSORS( m_hdPackSkins )
 OPTION_INT_ACCESSORS( m_lightingStyle )
 OPTION_INT_ACCESSORS( m_healthBarMode )
 OPTION_INT_ACCESSORS( m_healthBarColors )
@@ -271,44 +274,6 @@ Int msaaLevelForSamples( unsigned samples )
 			level = i;
 	}
 	return level;
-}
-
-//-----------------------------------------------------------------------------
-// The options screen's merged lists (OptionsCatalog.h).
-Int textureFilteringEntry( Int filter, Int anisotropy )
-{
-	if( filter < TEXTURE_FILTER_ANISOTROPIC )
-		return max( 0, filter );
-	if( anisotropy > 0 && anisotropy <= 4 )
-		return 2;
-	if( anisotropy > 4 && anisotropy <= 8 )
-		return 3;
-	return 4;
-}
-
-void textureFilteringRows( Int entry, Int *filter, Int *anisotropy )
-{
-	entry = max( 0, min( entry, (Int)TEXTURE_FILTERING_ENTRY_COUNT - 1 ) );
-	if( entry < TEXTURE_FILTER_ANISOTROPIC )
-	{
-		*filter = entry;
-		return;
-	}
-	*filter = TEXTURE_FILTER_ANISOTROPIC;
-	*anisotropy = 4 << ( entry - TEXTURE_FILTER_ANISOTROPIC );
-}
-
-Int waterReflectionsEntry( Int enabled, Int mode )
-{
-	return enabled ? 1 + max( 0, min( mode, (Int)WATER_REFLECTION_COUNT - 1 ) ) : 0;
-}
-
-void waterReflectionsRows( Int entry, Int *enabled, Int *mode )
-{
-	entry = max( 0, min( entry, (Int)WATER_REFLECTIONS_ENTRY_COUNT - 1 ) );
-	*enabled = entry > 0 ? 1 : 0;
-	if( entry > 0 )
-		*mode = entry - 1;
 }
 
 //-----------------------------------------------------------------------------
@@ -477,6 +442,12 @@ const OptionDef TheOptionCatalog[] =
 	{ "MissionGameSpeed",					OPT_WND( "ComboGameSpeedMissions" ), "GUI:GameSpeedMissions",
 		OPTION_ENUM, APPLY_LIVE, 0, MISSION_GAME_SPEED_COUNT - 1,
 		get_missionGameSpeed, set_missionGameSpeed },
+
+	// Main-menu appearance is independent of graphics, HD packs and match rules. A missing
+	// key uses the original Generals menu for both new and existing profiles.
+	{ "UseOriginalMainMenu", OPT_WND( "CheckUseOriginalMainMenu" ), "GUI:UseOriginalMainMenu",
+		OPTION_BOOL, APPLY_SHELL_REBUILD, 0, 1,
+		get_m_useOriginalMainMenu, set_m_useOriginalMainMenu },
 
 	// Start at the main menu: no EA logo, no sizzle reel (a player's suggestion of 2026-11-29).  Read
 	// once at the end of GameEngine::init, so a change counts from the next launch.  Off by default.
@@ -704,34 +675,23 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, CLOUD_STYLE_COUNT - 1,
 		get_m_cloudStyle, set_m_cloudStyle },
 
-	// Classic or Reforged.  Classic is the picture the game shipped with: its own textures, EA's
-	// ground tile, no normal maps, the stencil shadows and no post effects, and it is what a key-less
-	// file gets.  The upscaled archives are mounted before GlobalData exists, so Win32BIGFileSystem
-	// reads this key out of Options.ini itself, with the same default, and everything else takes it
-	// once while the device starts.  Unticking the box in the menu fills in the High preset, which is
-	// the Reforged look in one click; ticking it takes the fork's rows of the slider back to their first step.
+	// Classic Graphics selects the original rendering/effects setup. Optional archive
+	// selection is independent and belongs only to the four explicit HDPack keys below.
+	// The current run keeps its renderer choice; a changed checkbox applies after restart.
 	{ "ClassicGraphics",					OPT_WND( "CheckClassicGraphics" ), "GUI:ClassicGraphics",
 		OPTION_BOOL, APPLY_RESTART, 0, 1,
 		get_m_classicGraphics, set_m_classicGraphics },
 
-	// The rebuilt models, the Reforged*.big beside the exe other than the base art (textures, normals,
-	// terrain).  An optional download: none of them is in the INI CRC, which hashes the retail copy
-	// each one covers, so a player with them plays a player without.  Mounted before GlobalData
-	// exists, so Win32BIGFileSystem reads the key itself, and the menu treats it as it treats
-	// ClassicGraphics: the box shows the file and Accept writes only the file.  On, so a player who
-	// took the download sees it; Classic never mounts them whatever this says.
-	{ "DetailedModels",						OPT_WND( "CheckDetailedModels" ), "GUI:DetailedModels",
-		OPTION_BOOL, APPLY_RESTART, 0, 1,
-		get_m_detailedModels, set_m_detailedModels },
-
-	// The base art: ReforgedTextures (EA's textures upscaled twice), ReforgedTerrain (the ground tiles
-	// at twice the size) and ReforgedNormals, which nothing has read since the normal maps went on
-	// 2026-10-06.  An optional download like the models and out of the INI CRC the same way: no
-	// texture is in it.  Off, retail's own textures and tiles are drawn under the Reforged look; the
-	// model batches keep their own sheets.  Read before GlobalData exists, as DetailedModels is.
-	{ "HDTextures",								OPT_WND( "CheckHDTextures" ), "GUI:HDTextures",
-		OPTION_BOOL, APPLY_RESTART, 0, 1,
-		get_m_hdTextures, set_m_hdTextures },
+	// Archive selection is independent of renderer quality, Classic Graphics and presets.
+	// Legacy HDTextures/DetailedModels keys are intentionally absent and never imply opt-in.
+	{ "HDPackTextures", OPT_WND("CheckHDPackTextures"), "GUI:HDPackTextures",
+		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackTextures, set_m_hdPackTextures },
+	{ "HDPackUnits", OPT_WND("CheckHDPackUnits"), "GUI:HDPackUnits",
+		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackUnits, set_m_hdPackUnits },
+	{ "HDPackMaps", OPT_WND("CheckHDPackMaps"), "GUI:HDPackMaps",
+		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackMaps, set_m_hdPackMaps },
+	{ "HDPackSkins", OPT_WND("CheckHDPackSkins"), "GUI:HDPackSkins",
+		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackSkins, set_m_hdPackSkins },
 
 	// Who wears a health bar: everyone, everyone hurt, only the selection, or nobody.  Read every
 	// frame by the drawable that is about to draw one, so changing it shows immediately.
@@ -1267,6 +1227,8 @@ Int clampOptionValue( const OptionDef& def, Int value )
 	* has always been the lenient one; the catalog follows it.  Writing still produces "yes"/"no". */
 static Int parseOptionValue( const OptionDef& def, const AsciiString& stored )
 {
+	if( strncmp(def.iniKey, "HDPack", 6) == 0 )
+		return strcasecmp(stored.str(), "yes") == 0 ? 1 : 0;
 	if( def.kind == OPTION_BOOL )
 	{
 		const char *s = stored.str();
@@ -1382,94 +1344,6 @@ static Int graphicsQualityOptionIndex( const GraphicsQualityRow &row )
 Bool graphicsQualityRowIsReforged( const GraphicsQualityRow &row )
 {
 	return graphicsQualityOptionIndex( row ) >= 0 && strcmp( row.control, "CheckCloudShadows" ) != 0;
-}
-
-//-----------------------------------------------------------------------------
-OptionsFlowResult optionsFlow( OptionsFlowItem *items, Int count, const OptionsFlowMetrics &m, Int scroll )
-{
-	OptionsFlowResult out;
-	out.contentHeight = 0;
-	out.maxScroll = 0;
-	out.end = m.top;
-
-	// a head stands only over a row that does
-	for( Int i = 0; i < count; ++i )
-	{
-		if( items[ i ].kind != OPTIONS_FLOW_HEAD )
-			continue;
-		Bool any = FALSE;
-		for( Int j = i + 1; j < count && items[ j ].kind != OPTIONS_FLOW_HEAD; ++j )
-			any = any || items[ j ].shown;
-		items[ i ].shown = any;
-	}
-
-	// what the page holds without its faders, then the faders take the rest, never under faderMin
-	Int fixed = 0;
-	Bool firstHead = TRUE;
-	Bool anyFader = FALSE;
-	for( Int i = 0; i < count; ++i )
-	{
-		if( !items[ i ].shown )
-			continue;
-		if( items[ i ].kind == OPTIONS_FLOW_HEAD )
-		{
-			if( !firstHead )
-				fixed += m.groupGap;
-			firstHead = FALSE;
-		}
-		if( items[ i ].kind == OPTIONS_FLOW_FADER )
-			anyFader = TRUE;
-		else
-			fixed += items[ i ].height;
-	}
-	const Int body = m.bottom - m.top;
-	const Int faderHeight = anyFader ? max( m.faderMin, body - fixed ) : 0;
-	out.contentHeight = fixed + faderHeight;
-	const Bool scrolls = out.contentHeight > body;
-	// scrolled to its foot, the last item stands on the body's foot
-	out.maxScroll = scrolls ? out.contentHeight - body : 0;
-	scroll = max( 0, min( scroll, out.maxScroll ) );
-
-	Int y = m.top - scroll;
-	Int lastFoot = m.top;
-	firstHead = TRUE;
-	Bool faderRowDone = FALSE;
-	Int faderTop = 0;
-	for( Int i = 0; i < count; ++i )
-	{
-		OptionsFlowItem &item = items[ i ];
-		item.top = -1;
-		item.drawnHeight = item.kind == OPTIONS_FLOW_FADER ? faderHeight : item.height;
-		if( !item.shown )
-			continue;
-		if( item.kind == OPTIONS_FLOW_HEAD )
-		{
-			if( !firstHead )
-				y += m.groupGap;
-			firstHead = FALSE;
-		}
-		Int at = y;
-		if( item.kind == OPTIONS_FLOW_FADER )
-		{
-			// the faders stand side by side in one band
-			if( !faderRowDone )
-			{
-				faderTop = y;
-				y += faderHeight;
-				faderRowDone = TRUE;
-			}
-			at = faderTop;
-		}
-		else
-			y += item.height;
-		if( at >= m.top && at + item.drawnHeight <= m.bottom )
-		{
-			item.top = at;
-			lastFoot = max( lastFoot, at + item.drawnHeight );
-		}
-	}
-	out.end = scrolls ? m.bottom : lastFoot;
-	return out;
 }
 
 //-----------------------------------------------------------------------------

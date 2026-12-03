@@ -20,14 +20,15 @@
 #
 # This is the POSIX half of Tools/vendor.ps1 and deliberately a second implementation rather than
 # a shared one: a Python dependency costs more here than the duplication does. Behaviour, paths and
-# output are meant to match vendor.ps1 line for line, so read that one too before changing this one.
+# code dependency pins are shared with vendor.ps1; optional artwork is an explicit developer action.
 #
 # EA stripped these from the source release and they are not ours to commit, so every fresh clone
 # has to get them once. build-posix.sh runs this before it configures; running it again when everything
 # is in place costs one directory check per library and nothing else.
 #
 #   --force   re-fetch even what is already there
-#   --no-art  fetch code dependencies only; do not query art manifests or download game art (CI)
+#   --no-art    fetch code dependencies only (the default); retained for older callers
+#   --with-art  explicitly prepare optional official HD archives for development
 #
 # What it cannot get is the game itself: the .big files from a Zero Hour install go next to the
 # executable in GeneralsMD/Run, and the base game's in Run/ZH_Generals. The game says so on startup
@@ -36,12 +37,13 @@
 set -euo pipefail
 
 force=
-art=1
+art=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --force|-f) force=1 ;;
     --no-art) art=0 ;;
+    --with-art) art=1 ;;
     -h|--help) sed -n '3,$p' "$0" | sed -n '/^[^#]/q; s/^#\{1\} \{0,1\}//p'; exit 0 ;;
     *) echo "[vendor] ERROR: unknown argument '$1' (try --force)" >&2; exit 1 ;;
   esac
@@ -430,7 +432,7 @@ install_gamespy_unix_patch() {
 # ReforgedNormals.big, the generated normal maps, is left out: the game stopped reading them on
 # 2026-10-06, and a channel release from before that still lists the archive.
 # Retired exclusive art stays on disk if already installed, but is never downloaded again.
-art_pattern='(?i)Reforged(?!(?:Normals|Turkiye)\.big$).*\.big$'
+art_pattern='(?i)(?:^|[/\\])Reforged(?:Textures|Terrain|USA|China|GLA|Skins|Neutral[A-G])\.big$'
 art_release='https://github.com/olcayseygan/CnCGeneralsZH-Reforged/releases/download/art-latest'
 
 # --- SDL3 3.4.16, the whole repository: the window, the events, the entry point and the GPU API on
@@ -806,6 +808,6 @@ install_mbedtls
 if [ "$art" -eq 1 ]; then
   install_art
 else
-  step 'skipping upscaled art (--no-art); code dependencies only'
+  step 'skipping upscaled art (--no-art); code dependencies only (default; --with-art is explicit)'
 fi
 step 'everything the build needs is in place'

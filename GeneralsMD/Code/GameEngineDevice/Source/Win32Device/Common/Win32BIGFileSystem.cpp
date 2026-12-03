@@ -34,6 +34,7 @@
 #include <winsock2.h>
 #include <windows.h>	// MessageBox, for the one thing a player has to be told before the menu
 #else
+#include "posixpath.h"
 #include <arpa/inet.h>	// ntohl
 #include "Common/MessageBoxFlags.h"
 #endif
@@ -133,26 +134,6 @@ Win32BIGFileSystem::Win32BIGFileSystem() : ArchiveFileSystem() {
 Win32BIGFileSystem::~Win32BIGFileSystem() {
 }
 
-// The classic graphics setting, read out of Options.ini before anything mounts: the archives go in
-// long before GlobalData exists, and the fork's upscaled art is the one thing classic has to keep
-// out of the directory tree rather than switch off afterwards.
-static Bool theClassicGraphics = FALSE;
-// Options > Detailed Models: the batches of rebuilt models, every Reforged*.big but the base art.
-// Off, they stay shut and the game draws retail's models over the upscaled textures.
-static Bool theDetailedModels = TRUE;
-// Options > HD Textures: the base art, ReforgedTextures (the 2x upscale), ReforgedTerrain and
-// ReforgedNormals. Off, they stay shut and retail's own textures and ground tiles are drawn; the
-// batches' own sheets are theirs, and those that replace a base art name replace retail's as well.
-static Bool theHDTextures = TRUE;
-static const char REFORGED_ARCHIVE_PREFIX[] = "Reforged";
-
-static Bool isReforgedArchive(const AsciiString &path)
-{
-	const char *name = strrchr(path.str(), '\\');
-	name = (name != NULL) ? name + 1 : path.str();
-	return strncasecmp(name, REFORGED_ARCHIVE_PREFIX, sizeof(REFORGED_ARCHIVE_PREFIX) - 1) == 0;
-}
-
 // The base game's copy of a Zero Hour archive, lying beside the exe: X.big where XZH.big is there
 // too. A merged Deluxe or repack folder, or a stray copy, puts them side by side, and the plain pass
 // is first-wins alphabetically, so INI.big beat INIZH.big and the game stopped on the base game's
@@ -183,9 +164,7 @@ void Win32BIGFileSystem::init() {
 		return;
 	}
 
-	theClassicGraphics = getEarlyOptionBool("ClassicGraphics", true);
-	theDetailedModels = getEarlyOptionBool("DetailedModels", true);
-	theHDTextures = getEarlyOptionBool("HDTextures", true);
+	m_hdPackSelection = getEarlyHDPackMask();
 	m_reforgedArt.clear();
 
 	//
@@ -273,16 +252,20 @@ void Win32BIGFileSystem::init() {
     // downscaled in TexturesZH.big, and load order alone made those the ones the game uses.
     prioritizeLargerFiles(TGA_DIR_PATH, "TexturesZH.big", "Textures.big");
 
-	// The fork's art goes in last, over everything retail: PatchZH.big holds the 1.04 Avenger, and a
-	// rebuilt model under a retail name has to win wherever retail keeps that name, the base game's
-	// archives included.  One fixed order settles a name several of them carry: the base art (the 2x
-	// textures, the normals, the terrain) first, then the model batches over it, so a rebuilt bridge's
-	// texture beats the upscale of the retail one.  Each name a Reforged archive holds it still wins,
-	// since the base game's pass never overwrites; what changed is that prioritizeLargerFiles no longer
-	// finds ReforgedTextures.big under its "Textures.big" and picks the base game's, so twenty retail
-	// textures nobody upscaled take the base game's larger copy as Classic always did.  mountOverRetail
-	// remembers what each model was before, which is what the INI CRC hashes, so the batches are
-	// optional to the network.
+	// Selected official packs mount after retail, textures and terrain before models.
+	// This order preserves rebuilt models' own textures. Shared mounting remembers the
+	// original provider of each model so optional artwork does not alter the INI CRC.
+#if !defined(_WIN32)
+	// Startup registered selected user packs as archive files, never as a loose-file overlay.
+	// Existing package/root providers win a duplicate basename; each pack archive opens once.
+	for (const std::string &path : PosixPath_Art_Archives()) {
+		if (!HDPacks::archivePack(path.c_str()) || !isArchiveAllowed(AsciiString(path.c_str()))) continue;
+		const bool present = std::any_of(m_reforgedArt.begin(), m_reforgedArt.end(), [&](const AsciiString &other) {
+			return strcasecmp(HDPacks::baseName(other.str()), HDPacks::baseName(path.c_str())) == 0;
+		});
+		if (!present) m_reforgedArt.push_back(AsciiString(path.c_str()));
+	}
+#endif
 	std::sort(m_reforgedArt.begin(), m_reforgedArt.end(), ArchiveFileSystem::reforgedMountsBefore);
 	for (size_t i = 0; i < m_reforgedArt.size(); ++i) {
 		ArchiveFile *art = openArchiveFile(m_reforgedArt[i].str());
@@ -305,6 +288,8 @@ void Win32BIGFileSystem::postProcessLoad() {
 }
 
 ArchiveFile * Win32BIGFileSystem::openArchiveFile(const Char *filename) {
+	// Reject before the local filesystem opens/parses content, including direct archive opens.
+	if (!isArchiveAllowed(AsciiString(filename))) return NULL;
 	File *fp = TheLocalFileSystem->openFile(filename, File::READ | File::BINARY);
 	AsciiString archiveFileName;
 	archiveFileName = filename;
@@ -472,32 +457,14 @@ Bool Win32BIGFileSystem::loadBigFilesFromDirectory(AsciiString dir, AsciiString 
 	Bool actuallyAdded = FALSE;
 	FilenameListIter it = filenameList.begin();
 	while (it != filenameList.end()) {
-		if (!dir.isEmpty() && isReforgedArchive(*it)) {
-			// The fork's art lives beside the exe only.  One in the base game's folder would come in after
-			// init's ordered pass and outrank it under Reforged while Classic ranked it by name.
-			DEBUG_LOG(("Win32BIGFileSystem::loadBigFilesFromDirectory - %s is not beside the exe, left out.\n", (*it).str()));
-			it++;
-			continue;
-		}
-		if (isReforgedArchive(*it) && !ArchiveFileSystem::isForkArchive(*it)) {
-			// The name alone mounts an archive over retail, so a reskin renamed Reforged<anything>.big came
-			// back over TexturesZH.big.  Only the archives the fork ships go in; ReforgedNormals.big, which
-			// nothing has read since 2026-10-06, stays out with the rest.
-			DEBUG_LOG(("Win32BIGFileSystem::loadBigFilesFromDirectory - %s is not one of the fork's archives, left out.\n", (*it).str()));
-			it++;
-			continue;
-		}
-		if (isReforgedArchive(*it)) {
-			// Classic draws retail and leaves all of them shut but the skins' sheets; Detailed Models off
-			// leaves the batches shut and HD Textures off the base art.  The rest wait for the end of init,
-			// which mounts them over everything retail.  None of them reaches the INI CRC either way, so
-			// which a player has decides only what he sees.
-			const Bool wanted = ArchiveFileSystem::reforgedArchiveWanted(*it, theClassicGraphics, theHDTextures, theDetailedModels);
-			if (wanted && std::find(m_reforgedArt.begin(), m_reforgedArt.end(), *it) == m_reforgedArt.end()) {
+		if (HDPacks::isArtArchive((*it).str())) {
+			// Root/package discovery owns these names. A stale copy in the split base-game
+			// directory must not join the final overwrite pass or displace the root provider.
+			// Selected user packs enter only through the separate archive-only registration.
+			if (!dir.isEmpty()) { ++it; continue; }
+			if (isArchiveAllowed(*it) && std::find(m_reforgedArt.begin(), m_reforgedArt.end(), *it) == m_reforgedArt.end())
 				m_reforgedArt.push_back(*it);
-			}
-			DEBUG_LOG(("Win32BIGFileSystem::loadBigFilesFromDirectory - %s %s.\n", (*it).str(), wanted ? "goes in after the retail archives" : "left out (Classic Graphics, Detailed Models or HD Textures off)"));
-			it++;
+			++it;
 			continue;
 		}
 

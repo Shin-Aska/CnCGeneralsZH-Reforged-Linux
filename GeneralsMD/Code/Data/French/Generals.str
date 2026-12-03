@@ -16158,7 +16158,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"L'intensité avec laquelle brûlent le feu, les explosions, les tirs et les lasers, et jusqu'où leur lumière déborde sur ce qui les entoure. Les bâtiments, le ciel, la neige et le sable ne brillent jamais. Désactivé correspond au rendu pour lequel les graphismes ont été peints. Le moteur Direct3D 9 en reçoit une version plus douce, et avec le Rendu classique seuls les halos des lasers le suivent."
+"L'intensité avec laquelle brûlent le feu, les explosions, les tirs et les lasers, et jusqu'où leur lumière déborde sur ce qui les entoure. Les bâtiments, le ciel, la neige et le sable ne brillent jamais. Désactivé correspond au rendu pour lequel les graphismes ont été peints. Le moteur Direct3D 9 en reçoit une version plus douce, et avec le Rendu d’origine seuls les halos des lasers le suivent."
 END
 
 GUI:VSync
@@ -16198,11 +16198,11 @@ TOOLTIP:FrameRateLimit
 END
 
 GUI:ClassicGraphics
-"Rendu classique"
+"Rendu d’origine"
 END
 
 TOOLTIP:ClassicGraphics
-"Le jeu tel qu'il était en 2003 : ses propres textures et son sol, les anciennes ombres dures, sans relief détaillé, sans halo ni netteté accrue. Désactivé, c'est Reforged. Prend effet au prochain lancement du jeu."
+"Ombres et éclairage d’origine, sans relief détaillé, halo ni netteté accrue. Désactivez pour le préréglage moderne Élevé. Les choix HD restent indépendants. Effet après redémarrage."
 END
 
 GUI:InfantryShadows
@@ -16922,7 +16922,7 @@ GUI:WaterStyle
 END
 
 GUI:WaterStyle0
-"Classique"
+"Original"
 END
 
 GUI:WaterStyle1
@@ -16930,7 +16930,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Classique utilise l'eau, les reflets scintillants, les réflexions et les sillages d'origine. Moderne ajoute des vagues, des détails sur les rives et de l'écume autour des coques. Appliqué quand vous cliquez sur Accepter."
+"Original utilise l'eau, les reflets scintillants, les réflexions et les sillages d'origine. Moderne ajoute des vagues, des détails sur les rives et de l'écume autour des coques. Appliqué quand vous cliquez sur Accepter."
 END
 
 GUI:CloudStyle
@@ -16938,7 +16938,7 @@ GUI:CloudStyle
 END
 
 GUI:CloudStyle0
-"Classique"
+"Original"
 END
 
 GUI:CloudStyle1
@@ -16946,7 +16946,7 @@ GUI:CloudStyle1
 END
 
 TOOLTIP:CloudStyle
-"Classique utilise les effets de toxine et de radiation d'origine. Volumétrique ajoute une fumée mouvante, une brume nucléaire plus sombre et une distorsion de chaleur. S'applique quand vous cliquez sur Accepter, aux nuages déjà sur le terrain aussi."
+"Original utilise les effets de toxine et de radiation d'origine. Volumétrique ajoute une fumée mouvante, une brume nucléaire plus sombre et une distorsion de chaleur. S'applique quand vous cliquez sur Accepter, aux nuages déjà sur le terrain aussi."
 END
 
 GUI:SaveFromOlderGame
@@ -17018,7 +17018,7 @@ GUI:ShadowQuality3
 END
 
 TOOLTIP:ShadowQuality
-"La netteté des ombres des unités et des bâtiments. Élevée prend environ 64 Mo de mémoire vidéo, Faible libère de la mémoire sur une carte modeste. Tracé de rayons suit, pour chaque pixel, la ligne vers le soleil sur la forme réelle de chaque char et de chaque bâtiment, si bien que leurs ombres restent nettes à tout niveau de zoom ; il coûte jusqu'à 1,6 ms par image et reste expérimental. Le Tracé de rayons requiert Direct3D 11. Option désactivée avec les Graphismes classiques. S'applique quand vous cliquez sur Accepter."
+"La netteté des ombres des unités et des bâtiments. Élevée prend environ 64 Mo de mémoire vidéo, Faible libère de la mémoire sur une carte modeste. Tracé de rayons suit, pour chaque pixel, la ligne vers le soleil sur la forme réelle de chaque char et de chaque bâtiment, si bien que leurs ombres restent nettes à tout niveau de zoom ; il coûte jusqu'à 1,6 ms par image et reste expérimental. Le Tracé de rayons requiert Direct3D 11. Option désactivée avec les Graphismes d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:VolumetricSmoke
@@ -17034,15 +17034,15 @@ GUI:LightingStyle
 END
 
 GUI:LightingStyle0
-"Classique"
+"Original"
 END
 
 GUI:LightingStyle1
-"Reforged"
+"Moderne"
 END
 
 TOOLTIP:LightingStyle
-"Reforged donne à chaque carte un soleil plus fort et plus chaud, une pénombre plus sombre et des ombres plus profondes, en gardant son heure de la journée. Classique est la lumière plate de 2003, et le Rendu classique l'utilise toujours. S'applique à partir de la carte suivante."
+"Moderne donne à chaque carte un soleil plus fort et plus chaud, une pénombre plus sombre et des ombres plus profondes, en gardant son heure de la journée. Original est la lumière plate de 2003, et le Rendu d’origine l'utilise toujours. S'applique à partir de la carte suivante."
 END
 
 GUI:SmokeFireLighting
@@ -17066,7 +17066,7 @@ GUI:MapLight
 END
 
 TOOLTIP:MapLight
-"Un soleil bas d'après-midi qui éclaire la carte plus chaudement et allonge les ombres, et une légère brume immobile posée sur les terrains bas. Option désactivée avec les Graphismes classiques. S'applique à partir de la carte suivante."
+"Un soleil bas d'après-midi qui éclaire la carte plus chaudement et allonge les ombres, et une légère brume immobile posée sur les terrains bas. Option désactivée avec les Graphismes d’origine. S'applique à partir de la carte suivante."
 END
 
 GUI:TeamGlow
@@ -17074,7 +17074,7 @@ GUI:TeamGlow
 END
 
 TOOLTIP:TeamGlow
-"Les zones vives à la couleur de chaque camp sur les unités et les bâtiments brillent de cette couleur. Option désactivée avec les Graphismes classiques. S'applique à partir de la carte suivante."
+"Les zones vives à la couleur de chaque camp sur les unités et les bâtiments brillent de cette couleur. Option désactivée avec les Graphismes d’origine. S'applique à partir de la carte suivante."
 END
 
 GUI:WaterFoam
@@ -17082,7 +17082,7 @@ GUI:WaterFoam
 END
 
 TOOLTIP:WaterFoam
-"Les rivières et les lacs charrient des flocons d'écume et une bande d'écume le long de la rive, et les ombres du soleil tombent sur l'eau. Les vagues de la mer ne changent pas. Requiert l'eau classique et la désactivation des Graphismes classiques. S'applique quand vous cliquez sur Accepter."
+"Les rivières et les lacs charrient des flocons d'écume et une bande d'écume le long de la rive, et les ombres du soleil tombent sur l'eau. Les vagues de la mer ne changent pas. Requiert l'eau d’origine et la désactivation des Graphismes d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:FormationDrag
@@ -17122,7 +17122,7 @@ GUI:HudLayout
 END
 
 GUI:HudLayout0
-"Reforged"
+"Moderne"
 END
 
 GUI:HudLayout1
@@ -17130,7 +17130,7 @@ GUI:HudLayout1
 END
 
 TOOLTIP:HudLayout
-"Reforged garde la barre de commande en bas avec tout ce que cette version ajoute : onglets de construction, touches de signal au-dessus de la minicarte, liste de production, liste des escouades et son plateau de production, bouton du héros, icônes des superarmes et pouvoirs du général dans un plateau. Classique montre cette barre comme dans le jeu d'origine, sans rien de tout cela : les superarmes écrites en nom et en temps, les pouvoirs du général en une colonne qui monte du bas le long du bord droit. Style Red Alert place la construction et l'entraînement dans une barre latérale à droite et les ordres des unités sélectionnées dans une bande en bas."
+"Moderne garde la barre de commande en bas avec tout ce que cette version ajoute : onglets de construction, touches de signal au-dessus de la minicarte, liste de production, liste des escouades et son plateau de production, bouton du héros, icônes des superarmes et pouvoirs du général dans un plateau. Original montre cette barre comme dans le jeu d'origine, sans rien de tout cela : les superarmes écrites en nom et en temps, les pouvoirs du général en une colonne qui monte du bas le long du bord droit. Style Red Alert place la construction et l'entraînement dans une barre latérale à droite et les ordres des unités sélectionnées dans une bande en bas."
 END
 
 GUI:HudWidth
@@ -17562,7 +17562,7 @@ GUI:HotkeyScheme
 END
 
 GUI:HotkeyScheme0
-"Classique"
+"Original"
 END
 
 GUI:HotkeyScheme1
@@ -19134,7 +19134,7 @@ GUI:SlotInsaneAI
 END
 
 GUI:HudLayout2
-"Classique"
+"Original"
 END
 
 Network:WaitingForReconnect
@@ -19226,7 +19226,7 @@ GUI:AmbientOcclusion
 END
 
 TOOLTIP:AmbientOcclusion
-"Les recoins et le sol sous ce qui s'y tient s'assombrissent : un char repose sur le sable au lieu de flotter au-dessus. L'eau et le brouillard de guerre n'en sont pas touchés. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Les recoins et le sol sous ce qui s'y tient s'assombrissent : un char repose sur le sable au lieu de flotter au-dessus. L'eau et le brouillard de guerre n'en sont pas touchés. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:Atmosphere
@@ -19234,7 +19234,7 @@ GUI:Atmosphere
 END
 
 TOOLTIP:Atmosphere
-"Le sol loin de la caméra se fond vers la couleur du ciel, et là où la carte s'arrête ou quand la caméra est rasante, vous voyez un ciel à l'heure de la carte au lieu du noir. Le sol proche reste net et le brouillard de guerre garde son obscurité. Seule votre image change : rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu classique."
+"Le sol loin de la caméra se fond vers la couleur du ciel, et là où la carte s'arrête ou quand la caméra est rasante, vous voyez un ciel à l'heure de la carte au lieu du noir. Le sol proche reste net et le brouillard de guerre garde son obscurité. Seule votre image change : rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu d’origine."
 END
 
 GUI:CameraShake
@@ -19245,20 +19245,12 @@ TOOLTIP:CameraShake
 "Les explosions secouent la caméra. Une bombe atomique ou un grand bâtiment qui s'effondre tout près la font trembler fort un instant. Décochez pour garder la vue immobile. S'applique quand vous cliquez sur Accepter."
 END
 
-GUI:DetailedModels
-"Modèles HD"
-END
-
-TOOLTIP:DetailedModels
-"Les unités et bâtiments refaits pour l'image Reforged, si vous les avez téléchargés. Ils ne changent que ce que vous voyez : vous jouez avec n'importe qui, qu'il les ait ou non. Décochez pour plus d'images par seconde dans les grandes batailles. Prend effet au prochain lancement du jeu."
-END
-
 GUI:Firelight
 "Lueur du feu"
 END
 
 TOOLTIP:Firelight
-"Les bâtiments en feu, les épaves et les explosions projettent une lumière orange vacillante sur le sol, les murs et les unités alentour. Elle se voit surtout sur les cartes de nuit. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Les bâtiments en feu, les épaves et les explosions projettent une lumière orange vacillante sur le sol, les murs et les unités alentour. Elle se voit surtout sur les cartes de nuit. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:FullDetailAtDistance
@@ -19274,7 +19266,7 @@ GUI:GroundFoliage
 END
 
 TOOLTIP:GroundFoliage
-"Herbe, buissons, fougères et pierres poussent sur le sol et ondulent dans la brise avec les arbres. Purement visuel : les unités passent au travers. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Herbe, buissons, fougères et pierres poussent sur le sol et ondulent dans la brise avec les arbres. Purement visuel : les unités passent au travers. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:GroundMarks
@@ -19282,15 +19274,7 @@ GUI:GroundMarks
 END
 
 TOOLTIP:GroundMarks
-"Obus et missiles laissent des brûlures au sol, un bâtiment abattu une tache sombre et fissurée, une bombe atomique un anneau calciné, et les traces de chenilles restent sombres plus longtemps. Elles s'effacent en quatre minutes environ. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
-END
-
-GUI:HDTextures
-"Textures HD"
-END
-
-TOOLTIP:HDTextures
-"Chaque texture et chaque dalle de terrain en double détail pour l'image Reforged, si vous les avez téléchargées. Elles ne changent que ce que vous voyez : vous jouez avec n'importe qui, qu'il les ait ou non. Décochez sur une carte graphique à court de mémoire vidéo. Prend effet au prochain lancement du jeu."
+"Obus et missiles laissent des brûlures au sol, un bâtiment abattu une tache sombre et fissurée, une bombe atomique un anneau calciné, et les traces de chenilles restent sombres plus longtemps. Elles s'effacent en quatre minutes environ. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:HeatHaze
@@ -19298,7 +19282,7 @@ GUI:HeatHaze
 END
 
 TOOLTIP:HeatHaze
-"L'air ondoie au-dessus des incendies, le long des rayons laser et derrière les réacteurs des missiles. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"L'air ondoie au-dessus des incendies, le long des rayons laser et derrière les réacteurs des missiles. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:HemiAmbient
@@ -19306,7 +19290,7 @@ GUI:HemiAmbient
 END
 
 TOOLTIP:HemiAmbient
-"Les modèles reçoivent la lumière ambiante de la carte du ciel au-dessus et du sol en dessous au lieu d'une lumière uniforme : le dessus d'un char est plus clair que son ventre. Les murs gardent leur lumière et une carte de nuit reste sombre. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Les modèles reçoivent la lumière ambiante de la carte du ciel au-dessus et du sol en dessous au lieu d'une lumière uniforme : le dessus d'un char est plus clair que son ventre. Les murs gardent leur lumière et une carte de nuit reste sombre. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:InternalHdr
@@ -19314,7 +19298,7 @@ GUI:InternalHdr
 END
 
 TOOLTIP:InternalHdr
-"Le feu, les explosions et les lasers plus clairs que le blanc gardent leur couleur jusqu'à votre écran au lieu de finir en un blanc uniforme, et les couleurs d'équipe en gardent un peu plus. Le sol et les murs loin d'un feu restent tels quels. Tout se passe dans l'image du jeu : votre moniteur reçoit toujours une image normale, et un moniteur HDR ne reçoit pas de signal HDR. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Le feu, les explosions et les lasers plus clairs que le blanc gardent leur couleur jusqu'à votre écran au lieu de finir en un blanc uniforme, et les couleurs d'équipe en gardent un peu plus. Le sol et les murs loin d'un feu restent tels quels. Tout se passe dans l'image du jeu : votre moniteur reçoit toujours une image normale, et un moniteur HDR ne reçoit pas de signal HDR. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:MapAwareWaveHeading
@@ -19358,7 +19342,7 @@ GUI:StructureCollapse
 END
 
 TOOLTIP:StructureCollapse
-"Un bâtiment détruit s'enfonce dans le sol sous l'explosion au lieu de disparaître d'une image à l'autre ou de passer d'un coup à ses décombres. Seule votre image change : il ne bloque rien, rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu classique."
+"Un bâtiment détruit s'enfonce dans le sol sous l'explosion au lieu de disparaître d'une image à l'autre ou de passer d'un coup à ses décombres. Seule votre image change : il ne bloque rien, rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu d’origine."
 END
 
 GUI:SunShafts
@@ -19378,7 +19362,7 @@ GUI:SunShafts2
 END
 
 TOOLTIP:SunShafts
-"Le soleil bas tombe en faisceaux à travers la poussière entre les bâtiments et les arbres, et l'air s'éclaire un peu vers le soleil. Plus fort le matin et le soir. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Le soleil bas tombe en faisceaux à travers la poussière entre les bâtiments et les arbres, et l'air s'éclaire un peu vers le soleil. Plus fort le matin et le soir. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:UnderwaterClarity
@@ -19394,7 +19378,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"Un obus, une bombe ou un corps qui tombe dans l'eau soulève une gerbe et envoie des cercles à la surface. Seule votre image change : rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 et eau classique seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"Un obus, une bombe ou un corps qui tombe dans l'eau soulève une gerbe et envoie des cercles à la surface. Seule votre image change : rien dans la partie n'en dépend, et les autres joueurs voient leur propre réglage. Direct3D 11 et eau d’origine seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:Weather
@@ -19402,7 +19386,7 @@ GUI:Weather
 END
 
 TOOLTIP:Weather
-"La pluie tombe, ou le sable souffle sur une carte désertique et la neige sur une carte enneigée, et un vent plie les arbres et couche la fumée. Une carte qui a sa propre pluie ou neige la garde et ne prend que le vent. Seule votre image change : ce que les unités voient et touchent reste pareil, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu classique. S'applique quand vous cliquez sur Accepter."
+"La pluie tombe, ou le sable souffle sur une carte désertique et la neige sur une carte enneigée, et un vent plie les arbres et couche la fumée. Une carte qui a sa propre pluie ou neige la garde et ne prend que le vent. Seule votre image change : ce que les unités voient et touchent reste pareil, et les autres joueurs voient leur propre réglage. Direct3D 11 seulement, et désactivé avec le Rendu d’origine. S'applique quand vous cliquez sur Accepter."
 END
 
 TOOLTIP:ArmorStructure
@@ -20962,7 +20946,7 @@ GUI:GameModeBody
 END
 
 GUI:GameModeClassic
-"CLASSIQUE"
+"ORIGINAL"
 END
 
 GUI:GameModeDirectStrike
@@ -22802,7 +22786,7 @@ GUI:HardwareRayTracingUnavailable
 END
 
 TOOLTIP:SunShaftsLinux
-"Le soleil bas tombe en faisceaux à travers la poussière entre les bâtiments et les arbres, et l'air s'éclaire un peu vers le soleil. Plus fort le matin et le soir. Disponible avec Direct3D 11 ou SDL GPU si le Rendu classique est désactivé. S'applique quand vous cliquez sur Accepter."
+"Le soleil bas tombe en faisceaux à travers la poussière entre les bâtiments et les arbres, et l'air s'éclaire un peu vers le soleil. Plus fort le matin et le soir. Disponible avec Direct3D 11 ou SDL GPU si le Rendu d’origine est désactivé. S'applique quand vous cliquez sur Accepter."
 END
 
 GUI:AircraftSurfaceEffects
@@ -22831,4 +22815,97 @@ END
 
 TOOLTIP:EnhancedAircraftFlight
 "Activer une inclinaison et une direction améliorées des aéronefs. Désactivé : vol original. Cette règle commune est enregistrée avec la partie et indépendante des graphismes."
+END
+
+GUI:OptionsMore
+"Plus..."
+END
+
+GUI:OptionsLess
+"Retour"
+END
+
+GUI:HDAssetsManage
+"Gérer les packs HD"
+END
+
+GUI:HDAssetsSources
+"Sources de téléchargement"
+END
+
+GUI:HDAssetsFullSet
+"Tout télécharger (%ls)"
+END
+
+GUI:HDAssetsInviteTextures
+"Textures (%ls)"
+END
+
+GUI:HDAssetsInvitationText
+"Des graphismes HD facultatifs sont disponibles.\n\nTéléchargez textures et terrain (%ls), choisissez des packs ou passez. Le téléchargement ne les active pas. Activez-les dans Options > Graphismes > Plus > Graphismes HD, acceptez et redémarrez.\n\nEnsemble complet : %ls."
+END
+
+GUI:OptionsGroupHDArtwork
+"Graphismes HD"
+END
+
+GUI:HDPackTextures
+"Textures et terrain HD"
+END
+
+GUI:HDPackUnits
+"Unités détaillées"
+END
+
+GUI:HDPackMaps
+"Cartes détaillées"
+END
+
+GUI:HDPackSkins
+"Skins en ligne"
+END
+
+GUI:HDAssetsUnchecked
+"Non vérifié"
+END
+
+GUI:HDAssetsRestartNote
+"Activez les packs dans Graphismes > Plus, acceptez et redémarrez. Le téléchargement ne les active pas."
+END
+
+GUI:HDAssetsRestartRequired
+"Activez les packs dans Graphismes > Plus, acceptez et redémarrez. Le téléchargement ne les active pas."
+END
+
+GUI:HDAssetsRestartPrompt
+"Le téléchargement installe seulement les fichiers. Activez un pack dans Options > Graphismes > Plus > Graphismes HD, cliquez sur Accepter et redémarrez. Les packs sont désactivés par défaut et indépendants des graphismes d’origine. Les suppressions prennent effet au redémarrage."
+END
+
+TOOLTIP:HDPackTextures
+"Utiliser le pack installé après Accepter et un redémarrage. Le télécharger ne suffit pas. Les graphismes d’origine et préréglages de qualité ne changent pas ce choix."
+END
+
+TOOLTIP:HDPackUnits
+"Utiliser le pack installé après Accepter et un redémarrage. Le télécharger ne suffit pas. Les graphismes d’origine et préréglages de qualité ne changent pas ce choix."
+END
+
+TOOLTIP:HDPackMaps
+"Utiliser le pack installé après Accepter et un redémarrage. Le télécharger ne suffit pas. Les graphismes d’origine et préréglages de qualité ne changent pas ce choix."
+END
+
+TOOLTIP:HDPackSkins
+"Utiliser le pack installé après Accepter et un redémarrage. Le télécharger ne suffit pas. Les graphismes d’origine et préréglages de qualité ne changent pas ce choix."
+END
+
+GUI:HDAssetsRestartRequiredTitle
+"Packs HD prêts"
+END
+
+// Main-menu appearance is independent of the saved graphics and HD preferences.
+GUI:UseOriginalMainMenu
+"Menu d’origine"
+END
+
+TOOLTIP:UseOriginalMainMenu
+"Utiliser le menu de C&C Generals d’origine et ses couleurs chaudes. Décochez pour le menu Zero Hour. Accepter applique le choix immédiatement dans les menus, ou au retour au menu principal pendant une partie. Les graphismes, packs HD et règles de partie restent indépendants."
 END

@@ -204,6 +204,8 @@ File*		FileSystem::openFile( const Char *filename, Int access )
 {
 	USE_PERF_TIMER(FileSystem)
 	File *file = NULL;
+	if (TheArchiveFileSystem && ArchiveFileSystem::isOriginalMenuFile(filename))
+		return (access & (File::WRITE | File::CREATE)) ? NULL : TheArchiveFileSystem->openOriginalMenuFile(filename);
 
 	//
 	// A generated map is not on any disk and never will be: its seed, player count and size are in
@@ -739,6 +741,14 @@ Bool FileSystem::takesArchivedModel( const Char *filename )
 
 Bool FileSystem::doesFileExist(const Char *filename) const
 {
+	if (TheArchiveFileSystem && ArchiveFileSystem::isOriginalMenuFile(filename))
+	{
+		File *file = TheArchiveFileSystem->openOriginalMenuFile(filename);
+		if (!file) return FALSE;
+		file->close();
+		return TRUE;
+	}
+
 	USE_PERF_TIMER(FileSystem)
 
 	// a generated map exists wherever its name can be read, which is everywhere - see openFile

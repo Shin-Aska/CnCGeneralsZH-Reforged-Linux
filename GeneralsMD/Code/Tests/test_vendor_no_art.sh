@@ -59,7 +59,7 @@ printf '#define MBEDTLS_VERSION_STRING         "3.6.7"\n' \
   > "$sources/mbedtls/include/mbedtls/build_info.h"
 
 # Stub the external boundaries, not vendor.sh. curl always refuses network access;
-# the control run proves the fake can observe art requests when --no-art is absent.
+# both default and compatibility modes must remain completely offline for art.
 cat > "$temporary/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$VENDOR_TEST_REQUESTS"
@@ -92,12 +92,36 @@ echo 'ok: --no-art makes no art network requests and creates no art folder'
 
 bash "$fixture/Tools/vendor.sh" > "$temporary/default.log" 2>&1 \
   || { cat "$temporary/default.log"; fail 'default vendor run failed'; }
+[ ! -s "$VENDOR_TEST_REQUESTS" ] || fail 'default mode queried or downloaded an art resource'
+[ ! -e "$fixture/../Run" ] || fail 'default mode created a game-art folder'
+grep -q 'code dependencies only' "$temporary/default.log" || fail 'default mode did not report code-only fetching'
+echo 'ok: default mode makes no art network requests and creates no art folder'
+
+# Explicit developer preparation stays available, while default build routes remain code-only.
+bash "$fixture/Tools/vendor.sh" --with-art > "$temporary/with-art.log" 2>&1 \
+  || { cat "$temporary/with-art.log"; fail '--with-art failed'; }
 grep -qF 'https://art.invalid/channel/_versions.json' "$VENDOR_TEST_REQUESTS" \
-  || fail 'default mode no longer queries the configured channel'
+  || fail 'explicit art preparation did not consult the channel'
 grep -qF 'https://github.com/olcayseygan/CnCGeneralsZH-Reforged/releases/download/art-latest/art.json' \
-  "$VENDOR_TEST_REQUESTS" || fail 'default mode no longer tries the art-release fallback'
-[ "$(wc -l < "$VENDOR_TEST_REQUESTS")" -eq 2 ] || fail 'unexpected dependency or art requests'
-echo 'ok: default mode retains the channel and release-manifest lookup'
+  "$VENDOR_TEST_REQUESTS" || fail 'explicit art preparation did not consult the fallback'
+[ "$(wc -l < "$VENDOR_TEST_REQUESTS")" -eq 2 ] || fail 'unexpected explicit dependency/art requests'
+echo 'ok: only explicit --with-art consults art manifests (network stubbed)'
+
+# A stale Run tree must not put archive links into ordinary staging. Intentional development
+# staging keeps just the official names and never adopts or removes the source archives.
+mkdir -p "$temporary/Data/INI" "$temporary/Run"
+printf 'unchanged source\n' > "$temporary/Run/rEfOrGeDTextures.BIG"
+printf 'retired source\n' > "$temporary/Run/ReforgedTurkiye.big"
+printf 'unrelated source\n' > "$temporary/Run/ReforgedNeutralZ.big"
+printf 'other archive\n' > "$temporary/Run/Anything.big"
+bash "$code/Tools/stage-overlay.sh" "$temporary/Data" "$temporary/Run" "$temporary/staged-default"
+[ -z "$(find "$temporary/staged-default" -iname '*.big' -print -quit)" ] \
+  || fail 'default staging inherited installed art'
+bash "$code/Tools/stage-overlay.sh" "$temporary/Data" "$temporary/Run" "$temporary/staged-explicit" --with-art
+[ -L "$temporary/staged-explicit/rEfOrGeDTextures.BIG" ] || fail 'explicit staging lost a supported case-mixed archive'
+[ "$(find "$temporary/staged-explicit" -iname '*.big' | wc -l)" -eq 1 ] || fail 'explicit staging included unsupported art'
+[ "$(cat "$temporary/Run/ReforgedTurkiye.big")" = 'retired source' ] || fail 'staging changed retired source art'
+echo 'ok: default staging excludes existing archives; explicit staging accepts official names only'
 
 bash "$fixture/Tools/vendor.sh" --help | grep -q -- '--no-art' \
   || fail '--help does not document --no-art'

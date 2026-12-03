@@ -21,7 +21,7 @@
 #   build-posix.sh <macos|linux> [clean] [Release|RelWithDebInfo|Debug] [test|<target>]
 #
 # From a fresh clone it checks the toolchain and names what to install when something is missing,
-# fetches the third-party sources EA stripped and the fork's own art (vendor.sh), configures, builds,
+# fetches the third-party code sources EA stripped (vendor.sh), configures, builds,
 # runs ctest when asked, and stages a game that runs:
 #
 #   macOS   build-mac/Zero Hour Reforged.app (the macos_app target)
@@ -159,14 +159,8 @@ echo "[build] cmake:  $CMAKE"
 echo "[build] config: $CONFIG"
 echo "[build] tree:   $BUILD ($GENERATOR)"
 
-# --- third-party sources the repository does not carry and the upscaled art. Fetches whatever is
-# missing and is a no-op once it is there. ---
-if [ "$PLATFORM" = linux ] && [ "$TARGET" = generals ]; then
-  # The thin executable uses its destination's art. Building it only needs code dependencies.
-  "$SRC/Tools/vendor.sh" --no-art
-else
-  "$SRC/Tools/vendor.sh"
-fi || fail "fetching the third-party sources failed."
+# --- Code dependencies only. Optional HD packs are downloaded explicitly in the game. ---
+"$SRC/Tools/vendor.sh" --no-art || fail "fetching the third-party sources failed."
 
 # --- configure ---
 # Ninja is single-config, so unlike build.bat the configuration is baked in at configure time and
@@ -223,8 +217,8 @@ else
   done
   cp "$SRC/Tools/linux-menu-entry.sh" "$package/add-to-menu.sh"
   cp "$BUILD/generals" "$package/bin/generals"
-  # a copy, not a link into the build tree, so the folder runs from wherever it is moved
-  cp -R -L "$BUILD/overlay" "$package/share/zero-hour-reforged/overlay"
+  # Stage only the small runtime resources, even if an older build overlay still contains HD links.
+  "$SRC/Tools/stage-overlay.sh" "$SRC/Data" "" "$package/share/zero-hour-reforged/overlay"
   echo "[build] done: run $package/bin/generals"
 fi
 echo "[build] It finds your Zero Hour in the usual places, or asks for its folder on the first start: the one"

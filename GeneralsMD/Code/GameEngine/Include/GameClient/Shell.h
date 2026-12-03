@@ -137,6 +137,7 @@ public:
 	void popImmediate( void );															///< pop now, don't wait for shutdown
 	void popImmediateIntoGame( void );											///< pop now for a game about to load, leaving the screen underneath asleep
 	void showShell( Bool runInit = TRUE );									///< init the top of stack
+	void deferMenuAppearanceRebuild() { m_menuAppearanceRebuildPending = TRUE; }
 	void hideShell( void );																	///< shutdown the top of stack
 	WindowLayout *top( void );															///< return top layout
 	
@@ -164,6 +165,7 @@ public:
 
 protected:
 
+	Bool refreshMenuAppearanceIfNeeded(); ///< consume deferred menu changes before acquiring a screen to init
 	void destroyScreenStack( void );												///< tear the whole stack down without re-initializing what it uncovers
 
 	void linkScreen( WindowLayout *screen );								///< link screen to list
@@ -184,6 +186,7 @@ protected:
 	Bool m_pendingPop;																			///< TRUE when a pop is pending
 	AsciiString m_pendingPushName;													///< layout name to be pushed
 	Bool m_isShellActive;																		///< TRUE when the shell is active
+	Bool m_menuAppearanceRebuildPending = FALSE; ///< accepted in a match, consumed at the next safe shell show
 	Bool m_shellMapOn;																			///< TRUE when the shell map is on
 	AnimateWindowManager *m_animateWindowManager;						///< The animate Window Manager
 	ShellMenuSchemeManager *m_schemeManager;								///< The Shell Scheme Manager
@@ -208,6 +211,9 @@ protected:
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////
 extern Shell *TheShell;  ///< the shell external interface
+
+/// Whether the live main menu successfully loaded the installed original Generals layout.
+Bool MainMenuUsesOriginalLayout();
 
 #endif // __SHELL_H_
 

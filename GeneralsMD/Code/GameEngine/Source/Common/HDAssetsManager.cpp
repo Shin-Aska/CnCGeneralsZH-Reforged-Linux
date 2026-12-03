@@ -132,7 +132,7 @@ struct Manager::Impl {
     std::thread worker;
     std::atomic<bool> stop{false}, paused{false}, cancelled{false};
     int art = -1, state = -1, liveLock = -1, writerLock = -1;
-    bool initialized = false, writable = false, canRemove = false;
+    bool initialized = false, writable = false, canRemove = false, inspectionRequested = false;
 
     Impl() {
         const char *titles[] = {"Textures", "Units", "Maps", "Skins"};
@@ -144,7 +144,7 @@ struct Manager::Impl {
                 text << (p.total + 500000ULL) / 1000000ULL << " MB";
             else
                 text << std::fixed << std::setprecision(2) << double(p.total)/1000000000.0 << " GB";
-            p.displaySize = text.str(); view.packs.push_back(p);
+            p.displaySize = text.str(); p.detail = "Open Manage HD Assets to check installed packs."; view.packs.push_back(p);
         }
         view.sources.push_back(official);
     }
@@ -271,6 +271,7 @@ struct Manager::Impl {
         for (auto &p : view.packs) refresh(p.id);
         if (!verified.empty() && !view.invitationSeen) { view.invitationSeen = true; changed = true; }
         if (changed && writable) save();
+        view.inspected = true;
         view.busy = false;
     }
     bool control() const { return !stop.load() && !cancelled.load() && !paused.load(); }
@@ -331,6 +332,11 @@ struct Manager::Impl {
         return false;
     }
     void run() {
+        {
+            std::unique_lock<std::mutex> guard(mutex);
+            wake.wait(guard, [&] { return stop || inspectionRequested; });
+            if (stop) return;
+        }
         scan();
         while (!stop) {
             PackId pack;
@@ -373,8 +379,6 @@ void Manager::initialize(const std::string &userDirectory) {
     FD user(openDirectory(directory));
     if (user.n < 0 || (p.art = childDirectory(user.n, "ReforgedArt", false)) < 0 || (p.state = childDirectory(p.art, ".hd-assets-v420")) < 0) {
         if (!p.readOnlyArt(directory)) { p.view.error = "Cannot safely open or lock the HD Assets directory."; return; }
-        for (auto &pack : p.view.packs) pack.state = PackState::Checking;
-        p.view.busy = true;
         p.worker = std::thread([&p] { p.run(); });
         return;
     }
@@ -389,9 +393,14 @@ void Manager::initialize(const std::string &userDirectory) {
     else if (!p.writable) p.view.error = "Another running instance controls HD Assets. This instance is read-only.";
     p.applyRemovals();
     if (p.canRemove && flock(p.liveLock, LOCK_SH)) { p.writable = false; p.view.error = "Cannot hold the HD Assets live-instance lock."; return; }
-    for (auto &pack : p.view.packs) pack.state = PackState::Checking;
-    p.view.busy = true;
     p.worker = std::thread([&p] { p.run(); });
+}
+void Manager::inspectPacks() {
+    auto &p = *impl; std::lock_guard<std::mutex> guard(p.mutex);
+    if (p.inspectionRequested || !p.worker.joinable() || p.stop) return;
+    p.inspectionRequested = true;
+    for (auto &pack : p.view.packs) { pack.state = PackState::Checking; pack.detail = "Checking installed archives."; }
+    p.view.busy = true; p.wake.notify_all();
 }
 Snapshot Manager::snapshot() const { std::lock_guard<std::mutex> guard(impl->mutex); return impl->view; }
 bool Manager::invitationNeeded() const { std::lock_guard<std::mutex> guard(impl->mutex); return impl->initialized && impl->writable && !impl->view.busy && !impl->view.invitationSeen; }
@@ -399,6 +408,7 @@ void Manager::dismissInvitation() { std::lock_guard<std::mutex> guard(impl->mute
 bool Manager::download(const std::vector<PackId> &packs, std::string &error) {
     auto &p = *impl; std::lock_guard<std::mutex> guard(p.mutex); error.clear();
     if (!p.writable || !p.worker.joinable() || p.stop || p.view.busy) { error = p.view.busy ? "Wait for the current HD Assets task." : "HD Assets cannot write settings in this instance."; return false; }
+    if (!p.view.inspected) { error = "Open Manage HD Assets and check installed packs before downloading."; return false; }
     if (packs.empty()) { error = "Select at least one pack."; return false; }
     std::set<PackId> selected;
     for (PackId id : packs) {

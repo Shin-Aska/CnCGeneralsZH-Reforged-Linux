@@ -184,22 +184,22 @@ class ArchiveFileSystem : public SubsystemInterface
 	AsciiString		getRetailArchiveFilenameForFile(const AsciiString& filename) const;
 	File*					openRetailFile(const AsciiString& filename);
 
-	/// The order the fork's Reforged*.big go into the tree, each over the ones before it: the base art
-	/// (ReforgedTextures, ReforgedNormals, ReforgedTerrain, in that order) first, then every other one
-	/// in name order, case ignored.
+	/// Read a member from an already-mounted original Generals archive without changing VFS priority.
+	File *openBaseGameFile(const AsciiString& filename, const char *archiveName);
+	/// Private original-menu filenames resolve only through the base INI/texture archives.
+	File *openOriginalMenuFile(const char *filename);
+	static Bool isOriginalMenuFile(const char *filename);
+
+	/// Stable ordering for already-selected packs: base art first, then models by basename.
+	/// Sorting never grants eligibility to retired or unassigned archives.
 	static Bool		reforgedMountsBefore(const AsciiString& a, const AsciiString& b);
-	/// One of those three; any other Reforged*.big is a batch of rebuilt models, which Detailed Models
-	/// in Options can leave out.
+	/// Legacy base-art ordering category; the four-pack classifier decides selection separately.
 	static Bool		isReforgedBaseArt(const AsciiString& path);
-	/// Whether this Reforged*.big mounts under these Options: Classic Graphics shuts them all, HD Textures
-	/// off the base art and Detailed Models off the batches, except ReforgedSkins.big, the online skins'
-	/// sheets for both looks, and ReforgedFracture.big, the structures' fracture sets, which every
-	/// setting mounts.
-	static Bool		reforgedArchiveWanted(const AsciiString& path, Bool classicGraphics, Bool hdTextures, Bool detailedModels);
-	/// One of the archives the fork ships, the names the launcher's payload carries: ReforgedSkins,
-	/// ReforgedFracture, ReforgedUSA, ReforgedChina, ReforgedGLA, ReforgedTurkiye, ReforgedNeutral<letter>, ReforgedTextures
-	/// and ReforgedTerrain.  Any other Reforged*.big goes into the tree nowhere, since one mounts over retail.
-	static Bool		isForkArchive(const AsciiString& path);
+	/// Exact official pack membership and selection; legacy graphics choices never imply opt-in.
+	static Bool reforgedArchiveWanted(const AsciiString& path, unsigned selectedPacks);
+	static Bool isForkArchive(const AsciiString& path);
+	/// Applies the startup selection before opening or mounting any optional archive.
+	Bool isArchiveAllowed(const AsciiString& path) const;
 
 	/// TRUE for a .tga or .dds asked for in a folder named Textures under a name, extension aside, that
 	/// EA's texture archives hold (keepRetailTextures).  FileSystem serves such a name from the archives
@@ -220,6 +220,7 @@ protected:
 	/// Over everything already in the tree, remembering for each model it takes which archive held it.
 	void									mountOverRetail(ArchiveFile *archiveFile, const AsciiString& archiveFilename);
 
+	unsigned m_hdPackSelection; ///< startup snapshot; changes take effect on restart only
 	ArchiveFileMap m_archiveFileMap;
 	ArchivedFileLocationMap m_retailModels;	///< lower-cased model path -> its archive before mountOverRetail, empty for none
 	std::set<std::string> m_retailTextures;	///< lower-cased names without extension that EA's archives ship as textures

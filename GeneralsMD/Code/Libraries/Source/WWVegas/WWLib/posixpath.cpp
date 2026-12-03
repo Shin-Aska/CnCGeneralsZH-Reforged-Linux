@@ -366,6 +366,26 @@ bool PosixPath_Resolve(const char * engine_path, PosixPathIntent intent, std::st
 	return resolve_from("", components, intent, real_path);
 }
 
+namespace {
+std::vector<std::string> & art_archives()
+{
+    static std::vector<std::string> paths;
+    return paths;
+}
+}
+
+void PosixPath_Set_Art_Archives(const std::vector<std::string> & real_archives)
+{
+    std::lock_guard<std::mutex> guard(g_lock);
+    art_archives() = real_archives;
+}
+
+std::vector<std::string> PosixPath_Art_Archives()
+{
+    std::lock_guard<std::mutex> guard(g_lock);
+    return art_archives();
+}
+
 void PosixPath_Set_Overlays(const std::vector<std::string> & real_directories)
 {
 	std::lock_guard<std::mutex> guard(g_lock);

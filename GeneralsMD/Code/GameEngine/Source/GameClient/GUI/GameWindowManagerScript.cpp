@@ -54,6 +54,18 @@
 #include "Common/Debug.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/ArchiveFileSystem.h"
+#include "Common/LocalFileSystem.h"
+#include "Common/EarlyCommandLine.h"
+#if !defined(_WIN32)
+#include "posixpath.h"
+#endif
+#include "Common/RAMFile.h"
+#include "GameClient/OriginalMainMenu.h"
+#include "GameClient/Shell.h"
+#include "GameClient/Image.h"
+#include "GameClient/UIStyle.h"
+#include <algorithm>
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
 #include "Common/NameKeyGenerator.h"
@@ -513,6 +525,9 @@ enum LayoutPlacement
 	LAYOUT_FIT				///< one scale, the smaller, its 800x600 standing at theLayoutAnchor
 };
 static LayoutPlacement theLayoutPlacement = LAYOUT_STRETCH;
+static Bool theOriginalMenuLayout = FALSE;
+static Bool theLiveOriginalMainMenu = FALSE;
+Bool MainMenuUsesOriginalLayout() { return theLiveOriginalMainMenu; }
 /// a shell screen: stretched when authored at 4:3 as EA's were, fitted when authored wider (the
 /// staging rooms at 1920x1080), so a crest, a map preview and its start spots keep their shape
 static Bool theLayoutIsShellScreen = FALSE;
@@ -2624,7 +2639,7 @@ static GameWindow *parseWindow( File *inFile, char *buffer )
 			else if (asciibuf.compare("END") == 0)
 			{
 				// Check to see if we have a header template, if so, set the font equal to that.
-				if(TheHeaderTemplateManager->getFontFromTemplate(instData.m_headerTemplateName))
+				if(!theOriginalMenuLayout && TheHeaderTemplateManager->getFontFromTemplate(instData.m_headerTemplateName))
 				{
 					instData.m_font = TheHeaderTemplateManager->getFontFromTemplate(instData.m_headerTemplateName);
 					// the template's face at the fitted window's scale, as parseFont does for a FONT
@@ -2879,6 +2894,65 @@ WindowLayoutInfo::WindowLayoutInfo() :
 		windows.clear();
 }
 
+namespace {
+Bool explicitMainMenuOverlay()
+{
+#if !defined(_WIN32)
+	if (explicitOverlayByCommandLine() && TheLocalFileSystem)
+	{
+		const std::vector<std::string> overlays = PosixPath_Overlays();
+		for (size_t i = 0; i < overlays.size(); ++i)
+		{
+			const std::string path = overlays[i] + "/Window/Menus/MainMenu.wnd";
+			if (TheLocalFileSystem->doesFileExist(path.c_str())) return TRUE;
+		}
+	}
+#endif
+	return FALSE;
+}
+
+std::string readMenuFile(File *file)
+{
+	if (!file) return std::string();
+	std::string text;
+	char bytes[4096];
+	Int count;
+	while ((count = file->read(bytes, sizeof(bytes))) > 0) text.append(bytes, count);
+	file->close();
+	return text;
+}
+
+File *originalMainMenuFile(const char *path)
+{
+	if (!TheGlobalData || !TheGlobalData->m_useOriginalMainMenu || !TheArchiveFileSystem || !TheMappedImageCollection)
+		return NULL;
+	std::string retail = readMenuFile(TheArchiveFileSystem->openBaseGameFile("Window\\Menus\\MainMenu.wnd", "Window.big"));
+	if (retail.empty() || !TheMappedImageCollection->loadOriginalMenuImages()) return NULL;
+	std::string text = OriginalMainMenu::assemble(retail);
+	if (text.empty()) return NULL;
+	// Namespace only images present in the base game. Added expansion-only widgets can keep
+	// their normal lookup; ordinary Zero Hour texture/image cache entries are never replaced.
+	for (size_t at = 0; (at = text.find("IMAGE:", at)) != std::string::npos;)
+	{
+		const size_t start = text.find_first_not_of(" \t", at + 6);
+		if (start == std::string::npos) break;
+		size_t end = text.find_first_of(", \t\r\n", start);
+		if (end == std::string::npos) end = text.size();
+		const std::string name = text.substr(start, end-start);
+		if (TheMappedImageCollection->findOriginalMenuImage(name.c_str()))
+		{
+			text.insert(start, "OriginalGeneralsMenu_");
+			end += strlen("OriginalGeneralsMenu_");
+		}
+		at = end;
+	}
+	RAMFile *file = newInstance(RAMFile);
+	if (file->openFromMemory(text.data(), (Int)text.size(), path)) return file;
+	file->close();
+	return NULL;
+}
+} // namespace
+
 // GameWindowManager::winCreateFromScript =====================================
 /** Parse through a window .wnd file and create all the windows
 	* within it.
@@ -2921,8 +2995,18 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
 	else
 		strcpy( filepath, filename );
 
-  // Open the input file
-	inFile = TheFileSystem->openFile(filepath, File::READ);
+  // Only the main menu uses the base archive. All other layouts keep normal VFS priority.
+	AsciiString normalized(filepath);
+	normalized.toLower();
+	std::string menuPath(normalized.str());
+	std::replace(menuPath.begin(), menuPath.end(), '/', '\\');
+	const Bool mainMenu = menuPath == "window\\menus\\mainmenu.wnd";
+	const Bool customMainMenu = mainMenu && explicitMainMenuOverlay();
+	theOriginalMenuLayout = FALSE;
+	inFile = mainMenu && !customMainMenu ? originalMainMenuFile(filepath) : NULL;
+	if (inFile) theOriginalMenuLayout = TRUE;
+	if (mainMenu) theLiveOriginalMainMenu = theOriginalMenuLayout;
+	if (!inFile) inFile = TheFileSystem->openFile(filepath, File::READ);
 	if (inFile == NULL)
 	{
 		DEBUG_LOG(( "WinCreateFromScript: Cannot access file '%s'.\n", filename ));
@@ -3072,6 +3156,14 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
 	// if info parameter is provided, copy info to the param
 	if( info )
 		*info = scriptInfo;
+
+	// Native shell widgets keep their authored positions and callbacks. Theme only their art
+	// and known palette colors; the actual original main menu already carries retail colors.
+	const Bool settingsLayout = menuPath == "window\\menus\\optionsmenuclassic.wnd" ||
+		menuPath == "window\\menus\\optionsmenu.wnd" || menuPath == "window\\menus\\hdassetsmenu.wnd";
+	if ((theLayoutIsShellScreen || settingsLayout) && !theOriginalMenuLayout && !customMainMenu)
+		for (std::list<GameWindow *>::iterator it = scriptInfo.windows.begin(); it != scriptInfo.windows.end(); ++it)
+			UIStyle::applyMenuTheme(*it);
 
 	// return the first window created
 	return firstWindow;

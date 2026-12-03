@@ -25,7 +25,7 @@
 #                                                 portable mode); a Zero Hour in <out>/GameData is used as -root
 #   <out>/UserData/                               the portable settings folder, shipped empty but for its README
 #   <out>/bin/generals                            stripped; bin/generals.debug beside it (a GNU debuglink)
-#   <out>/share/zero-hour-reforged/overlay/       the staged overlay (zh_overlay), its art copied in
+#   <out>/share/zero-hour-reforged/overlay/       the small engine overlay (optional HD archives excluded)
 #   <out>/share/zero-hour-reforged/licenses/      from macos-app-licenses.txt, checked against the link line
 #   <out>/share/applications/, share/icons/       a .desktop file and the icon (Main/Generals.ico's 48 px, and 128 px)
 #   <out>/VERSION, <out>/README.txt               which build this is; how to install it and point it at Zero Hour
@@ -51,7 +51,7 @@
 # new (VERSION and README.txt say which).  It is for testing a release before the SDK build, not a wide one.
 #
 # Usage: linux-portable.sh --build <folder> --out <folder> --cmake <cmake>
-#          [--image <sdk image>] [--jobs <n>] [--no-art] [--no-tar] [--no-build] [--zip] [--host]
+#          [--image <sdk image>] [--jobs <n>] [--no-art|--with-art] [--no-tar] [--no-build] [--zip] [--host]
 #          [--appimage <appimagetool> --runtime <type-2 runtime>]
 #   --build     the build folder (made if missing); kept between runs, so a second build is incremental
 #   --out       the folder to make; its name is the package's (e.g. .../ZeroHourReforged-linux-x86_64)
@@ -61,7 +61,8 @@
 #   --image     default registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest, or sniper/sdk/arm64:latest
 #               on an arm64 host (the Steam Frame's architecture); the folder is built for the image's
 #   --jobs      the build's parallelism (default: ZH_BUILD_JOBS, else the CPU count)
-#   --no-art    leaves the 1.6 GB of Reforged*.big art out (the game then looks as ClassicGraphics does)
+#   --no-art    leave optional HD archives out (the default; retained for older callers)
+#   --with-art  intentionally include official HD archives from an already prepared overlay
 #   --no-build  stages from what <build> already holds
 #   --zip       also makes <out>.zip (symbolic links kept, the debug file left out)
 #   --host      builds with this machine's compiler and no docker (above); --cmake defaults to the cmake on PATH,
@@ -75,7 +76,7 @@
 
 set -u
 
-BUILD="" OUT="" CMAKE="" IMAGE="" JOBS="" ART=1 TAR=1 DOBUILD=1 ZIP=0 HOST=0
+BUILD="" OUT="" CMAKE="" IMAGE="" JOBS="" ART=0 TAR=1 DOBUILD=1 ZIP=0 HOST=0
 APPIMAGETOOL="" RUNTIME=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -85,6 +86,7 @@ while [ $# -gt 0 ]; do
 		--image) IMAGE="$2"; shift 2;;
 		--jobs) JOBS="$2"; shift 2;;
 		--no-art) ART=0; shift;;
+		--with-art) ART=1; shift;;
 		--no-tar) TAR=0; shift;;
 		--no-build) DOBUILD=0; shift;;
 		--zip) ZIP=1; shift;;
@@ -151,11 +153,6 @@ linked="$(package_link_libraries "$BUILD/build.ninja" "$LIBPATHS")" || fail "can
 [ -n "$linked" ] || fail "generals' link line names no static library"
 ENTRIES="$(package_license_entries "$TABLE" $linked)" || fail "refused: generals links libraries macos-app-licenses.txt does not cover:$ENTRIES"
 
-# ---- the art, unless it is left out: the staged overlay links it from GeneralsMD/Run ----------------------
-if [ "$ART" -eq 1 ] && ! ls "$BUILD/overlay"/Reforged*.big >/dev/null 2>&1; then
-	fail "the staged overlay holds no Reforged*.big art: put the archives in GeneralsMD/Run and build again, or pass --no-art"
-fi
-
 # ---- what generals needs of the system ---------------------------------------------------------------------
 glibc="$(in_sdk ". '$CODE/Tools/package-common.sh' && package_check_linux_abi '$GENERALS' '$HOST' '$ARCH'")" \
 	|| fail "generals failed the portable ABI/dependency checks"
@@ -175,14 +172,21 @@ mkdir -p "$OUT/bin" "$OUT/UserData" "$S/overlay" "$S/licenses" "$OUT/share/appli
 	|| fail "cannot create $OUT"
 in_sdk "objcopy --only-keep-debug '$GENERALS' '$OUT/bin/generals.debug' && strip -S -x -o '$OUT/bin/generals' '$GENERALS' && \
 	cd '$OUT/bin' && objcopy --add-gnu-debuglink=generals.debug generals" || fail "cannot strip generals"
-# the overlay, its links followed: the art is copied (a reflink where the file system has them)
-if [ -n "$(find "$BUILD/overlay" -iname 'ReforgedTurkiye.big' -print -quit)" ]; then
-	fail "retired faction art in the staged overlay; regenerate the overlay before packaging"
-fi
+# Default packages never follow or copy stale HD links. Even intentional offline art packaging
+# accepts only the official four packs, with case-insensitive names; retired art stays untouched.
+rsync -aL --filter='- [Rr][Ee][Ff][Oo][Rr][Gg][Ee][Dd]*.[Bb][Ii][Gg]' \
+    "$BUILD/overlay/" "$S/overlay/" || fail "cannot copy the overlay"
 if [ "$ART" -eq 1 ]; then
-	cp -R -L --reflink=auto "$BUILD/overlay/." "$S/overlay/" || fail "cannot copy the overlay"
-else
-	rsync -aL --exclude 'Reforged*.big' "$BUILD/overlay/" "$S/overlay/" || fail "cannot copy the overlay"
+    included=0
+    for big in "$BUILD/overlay"/*; do
+        case "$(basename "$big" | tr '[:upper:]' '[:lower:]')" in
+            reforgedtextures.big|reforgedterrain.big|reforgedusa.big|reforgedchina.big|reforgedgla.big|reforgedskins.big|reforgedneutral[a-g].big)
+                [ -f "$big" ] || continue
+                cp -L --reflink=auto "$big" "$S/overlay/" || fail "cannot copy selected HD archive"
+                included=$((included + 1)) ;;
+        esac
+    done
+    [ "$included" -gt 0 ] || fail "--with-art needs an explicitly prepared overlay (stage-overlay.sh --with-art)"
 fi
 for e in $ENTRIES; do
 	license_entry "$e" "$S/licenses" || fail "cannot write the licence entry '$e'"
@@ -294,8 +298,9 @@ WHERE YOUR ZERO HOUR IS
   a folder named GameData here, and the original Generals' .big files into GameData/ZH_Generals.
 
 THE UPSCALED ART
-  HD art is optional. Download it from Options > Graphics > Manage HD Assets, then restart to apply
-  it. Packs are stored in ReforgedArt/ in the settings folder below (UserData/ReforgedArt in portable
+  HD art is optional and disabled by default. Download packs explicitly from Options > Graphics >
+  Manage HD Assets, enable individual packs in Graphics, then restart to apply them. Packs are stored
+  in ReforgedArt/ in the settings folder below (UserData/ReforgedArt in portable
   mode). Existing verified Reforged*.big packs work there too. Without HD packs, the game uses the
   original art.
 
@@ -316,7 +321,7 @@ README_EOF
 
 sed -i "s/@GLIBC@/${glibc#GLIBC_}/" "$OUT/README.txt" || fail "cannot complete README.txt"
 
-# x86_64 --no-art is the public CI package path. Audit it before making any archive; the existing
+# x86_64 is the public CI package path. Audit it before making any archive; the existing
 # aarch64 developer build is outside the x86_64 release helper's supported package metadata.
 if [ "$ART" -eq 0 ] && [ "$ARCH" = x86_64 ]; then
 	python3 "$CODE/Tools/linux-release.py" audit-portable "$OUT" || fail "the engine-only folder contains unexpected files"

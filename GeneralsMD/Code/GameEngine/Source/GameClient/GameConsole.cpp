@@ -480,7 +480,7 @@ GameConsole::GameConsole()
 	}
 	m_lineStringCount = CONSOLE_MAX_ROWS;
 
-	printLine( AsciiString( "Zero Hour Reforged console.  'help' lists what there is." ) );
+	printLine( AsciiString( "Generals Modernized console.  'help' lists what there is." ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -707,7 +707,7 @@ void GameConsole::runCommand( AsciiString commandLine )
 	if( command == "version" )
 	{
 		AsciiString line;
-		line.format( "Reforged %s, built %s", TheVersion->getReleaseVersion().str(), TheVersion->getAsciiBuildTime().str() );
+		line.format( "%s, built %s", TheVersion->getPlayerVisibleVersion().str(), TheVersion->getAsciiBuildTime().str() );
 		printLine( line );
 		return;
 	}

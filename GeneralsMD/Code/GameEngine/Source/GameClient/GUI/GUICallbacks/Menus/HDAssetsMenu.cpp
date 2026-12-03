@@ -29,7 +29,8 @@ using HDAssets::PackState;
 using HDAssets::manager;
 enum Page { PACKS, SOURCES, INVITATION, REMOVAL, DETAILS };
 WindowLayout *menu = NULL;
-GameWindow *returnFocus = NULL;
+NameKeyType returnFocusID = NAMEKEY_INVALID;
+std::vector<PackId> pendingDownloads;
 GameWinDrawFunc nativeDraw = NULL;
 Page page = PACKS;
 HDAssets::Snapshot view;
@@ -65,12 +66,25 @@ void label(const std::string &name, const UnicodeString &value)
         if (w->winGetText() != value) GadgetStaticTextSetText(w, value);
     }
 }
-void caption(const std::string &name, const char *key, const char *fallback)
+void caption(const std::string &name, const UnicodeString &value)
 {
     if (GameWindow *w = control(name)) {
-        const UnicodeString value = tr(key, fallback);
         if (w->winGetText() != value) w->winSetText(value);
     }
+}
+void caption(const std::string &name, const char *key, const char *fallback)
+{
+    caption(name, tr(key, fallback));
+}
+UnicodeString packName(const PackSnapshot &pack)
+{
+    switch (pack.id) {
+    case PackId::Textures: return tr("Textures", "HD Textures & Terrain");
+    case PackId::Units: return tr("Units", "Detailed Unit Models");
+    case PackId::Maps: return tr("Maps", "Detailed Map Models");
+    case PackId::Skins: return tr("Skins", "Online Skins");
+    }
+    return unicode(pack.title);
 }
 void hide(const std::string &name, bool hidden)
 {
@@ -83,6 +97,7 @@ void enable(const std::string &name, bool enabled)
 void refresh();
 void show(Page next)
 {
+    if (next == PACKS) manager().inspectPacks(); // explicit Manage/Choose action only
     page = next;
     for (int i = 0; i < 5; ++i) hide(pages[i], i != page);
     hide("Panel", page == INVITATION);
@@ -94,13 +109,17 @@ void show(Page next)
 void close()
 {
     if (!menu) return;
-    TheWindowManager->winUnsetModal(menu->getFirstWindow());
+    const bool ownedModal = TheWindowManager->winGetModalWindow() == menu->getFirstWindow();
+    if (ownedModal) TheWindowManager->winUnsetModal(menu->getFirstWindow());
+    pendingDownloads.clear();
     WindowLayout *old = menu;
     menu = NULL;
     old->destroyWindows();
     old->deleteInstance();
-    TheWindowManager->winSetFocus(returnFocus);
-    returnFocus = NULL;
+    GameWindow *restore = returnFocusID != NAMEKEY_INVALID ?
+        TheWindowManager->winGetWindowFromId(NULL, returnFocusID) : NULL;
+    returnFocusID = NAMEKEY_INVALID;
+    if (ownedModal) TheWindowManager->winSetFocus(restore && !restore->winIsHidden() ? restore : TheWindowManager->winGetModalWindow());
 }
 void details(const std::string &error)
 {
@@ -111,6 +130,7 @@ void details(const std::string &error)
 const char *stateKey(PackState state)
 {
     switch (state) {
+    case PackState::Unchecked: return "Unchecked";
     case PackState::Missing: return "Missing";
     case PackState::Checking: return "Checking";
     case PackState::Queued: return "Queued";
@@ -139,14 +159,36 @@ void refresh()
     lastRefresh = now;
     const bool wasBusy = view.busy;
     view = manager().snapshot(); // mutex-protected values only: never scan files on the UI thread
+    if (!pendingDownloads.empty() && view.inspected && !view.busy) {
+        const std::vector<PackId> requested = pendingDownloads;
+        pendingDownloads.clear();
+        std::string error;
+        if (!manager().download(requested, error)) { details(error); return; }
+        view = manager().snapshot();
+    }
+    // Snapshot totals come from the pinned manifest, including packs not yet installed.
+    // Sum bytes before rounding; stale historical totals must not survive archive changes.
+    uint64_t fullSetBytes = 0, textureBytes = 0;
+    for (const PackSnapshot &pack : view.packs) {
+        fullSetBytes += pack.total;
+        if (pack.id == PackId::Textures) textureBytes = pack.total;
+    }
+    const UnicodeString fullSetSize = unicode(amount(fullSetBytes));
+    const UnicodeString textureSize = unicode(amount(textureBytes));
+    UnicodeString fullSetCaption, textureCaption, invitation;
+    fullSetCaption.format(tr("FullSet", "Download Full Set (%ls)").str(), fullSetSize.str());
+    textureCaption.format(tr("InviteTextures", "Textures (%ls)").str(), textureSize.str());
+    invitation.format(tr("InvitationText", "Optional HD artwork is available.\n\nDownload Textures & Terrain (%ls), choose packs, or skip. Downloading does not enable them. Choose packs under Options > Graphics > More > HD Artwork, press Accept, then restart.\n\nFull set: %ls.").str(), textureSize.str(), fullSetSize.str());
+    caption("FullSet", fullSetCaption);
+    caption("InviteTextures", textureCaption);
+    label("InvitationText", invitation);
     if (page == PACKS) {
         bool paused = false, restart = false;
         uint64_t done = 0, total = 0;
         for (size_t i = 0; i < view.packs.size() && i < 4; ++i) {
             const PackSnapshot &p = view.packs[i];
             const std::string n = std::to_string(i);
-            const char *nameKeys[] = {"Textures", "Units", "Maps", "Skins"};
-            label("PackName" + n, tr(nameKeys[i], p.title.c_str()));
+            label("PackName" + n, packName(p));
             label("PackSize" + n, unicode(p.displaySize));
             UnicodeString status = tr(stateKey(p.state), stateKey(p.state));
             if ((p.state == PackState::Downloading || p.state == PackState::Paused) && p.total) {
@@ -175,21 +217,22 @@ void refresh()
             }
         }
         caption("Pause", paused ? "Resume" : "Pause", paused ? "Resume" : "Pause");
-        hide("Pause", !view.busy);
-        hide("CancelDownload", !view.busy);
+        hide("Pause", !view.busy || !view.inspected);
+        hide("CancelDownload", !view.busy || !view.inspected);
         hide("FullSet", view.busy);
+        enable("FullSet", view.inspected && !view.busy);
         enable("SourcesButton", !view.busy);
         hide("ErrorDetails", view.error.empty() && localError.empty());
         label("Progress", view.busy ? unicode(amount(done) + " / " + amount(total)) : unicode(""));
         hide("ProgressBar", !view.busy);
         if (GameWindow *bar = control("ProgressBar"))
             GadgetProgressBarSetProgress(bar, total ? (int)(100.0 * done / total) : 0);
-        label("Note", restart ? tr("RestartRequired", "Restart the game to apply HD asset changes.") :
-            tr("RestartNote", "New packs are used after restarting the game."));
+        label("Note", restart ? tr("RestartRequired", "Enable packs in Graphics > More, Accept, then restart. Downloads do not enable them.") :
+            tr("RestartNote", "Enable packs in Graphics > More, Accept, then restart. Downloads do not enable them."));
         if (wasBusy && !view.busy && restart && view.error.empty()) {
-            label("DetailsText", tr("RestartPrompt", "HD asset changes are ready. Restart the game when convenient to apply them.\n\nFor HD textures and models, turn off Classic Graphics under Options > Graphics before restarting."));
+            label("DetailsText", tr("RestartPrompt", "Downloading only installs files. To use a pack, enable it under Options > Graphics > More > HD Artwork, press Accept, then restart. Packs start disabled and remain independent of Original Graphics. Removals take effect after a restart."));
             show(DETAILS);
-            label("Title", tr("RestartRequiredTitle", "Restart Required"));
+            label("Title", tr("RestartRequiredTitle", "HD Packs Ready"));
         }
     } else if (page == SOURCES) {
         enable("Default", false); // immutable official source; never offered as an editable row
@@ -226,6 +269,13 @@ void resetEdit()
 }
 void start(const std::vector<PackId> &packs)
 {
+    manager().inspectPacks();
+    const HDAssets::Snapshot current = manager().snapshot();
+    if (!current.inspected) {
+        if (current.busy) { pendingDownloads = packs; localError.clear(); show(PACKS); }
+        else details(current.error.empty() ? "HD pack inspection is unavailable." : current.error);
+        return;
+    }
     std::string error;
     if (!manager().download(packs, error)) details(error);
     else { localError.clear(); show(PACKS); }
@@ -258,7 +308,8 @@ bool HDAssetsMenuAvailable()
 void HDAssetsMenuOpen(bool invitation)
 {
     if (menu || !HDAssetsMenuAvailable()) return;
-    returnFocus = TheWindowManager->winGetFocus();
+    GameWindow *previousFocus = TheWindowManager->winGetFocus();
+    returnFocusID = previousFocus ? static_cast<NameKeyType>(previousFocus->winGetWindowId()) : NAMEKEY_INVALID;
     menu = TheWindowManager->winCreateLayout(AsciiString("Menus/HDAssetsMenu.wnd"));
     if (!menu) return;
     menu->runInit();
@@ -290,6 +341,7 @@ void HDAssetsMenuInit(WindowLayout *layout, void *)
     menu->getFirstWindow()->winSetDrawFunc(draw);
     resetEdit();
     localError.clear();
+    pendingDownloads.clear();
 }
 void HDAssetsMenuUpdate(WindowLayout *, void *) { refresh(); }
 void HDAssetsMenuShutdown(WindowLayout *, void *) { close(); }
@@ -323,7 +375,7 @@ WindowMsgHandledType HDAssetsMenuSystem(GameWindow *, UnsignedInt msg, WindowMsg
         const bool paused = std::any_of(view.packs.begin(), view.packs.end(),
             [](const PackSnapshot &p) { return p.state == PackState::Paused; });
         if (paused) manager().resume(); else manager().pause();
-    } else if (selected("CancelDownload")) manager().cancel();
+    } else if (selected("CancelDownload")) { pendingDownloads.clear(); manager().cancel(); }
     else if (selected("InviteSkip")) { manager().dismissInvitation(); close(); }
     else if (selected("InviteChoose")) { manager().dismissInvitation(); show(PACKS); }
     else if (selected("InviteTextures")) { manager().dismissInvitation(); start({PackId::Textures}); }
@@ -370,7 +422,8 @@ WindowMsgHandledType HDAssetsMenuSystem(GameWindow *, UnsignedInt msg, WindowMsg
             const auto &pack = view.packs[i];
             if ((removeOwned || pack.state == PackState::InstalledManaged) && pack.removableBytes > 0) {
                 removePack = (int)i;
-                UnicodeString message = unicode(pack.title + " (" + amount(pack.removableBytes) + ")\n\n");
+                UnicodeString message = packName(pack);
+                message.concat(unicode(" (" + amount(pack.removableBytes) + ")\n\n"));
                 message.concat(tr("RemovalText", "The downloaded files will be removed at the next game restart. Manually installed files are preserved. Restart the game yourself when ready."));
                 label("RemovalText", message);
                 show(REMOVAL);

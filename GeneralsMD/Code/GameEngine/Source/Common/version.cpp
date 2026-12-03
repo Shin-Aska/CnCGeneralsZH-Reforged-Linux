@@ -92,6 +92,11 @@ AsciiString Version::getReleaseVersion( void )
 	return version;
 }
 
+AsciiString Version::getPlayerVisibleVersion( void )
+{
+	return AsciiString("Generals Modernized v1.0.0");
+}
+
 UnicodeString Version::getUnicodeVersion( void )
 {
 	UnicodeString version;

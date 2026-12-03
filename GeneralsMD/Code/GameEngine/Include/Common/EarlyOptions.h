@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#include "Common/HDPackSelection.h"
 #include "Platform/MSVCCompat.h"	// strcasecmp and strncasecmp, taught to MSVC
 #include "zhio.h"		// zh_fopen: the user data directory's path is spelled the Windows way (C1, D4)
 #include <stdio.h>
@@ -578,4 +579,32 @@ inline bool getEarlyOptionBool( const char *key, bool defaultValue )
 	if (!findEarlyOptionValue( key, value, sizeof( value ) ))
 		return defaultValue;
 	return isEarlyOptionYes( value );
+}
+
+// Downloaded files and legacy graphics preferences do not imply permission to mount art.
+// Only an explicit Yes on a new pack key opts in; every key defaults to stock.
+inline bool getEarlyHDPackEnabled( const char *key )
+{
+	char value[64];
+	return findEarlyOptionValue(key, value, sizeof(value)) && ::strcasecmp(value, "yes") == 0;
+}
+inline unsigned getEarlyHDPackMask( void )
+{
+	return (getEarlyHDPackEnabled("HDPackTextures") ? HDPacks::Textures : 0)
+		| (getEarlyHDPackEnabled("HDPackUnits") ? HDPacks::Units : 0)
+		| (getEarlyHDPackEnabled("HDPackMaps") ? HDPacks::Maps : 0)
+		| (getEarlyHDPackEnabled("HDPackSkins") ? HDPacks::Skins : 0);
+}
+
+inline unsigned getEarlyHDPackMaskIn( FILE *fp )
+{
+	static const char *const keys[] = {"HDPackTextures", "HDPackUnits", "HDPackMaps", "HDPackSkins"};
+	unsigned mask = 0;
+	for (unsigned i = 0; i < 4; ++i) {
+		::rewind(fp);
+		char value[64];
+		if (findEarlyOptionValueIn(fp, keys[i], value, sizeof(value)) && ::strcasecmp(value, "yes") == 0)
+			mask |= 1U << i;
+	}
+	return mask;
 }

@@ -544,7 +544,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"How hard fire, explosions, muzzle flashes and lasers burn and how far their light spills over what is around them. Buildings, the sky, snow and sand never glow. Off is the look the artwork was painted for. The Direct3D 9 renderer gets a softer version, and under Classic Graphics only the laser halos follow it."
+"How hard fire, explosions, muzzle flashes and lasers burn and how far their light spills over what is around them. Buildings, the sky, snow and sand never glow. Off is the look the artwork was painted for. The Direct3D 9 renderer gets a softer version, and under Original Graphics only the laser halos follow it."
 END
 
 GUI:VSync
@@ -592,19 +592,11 @@ TOOLTIP:FrameRateLimit
 END
 
 GUI:ClassicGraphics
-"Classic Visuals"
+"Original Graphics"
 END
 
 TOOLTIP:ClassicGraphics
-"The game as it looked in 2003: its own textures and ground, the old hard shadows, no bump detail and no glow or sharpening. The game opens this way. Untick it for the Reforged picture: the High preset fills in the boxes, and you can move the slider from there. Takes effect the next time the game starts."
-END
-
-GUI:DetailedModels
-"Detailed Models"
-END
-
-TOOLTIP:DetailedModels
-"The rebuilt units and buildings, for the Reforged picture, when you downloaded them. They change only what you see: you play with anyone, whether they have them or not. Untick it for a higher frame rate in big battles. Takes effect the next time the game starts."
+"Original shadows and lighting, without bump detail, glow or sharpening. Untick for the High modern rendering preset. HD Artwork choices stay independent. Applies after restarting the game."
 END
 
 GUI:FullDetailAtDistance
@@ -617,14 +609,6 @@ END
 
 GUI:OptionsGroupModels
 "Models"
-END
-
-GUI:HDTextures
-"HD Textures"
-END
-
-TOOLTIP:HDTextures
-"Every texture and ground tile at twice the detail, for the Reforged picture, when you downloaded them. They change only what you see: you play with anyone, whether they have them or not. Untick it on a card short of video memory. Takes effect the next time the game starts."
 END
 
 GUI:InfantryShadows
@@ -2027,7 +2011,7 @@ GUI:WaterStyle
 END
 
 GUI:WaterStyle0
-"Classic"
+"Original"
 END
 
 GUI:WaterStyle1
@@ -2035,7 +2019,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Classic uses the original water, sparkles, reflections and wakes. Modern adds waves, shoreline detail and hull foam. Applied when you Accept."
+"Original uses the original water, sparkles, reflections and wakes. Modern adds waves, shoreline detail and hull foam. Applied when you Accept."
 END
 
 GUI:WaterReflectionEnabled
@@ -2143,7 +2127,7 @@ GUI:CloudStyle
 END
 
 GUI:CloudStyle0
-"Classic"
+"Original"
 END
 
 GUI:CloudStyle1
@@ -2151,7 +2135,7 @@ GUI:CloudStyle1
 END
 
 TOOLTIP:CloudStyle
-"Classic uses the original toxin and radiation effects. Volumetric adds moving smoke, darker nuclear haze and heat shimmer. Applies when you press Accept, to the clouds already on the field too."
+"Original uses the original toxin and radiation effects. Volumetric adds moving smoke, darker nuclear haze and heat shimmer. Applies when you press Accept, to the clouds already on the field too."
 END
 
 GUI:SaveFromOlderGame
@@ -2223,7 +2207,7 @@ GUI:ShadowQuality3
 END
 
 TOOLTIP:ShadowQuality
-"How sharp unit and building shadows are. High takes about 64 MB of video memory, Low frees memory on a weak card. Ray Traced follows every pixel's line to the sun past the real shape of each tank and building, so their shadows stay sharp at any zoom; it costs up to 1.6 ms a frame and is still experimental. Ray Traced requires Direct3D 11. Off under Classic Graphics. Applies when you press Accept."
+"How sharp unit and building shadows are. High takes about 64 MB of video memory, Low frees memory on a weak card. Ray Traced follows every pixel's line to the sun past the real shape of each tank and building, so their shadows stay sharp at any zoom; it costs up to 1.6 ms a frame and is still experimental. Ray Traced requires Direct3D 11. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:VolumetricSmoke
@@ -2239,15 +2223,15 @@ GUI:LightingStyle
 END
 
 GUI:LightingStyle0
-"Classic"
+"Original"
 END
 
 GUI:LightingStyle1
-"Reforged"
+"Modern"
 END
 
 TOOLTIP:LightingStyle
-"Reforged gives each map a stronger sun, darker shade and deeper shadows, keeping its time of day. Classic is the flat light of 2003, and Classic Graphics always uses it. Applies from the next map."
+"Modern gives each map a stronger sun, darker shade and deeper shadows, keeping its time of day. Original is the flat light of 2003, and Original Graphics always uses it. Applies from the next map."
 END
 
 GUI:SmokeFireLighting
@@ -2271,7 +2255,7 @@ GUI:MapLight
 END
 
 TOOLTIP:MapLight
-"A low afternoon sun that lights the map warmer and casts longer shadows, and a light haze lying still over low ground. Off under Classic Graphics. Applies from the next map."
+"A low afternoon sun that lights the map warmer and casts longer shadows, and a light haze lying still over low ground. Off under Original Graphics. Applies from the next map."
 END
 
 GUI:TeamGlow
@@ -2279,7 +2263,7 @@ GUI:TeamGlow
 END
 
 TOOLTIP:TeamGlow
-"The bright patches of each side's color on units and buildings glow in that color. Off under Classic Graphics. Applies from the next map."
+"The bright patches of each side's color on units and buildings glow in that color. Off under Original Graphics. Applies from the next map."
 END
 
 GUI:WaterFoam
@@ -2287,7 +2271,7 @@ GUI:WaterFoam
 END
 
 TOOLTIP:WaterFoam
-"Rivers and lakes carry flecks of foam and a band of it along the shore, and the sun's shadows fall on the water. The sea's waves are unchanged. Classic water only, and off under Classic Graphics. Applies when you press Accept."
+"Rivers and lakes carry flecks of foam and a band of it along the shore, and the sun's shadows fall on the water. The sea's waves are unchanged. Original water only, and off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:GroundMarks
@@ -2295,7 +2279,7 @@ GUI:GroundMarks
 END
 
 TOOLTIP:GroundMarks
-"Shells and missiles leave burns on the ground, a fallen building leaves a dark stain with cracks in it, a nuke leaves a burnt ring, and tank treads stay dark for longer. They fade over about four minutes. Off under Classic Graphics. Applies when you press Accept."
+"Shells and missiles leave burns on the ground, a fallen building leaves a dark stain with cracks in it, a nuke leaves a burnt ring, and tank treads stay dark for longer. They fade over about four minutes. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:Firelight
@@ -2303,7 +2287,7 @@ GUI:Firelight
 END
 
 TOOLTIP:Firelight
-"Burning buildings, wrecks and explosions throw a flickering orange light on the ground, the walls and the units around them. It shows most on night maps. Off under Classic Graphics. Applies when you press Accept."
+"Burning buildings, wrecks and explosions throw a flickering orange light on the ground, the walls and the units around them. It shows most on night maps. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:HemiAmbient
@@ -2311,7 +2295,7 @@ GUI:HemiAmbient
 END
 
 TOOLTIP:HemiAmbient
-"Models take the map's ambient light from the sky above and the ground below instead of evenly, so a tank's deck is lighter than its belly. Walls keep the light they had and a night map stays dark. Off under Classic Graphics. Applies when you press Accept."
+"Models take the map's ambient light from the sky above and the ground below instead of evenly, so a tank's deck is lighter than its belly. Walls keep the light they had and a night map stays dark. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:AmbientOcclusion
@@ -2319,7 +2303,7 @@ GUI:AmbientOcclusion
 END
 
 TOOLTIP:AmbientOcclusion
-"Corners and the ground under what stands on it go darker, so a tank sits on the sand instead of hovering over it. Water and the fog of war stay out of it. Off under Classic Graphics. Applies when you press Accept."
+"Corners and the ground under what stands on it go darker, so a tank sits on the sand instead of hovering over it. Water and the fog of war stay out of it. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:InternalHdr
@@ -2327,7 +2311,7 @@ GUI:InternalHdr
 END
 
 TOOLTIP:InternalHdr
-"Fire, blasts and lasers past white keep their colour on the way to your screen instead of ending in one flat white, and team colours hold a little more of theirs. Ground and walls away from a fire stay as they were. This is inside the game's picture: your monitor still gets a normal image, and an HDR monitor gets no HDR signal. Off under Classic Graphics. Applies when you press Accept."
+"Fire, blasts and lasers past white keep their colour on the way to your screen instead of ending in one flat white, and team colours hold a little more of theirs. Ground and walls away from a fire stay as they were. This is inside the game's picture: your monitor still gets a normal image, and an HDR monitor gets no HDR signal. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:Weather
@@ -2335,7 +2319,7 @@ GUI:Weather
 END
 
 TOOLTIP:Weather
-"Rain falls, or sand blows on a desert map and snow on a snowy one, and a wind bends the trees and leans the smoke. A map with its own rain or snow keeps it and takes only the wind. Only your picture changes: what units see and hit stays the same, and other players see their own setting. Off under Classic Graphics. Applies when you press Accept."
+"Rain falls, or sand blows on a desert map and snow on a snowy one, and a wind bends the trees and leans the smoke. A map with its own rain or snow keeps it and takes only the wind. Only your picture changes: what units see and hit stays the same, and other players see their own setting. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:WaterSplashes
@@ -2343,7 +2327,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"A shell, a bomb or a falling body that comes down in water throws up a splash and sends rings across the surface. Only your picture changes: nothing in the game reads it, and other players see their own setting. Classic water only, and off under Classic Graphics. Applies when you press Accept."
+"A shell, a bomb or a falling body that comes down in water throws up a splash and sends rings across the surface. Only your picture changes: nothing in the game reads it, and other players see their own setting. Original water only, and off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:Atmosphere
@@ -2351,7 +2335,7 @@ GUI:Atmosphere
 END
 
 TOOLTIP:Atmosphere
-"The ground far from the camera fades toward the sky's colour, and where the map ends or the camera lies flat you see a sky by the map's time of day instead of black. The ground near the camera stays clear and fog of war keeps its dark. Only your picture changes: nothing in the game reads it, and other players see their own setting. Off under Classic Graphics."
+"The ground far from the camera fades toward the sky's colour, and where the map ends or the camera lies flat you see a sky by the map's time of day instead of black. The ground near the camera stays clear and fog of war keeps its dark. Only your picture changes: nothing in the game reads it, and other players see their own setting. Off under Original Graphics."
 END
 
 GUI:SmoothMotion
@@ -2367,7 +2351,7 @@ GUI:HeatHaze
 END
 
 TOOLTIP:HeatHaze
-"The air shimmers over fires, along laser beams and behind missile exhaust. Off under Classic Graphics. Applies when you press Accept."
+"The air shimmers over fires, along laser beams and behind missile exhaust. Off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:SunShafts
@@ -2387,7 +2371,7 @@ GUI:SunShafts2
 END
 
 TOOLTIP:SunShafts
-"Low sunlight falls in bands through the dust between buildings and trees, and the air glows a little toward the sun. Strongest at morning and evening. Direct3D 11 only, and off under Classic Graphics. Applies when you press Accept."
+"Low sunlight falls in bands through the dust between buildings and trees, and the air glows a little toward the sun. Strongest at morning and evening. Direct3D 11 only, and off under Original Graphics. Applies when you press Accept."
 END
 
 GUI:GroundFoliage
@@ -2395,7 +2379,7 @@ GUI:GroundFoliage
 END
 
 TOOLTIP:GroundFoliage
-"Grass, bushes, ferns and stones grow on the ground and sway in the breeze with the trees. Units can walk through the foliage. Works with Direct3D 11 on Windows and SDL GPU on Linux and macOS. Requires full terrain detail with Classic Graphics off. Applies when you press Accept."
+"Grass, bushes, ferns and stones grow on the ground and sway in the breeze with the trees. Units can walk through the foliage. Works with Direct3D 11 on Windows and SDL GPU on Linux and macOS. Requires full terrain detail with Original Graphics off. Applies when you press Accept."
 END
 
 GUI:TerrainRelief
@@ -2403,7 +2387,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Works with Direct3D 11 on Windows and supported SDL GPU renderers on Linux. Requires full terrain detail with Classic Graphics off. Applies when you press Accept."
+"The ground's stones, cracks and ridges catch the sun and throw their own shade, and where two kinds of ground meet, sand settles between the rocks instead of fading over them. Works with Direct3D 11 on Windows and supported SDL GPU renderers on Linux. Requires full terrain detail with Original Graphics off. Applies when you press Accept."
 END
 
 GUI:Ragdoll
@@ -2411,7 +2395,7 @@ GUI:Ragdoll
 END
 
 TOOLTIP:Ragdoll
-"A soldier who dies goes limp and falls the way the shot or the blast pushed him, instead of playing his death animation. Looks only: where the body lies and when it goes are the same either way, and other players see their own setting. Off under Classic Graphics. Applies to the next death when you press Accept."
+"A soldier who dies goes limp and falls the way the shot or the blast pushed him, instead of playing his death animation. Looks only: where the body lies and when it goes are the same either way, and other players see their own setting. Off under Original Graphics. Applies to the next death when you press Accept."
 END
 
 GUI:StructureCollapse
@@ -2419,7 +2403,7 @@ GUI:StructureCollapse
 END
 
 TOOLTIP:StructureCollapse
-"A destroyed building sinks into the ground under the blast instead of vanishing in one frame, or swapping to its rubble in one. Only your picture changes: it blocks nothing, nothing in the game reads it, and other players see their own setting. Off under Classic Graphics."
+"A destroyed building sinks into the ground under the blast instead of vanishing in one frame, or swapping to its rubble in one. Only your picture changes: it blocks nothing, nothing in the game reads it, and other players see their own setting. Off under Original Graphics."
 END
 
 GUI:FormationDrag
@@ -2492,7 +2476,7 @@ GUI:HudLayout
 END
 
 GUI:HudLayout0
-"Reforged"
+"Modern"
 END
 
 GUI:HudLayout1
@@ -2500,7 +2484,7 @@ GUI:HudLayout1
 END
 
 TOOLTIP:HudLayout
-"Reforged keeps the command bar along the bottom with everything this version adds: the build tabs, the signal keys over the minimap, the production list, the squad list with its build tray, the hero's button, superweapon icons and the general's powers in a tray. Classic is that bar as the original game had it, none of those: the superweapons written out as a name and a time, the general's powers in one column climbing the right edge. Red Alert Style moves building and training into a sidebar down the right, puts the selected units' commands in a strip along the bottom, and takes Red Alert 2's keys where they fit this game: Q W E R for the build tabs, D to deploy, L to sell, K to repair, Z held for waypoints. Key Grid is the Reforged bar rebuilt round the keyboard: the commands in three staggered rows of six, Q W E R T Y over A S D F G H over Z X C V B N, and the minimap's box cut to each map's shape. With Grid Keys ticked each button wears its letter and that letter presses it; select all, matching units, the command center and the idle worker move to J, U, M and I. Hotkey Scheme chooses Classic, Red Alert or Key Grid keys independently of this layout; change any scheme on the Hotkeys page."
+"Modern keeps the command bar along the bottom with everything this version adds: the build tabs, the signal keys over the minimap, the production list, the squad list with its build tray, the hero's button, superweapon icons and the general's powers in a tray. Original is that bar as the original game had it, none of those: the superweapons written out as a name and a time, the general's powers in one column climbing the right edge. Red Alert Style moves building and training into a sidebar down the right, puts the selected units' commands in a strip along the bottom, and takes Red Alert 2's keys where they fit this game: Q W E R for the build tabs, D to deploy, L to sell, K to repair, Z held for waypoints. Key Grid is the Modern bar rebuilt round the keyboard: the commands in three staggered rows of six, Q W E R T Y over A S D F G H over Z X C V B N, and the minimap's box cut to each map's shape. With Grid Keys ticked each button wears its letter and that letter presses it; select all, matching units, the command center and the idle worker move to J, U, M and I. Hotkey Scheme chooses Original, Red Alert or Key Grid keys independently of this layout; change any scheme on the Hotkeys page."
 END
 
 GUI:HudWidth
@@ -3018,7 +3002,7 @@ GUI:HotkeyScheme
 END
 
 GUI:HotkeyScheme0
-"Classic"
+"Original"
 END
 
 GUI:HotkeyScheme1
@@ -7136,7 +7120,7 @@ GUI:GroupTrayTraining
 END
 
 GUI:HDAssetsManage
-"HD Assets"
+"Manage HD Assets"
 END
 
 TOOLTIP:HDAssetsManage
@@ -7144,7 +7128,7 @@ TOOLTIP:HDAssetsManage
 END
 
 GUI:HDAssetsSources
-"Sources"
+"Download Sources"
 END
 
 GUI:HDAssetsWelcome
@@ -7176,7 +7160,7 @@ GUI:HDAssetsBack
 END
 
 GUI:HDAssetsFullSet
-"All (10.63 GB)"
+"Download Full Set (%ls)"
 END
 
 GUI:HDAssetsPause
@@ -7192,19 +7176,19 @@ GUI:HDAssetsCancel
 END
 
 GUI:HDAssetsRestartNote
-"New packs are used after restarting the game."
+"Enable packs in Graphics > More, Accept, then restart. Downloads do not enable them."
 END
 
 GUI:HDAssetsRestartRequired
-"Restart the game to apply HD asset changes."
+"Enable packs in Graphics > More, Accept, then restart. Downloads do not enable them."
 END
 
 GUI:HDAssetsRestartRequiredTitle
-"Restart Required"
+"HD Packs Ready"
 END
 
 GUI:HDAssetsRestartPrompt
-"HD asset changes are ready. Restart the game when convenient to apply them.\n\nFor HD textures and models, turn off Classic Graphics under Options > Graphics before restarting."
+"Downloading only installs files. To use a pack, enable it under Options > Graphics > More > HD Artwork, press Accept, then restart. Packs start disabled and remain independent of Original Graphics. Removals take effect after a restart."
 END
 
 GUI:HDAssetsOfficial
@@ -7248,11 +7232,11 @@ GUI:HDAssetsNext
 END
 
 GUI:HDAssetsInvitationText
-"Optional HD artwork is available.\n\nDownload Textures & Terrain (1.30 GB), choose individual packs, or skip. Packs can be managed later in Options > Graphics.\n\nFull set: approximately 10.63 GB."
+"Optional HD artwork is available.\n\nDownload Textures & Terrain (%ls), choose packs, or skip. Downloading does not enable them. Choose packs under Options > Graphics > More > HD Artwork, press Accept, then restart.\n\nFull set: %ls."
 END
 
 GUI:HDAssetsInviteTextures
-"Textures 1.30GB"
+"Textures (%ls)"
 END
 
 GUI:HDAssetsChoosePacks
@@ -7736,7 +7720,7 @@ SCIENCE:StealthTalent10BShort
 END
 
 GUI:HudLayout2
-"Classic"
+"Original"
 END
 
 GUI:HudLayout3
@@ -7855,7 +7839,7 @@ GUI:GameModeBody
 END
 
 GUI:GameModeClassic
-"CLASSIC"
+"ORIGINAL"
 END
 
 GUI:GameModeDirectStrike
@@ -8278,7 +8262,7 @@ GUI:HardwareRayTracingUnavailable
 END
 
 TOOLTIP:SunShaftsLinux
-"Low sunlight falls in bands through the dust between buildings and trees, and the air glows a little toward the sun. Strongest at morning and evening. Available with Direct3D 11 or SDL GPU when Classic Graphics is off. Applies when you press Accept."
+"Low sunlight falls in bands through the dust between buildings and trees, and the air glows a little toward the sun. Strongest at morning and evening. Available with Direct3D 11 or SDL GPU when Original Graphics is off. Applies when you press Accept."
 END
 
 // Menu redesign package 4, the main menu: the one line the menu draws beside each button, the campaign
@@ -8389,7 +8373,7 @@ GUI:MainMenuExitTitle
 END
 
 GUI:MainMenuExitMessage
-"Close Zero Hour Reforged and go back to the desktop?"
+"Close Generals Modernized and go back to the desktop?"
 END
 
 GUI:CreditsReforged
@@ -9280,11 +9264,11 @@ GUI:OptionsLookName
 END
 
 GUI:OptionsLookClassic
-"Classic"
+"Original"
 END
 
 GUI:OptionsLookReforged
-"Reforged"
+"Modern"
 END
 
 GUI:OptionsQuality
@@ -9372,7 +9356,7 @@ GUI:OptionsTestDone
 END
 
 GUI:OptionsReasonReforged
-"Reforged look only"
+"Modern look only"
 END
 
 GUI:OptionsReasonD3D11
@@ -9380,7 +9364,7 @@ GUI:OptionsReasonD3D11
 END
 
 GUI:OptionsReasonClassicWater
-"Classic water only"
+"Original water only"
 END
 
 GUI:OptionsReasonCastShadows
@@ -9525,10 +9509,6 @@ END
 
 GUI:OptionsConnectionTest
 "Connection Test"
-END
-
-GUI:OptionsHDTextures
-"HD Textures"
 END
 
 GUI:OptionsTextureFiltering
@@ -9687,14 +9667,6 @@ OPTIONTIP:MSAA
 "Smooths the jagged steps along model edges. Past 4x the edges barely change."
 END
 
-OPTIONTIP:HDTextures
-"Every texture and ground tile at twice the detail."
-END
-
-OPTIONTIP:DetailedModels
-"The rebuilt, more detailed units and buildings. Other players see their own choice, so you play with anyone."
-END
-
 OPTIONTIP:TextureFiltering
 "Keeps distant ground sharp instead of blurred and shimmering. Anisotropic 16x is the sharpest."
 END
@@ -9708,7 +9680,7 @@ OPTIONTIP:FullDetailAtDistance
 END
 
 OPTIONTIP:LightingStyle
-"Reforged gives each map a stronger sun, deeper shade and darker shadows at the same time of day. Classic is the flat 2003 light."
+"Modern gives each map a stronger sun, deeper shade and darker shadows at the same time of day. Original is the flat 2003 light."
 END
 
 OPTIONTIP:Bloom
@@ -9716,7 +9688,7 @@ OPTIONTIP:Bloom
 END
 
 OPTIONTIP:MapLight
-"A low afternoon sun with longer shadows, warmer under Classic lighting, and haze lying over low ground."
+"A low afternoon sun with longer shadows, warmer under Original lighting, and haze lying over low ground."
 END
 
 OPTIONTIP:SunShafts
@@ -9768,7 +9740,7 @@ OPTIONTIP:TreeSway
 END
 
 OPTIONTIP:WaterStyle
-"Modern adds waves, shore detail and foam behind ships. Classic is the original flat water."
+"Modern adds waves, shore detail and foam behind ships. Original is the original flat water."
 END
 
 OPTIONTIP:SmoothWater
@@ -9776,11 +9748,11 @@ OPTIONTIP:SmoothWater
 END
 
 OPTIONTIP:WaterFoam
-"Rivers and lakes carry foam and a foam band along the shore. Classic water only."
+"Rivers and lakes carry foam and a foam band along the shore. Original water only."
 END
 
 OPTIONTIP:WaterSplashes
-"Shells and falling bodies splash and send rings across water. Classic water only."
+"Shells and falling bodies splash and send rings across water. Original water only."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -9996,7 +9968,7 @@ OPTIONTIP:ChromaLighting
 END
 
 OPTIONTIP:HudLayout
-"Reforged is the bottom bar with tabs, production list and power tray. Classic is the 2003 bar; Red Alert Style moves building into a sidebar and uses Red Alert 2's keys. Key Grid lays the commands out like the keyboard, each on its letter."
+"Modern is the bottom bar with tabs, production list and power tray. Original is the 2003 bar; Red Alert Style moves building into a sidebar and uses Red Alert 2's keys. Key Grid lays the commands out like the keyboard, each on its letter."
 END
 
 OPTIONTIP:MinimapSize
@@ -10080,7 +10052,7 @@ OPTIONTIP:UseCamera
 END
 
 OPTIONTIP:Look
-"Classic is the game as it looked in 2003. Reforged adds sharper art, sun shadows and the new light and effects, and turns on the boxes below."
+"Original is the game as it looked in 2003. Modern adds sharper art, sun shadows and the new light and effects, and turns on the boxes below."
 END
 
 OPTIONTIP:Quality
@@ -10102,7 +10074,7 @@ GUI:LobbyPlayerName
 END
 
 GUI:LobbyModeClassic
-"Classic"
+"Original"
 END
 
 GUI:LobbyGeneratedIsland
@@ -10961,7 +10933,7 @@ OPTIONTIP:WaterWaveFiltering
 END
 
 OPTIONTIP:HotkeyScheme
-"Choose Classic, Red Alert or Key Grid keys independently of the interface layout. Each scheme keeps its own changes on the Hotkeys page."
+"Choose Original, Red Alert or Key Grid keys independently of the interface layout. Each scheme keeps its own changes on the Hotkeys page."
 END
 
 OPTIONTIP:AssetPreloading
@@ -11013,7 +10985,7 @@ GUI:EnhancedGridPath
 END
 
 TOOLTIP:EnhancedGridPath
-"Use the enhanced grid path selection instead of classic pathfinding."
+"Use the enhanced grid path selection instead of original pathfinding."
 END
 
 GUI:EnhancedGroupSteering
@@ -11029,7 +11001,7 @@ GUI:EnhancedStrategicAI
 END
 
 TOOLTIP:EnhancedStrategicAI
-"Use enhanced computer-player strategy. Off uses classic skirmish strategy."
+"Use enhanced computer-player strategy. Off uses original skirmish strategy."
 END
 
 GUI:EnhancedAIEarnings
@@ -11102,4 +11074,61 @@ END
 
 TOOLTIP:EnhancedAircraftFlight
 "Opt in to enhanced aircraft banking and steering. Off uses original aircraft flight. This is a shared, recorded match rule, independent of graphics."
+END
+
+GUI:OptionsMore
+"More..."
+END
+
+GUI:OptionsLess
+"Back"
+END
+
+GUI:OptionsGroupHDArtwork
+"HD Artwork"
+END
+
+GUI:HDPackTextures
+"HD Textures & Terrain"
+END
+
+GUI:HDPackUnits
+"Detailed Unit Models"
+END
+
+GUI:HDPackMaps
+"Detailed Map Models"
+END
+
+GUI:HDPackSkins
+"Online Skins"
+END
+
+GUI:HDAssetsUnchecked
+"Not checked"
+END
+
+TOOLTIP:HDPackTextures
+"Use this installed pack after Accept and restart. Downloading alone does not enable it. Original Graphics and quality presets leave this choice unchanged."
+END
+
+TOOLTIP:HDPackUnits
+"Use this installed pack after Accept and restart. Downloading alone does not enable it. Original Graphics and quality presets leave this choice unchanged."
+END
+
+TOOLTIP:HDPackMaps
+"Use this installed pack after Accept and restart. Downloading alone does not enable it. Original Graphics and quality presets leave this choice unchanged."
+END
+
+TOOLTIP:HDPackSkins
+"Use this installed pack after Accept and restart. Downloading alone does not enable it. Original Graphics and quality presets leave this choice unchanged."
+END
+
+// Main-menu appearance is independent of the saved graphics and HD preferences.
+GUI:UseOriginalMainMenu
+"Original Main Menu"
+END
+
+TOOLTIP:UseOriginalMainMenu
+"Use the original C&C Generals menu and warm colours. Clear this box for the Zero Hour menu. Accept applies immediately in menus; during a match it applies when you return to the main menu. Graphics, HD Artwork and match rules stay independent."
 END

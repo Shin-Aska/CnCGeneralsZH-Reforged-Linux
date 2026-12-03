@@ -2099,6 +2099,7 @@ GameEngine/Include/Common/Geometry.h
 GameEngine/Include/Common/GlobalData.h
 GameEngine/Include/Common/HDAssetsManager.h
 GameEngine/Include/Common/HDAssetsTransport.h
+GameEngine/Include/Common/HDPackSelection.h
 GameEngine/Include/Common/Handicap.h
 GameEngine/Include/Common/INI.h
 GameEngine/Include/Common/INIException.h
@@ -2309,6 +2310,7 @@ GameEngine/Include/GameClient/Mouse.h
 GameEngine/Include/GameClient/ObserverCamera.h
 GameEngine/Include/GameClient/ObserverHudLayout.h
 GameEngine/Include/GameClient/OnlineSelfLayout.h
+GameEngine/Include/GameClient/OriginalMainMenu.h
 GameEngine/Include/GameClient/ParabolicEase.h
 GameEngine/Include/GameClient/ParticleClosedForm.h
 GameEngine/Include/GameClient/ParticleSys.h
@@ -5159,6 +5161,7 @@ Tests/test_online.cpp
 Tests/test_online_self.inc
 Tests/test_optional_render_allocation.cpp
 Tests/test_options_menu.inc
+Tests/test_original_mainmenu.cpp
 Tests/test_partition_collide.inc
 Tests/test_pathfind_slicing.inc
 Tests/test_pixelcentre.cpp

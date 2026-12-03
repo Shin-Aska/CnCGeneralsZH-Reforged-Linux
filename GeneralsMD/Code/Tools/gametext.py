@@ -297,8 +297,79 @@ LABEL_LIMIT = 15
 WIDE_MATCH_RULE_LABELS = {"GUI:NormalizedTunnelHealing", "GUI:EnhancedProjectileFlight", "GUI:EnhancedAircraftFlight"}
 WIDE_MATCH_RULE_LIMIT = 46
 
+# These original Options captions use full 224px columns on the native 800x600 grid.
+# Historical captions allow 19 characters; the four independent pack labels allow 24. The allowance is deliberately limited
+# to these widget sites, their original 14/15-point font and rectangle, not every use of
+# the same translation key or every control on the Options screen.
+NATIVE_OPTIONS_LABELS = {
+    "GUI:NeverLowerDetail": ("CheckNoDynamicLOD", "CHECKBOX", 14, 19),
+    "GUI:ClassicGraphics": ("CheckClassicGraphics", "CHECKBOX", 14, 19),
+    "GUI:UseOriginalMainMenu": ("CheckUseOriginalMainMenu", "CHECKBOX", 14, 19),
+    "GUI:OptionsGroupOrders": ("GroupHeadingControls1", "STATICTEXT", 15, 19),
+    "GUI:OptionsGroupParticles": ("GroupHeadingEffects2", "STATICTEXT", 15, 19),
+    "GUI:OptionsGroupPlacement": ("GroupHeadingControls2", "STATICTEXT", 15, 19),
+    "GUI:ScrollSpeed": ("ScrollSpeedLabel", "STATICTEXT", 14, 19),
+    "GUI:TextureResolution": ("LabelTextureResolution", "STATICTEXT", 14, 19),
+    "GUI:HDPackTextures": ("CheckHDPackTextures", "CHECKBOX", 14, 24),
+    "GUI:HDPackUnits": ("CheckHDPackUnits", "CHECKBOX", 14, 24),
+    "GUI:HDPackMaps": ("CheckHDPackMaps", "CHECKBOX", 14, 24),
+    "GUI:HDPackSkins": ("CheckHDPackSkins", "CHECKBOX", 14, 24),
+}
+NATIVE_OPTIONS_LABEL_LIMIT = 19
+NATIVE_OPTIONS_SITE = "menus/optionsmenuclassic.wnd %s 224px@800x600 %s"
+
+# The original asset footer and modal buttons have wider measured sites than ordinary
+# 15-character controls. Formatting uses live sizes, so the full-set button also reserves
+# room for the formatted amount. No allowance applies if a label is reused elsewhere.
+NATIVE_ASSET_LABELS = {
+    "GUI:HDAssetsManage": (22, "menus/optionsmenuclassic.wnd", "ButtonHDAssets", 176, 32, "Generals", 15),
+    "GUI:HDAssetsSources": (28, "menus/hdassetsmenu.wnd", "SourcesButton", 158, 28, "Arial", 10),
+    "GUI:HDAssetsFullSet": (40, "menus/hdassetsmenu.wnd", "FullSet", 240, 28, "Arial", 10),
+    "GUI:HDAssetsInviteTextures": (30, "menus/hdassetsmenu.wnd", "InviteTextures", 186, 28, "Arial", 10),
+}
+
+
+def native_asset_label_site(key, path, window):
+    expected = NATIVE_ASSET_LABELS.get(key)
+    if not expected:
+        return None
+    _limit, layout_path, name, width, height, face, point_size = expected
+    font = re.search(r'NAME:\s*"([^"]+)"\s*,\s*SIZE:\s*(\d+)', _statement(window, "FONT") or "")
+    left, top, right, bottom, cw, ch = window.rect
+    if (path == layout_path and (window.name or "").split(":")[-1] == name
+            and (_statement(window, "WINDOWTYPE") or "").upper() == "PUSHBUTTON"
+            and (right - left, bottom - top, cw, ch) == (width, height, 800, 600)
+            and font and (font.group(1), int(font.group(2))) == (face, point_size)):
+        return "%s %s %dpx@800x600 pushbutton" % (path, name, width)
+    return None
+
+
+def native_options_site(key, path, window):
+    expected = NATIVE_OPTIONS_LABELS.get(key)
+    if not expected or path != "menus/optionsmenuclassic.wnd":
+        return None
+    name = (window.name or "").split(":")[-1]
+    kind = (_statement(window, "WINDOWTYPE") or "").upper()
+    size = re.search(r"SIZE:\s*(\d+)", _statement(window, "FONT") or "")
+    left, top, right, bottom, cw, ch = window.rect
+    if (size and (name, kind, int(size.group(1))) == expected[:3]
+            and (right - left, bottom - top, cw, ch) == (224, 24, 800, 600)):
+        return NATIVE_OPTIONS_SITE % (name, kind.lower())
+    return None
+
 
 def label_limit(key, sites):
+    if key in NATIVE_ASSET_LABELS and sites:
+        limit, path, name, width, _height, _face, _point_size = NATIVE_ASSET_LABELS[key]
+        expected = "%s %s %dpx@800x600 pushbutton" % (path, name, width)
+        if all(site == expected for site in sites):
+            return limit
+    if key in NATIVE_OPTIONS_LABELS and sites:
+        name, kind, _font_size, limit = NATIVE_OPTIONS_LABELS[key]
+        expected = NATIVE_OPTIONS_SITE % (name, kind.lower())
+        catalog_site = "OptionsCatalog " + name
+        if expected in sites and all(site in (expected, catalog_site) for site in sites):
+            return limit
     if key in WIDE_MATCH_RULE_LABELS and sites and all(
             "gameoptionsmenu.wnd " in site.lower() and site.lower().endswith(" checkbox") for site in sites):
         return WIDE_MATCH_RULE_LIMIT
@@ -438,7 +509,10 @@ def layout_strings(layouts):
                 parked = "HIDDEN" in (_statement(window, "STATUS") or "").upper() and (
                     right - left <= 2 or bottom - top <= 2)
                 label = bool(size) and not parked and bottom - top < 2 * int(size.group(1))
-            yield text.group(1), "label" if label else "text", "%s %s" % (where, kind.lower()), path
+            site = (native_asset_label_site(text.group(1), path, window)
+                    or native_options_site(text.group(1), path, window)
+                    or "%s %s" % (where, kind.lower()))
+            yield text.group(1), "label" if label else "text", site, path
 
 
 def label_class(layouts):
@@ -781,6 +855,64 @@ def selfcheck(_arguments):
         problems.append("wide Advanced rule lost its measured label limit")
     if label_limit("GUI:EnhancedProjectileFlight", ["OptionsCatalog narrow key"]) != LABEL_LIMIT:
         problems.append("wide Advanced rule limit leaked to a narrow control")
+    # Exercise the geometry gate, rather than only manufacturing an approved site string.
+    import wndlayout
+    native = wndlayout.Window()
+    native.props = ['  NAME = "OptionsMenu.wnd:LabelTextureResolution";',
+                    '  SCREENRECT = UPPERLEFT: 34 182, BOTTOMRIGHT: 258 206, CREATIONRESOLUTION: 800 600;']
+    for name, value in (("WINDOWTYPE", "STATICTEXT"), ("FONT", 'NAME: "Arial", SIZE: 14, BOLD: 0')):
+        native.put_prop(name, value)
+    native.rect = (34, 182, 258, 206, 800, 600)
+    key, path = "GUI:TextureResolution", "menus/optionsmenuclassic.wnd"
+    site = native_options_site(key, path, native)
+    if not site or label_limit(key, [site]) != NATIVE_OPTIONS_LABEL_LIMIT:
+        problems.append("native Options column lost its historical caption allowance")
+    if label_limit(key, [site, "OptionsCatalog small key"]) != LABEL_LIMIT:
+        problems.append("native Options caption allowance leaked to another use of its key")
+    if label_limit("GUI:Accept", [site]) != LABEL_LIMIT:
+        problems.append("native Options caption allowance leaked to an unrelated key")
+    for rect in ((34, 182, 170, 206, 800, 600), (34, 182, 258, 206, 1920, 1080)):
+        native.rect = rect
+        if native_options_site(key, path, native) is not None:
+            problems.append("native Options allowance accepted a smaller or differently scaled control")
+    native.rect = (34, 182, 258, 206, 800, 600)
+    if native_options_site(key, "menus/other.wnd", native) is not None:
+        problems.append("native Options caption allowance leaked to another layout")
+    native.put_prop("FONT", 'NAME: "Arial", SIZE: 18, BOLD: 0')
+    if native_options_site(key, path, native) is not None:
+        problems.append("native Options caption allowance accepted a larger font")
+
+    pack_site = NATIVE_OPTIONS_SITE % ("CheckHDPackTextures", "checkbox")
+    if label_limit("GUI:HDPackTextures", [pack_site, "OptionsCatalog CheckHDPackTextures"]) != 24:
+        problems.append("pack label lost its matching native geometry and catalog allowance")
+    if label_limit("GUI:HDPackTextures", ["OptionsCatalog CheckHDPackTextures"]) != LABEL_LIMIT:
+        problems.append("pack catalog label allowance lost its native geometry requirement")
+    if label_limit("GUI:HDPackTextures", [pack_site, "another small checkbox"]) != LABEL_LIMIT:
+        problems.append("pack label allowance leaked to a small checkbox")
+
+    for key, (limit, path, name, width, height, face, point_size) in NATIVE_ASSET_LABELS.items():
+        native.name = "Native.wnd:" + name
+        native.put_prop("WINDOWTYPE", "PUSHBUTTON")
+        native.put_prop("FONT", 'NAME: "%s", SIZE: %d, BOLD: 0' % (face, point_size))
+        native.rect = (0, 0, width, height, 800, 600)
+        site = native_asset_label_site(key, path, native)
+        if not site or label_limit(key, [site]) != limit:
+            problems.append("%s lost its measured asset button allowance" % key)
+        if label_limit(key, [site, "another small button"]) != LABEL_LIMIT:
+            problems.append("%s asset allowance leaked to another site" % key)
+        if native_asset_label_site(key, "menus/other.wnd", native):
+            problems.append("%s asset allowance leaked to another layout" % key)
+        native.rect = (0, 0, width - 1, height, 800, 600)
+        if native_asset_label_site(key, path, native):
+            problems.append("%s asset allowance accepted a smaller control" % key)
+        native.rect = (0, 0, width, height, 1920, 1080)
+        if native_asset_label_site(key, path, native):
+            problems.append("%s asset allowance accepted a different creation resolution" % key)
+        native.rect = (0, 0, width, height, 800, 600)
+        native.put_prop("FONT", 'NAME: "%s", SIZE: %d, BOLD: 0' % (face, point_size + 1))
+        if native_asset_label_site(key, path, native):
+            problems.append("%s asset allowance accepted a larger font" % key)
+
     texts = TextSet()
     if "GUI:Accept" not in texts.labels and texts.layouts:
         problems.append("the label class lost the buttons of the layouts")

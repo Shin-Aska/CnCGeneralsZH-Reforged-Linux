@@ -46,8 +46,14 @@
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/GameSpy/PeerDefsImplementation.h"
 #include "GameNetwork/GameSpy/MainMenuUtils.h"
+#include "Common/ArchiveFileSystem.h"
+#include "Common/GameState.h"
+#include "GameClient/Image.h"
+#include <algorithm>
 #include "GameNetwork/Online/OnlineQueues.h"
 #include "Common/EarlyCommandLine.h"
+
+extern void MainMenuKeepOnlineThroughRebuild();
 
 static Bool s_onlineOpened = FALSE;		///< -onlineuser opened the online screens once, at the first showShell
 #include <rts/profile.h>
@@ -482,6 +488,41 @@ Bool Shell::shutdownTopForImmediatePop( void )
 	* pushed on the stack, but it's already there (ie going from in game back to the
 	* pre-game shell menus */
 //-------------------------------------------------------------------------------------------------
+// Rebuild only at a boundary before a resident screen's init. The caller acquires top()
+// afterwards: every previously held layout/window pointer is invalid once this returns TRUE.
+Bool Shell::refreshMenuAppearanceIfNeeded()
+{
+	if (!m_menuAppearanceRebuildPending ||
+		(TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()))
+		return FALSE;
+	m_menuAppearanceRebuildPending = FALSE;
+	AsciiString screens[MAX_SHELL_STACK];
+	const Int count = m_screenCount;
+	for (Int i = 0; i < count; ++i) screens[i] = m_screenStack[i]->getFilename();
+	MainMenuKeepOnlineThroughRebuild();
+	destroyScreenStack();
+	m_pendingPush = m_pendingPop = FALSE;
+	m_pendingPushName.clear();
+	m_animateWindowManager->reset();
+	destroyOptionsLayout();
+	WindowLayout **cached[] = { &m_background, &m_saveLoadMenuLayout, &m_popupReplayLayout };
+	for (Int i = 0; i < (Int)ARRAY_SIZE(cached); ++i)
+		if (*cached[i])
+		{
+			(*cached[i])->destroyWindows();
+			(*cached[i])->deleteInstance();
+			*cached[i] = NULL;
+		}
+	for (Int i = 0; i < count; ++i)
+	{
+		WindowLayout *screen = TheWindowManager->winCreateLayout(screens[i]);
+		if (!screen) continue;
+		screen->hide(TRUE);
+		linkScreen(screen);
+	}
+	return TRUE;
+}
+
 void Shell::showShell( Bool runInit )
 {
 	DEBUG_LOG(("Shell:showShell() - %s (%s)\n", TheGlobalData->m_initialFile.str(), (top())?top()->getFilename().str():"no top screen"));
@@ -491,6 +532,8 @@ void Shell::showShell( Bool runInit )
 		return;
 	}
 	
+	refreshMenuAppearanceIfNeeded();
+
 	// runInit is used if we want show shell to run 
 	if(runInit)
 	{
@@ -599,14 +642,29 @@ void Shell::showShellMap(Bool useShellMap )
 		return;
 	if(useShellMap && TheGlobalData->m_shellMapOn)
 	{
-		// we're already in a shell game, return
-		if(TheGameLogic->isInGame() && TheGameLogic->getGameMode() == GAME_SHELL)
-			return;
-		// we're in some other kind of game, clear it out foo!
-		if(TheGameLogic->isInGame())
-			TheMessageStream->appendMessage( GameMessage::MSG_CLEAR_GAME_DATA );
-
-		TheWritableGlobalData->m_pendingFile = TheGlobalData->m_shellMapName;
+		AsciiString wantedMap = TheGlobalData->m_shellMapName;
+		// Replace only the stock expansion backdrop, retaining explicit/custom map overrides.
+		if (TheGlobalData->m_useOriginalMainMenu && findEarlyCommandLineOption(L"-shellmap") == NULL
+			&& strcasecmp(wantedMap.str(), "Maps\\ShellMapMD\\ShellMapMD.map") == 0
+			&& TheMappedImageCollection && TheMappedImageCollection->loadOriginalMenuImages()
+			&& TheFileSystem->doesFileExist("Maps\\ShellMap1\\ShellMap1.map"))
+			wantedMap = "Maps\\ShellMap1\\ShellMap1.map";
+		// Options can switch the appearance while a shell map is running. Restart only that
+		// background when its selected map changes; opening another menu leaves it running.
+		if (TheGameLogic->isInGame() && TheGameLogic->getGameMode() == GAME_SHELL)
+		{
+			AsciiString current = TheGameState ? TheGameState->getPristineMapName() : wantedMap;
+			current.toLower();
+			AsciiString wanted = wantedMap;
+			wanted.toLower();
+			std::string currentPath(current.str()), wantedPath(wanted.str());
+			std::replace(currentPath.begin(), currentPath.end(), '/', '\\');
+			std::replace(wantedPath.begin(), wantedPath.end(), '/', '\\');
+			if (currentPath == wantedPath) return;
+		}
+		if (TheGameLogic->isInGame())
+			TheMessageStream->appendMessage(GameMessage::MSG_CLEAR_GAME_DATA);
+		TheWritableGlobalData->m_pendingFile = wantedMap;
 		InitRandom(0);
 		GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
 		msg->appendIntegerArgument(GAME_SHELL);
@@ -775,6 +833,12 @@ void Shell::doPop( Bool impendingPush )
 
 	// release the screen object back to the memory pool
 	currentTop->deleteInstance();
+
+	// Score-screen OK returns through doPop rather than showShell. The departing layout is
+	// already destroyed, and no pointer to the resident top has been acquired yet, so this is
+	// the safe boundary to consume an appearance choice accepted during the finished match.
+	if (!impendingPush)
+		refreshMenuAppearanceIfNeeded();
 
 	// run the init for the new top of the stack if present
 	WindowLayout *newTop = top();

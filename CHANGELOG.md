@@ -29,9 +29,25 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- The original C&C Generals menu and warm colours now start enabled for fresh and existing profiles.
+  Options → Interface → Menus → Original Main Menu can select the Zero Hour menu instead.
+  Accept saves and applies the appearance; a match defers it until the next main-menu visit.
+  Settings now display Original and Modern while preserving existing preference keys and values.
+
+- Restored the classic Options screen with nine tabs across the top, native controls and the
+  familiar Defaults, Cancel and Accept buttons. Manage HD Assets is available on Graphics.
+  More opens additional settings on Graphics, Effects, Controls and Interface. All current
+  graphics options, including Modern water, remain available. The player version line reads
+  **Generals Modernized v1.0.0**. Restored the full HD pack and Download Sources captions.
+  Download sizes now follow the current pack list.
+- HD textures and terrain, unit models, map models and online skins now have independent choices
+  under Graphics → More → HD Artwork. All four start off, including for profiles with older HD
+  settings. Downloading does not enable a pack. Accept and restart to apply a choice. Original
+  Graphics and quality presets leave these choices alone, and Defaults clears them. Türkiye’s art
+  archive is excluded.
 - The Linux game window now displays **Command and Conquer Generals Modernized**.
 - Restored the original 12 armies, five general ranks, faction command bars and cursors.
-  The original rules and interface work with either Classic or Modern Vulkan graphics.
+  The original rules and interface work with either Original or Modern Vulkan graphics.
 - Removed Türkiye, the extra talent trees, Direct Strike, Apocalypse and Art of Defense.
   Automatic tunnel routing and other gameplay enhancements are opt-in. Players can still
   order units through GLA tunnels manually.

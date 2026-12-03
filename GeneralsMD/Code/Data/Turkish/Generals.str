@@ -15311,7 +15311,7 @@ GUI:Bloom4
 END
 
 TOOLTIP:Bloom
-"Ateşin, patlamaların, namlu alevlerinin ve lazerlerin ne kadar parlak yandığı ve ışıklarının çevreye ne kadar taştığı. Binalar, gökyüzü, kar ve kum hiçbir zaman parlamaz. Çizimler Kapalı ayarına göre yapıldı. Direct3D 9 çizicisi bunun daha yumuşak bir sürümünü gösterir; Klasik Grafikler açıkken bu ayara yalnızca lazer haleleri uyar."
+"Ateşin, patlamaların, namlu alevlerinin ve lazerlerin ne kadar parlak yandığı ve ışıklarının çevreye ne kadar taştığı. Binalar, gökyüzü, kar ve kum hiçbir zaman parlamaz. Çizimler Kapalı ayarına göre yapıldı. Direct3D 9 çizicisi bunun daha yumuşak bir sürümünü gösterir; Orijinal Grafikler açıkken bu ayara yalnızca lazer haleleri uyar."
 END
 
 GUI:VSync
@@ -15359,19 +15359,11 @@ TOOLTIP:FrameRateLimit
 END
 
 GUI:ClassicGraphics
-"Klasik Grafik"
+"Orijinal Grafik"
 END
 
 TOOLTIP:ClassicGraphics
-"Oyunun 2003'teki görünümü: kendi kaplamaları ve zemini, eski keskin gölgeler, kabartma ayrıntısı yok, parlama ve keskinleştirme yok. Oyun böyle açılır. Reforged görüntüsü için işareti kaldırın: Yüksek hazır ayarı kutuları doldurur, oradan kaydırıcıyı oynatabilirsiniz. Oyun bir sonraki açılışında geçerli olur."
-END
-
-GUI:DetailedModels
-"Ayrıntılı Model"
-END
-
-TOOLTIP:DetailedModels
-"Yeniden yapılan birlikler ve binalar, Reforged görüntüsü için, indirdiyseniz. Yalnızca gördüğünüzü değiştirirler: onlara sahip olsun olmasın herkesle oynarsınız. Büyük savaşlarda daha yüksek kare hızı için işareti kaldırın. Oyun bir sonraki açılışında geçerli olur."
+"Kabartma, parlama ve keskinleştirme olmadan orijinal gölgeler ve ışık. Modern görünümün Yüksek hazır ayarı için kapatın. HD İçerik seçimleri bağımsız kalır. Yeniden başlatınca uygulanır."
 END
 
 GUI:FullDetailAtDistance
@@ -15384,14 +15376,6 @@ END
 
 GUI:OptionsGroupModels
 "Modeller"
-END
-
-GUI:HDTextures
-"HD Dokular"
-END
-
-TOOLTIP:HDTextures
-"Bütün dokular ve zemin karoları iki kat ayrıntılı, Reforged görüntüsü için, indirdiyseniz. Yalnızca gördüğünüzü değiştirirler: onlara sahip olsun olmasın herkesle oynarsınız. Ekran kartının belleği yetmiyorsa işareti kaldırın. Oyun bir sonraki açılışında geçerli olur."
 END
 
 GUI:InfantryShadows
@@ -16741,7 +16725,7 @@ GUI:ShadowQuality3
 END
 
 TOOLTIP:ShadowQuality
-"Birim ve bina gölgelerinin keskinliği. Yüksek yaklaşık 64 MB video belleği kullanır, Düşük zayıf kartta bellek açar. Işın İzlemeli her pikselden güneşe giden çizgiyi her tankın ve binanın gerçek biçiminden geçirir, gölgeleri her yakınlıkta net kalır; karede 1,6 ms'ye kadar tutar ve hâlâ deneyseldir. Işın İzlemeli için Direct3D 11 gerekir. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Birim ve bina gölgelerinin keskinliği. Yüksek yaklaşık 64 MB video belleği kullanır, Düşük zayıf kartta bellek açar. Işın İzlemeli her pikselden güneşe giden çizgiyi her tankın ve binanın gerçek biçiminden geçirir, gölgeleri her yakınlıkta net kalır; karede 1,6 ms'ye kadar tutar ve hâlâ deneyseldir. Işın İzlemeli için Direct3D 11 gerekir. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:VolumetricSmoke
@@ -16757,15 +16741,15 @@ GUI:LightingStyle
 END
 
 GUI:LightingStyle0
-"Klasik"
+"Orijinal"
 END
 
 GUI:LightingStyle1
-"Reforged"
+"Modern"
 END
 
 TOOLTIP:LightingStyle
-"Reforged her haritaya günün saatini bozmadan daha güçlü bir güneş, daha koyu gölgeli yüzler ve daha derin gölgeler verir. Klasik 2003'ün düz ışığıdır ve Klasik Grafikler hep onu kullanır. Bir sonraki haritada geçerli olur."
+"Modern her haritaya günün saatini bozmadan daha güçlü bir güneş, daha koyu gölgeli yüzler ve daha derin gölgeler verir. Orijinal 2003'ün düz ışığıdır ve Orijinal Grafikler hep onu kullanır. Bir sonraki haritada geçerli olur."
 END
 
 GUI:SmokeFireLighting
@@ -16781,7 +16765,7 @@ GUI:WaterStyle
 END
 
 GUI:WaterStyle0
-"Klasik"
+"Orijinal"
 END
 
 GUI:WaterStyle1
@@ -16789,7 +16773,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Klasik, orijinal suyu, parıltıları, yansımaları ve dümen sularını kullanır. Modern; dalgalar, kıyı ayrıntısı ve gövde köpüğü ekler. Kabul Et'e basınca uygulanır."
+"Orijinal, orijinal suyu, parıltıları, yansımaları ve dümen sularını kullanır. Modern; dalgalar, kıyı ayrıntısı ve gövde köpüğü ekler. Kabul Et'e basınca uygulanır."
 END
 
 GUI:CloudStyle
@@ -16797,7 +16781,7 @@ GUI:CloudStyle
 END
 
 GUI:CloudStyle0
-"Klasik"
+"Orijinal"
 END
 
 GUI:CloudStyle1
@@ -16805,7 +16789,7 @@ GUI:CloudStyle1
 END
 
 TOOLTIP:CloudStyle
-"Klasik, orijinal toksin ve radyasyon efektlerini kullanır. Hacimsel; hareket eden duman, daha koyu nükleer pus ve sıcak hava titremesi ekler. Kabul Et'e basınca, sahadaki bulutlara da uygulanır."
+"Orijinal, orijinal toksin ve radyasyon efektlerini kullanır. Hacimsel; hareket eden duman, daha koyu nükleer pus ve sıcak hava titremesi ekler. Kabul Et'e basınca, sahadaki bulutlara da uygulanır."
 END
 
 GUI:DebrisTrails
@@ -16821,7 +16805,7 @@ GUI:MapLight
 END
 
 TOOLTIP:MapLight
-"Haritayı daha sıcak aydınlatıp daha uzun gölgeler düşüren alçak bir ikindi güneşi ve alçak zeminin üstünde kımıldamadan duran hafif bir pus. Klasik Grafikler açıkken kapalıdır. Bir sonraki haritada uygulanır."
+"Haritayı daha sıcak aydınlatıp daha uzun gölgeler düşüren alçak bir ikindi güneşi ve alçak zeminin üstünde kımıldamadan duran hafif bir pus. Orijinal Grafikler açıkken kapalıdır. Bir sonraki haritada uygulanır."
 END
 
 GUI:TeamGlow
@@ -16829,7 +16813,7 @@ GUI:TeamGlow
 END
 
 TOOLTIP:TeamGlow
-"Birimlerin ve binaların üstündeki parlak takım rengi bölgeleri kendi renginde parlar. Klasik Grafikler açıkken kapalıdır. Bir sonraki haritada uygulanır."
+"Birimlerin ve binaların üstündeki parlak takım rengi bölgeleri kendi renginde parlar. Orijinal Grafikler açıkken kapalıdır. Bir sonraki haritada uygulanır."
 END
 
 GUI:WaterFoam
@@ -16837,7 +16821,7 @@ GUI:WaterFoam
 END
 
 TOOLTIP:WaterFoam
-"Nehirlerde ve göllerde köpük benekleri ve kıyı boyunca bir köpük şeridi belirir, güneşin gölgeleri suya düşer. Denizin dalgaları değişmez. Yalnızca Klasik su ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Nehirlerde ve göllerde köpük benekleri ve kıyı boyunca bir köpük şeridi belirir, güneşin gölgeleri suya düşer. Denizin dalgaları değişmez. Yalnızca Orijinal su ile, Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:GroundMarks
@@ -16845,7 +16829,7 @@ GUI:GroundMarks
 END
 
 TOOLTIP:GroundMarks
-"Mermiler ve füzeler yerde yanık bırakır, yıkılan bina çatlaklarla dolu koyu bir leke bırakır, nükleer patlama yanık bir halka bırakır, tank paletlerinin izi daha uzun süre koyu kalır. Yaklaşık dört dakikada silinirler. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Mermiler ve füzeler yerde yanık bırakır, yıkılan bina çatlaklarla dolu koyu bir leke bırakır, nükleer patlama yanık bir halka bırakır, tank paletlerinin izi daha uzun süre koyu kalır. Yaklaşık dört dakikada silinirler. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Firelight
@@ -16853,7 +16837,7 @@ GUI:Firelight
 END
 
 TOOLTIP:Firelight
-"Yanan binalar, enkazlar ve patlamalar çevrelerindeki zemine, duvarlara ve birimlere titreyen turuncu bir ışık vurur. En çok gece haritalarında belli olur. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Yanan binalar, enkazlar ve patlamalar çevrelerindeki zemine, duvarlara ve birimlere titreyen turuncu bir ışık vurur. En çok gece haritalarında belli olur. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:HemiAmbient
@@ -16861,7 +16845,7 @@ GUI:HemiAmbient
 END
 
 TOOLTIP:HemiAmbient
-"Modeller haritanın ortam ışığını eşit almak yerine yukarıdan gökyüzünden, aşağıdan zeminden alır, böylece bir tankın üstü altından açık görünür. Duvarlar aynı ışıkta kalır, gece haritası karanlık kalır. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Modeller haritanın ortam ışığını eşit almak yerine yukarıdan gökyüzünden, aşağıdan zeminden alır, böylece bir tankın üstü altından açık görünür. Duvarlar aynı ışıkta kalır, gece haritası karanlık kalır. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:AmbientOcclusion
@@ -16869,7 +16853,7 @@ GUI:AmbientOcclusion
 END
 
 TOOLTIP:AmbientOcclusion
-"Köşeler ve bir şeyin üstünde durduğu zemin koyulaşır, böylece tank kumun üstünde uçuyormuş gibi değil kumda duruyormuş gibi görünür. Su ve savaş sisi bundan etkilenmez. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Köşeler ve bir şeyin üstünde durduğu zemin koyulaşır, böylece tank kumun üstünde uçuyormuş gibi değil kumda duruyormuş gibi görünür. Su ve savaş sisi bundan etkilenmez. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:InternalHdr
@@ -16877,7 +16861,7 @@ GUI:InternalHdr
 END
 
 TOOLTIP:InternalHdr
-"Ateş, patlama ve lazerler beyazı geçince ekrana düz beyaz olarak gelmek yerine renklerini korur, takım renkleri de rengini biraz daha iyi tutar. Ateşten uzak zemin ve duvarlar olduğu gibi kalır. Bu oyunun kendi görüntüsünün içindedir: monitörünüz yine normal görüntü alır, HDR monitöre HDR sinyali gitmez. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Ateş, patlama ve lazerler beyazı geçince ekrana düz beyaz olarak gelmek yerine renklerini korur, takım renkleri de rengini biraz daha iyi tutar. Ateşten uzak zemin ve duvarlar olduğu gibi kalır. Bu oyunun kendi görüntüsünün içindedir: monitörünüz yine normal görüntü alır, HDR monitöre HDR sinyali gitmez. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Weather
@@ -16885,7 +16869,7 @@ GUI:Weather
 END
 
 TOOLTIP:Weather
-"Yağmur yağar, çöl haritasında kum, karlı haritada kar savrulur; rüzgâr ağaçları büker, dumanı yana yatırır. Kendi yağmuru ya da karı olan harita onu korur, yalnızca rüzgârı alır. Değişen sadece sizin görüntünüzdür: birliklerin gördüğü ve vurduğu aynı kalır, diğer oyuncular kendi ayarını görür. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Yağmur yağar, çöl haritasında kum, karlı haritada kar savrulur; rüzgâr ağaçları büker, dumanı yana yatırır. Kendi yağmuru ya da karı olan harita onu korur, yalnızca rüzgârı alır. Değişen sadece sizin görüntünüzdür: birliklerin gördüğü ve vurduğu aynı kalır, diğer oyuncular kendi ayarını görür. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:WaterSplashes
@@ -16893,7 +16877,7 @@ GUI:WaterSplashes
 END
 
 TOOLTIP:WaterSplashes
-"Suya düşen mermi, bomba ya da ceset su sıçratır ve yüzeyde halkalar yayar. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Yalnızca Klasik su ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Suya düşen mermi, bomba ya da ceset su sıçratır ve yüzeyde halkalar yayar. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Yalnızca Orijinal su ile, Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Atmosphere
@@ -16901,7 +16885,7 @@ GUI:Atmosphere
 END
 
 TOOLTIP:Atmosphere
-"Kameradan uzak zemin gökyüzünün rengine doğru solar; haritanın bittiği yerde ya da kamera yatık durduğunda siyah yerine haritanın saatine uygun bir gökyüzü görünür. Kameraya yakın zemin temiz kalır, savaş sisi karanlığını korur. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Klasik Grafikler açıkken kapalıdır."
+"Kameradan uzak zemin gökyüzünün rengine doğru solar; haritanın bittiği yerde ya da kamera yatık durduğunda siyah yerine haritanın saatine uygun bir gökyüzü görünür. Kameraya yakın zemin temiz kalır, savaş sisi karanlığını korur. Değişen sadece sizin görüntünüzdür: oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Orijinal Grafikler açıkken kapalıdır."
 END
 
 GUI:SmoothMotion
@@ -16917,7 +16901,7 @@ GUI:HeatHaze
 END
 
 TOOLTIP:HeatHaze
-"Yangınların üstünde, lazer ışınları boyunca ve füze egzozunun arkasında hava dalgalanır. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Yangınların üstünde, lazer ışınları boyunca ve füze egzozunun arkasında hava dalgalanır. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:SunShafts
@@ -16937,7 +16921,7 @@ GUI:SunShafts2
 END
 
 TOOLTIP:SunShafts
-"Alçak güneşin ışığı binaların ve ağaçların arasındaki tozdan şerit şerit süzülür, güneşe doğru hava hafifçe parlar. En çok sabah ve akşam görünür. Yalnızca Direct3D 11 ile, Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
+"Alçak güneşin ışığı binaların ve ağaçların arasındaki tozdan şerit şerit süzülür, güneşe doğru hava hafifçe parlar. En çok sabah ve akşam görünür. Yalnızca Direct3D 11 ile, Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:GroundFoliage
@@ -16945,7 +16929,7 @@ GUI:GroundFoliage
 END
 
 TOOLTIP:GroundFoliage
-"Yerde otlar, çalılar, eğrelti otları ve taşlar biter, ağaçlarla birlikte rüzgârda sallanır. Birlikler bitki örtüsünün içinden geçebilir. Windows'ta Direct3D 11 ile, Linux ve macOS'ta SDL GPU ile çalışır. Tam arazi ayrıntısı gerekir ve Klasik Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
+"Yerde otlar, çalılar, eğrelti otları ve taşlar biter, ağaçlarla birlikte rüzgârda sallanır. Birlikler bitki örtüsünün içinden geçebilir. Windows'ta Direct3D 11 ile, Linux ve macOS'ta SDL GPU ile çalışır. Tam arazi ayrıntısı gerekir ve Orijinal Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:TerrainRelief
@@ -16953,7 +16937,7 @@ GUI:TerrainRelief
 END
 
 TOOLTIP:TerrainRelief
-"Zemindeki taşlar, çatlaklar ve sırtlar güneşi yakalar, kendi gölgelerini düşürür. İki zemin buluştuğunda kum kayaların üstüne yayılmaz, aralarına dolar. Windows'ta Direct3D 11 ve Linux'ta desteklenen SDL GPU işleyicileriyle çalışır. Tam arazi ayrıntısı gerekir ve Klasik Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
+"Zemindeki taşlar, çatlaklar ve sırtlar güneşi yakalar, kendi gölgelerini düşürür. İki zemin buluştuğunda kum kayaların üstüne yayılmaz, aralarına dolar. Windows'ta Direct3D 11 ve Linux'ta desteklenen SDL GPU işleyicileriyle çalışır. Tam arazi ayrıntısı gerekir ve Orijinal Grafikler kapalı olmalıdır. Kabul Et'e basınca uygulanır."
 END
 
 GUI:Ragdoll
@@ -16961,7 +16945,7 @@ GUI:Ragdoll
 END
 
 TOOLTIP:Ragdoll
-"Ölen asker ölüm animasyonunu oynatmak yerine gevşer ve kurşunun ya da patlamanın ittiği yöne düşer. Yalnızca görüntüdür: cesedin yattığı yer ve kaybolduğu an aynıdır, diğer oyuncular kendi ayarını görür. Klasik Grafikler açıkken kapalıdır. Kabul Et'e basınca bir sonraki ölümden itibaren uygulanır."
+"Ölen asker ölüm animasyonunu oynatmak yerine gevşer ve kurşunun ya da patlamanın ittiği yöne düşer. Yalnızca görüntüdür: cesedin yattığı yer ve kaybolduğu an aynıdır, diğer oyuncular kendi ayarını görür. Orijinal Grafikler açıkken kapalıdır. Kabul Et'e basınca bir sonraki ölümden itibaren uygulanır."
 END
 
 GUI:StructureCollapse
@@ -16969,7 +16953,7 @@ GUI:StructureCollapse
 END
 
 TOOLTIP:StructureCollapse
-"Yok edilen bina bir karede kaybolmak ya da enkaza dönmek yerine patlamanın altında yere gömülür. Değişen sadece sizin görüntünüzdür: hiçbir şeyi engellemez, oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Klasik Grafikler açıkken kapalıdır."
+"Yok edilen bina bir karede kaybolmak ya da enkaza dönmek yerine patlamanın altında yere gömülür. Değişen sadece sizin görüntünüzdür: hiçbir şeyi engellemez, oyunda hiçbir şey bunu okumaz, diğer oyuncular kendi ayarını görür. Orijinal Grafikler açıkken kapalıdır."
 END
 
 GUI:FormationDrag
@@ -17041,7 +17025,7 @@ GUI:HudLayout
 END
 
 GUI:HudLayout0
-"Reforged"
+"Modern"
 END
 
 GUI:HudLayout1
@@ -17049,7 +17033,7 @@ GUI:HudLayout1
 END
 
 TOOLTIP:HudLayout
-"Reforged, komuta çubuğunu altta, bu sürümün eklediği her şeyle tutar: yapım sekmeleri, mini haritanın üstündeki işaret tuşları, üretim listesi, takım listesi ve üretim tepsisi, kahraman tuşu, süper silah simgeleri ve tepsideki general güçleri. Klasik, aynı çubuğun ilk oyundaki hâlidir, bunların hiçbiri yok: süper silahlar ad ve süre olarak yazılır, generalin güçleri sağ kenarda tek sütunda aşağıdan yukarı dizilir. Red Alert tarzı bina ve birim üretimini sağdaki yan panele taşır, seçili birimlerin komutlarını alttaki şeride koyar ve Red Alert 2'nin tuşlarını bu oyuna uyduğu yerde alır: yapım sekmeleri için Q W E R, konuşlanmak için D, satmak için L, onarmak için K, ara noktalar için basılı Z. Tuş Izgarası, klavyeye göre yeniden kurulmuş Reforged çubuğudur: komutlar kaydırmalı altışar tuşluk üç sırada, Q W E R T Y, altında A S D F G H, en altta Z X C V B N; mini haritanın kutusu her haritanın kendi biçimini alır. Izgara Tuşları açıkken her tuş harfini taşır ve o harf ona basar; hepsini seç, aynı birimleri seç, karargah ve boştaki işçi J, U, M ve I'ya geçer. Kısayol düzeni, arayüzden bağımsız olarak Klasik, Red Alert veya Tuş Izgarası tuşlarını seçer; hepsi Kısayollar sayfasında değişir."
+"Modern, komuta çubuğunu altta, bu sürümün eklediği her şeyle tutar: yapım sekmeleri, mini haritanın üstündeki işaret tuşları, üretim listesi, takım listesi ve üretim tepsisi, kahraman tuşu, süper silah simgeleri ve tepsideki general güçleri. Orijinal, aynı çubuğun ilk oyundaki hâlidir, bunların hiçbiri yok: süper silahlar ad ve süre olarak yazılır, generalin güçleri sağ kenarda tek sütunda aşağıdan yukarı dizilir. Red Alert tarzı bina ve birim üretimini sağdaki yan panele taşır, seçili birimlerin komutlarını alttaki şeride koyar ve Red Alert 2'nin tuşlarını bu oyuna uyduğu yerde alır: yapım sekmeleri için Q W E R, konuşlanmak için D, satmak için L, onarmak için K, ara noktalar için basılı Z. Tuş Izgarası, klavyeye göre yeniden kurulmuş Modern çubuğudur: komutlar kaydırmalı altışar tuşluk üç sırada, Q W E R T Y, altında A S D F G H, en altta Z X C V B N; mini haritanın kutusu her haritanın kendi biçimini alır. Izgara Tuşları açıkken her tuş harfini taşır ve o harf ona basar; hepsini seç, aynı birimleri seç, karargah ve boştaki işçi J, U, M ve I'ya geçer. Kısayol düzeni, arayüzden bağımsız olarak Orijinal, Red Alert veya Tuş Izgarası tuşlarını seçer; hepsi Kısayollar sayfasında değişir."
 END
 
 GUI:HudWidth
@@ -17537,7 +17521,7 @@ GUI:HotkeyScheme
 END
 
 GUI:HotkeyScheme0
-"Klasik"
+"Orijinal"
 END
 
 GUI:HotkeyScheme1
@@ -21749,7 +21733,7 @@ SCIENCE:StealthTalent10BShort
 END
 
 GUI:HudLayout2
-"Klasik"
+"Orijinal"
 END
 
 GUI:HudLayout3
@@ -21861,7 +21845,7 @@ GUI:GameModeBody
 END
 
 GUI:GameModeClassic
-"KLASİK"
+"ORİJİNAL"
 END
 
 GUI:GameModeDirectStrike
@@ -22364,7 +22348,7 @@ GUI:MainMenuExitTitle
 END
 
 GUI:MainMenuExitMessage
-"Zero Hour Reforged kapatılıp masaüstüne dönülsün mü?"
+"Generals Modernized kapatılıp masaüstüne dönülsün mü?"
 END
 
 GUI:CreditsReforged
@@ -23222,11 +23206,11 @@ GUI:OptionsLookName
 END
 
 GUI:OptionsLookClassic
-"Klasik"
+"Orijinal"
 END
 
 GUI:OptionsLookReforged
-"Reforged"
+"Modern"
 END
 
 GUI:OptionsQuality
@@ -23314,7 +23298,7 @@ GUI:OptionsTestDone
 END
 
 GUI:OptionsReasonReforged
-"Yalnızca Reforged görünüm"
+"Yalnızca Modern görünüm"
 END
 
 GUI:OptionsReasonD3D11
@@ -23322,7 +23306,7 @@ GUI:OptionsReasonD3D11
 END
 
 GUI:OptionsReasonClassicWater
-"Yalnızca Klasik su"
+"Yalnızca Orijinal su"
 END
 
 GUI:OptionsReasonCastShadows
@@ -23467,10 +23451,6 @@ END
 
 GUI:OptionsConnectionTest
 "Bağlantı Sınaması"
-END
-
-GUI:OptionsHDTextures
-"HD Kaplamalar"
 END
 
 GUI:OptionsTextureFiltering
@@ -23629,14 +23609,6 @@ OPTIONTIP:MSAA
 "Model kenarlarındaki merdiven basamaklarını yumuşatır. 4x'ten sonra kenarlar pek değişmez."
 END
 
-OPTIONTIP:HDTextures
-"Bütün kaplamalar ve zemin iki kat ayrıntılı."
-END
-
-OPTIONTIP:DetailedModels
-"Yeniden yapılmış, daha ayrıntılı birlikler ve binalar. Diğer oyuncular kendi seçimini görür, herkesle oynayabilirsiniz."
-END
-
 OPTIONTIP:TextureFiltering
 "Uzaktaki zemini bulanık ve titrek yerine net tutar. Anizotropik 16x en netidir."
 END
@@ -23650,7 +23622,7 @@ OPTIONTIP:FullDetailAtDistance
 END
 
 OPTIONTIP:LightingStyle
-"Reforged her haritaya aynı saatte daha güçlü güneş, daha derin gölge verir. Klasik, 2003'ün düz ışığıdır."
+"Modern her haritaya aynı saatte daha güçlü güneş, daha derin gölge verir. Orijinal, 2003'ün düz ışığıdır."
 END
 
 OPTIONTIP:Bloom
@@ -23658,7 +23630,7 @@ OPTIONTIP:Bloom
 END
 
 OPTIONTIP:MapLight
-"Uzun gölgelerle alçak bir ikindi güneşi, Klasik aydınlatmada daha sıcak ışık, alçak zeminde hafif pus."
+"Uzun gölgelerle alçak bir ikindi güneşi, Orijinal aydınlatmada daha sıcak ışık, alçak zeminde hafif pus."
 END
 
 OPTIONTIP:SunShafts
@@ -23710,7 +23682,7 @@ OPTIONTIP:TreeSway
 END
 
 OPTIONTIP:WaterStyle
-"Modern su dalga, kıyı ayrıntısı ve gemi arkasında köpük ekler. Klasik, oyunun ilk düz suyudur."
+"Modern su dalga, kıyı ayrıntısı ve gemi arkasında köpük ekler. Orijinal, oyunun ilk düz suyudur."
 END
 
 OPTIONTIP:SmoothWater
@@ -23718,11 +23690,11 @@ OPTIONTIP:SmoothWater
 END
 
 OPTIONTIP:WaterFoam
-"Nehir ve göllerde köpük ve kıyı boyunca köpük şeridi olur. Yalnızca Klasik suda."
+"Nehir ve göllerde köpük ve kıyı boyunca köpük şeridi olur. Yalnızca Orijinal suda."
 END
 
 OPTIONTIP:WaterSplashes
-"Suya düşen mermi ve cesetler su sıçratır, halkalar yayar. Yalnızca Klasik suda."
+"Suya düşen mermi ve cesetler su sıçratır, halkalar yayar. Yalnızca Orijinal suda."
 END
 
 OPTIONTIP:WaterFftResolution
@@ -23938,7 +23910,7 @@ OPTIONTIP:ChromaLighting
 END
 
 OPTIONTIP:HudLayout
-"Reforged; sekmeli, üretim listeli, güç tepsili alt çubuktur. Klasik 2003 çubuğudur; Red Alert Tarzı inşayı yan panele taşır, Red Alert 2 tuşlarını kullanır. Tuş Izgarası komutları klavye gibi dizer, her biri kendi harfinde."
+"Modern; sekmeli, üretim listeli, güç tepsili alt çubuktur. Orijinal 2003 çubuğudur; Red Alert Tarzı inşayı yan panele taşır, Red Alert 2 tuşlarını kullanır. Tuş Izgarası komutları klavye gibi dizer, her biri kendi harfinde."
 END
 
 OPTIONTIP:MinimapSize
@@ -24022,7 +23994,7 @@ OPTIONTIP:UseCamera
 END
 
 OPTIONTIP:Look
-"Klasik, oyunun 2003'teki görünümüdür. Reforged daha net çizimler, güneş gölgeleri, yeni ışık ve efektler ekler, alttaki kutuları açar."
+"Orijinal, oyunun 2003'teki görünümüdür. Modern daha net çizimler, güneş gölgeleri, yeni ışık ve efektler ekler, alttaki kutuları açar."
 END
 
 OPTIONTIP:Quality
@@ -24040,7 +24012,7 @@ GUI:LobbyPlayerName
 END
 
 GUI:LobbyModeClassic
-"Klasik"
+"Orijinal"
 END
 
 GUI:LobbyGeneratedIsland
@@ -24896,7 +24868,7 @@ GUI:HardwareRayTracingUnavailable
 END
 
 TOOLTIP:SunShaftsLinux
-"Alçak güneşin ışığı binaların ve ağaçların arasındaki tozdan şerit şerit süzülür, güneşe doğru hava hafifçe parlar. En çok sabah ve akşam görünür. Klasik Grafikler kapalıyken Direct3D 11 veya SDL GPU ile kullanılabilir. Kabul Et'e basınca uygulanır."
+"Alçak güneşin ışığı binaların ve ağaçların arasındaki tozdan şerit şerit süzülür, güneşe doğru hava hafifçe parlar. En çok sabah ve akşam görünür. Orijinal Grafikler kapalıyken Direct3D 11 veya SDL GPU ile kullanılabilir. Kabul Et'e basınca uygulanır."
 END
 
 GUI:AssetPreloading
@@ -24916,7 +24888,7 @@ OPTIONTIP:WaterWaveFiltering
 END
 
 OPTIONTIP:HotkeyScheme
-"Arayüz düzeninden bağımsız olarak Klasik, Red Alert veya Tuş Izgarası tuşlarını seçin. Her düzen Kısayollar sayfasındaki değişikliklerini ayrı tutar."
+"Arayüz düzeninden bağımsız olarak Orijinal, Red Alert veya Tuş Izgarası tuşlarını seçin. Her düzen Kısayollar sayfasındaki değişikliklerini ayrı tutar."
 END
 
 OPTIONTIP:AssetPreloading
@@ -24961,4 +24933,97 @@ END
 
 TOOLTIP:EnhancedAircraftFlight
 "Gelişmiş hava aracı yatış ve yönlendirmesini etkinleştirir. Kapalıyken özgün uçuş kullanılır. Bu ortak maç kuralı kaydedilir ve grafiklerden bağımsızdır."
+END
+
+GUI:OptionsMore
+"Daha fazla..."
+END
+
+GUI:OptionsLess
+"Geri"
+END
+
+GUI:HDAssetsManage
+"HD İçeriği Yönet"
+END
+
+GUI:HDAssetsSources
+"İndirme Kaynakları"
+END
+
+GUI:HDAssetsFullSet
+"Tümünü indir (%ls)"
+END
+
+GUI:HDAssetsInviteTextures
+"Dokular (%ls)"
+END
+
+GUI:HDAssetsInvitationText
+"İsteğe bağlı HD içerik kullanılabilir.\n\nDoku ve araziyi (%ls) indirin, paket seçin veya atlayın. İndirmek paketleri açmaz. Seçenekler > Grafik > Daha fazla > HD İçerik bölümünde paketleri açın, kabul edin ve yeniden başlatın.\n\nTam set: %ls."
+END
+
+GUI:OptionsGroupHDArtwork
+"HD İçerik"
+END
+
+GUI:HDPackTextures
+"HD Doku ve Arazi"
+END
+
+GUI:HDPackUnits
+"Ayrıntılı Birimler"
+END
+
+GUI:HDPackMaps
+"Ayrıntılı Haritalar"
+END
+
+GUI:HDPackSkins
+"Çevrimiçi Görünümler"
+END
+
+GUI:HDAssetsUnchecked
+"Denetlenmedi"
+END
+
+GUI:HDAssetsRestartNote
+"Paketleri Grafik > Daha fazla bölümünde açın, kabul edin ve yeniden başlatın. İndirmek paketleri açmaz."
+END
+
+GUI:HDAssetsRestartRequired
+"Paketleri Grafik > Daha fazla bölümünde açın, kabul edin ve yeniden başlatın. İndirmek paketleri açmaz."
+END
+
+GUI:HDAssetsRestartPrompt
+"İndirmek yalnızca dosyaları yükler. Paketi kullanmak için Seçenekler > Grafik > Daha fazla > HD İçerik bölümünde açın, Kabul et düğmesine basın ve oyunu yeniden başlatın. Paketler başlangıçta kapalıdır ve Orijinal Grafik seçeneğinden bağımsızdır. Kaldırmalar yeniden başlatınca uygulanır."
+END
+
+TOOLTIP:HDPackTextures
+"Yüklü paketi kabul edip yeniden başlattıktan sonra kullanın. İndirmek tek başına açmaz. Orijinal Grafik ve kalite hazır ayarları bu seçimi değiştirmez."
+END
+
+TOOLTIP:HDPackUnits
+"Yüklü paketi kabul edip yeniden başlattıktan sonra kullanın. İndirmek tek başına açmaz. Orijinal Grafik ve kalite hazır ayarları bu seçimi değiştirmez."
+END
+
+TOOLTIP:HDPackMaps
+"Yüklü paketi kabul edip yeniden başlattıktan sonra kullanın. İndirmek tek başına açmaz. Orijinal Grafik ve kalite hazır ayarları bu seçimi değiştirmez."
+END
+
+TOOLTIP:HDPackSkins
+"Yüklü paketi kabul edip yeniden başlattıktan sonra kullanın. İndirmek tek başına açmaz. Orijinal Grafik ve kalite hazır ayarları bu seçimi değiştirmez."
+END
+
+GUI:HDAssetsRestartRequiredTitle
+"HD Paketler Hazır"
+END
+
+// Main-menu appearance is independent of the saved graphics and HD preferences.
+GUI:UseOriginalMainMenu
+"Orijinal Ana Menü"
+END
+
+TOOLTIP:UseOriginalMainMenu
+"Orijinal C&C Generals menüsünü ve sıcak renklerini kullanır. Zero Hour menüsü için işareti kaldırın. Kabul Et menülerde hemen, maç sırasında ana menüye dönünce uygulanır. Grafik, HD İçerik ve maç kuralları bağımsız kalır."
 END

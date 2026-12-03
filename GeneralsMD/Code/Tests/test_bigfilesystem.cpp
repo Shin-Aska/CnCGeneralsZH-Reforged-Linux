@@ -50,6 +50,8 @@
 #include <string>
 #include <vector>
 
+#include "Common/ArchiveFile.h"
+#include "Common/HDPackSelection.h"
 #include "Common/ArchiveFileSystem.h"
 #include "Common/AsciiString.h"
 #include "Common/file.h"
@@ -64,6 +66,12 @@
 extern int g_messageBoxes;
 
 namespace {
+
+void ensure_memory()
+{
+	static bool booted = false;
+	if (!booted) { initMemoryManager(); booted = true; }
+}
 
 std::string lower(std::string s)
 {
@@ -301,11 +309,7 @@ void run_suite(const std::string & root, const char * where)
 	char previous[4096];
 	CHECK(getcwd(previous, sizeof(previous)) != NULL);
 	CHECK_EQ(chdir(farm.c_str()), 0);
-	static bool booted = false;
-	if (!booted) {
-		initMemoryManager();
-		booted = true;
-	}
+	ensure_memory();
 	delete TheArchiveFileSystem;
 	delete TheLocalFileSystem;
 	PosixPath_Forget_All();
@@ -314,6 +318,45 @@ void run_suite(const std::string & root, const char * where)
 	const int messageBoxesBefore = g_messageBoxes;
 	TheArchiveFileSystem->init();
 	CHECK_EQ(g_messageBoxes, messageBoxesBefore);		// the base game was found in ZH_Generals, as the fallback list says
+
+	// Original shell resources bypass only their own archive reads. Ordinary ZH ownership must
+	// remain byte-for-byte identical after reading the base layout and private texture namespace.
+	const AsciiString menuOwner = TheArchiveFileSystem->getArchiveFilenameForFile("Window\\Menus\\MainMenu.wnd");
+	const char *members[] = { "Window\\Menus\\MainMenu.wnd", "Art\\Textures\\SCSmShellUserInterface512_001.tga" };
+	const char *providers[] = { "Window.big", "Textures.big" };
+	for (Int member = 0; member < 2; ++member)
+	{
+		File *file = member == 0 ? TheArchiveFileSystem->openBaseGameFile(members[member], providers[member])
+			: TheArchiveFileSystem->openOriginalMenuFile("Art\\Textures\\__generals_menu__SCSmShellUserInterface512_001.tga");
+		CHECK(file != NULL);
+		std::string got;
+		if (file) {
+			char buffer[4096]; Int count;
+			while ((count = file->read(buffer, sizeof(buffer))) > 0) got.append(buffer, count);
+			file->close();
+		}
+		bool comparedBase = false;
+		for (size_t i = 0; i < baseOrder.size(); ++i) {
+			const Archive &base = archives[baseOrder[i]];
+			if (!ends_with_nocase(base.name, providers[member])) continue;
+			const std::map<std::string, size_t>::const_iterator entry = base.byPath.find(lower(members[member]));
+			if (entry == base.byPath.end()) continue;
+			const Entry &expected = base.entries[entry->second];
+			CHECK(got == bytes_at(base.real, expected.offset, expected.size));
+			comparedBase = true;
+		}
+		CHECK(comparedBase);
+	}
+	CHECK(TheArchiveFileSystem->getArchiveFilenameForFile("Window\\Menus\\MainMenu.wnd") == menuOwner);
+	CHECK(TheArchiveFileSystem->openBaseGameFile("Window\\Menus\\MissingMenu.wnd", "Window.big") == NULL);
+	CHECK(ArchiveFileSystem::isOriginalMenuFile("Art\\Textures\\__generals_menu__SCSmShellUserInterface512_001.tga"));
+	CHECK(!ArchiveFileSystem::isOriginalMenuFile("Art\\Textures\\SCSmShellUserInterface512_001.tga"));
+	CHECK(!ArchiveFileSystem::isOriginalMenuFile("Maps\\__generals_menu__Mission.map"));
+	CHECK(!ArchiveFileSystem::isOriginalMenuFile("Save\\Art\\Textures\\__generals_menu__Shared.tga"));
+	CHECK(!ArchiveFileSystem::isOriginalMenuFile("Maps\\__generals_menu__Shared.tga"));
+	CHECK(!ArchiveFileSystem::isOriginalMenuFile("__generals_menu__Data\\INI\\GameData.ini"));
+	CHECK(ArchiveFileSystem::isOriginalMenuFile("__generals_menu__Data\\INI\\MappedImages\\TextureSize_512\\SCSmShellUserInterface512.INI"));
+
 
 	// A name whose last component has no '.' is never filed as a file: the directory walk takes every
 	// token without a '.' for a directory (as openFile's does - defect 12), on Windows as here.  So the
@@ -371,6 +414,127 @@ void run_suite(const std::string & root, const char * where)
 }
 
 } // namespace
+
+// Synthetic archives exercise the actual decoder and shared mount without any installed data.
+namespace {
+class HDGateLocalFileSystem : public PosixLocalFileSystem
+{
+public:
+	unsigned opens = 0;
+	File *openFile(const Char *name, Int access = 0) override { ++opens; return PosixLocalFileSystem::openFile(name, access); }
+};
+class HDGateBigFileSystem : public Win32BIGFileSystem
+{
+public:
+	explicit HDGateBigFileSystem(unsigned selection) { m_hdPackSelection = selection; }
+	void mount(ArchiveFile *archive, const char *name) { loadIntoDirectoryTree(archive, AsciiString(name), TRUE); m_archiveFileMap[AsciiString(name)] = archive; }
+	size_t queuedArt() const { return m_reforgedArt.size(); }
+	const char *firstQueuedArt() const { return m_reforgedArt.empty() ? "" : m_reforgedArt.front().str(); }
+};
+void write_hd_gate_big(const std::string &path)
+{
+	const char *const names[] = {"Art\\Textures\\chosen.dds", "Data\\INI\\forbidden.ini"};
+	unsigned data = 16;
+	for (const char *name : names) data += 8 + (unsigned)strlen(name) + 1;
+	std::vector<unsigned char> bytes(16, 0);
+	memcpy(bytes.data(), "BIGF", 4);
+	bytes[11] = 2;
+	auto append32 = [&](unsigned value) { for (int i = 3; i >= 0; --i) bytes.push_back((unsigned char)(value >> (8 * i))); };
+	for (const char *name : names) {
+		append32(data); append32(3); data += 3;
+		bytes.insert(bytes.end(), name, name + strlen(name) + 1);
+	}
+	bytes.insert(bytes.end(), {'a','b','c','b','a','d'});
+	FILE *fp = fopen(path.c_str(), "wb");
+	CHECK(fp != NULL);
+	if (fp) { CHECK_EQ(fwrite(bytes.data(), 1, bytes.size(), fp), bytes.size()); fclose(fp); }
+}
+}
+
+TEST(hd_packs_reject_direct_opens_before_content_and_preserve_unrelated_mods)
+{
+	ensure_memory();
+	HDGateLocalFileSystem local;
+	LocalFileSystem *saved = TheLocalFileSystem;
+	TheLocalFileSystem = &local;
+	static const char *const optional[] = {"rEfOrGeDtExTuReS.BIG", "ReforgedTerrain.big", "ReforgedUSA.big",
+		"ReforgedChina.big", "ReforgedGLA.big", "ReforgedNeutralA.big", "ReforgedNeutralB.big", "ReforgedNeutralC.big",
+		"ReforgedNeutralD.big", "ReforgedNeutralE.big", "ReforgedNeutralF.big", "ReforgedNeutralG.big", "ReforgedSkins.big",
+		"ReforgedTurkiye.big", "ReforgedFracture.big", "ReforgedOptionPreviews.big", "ReforgedNormals.big", "ReforgedUnknown.big"};
+	for (unsigned mask = 0; mask < 16; ++mask) {
+		HDGateBigFileSystem fs(mask);
+		for (const char *name : optional) {
+			if (HDPacks::archivePack(name) & mask) continue;
+			const unsigned before = local.opens;
+			CHECK(fs.openArchiveFile((std::string("/tmp/MixedCaseOverlay/") + name).c_str()) == NULL);
+			CHECK_EQ(local.opens, before);
+		}
+	}
+	const std::string root = temp_root("hd_pack_fixture");
+	CHECK_EQ(mkdir(root.c_str(), 0700), 0);
+	const std::string pack = root + "/rEfOrGeDuSa.BIG", normal = root + "/UnrelatedMod.big";
+	write_hd_gate_big(pack); write_hd_gate_big(normal);
+	{
+		HDGateBigFileSystem stock(0);
+		// Directory listing takes a Win32 search prefix, including its trailing separator.
+		CHECK(stock.loadBigFilesFromDirectory(AsciiString((root + "/").c_str()), AsciiString("*.big"), TRUE, FALSE));
+		CHECK_EQ(stock.queuedArt(), 0u);
+		CHECK_STR(stock.getArchiveFilenameForFile(AsciiString("Data\\INI\\forbidden.ini")).str(), normal.c_str());
+	}
+	{
+		HDGateBigFileSystem selected(HDPacks::Units);
+		ArchiveFile *art = selected.openArchiveFile(pack.c_str());
+		CHECK(art != NULL);
+		if (art) selected.mount(art, pack.c_str());
+		CHECK(selected.doesFileExist("Art\\Textures\\chosen.dds"));
+		CHECK(!selected.doesFileExist("Data\\INI\\forbidden.ini"));
+		File *file = selected.openFile("Art\\Textures\\chosen.dds", File::READ | File::BINARY);
+		CHECK(file != NULL);
+		if (file) { char bytes[4] = {}; CHECK_EQ(file->read(bytes, 3), 3); CHECK_STR(bytes, "abc"); file->close(); }
+	}
+	remove(pack.c_str()); remove(normal.c_str()); rmdir(root.c_str());
+	TheLocalFileSystem = saved;
+}
+
+TEST(hd_packs_root_provider_wins_mixed_case_split_base_duplicates)
+{
+	ensure_memory();
+	const std::string root = temp_root("hd_pack_split_fixture");
+	CHECK_EQ(mkdir(root.c_str(), 0700), 0);
+	CHECK_EQ(mkdir((root + "/ZH_Generals").c_str(), 0700), 0);
+	write_hd_gate_big(root + "/ReforgedUSA.big");
+	write_hd_gate_big(root + "/ZH_Generals/rEfOrGeDuSa.BIG");
+	write_hd_gate_big(root + "/ZH_Generals/Textures.big");
+	write_hd_gate_big(root + "/ZH_Generals/UnrelatedMod.big");
+	char previous[4096];
+	CHECK(getcwd(previous, sizeof(previous)) != NULL);
+	CHECK_EQ(chdir(root.c_str()), 0);
+	PosixPath_Forget_All();
+	HDGateLocalFileSystem local;
+	LocalFileSystem *saved = TheLocalFileSystem;
+	TheLocalFileSystem = &local;
+	{
+		HDGateBigFileSystem fs(HDPacks::Units);
+		fs.loadBigFilesFromDirectory(AsciiString(""), AsciiString("*.big"), FALSE, FALSE);
+		CHECK_EQ(fs.queuedArt(), 1u);
+		CHECK_STR(fs.firstQueuedArt(), "ReforgedUSA.big");
+		CHECK_EQ(local.opens, 0u); // selected root art remains deferred until the final pass
+		CHECK(fs.loadBigFilesFromDirectory(AsciiString("ZH_Generals\\"), AsciiString("*.big"), FALSE, FALSE));
+		CHECK_EQ(fs.queuedArt(), 1u);
+		CHECK_STR(fs.firstQueuedArt(), "ReforgedUSA.big");
+		CHECK_EQ(local.opens, 2u); // ordinary base-game and unrelated mod archives still open
+		CHECK(fs.getArchiveFileMap().find(AsciiString("ZH_Generals\\Textures.big")) != fs.getArchiveFileMap().end());
+		CHECK(fs.getArchiveFileMap().find(AsciiString("ZH_Generals\\UnrelatedMod.big")) != fs.getArchiveFileMap().end());
+	}
+	TheLocalFileSystem = saved;
+	CHECK_EQ(chdir(previous), 0);
+	PosixPath_Forget_All();
+	remove((root + "/ReforgedUSA.big").c_str());
+	remove((root + "/ZH_Generals/rEfOrGeDuSa.BIG").c_str());
+	remove((root + "/ZH_Generals/Textures.big").c_str());
+	remove((root + "/ZH_Generals/UnrelatedMod.big").c_str());
+	rmdir((root + "/ZH_Generals").c_str()); rmdir(root.c_str());
+}
 
 // ArchiveFileSystem's retail texture recognition must use the same language rules
 // as the full file system, even though this fixture does not link gameengine.

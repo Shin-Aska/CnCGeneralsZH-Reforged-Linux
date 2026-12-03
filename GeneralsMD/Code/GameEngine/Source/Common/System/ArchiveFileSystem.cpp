@@ -49,6 +49,7 @@
 #include <algorithm>
 #include "PreRTS.h"
 #include "Common/ArchiveFile.h"
+#include "Common/HDPackSelection.h"
 #include "Common/ArchiveFileSystem.h"
 #include "Common/AsciiString.h"
 #include "Common/file.h"
@@ -109,7 +110,7 @@ ArchiveFileSystem *TheArchiveFileSystem = NULL;
 //------------------------------------------------------
 // ArchivedFileInfo
 //------------------------------------------------------
-ArchiveFileSystem::ArchiveFileSystem()
+ArchiveFileSystem::ArchiveFileSystem() : m_hdPackSelection(HDPacks::None)
 {
 }
 
@@ -167,51 +168,24 @@ Bool ArchiveFileSystem::isReforgedBaseArt(const AsciiString& path)
 	return reforgedMountRank(path) < reforgedMountRank(AsciiString::TheEmptyString);
 }
 
-Bool ArchiveFileSystem::reforgedArchiveWanted(const AsciiString& path, Bool classicGraphics, Bool hdTextures, Bool detailedModels)
+Bool ArchiveFileSystem::reforgedArchiveWanted(const AsciiString& path, unsigned selectedPacks)
 {
-	// the online skins' sheets: no model and no retail name, a Classic and a Reforged copy of each, so
-	// every look wants them and a sheet the models do not ask for is never read.  The same for the
-	// fracture sets cut from retail models and from the rebuilt ones (W3DFractureDraw picks the set of
-	// the model it draws), which cannot ship in the public source.  The options screen's pictures
-	// (OptPreview_<Stem>_<value>) are shots of the game, shown whatever the look
-	const char *name = archiveBaseName(path);
-	if (strcasecmp(name, "ReforgedTurkiye.big") == 0)
-		return FALSE;
-	if (strcasecmp(name, "ReforgedSkins.big") == 0 || strcasecmp(name, "ReforgedFracture.big") == 0
-		|| strcasecmp(name, "ReforgedOptionPreviews.big") == 0) {
-		return TRUE;
-	}
-	return !classicGraphics && (isReforgedBaseArt(path) ? hdTextures : detailedModels);
+	return (HDPacks::archivePack(path.str()) & selectedPacks) != 0;
 }
 
 Bool ArchiveFileSystem::isForkArchive(const AsciiString& path)
 {
-	static const char *const named[] = { "ReforgedSkins.big", "ReforgedFracture.big", "ReforgedUSA.big", "ReforgedChina.big",
-		"ReforgedGLA.big", "ReforgedTurkiye.big", "ReforgedTextures.big", "ReforgedTerrain.big", "ReforgedOptionPreviews.big" };
-	const char *name = archiveBaseName(path);
-	for (Int i = 0; i < (Int)(sizeof(named) / sizeof(named[0])); ++i) {
-		if (strcasecmp(name, named[i]) == 0) {
-			return TRUE;
-		}
-	}
-	// the map batches, ReforgedNeutralA.big on
-	return strlen(name) == 20 && strncasecmp(name, "ReforgedNeutral", 15) == 0 && isalpha((unsigned char)name[15])
-		&& strcasecmp(name + 16, ".big") == 0;
+	return HDPacks::archivePack(path.str()) != HDPacks::None;
+}
+
+Bool ArchiveFileSystem::isArchiveAllowed(const AsciiString& path) const
+{
+	return HDPacks::archiveAllowed(path.str(), m_hdPackSelection);
 }
 
 void ArchiveFileSystem::mountOverRetail(ArchiveFile *archiveFile, const AsciiString& archiveFilename)
 {
-	if (strcasecmp(archiveBaseName(archiveFilename), "ReforgedTurkiye.big") == 0)
-		return;
-	FilenameList models;
-	archiveFile->getFileListInDirectory(AsciiString(""), AsciiString(""), AsciiString("*.w3d"), models, TRUE);
-	for (FilenameListIter it = models.begin(); it != models.end(); ++it) {
-		AsciiString model = *it;
-		model.toLower();
-		if (m_retailModels.find(model) == m_retailModels.end()) {
-			m_retailModels[model] = getArchiveFilenameForFile(model);		// the first Reforged holder's view is retail's
-		}
-	}
+	if (!isArchiveAllowed(archiveFilename)) return;
 	loadIntoDirectoryTree(archiveFile, archiveFilename, TRUE);
 	m_archiveFileMap[archiveFilename] = archiveFile;
 }
@@ -366,8 +340,7 @@ void ArchiveFileSystem::keepRetailTextures()
 
 void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, const AsciiString& archiveFilename, Bool overwrite)
 {
-	if (strcasecmp(archiveBaseName(archiveFilename), "ReforgedTurkiye.big") == 0)
-		return;
+	if (!isArchiveAllowed(archiveFilename)) return;
 	const Bool artOnly = isForkArchive(archiveFilename);
 
 	FilenameList filenameList;
@@ -423,6 +396,14 @@ void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, co
 
 		// token is the filename, and dirInfo is the directory that this file is in.
 		if (dirInfo->m_files.find(token) == dirInfo->m_files.end() || overwrite) {
+			// Shared with direct archive mounts: CRCs always resolve the retail model,
+			// even when a selected pack arrived outside the normal ordered startup pass.
+			if (artOnly) {
+				AsciiString model = debugpath;
+				model.concat(token);
+				if (model.endsWith(".w3d") && m_retailModels.find(model) == m_retailModels.end())
+					m_retailModels[model] = getArchiveFilenameForFile(model);
+			}
 			AsciiString path2;
 			path2 = debugpath;
 			path2.concat(token);
@@ -622,6 +603,7 @@ void ArchiveFileSystem::getFileListInDirectory(const AsciiString& currentDirecto
 {
 	ArchiveFileMap::const_iterator it = m_archiveFileMap.begin();
 	while (it != m_archiveFileMap.end()) {
+		if (!isArchiveAllowed(it->first)) { ++it; continue; }
 		if (!isForkArchive(it->first)) {
 			it->second->getFileListInDirectory(currentDirectory, originalDirectory, searchName, filenameList, searchSubdirectories);
 		} else {
@@ -637,4 +619,71 @@ void ArchiveFileSystem::getFileListInDirectory(const AsciiString& currentDirecto
 		}
 		it++;
 	}
+}
+
+// The original menu shares texture names with Zero Hour. Give it private cache keys, then read
+// precisely the owner's base archive; neither loose overlays nor HD packs can replace those bytes.
+Bool ArchiveFileSystem::isOriginalMenuFile(const char *filename)
+{
+	if (!filename || !strstr(filename, "__")) return FALSE; // ordinary file reads allocate nothing here
+	AsciiString lower(filename);
+	lower.toLower();
+	std::string path(lower.str());
+	std::replace(path.begin(), path.end(), '\\', '/');
+	const std::string marker("__generals_menu__");
+	const size_t at = path.find(marker);
+	if (at == std::string::npos || path.find("..") != std::string::npos) return FALSE;
+	const std::string leaf = path.substr(at + marker.size());
+	if (at == 0 && leaf.compare(0, strlen("data/ini/mappedimages/"), "data/ini/mappedimages/") == 0)
+		return leaf.size() > 4 && leaf.substr(leaf.size() - 4) == ".ini";
+	if (leaf.find('/') != std::string::npos || leaf.size() < 5 ||
+		(leaf.substr(leaf.size() - 4) != ".tga" && leaf.substr(leaf.size() - 4) != ".dds")) return FALSE;
+	if (at == 0 || path.substr(0, at) == "art/textures/") return TRUE;
+	if (path.compare(0, 5, "data/") == 0)
+	{
+		const size_t slash = path.find('/', 5);
+		if (slash != std::string::npos && FileSystem::isRetailLanguage(path.substr(5, slash-5).c_str()))
+			return path.substr(slash+1, at-slash-1) == "art/textures/";
+	}
+	return FALSE;
+}
+
+File *ArchiveFileSystem::openBaseGameFile(const AsciiString& filename, const char *archiveName)
+{
+	AsciiString wanted = m_baseGameDirectory;
+	wanted.concat(archiveName);
+	wanted.toLower();
+	std::string expected(wanted.str());
+	std::replace(expected.begin(), expected.end(), '\\', '/');
+	// Prefer the installation the loader selected, then an already-mounted exact base basename.
+	// The latter covers supported merged/split roots; WindowZH/INIZH/TexturesZH never match.
+	for (Int pass = 0; pass < 2; ++pass)
+		for (ArchiveFileMap::iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
+		{
+			AsciiString lower = it->first;
+			lower.toLower();
+			std::string path(lower.str());
+			std::replace(path.begin(), path.end(), '\\', '/');
+			const size_t slash = path.rfind('/');
+			const std::string basename = path.substr(slash == std::string::npos ? 0 : slash + 1);
+			if ((pass == 0 && path == expected) || (pass == 1 && strcasecmp(basename.c_str(), archiveName) == 0))
+			{
+				File *file = it->second->openFile(filename.str(), File::READ | File::BINARY);
+				if (file) return file;
+			}
+		}
+	return NULL;
+}
+
+File *ArchiveFileSystem::openOriginalMenuFile(const char *filename)
+{
+	if (!isOriginalMenuFile(filename)) return NULL;
+	AsciiString lower(filename);
+	lower.toLower();
+	std::string path(lower.str());
+	std::replace(path.begin(), path.end(), '\\', '/');
+	const size_t marker = path.find("__generals_menu__");
+	path.erase(marker, strlen("__generals_menu__"));
+	const char *archive = path.compare(0, 9, "data/ini/") == 0 ? "INI.big" : "Textures.big";
+	return openBaseGameFile(AsciiString(path.c_str()), archive);
 }

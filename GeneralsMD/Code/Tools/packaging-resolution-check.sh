@@ -33,11 +33,9 @@
 # the install) with an empty home, no known places. Its dump must equal W's too. With no InstallPath at
 # all, the same bundle must stop and say how to give it one (headless: no chooser).
 #
-# The armed control: P again with the overlay's ReforgedTextures.big renamed ZReforgedTextures.big. It
-# then mounts after TexturesZH.big instead of before, so every path both archives hold must change
-# hands, and the dump must differ in exactly such lines. That proves the comparison sees archive order,
-# not only names. Without the optional art pack, two tiny WORK-only archives hold the same
-# valid art texture to exercise that precedence without replacing any installed archive.
+# Every art fixture is tiny and WORK-only. Positive layouts explicitly enable Textures and Maps.
+# The controls keep all installed files present but omit the new picks (legacy preferences must
+# not enable them), then select Textures alone to prove independent pack selection.
 #
 # Rule 9, and P1 step 2's standard: the install is hashed before this script writes anything and again
 # at the end, and must be unchanged; every write into a farm path removes the farm's link first.
@@ -110,8 +108,13 @@ lay_over() {	# lay_over <overlay> <farm>: the overlay's entries into the farm, e
 dump() {	# dump <name> <root> <out> <switches...>
 	local name="$1" root="$2" out="$3"; shift 3
 	mkdir -p "$WORK/user_$name"
-	# the Reforged archives are what this checks the order of, and a first run leaves them out
-	echo "ClassicGraphics = no" > "$WORK/user_$name/Options.ini"
+	# Art is never enabled by legacy options or merely being installed.
+	printf 'ClassicGraphics = no\nHDTextures = yes\nDetailedModels = yes\n' > "$WORK/user_$name/Options.ini"
+	case "${PACK_SELECTION:-all}" in
+		all) printf 'HDPackTextures = Yes\nHDPackMaps = Yes\n' >> "$WORK/user_$name/Options.ini" ;;
+		textures) printf 'HDPackTextures = Yes\n' >> "$WORK/user_$name/Options.ini" ;;
+		none) ;;
+	esac
 	( cd "$root" && ZH_USER_DATA_DIR="$WORK/user_$name" "$GENERALS" -headless -root "$root" "$@" -quickstart -noshellmap \
 		-multiInstance -logPrefix "$TAG$name" -dumpFileResolution "$out" \
 		> "$WORK/$name.out" 2> "$WORK/$name.err" )
@@ -156,8 +159,8 @@ PYFIXTURE
 	fi
 	echo "control: using synthetic WORK-only archives (optional ReforgedTextures.big absent)"
 fi
-# A separate accepted optional-art archive always tests isolation, including when real art exists.
-# Choose an unused supported batch name and never write through a staged real-art symlink.
+# A separate supported Maps archive tests isolation. Default staging carries no HD archives;
+# only WORK fixtures are written here.
 if ! PYTHONDONTWRITEBYTECODE=1 python3 - "$TOOLS" "$WORK" <<'PYISOLATION'
 import os
 import struct
@@ -166,11 +169,7 @@ sys.path.insert(0, sys.argv[1])
 import bigfile
 work = sys.argv[2]
 overlay = os.path.join(work, "overlay")
-existing = {name.lower() for name in os.listdir(overlay)}
-archive = next(("ReforgedNeutral" + letter + ".big" for letter in "ZYXWVUTSRQPONMLKJIH"
-                if ("ReforgedNeutral" + letter + ".big").lower() not in existing), None)
-if archive is None:
-    raise SystemExit("no unused optional-art batch name for private isolation fixture")
+archive = "ReforgedNeutralA.big"
 texture = os.path.join(work, "isolation-probe.tga")
 with open(texture, "wb") as out:
     out.write(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 0x20) + b"\x30\x20\x10")
@@ -222,8 +221,13 @@ else
 	echo "FAIL: the bundle with no install known did not say so:"; head -3 "$WORK/B0.err"; status=1
 fi
 printf 'InstallPath = %s\n' "$WORK/B" > "$WORK/user_B/Registry.ini"
-# Match W/P/C: the positive bundle probe must mount the Reforged art archives too.
-echo "ClassicGraphics = no" > "$WORK/user_B/Options.ini"
+# Match W/P: the bundle explicitly selects the same two artwork packs.
+printf 'HDPackTextures = Yes\nHDPackMaps = Yes\n' > "$WORK/user_B/Options.ini"
+# Arbitrary user-art files must never become a loose overlay or an implicit mod.
+mkdir -p "$WORK/user_B/ReforgedArt/Data/INI"
+printf '; must remain invisible\n' > "$WORK/user_B/ReforgedArt/Data/INI/PackagingUserLooseProbe.ini"
+printf 'not even a BIG header' > "$WORK/user_B/ReforgedArt/ReforgedTurkiye.big"
+printf 'not even a BIG header' > "$WORK/user_B/ReforgedArt/Unrelated.big"
 ( cd "$WORK" && HOME="$WORK/bhome" ZH_USER_DATA_DIR="$WORK/user_B" "$WORK/Fake.app/Contents/MacOS/generals" -headless \
 	-quickstart -noshellmap -multiInstance -logPrefix "${TAG}B" -dumpFileResolution "$WORK/B.dump" \
 	> "$WORK/B.out" 2> "$WORK/B.err" )
@@ -240,7 +244,7 @@ for path in sys.argv[1:]:
     with open(path, encoding="latin-1") as stream:
         rows = [line.rstrip("\n").split("\t") for line in stream]
     members = {row[0].replace("\\", "/").lower(): row for row in rows if len(row) >= 3}
-    if "data/ini/packagingartisolationprobe.ini" in members:
+    if "data/ini/packagingartisolationprobe.ini" in members or "data/ini/packaginguserlooseprobe.ini" in members:
         raise SystemExit("FAIL: optional art exposed private gameplay INI in " + path)
     texture = members.get("art/textures/packagingartisolationprobe.tga")
     if not texture or not texture[1].startswith("archive "):
@@ -251,36 +255,36 @@ then
     status=1
 fi
 
-# ---- the armed control ----------------------------------------------------------------------------
-if [ "$ARTS" -gt 0 ] && [ -f "$WORK/overlay/ReforgedTextures.big" ]; then
-	cp -R -P "$WORK/overlay" "$WORK/overlay-renamed"
-	mv "$WORK/overlay-renamed/ReforgedTextures.big" "$WORK/overlay-renamed/ZReforgedTextures.big"
-	farm "$WORK/C"
-	dump C "$WORK/C" "$WORK/C.dump" -overlay "$WORK/overlay-renamed"
-	# lines where the winner changed from ReforgedTextures.big to another archive (not only its name)
-	moved=$(python3 - "$WORK/P.dump" "$WORK/C.dump" <<'PYWINNERS'
-import os
-import sys
+# ---- stock-default and independent-selection controls ----------------------------------------------
+farm "$WORK/C"
+PACK_SELECTION=none dump C "$WORK/C" "$WORK/C.dump" -overlay "$WORK/overlay"
+farm "$WORK/D"
+PACK_SELECTION=textures dump D "$WORK/D" "$WORK/D.dump" -overlay "$WORK/overlay"
+if ! python3 - "$WORK/C.dump" "$WORK/D.dump" <<'PYSELECTION'
+import os, sys
 
-def winners(path):
+def members(path):
+    if not os.path.getsize(path):
+        raise SystemExit("FAIL: selection control wrote no dump: " + path)
     with open(path, encoding="latin-1") as dump:
         rows = (line.rstrip("\n").split("\t") for line in dump)
-        return {row[0]: os.path.basename(row[1][8:].replace("\\", "/")).lower()
-                for row in rows if len(row) >= 3 and row[1].startswith("archive ")}
+        return {row[0].replace("\\", "/").lower(): row for row in rows if len(row) >= 3}
 
-before, after = map(winners, sys.argv[1:])
-print(sum(winner == "reforgedtextures.big"
-          and after.get(path) not in (None, "reforgedtextures.big", "zreforgedtextures.big")
-          for path, winner in before.items()))
-PYWINNERS
-	)
-	if [ -s "$WORK/C.dump" ] && [ "$moved" -gt 0 ]; then
-		echo "ok: the control (ReforgedTextures.big renamed to mount later) moves $moved paths to another archive"
-	else
-		echo "FAIL: the control moved no path to another archive, so this check cannot see archive order"; status=1
-	fi
-else
-	echo "FAIL: no ReforgedTextures.big in the overlay (vendor.sh's art), so the control cannot run"; status=1
+stock, textures = map(members, sys.argv[1:])
+probe = "art/textures/packagingresolutionprobe.tga"
+isolated = "art/textures/packagingartisolationprobe.tga"
+if probe not in stock or "texturesresolutionprobe.big" not in stock[probe][1].lower():
+    raise SystemExit("FAIL: absent new picks did not preserve the original archive provider")
+if isolated in stock:
+    raise SystemExit("FAIL: legacy preferences or installed files enabled the Maps pack")
+if probe not in textures or "reforgedtextures.big" not in textures[probe][1].lower():
+    raise SystemExit("FAIL: explicit Textures did not replace the original provider")
+if isolated in textures:
+    raise SystemExit("FAIL: selecting Textures also exposed the disabled Maps pack")
+print("ok: default/legacy preferences leave art disabled; Textures alone never loads Maps")
+PYSELECTION
+then
+    status=1
 fi
 
 install_verify "$INSTALL" "$WORK/install.before" "$WORK/install.after" || status=1

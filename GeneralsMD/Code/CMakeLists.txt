@@ -2468,7 +2468,7 @@ if(ZH_PLATFORM_POSIX)
   endforeach()
   # P1 step 3: the staged overlay, <build>/overlay - what the app bundle will copy verbatim and what the
   # harnesses pass with -overlay - and <build>/overlay-dev, the -scenario and -cinema folders that never
-  # ship.  Tools/stage-overlay.sh is the one place the list lives.  Small (10 MB; the art is linked).
+  # ship. Tools/stage-overlay.sh stages the small runtime resources; optional HD packs stay separate.
   file(GLOB_RECURSE ZH_OVERLAY_INPUTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Data/*)
   add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/overlay.staged
@@ -3084,6 +3084,11 @@ add_executable(test_weather_particle_math ${TESTS}/test_weather_particle_math.cp
 target_include_directories(test_weather_particle_math PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 set_target_properties(test_weather_particle_math PROPERTIES CXX_STANDARD 17)
 add_test(NAME test_weather_particle_math COMMAND test_weather_particle_math)
+
+add_executable(test_original_mainmenu ${TESTS}/test_original_mainmenu.cpp)
+target_include_directories(test_original_mainmenu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
+set_target_properties(test_original_mainmenu PROPERTIES CXX_STANDARD 17)
+add_test(NAME test_original_mainmenu COMMAND test_original_mainmenu)
 
 add_executable(test_tree_water_sway ${TESTS}/test_tree_water_sway.cpp)
 target_include_directories(test_tree_water_sway PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)

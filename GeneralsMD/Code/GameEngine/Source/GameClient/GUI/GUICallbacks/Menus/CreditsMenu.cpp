@@ -143,7 +143,7 @@ static void drawCreditsColumn( GameWindow *, WinInstanceData * )
 	title->draw( head.lo.x, ( head.lo.y + head.hi.y - h ) / 2, INK, GameMakeColor( 0, 0, 0, 160 ) );
 	UnicodeString version;
 	if( TheVersion )
-		version.translate( TheVersion->getReleaseVersion() );
+		version.translate( TheVersion->getPlayerVisibleVersion() );
 	DisplayString *mark = creditsText( creditsVersion, version, menuFont( MENU_TEXT_LABEL ) );
 	mark->getSize( &w, &h );
 	mark->draw( head.hi.x - w, ( head.lo.y + head.hi.y - h ) / 2, MUTED, GameMakeColor( 0, 0, 0, 160 ) );

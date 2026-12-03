@@ -38,6 +38,7 @@
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetListBox.h"
 
+#include <cstring>
 #include <map>
 #include <string>
 #include "GameClient/GadgetPushButton.h"
@@ -76,6 +77,109 @@ const Color WORDMARK_BLUE = GameMakeColor( 0x80, 0x95, 0xea, 255 );
 const Color SHADOW = GameMakeColor( 0, 0, 0, 255 );
 const Color SHELL_DIM = GameMakeColor( 2, 4, 12, 120 );
 
+Bool originalMenu( void )
+{
+	return TheGlobalData && TheGlobalData->m_useOriginalMainMenu && TheMappedImageCollection &&
+		TheMappedImageCollection->loadOriginalMenuImages();
+}
+
+Color menuColor( Color color )
+{
+	if( !originalMenu() )
+		return color;
+	// Window.big's original MainMenu/OptionsMenu: brown frames, orange controls, amber titles.
+	// Match only theme colours. In particular, white body text and player/faction colours survive.
+	const UnsignedInt rgb = (UnsignedInt)color & 0x00FFFFFF;
+	UnsignedInt warm = rgb;
+	switch( rgb )
+	{
+		case 0x2f37a8: case 0x3137a8: warm = 0x7a3001; break; // Options frame: 122 48 1
+		case 0x2f64c8: warm = 0xffbe01; break;                // native HD manager frame
+		case 0x2534ff: warm = 0xe24c17; break;                // MainButton: 226 76 23
+		case 0x00e3ff: warm = 0xffbf00; break;                // MainButton hilite: 255 191 0
+		case 0x8588b9: case 0xa4aabe: warm = 0x9f8f5f; break;
+		case 0xbaff0c: warm = 0xffbf00; break;
+		case 0xa8ff0c: case 0xd1fd04: warm = 0xffbe00; break;
+		case 0x3e405c: warm = 0x9f8f5f; break;                // disabled MainButton
+		case 0x1f202f: warm = 0x404040; break;
+		case 0x8095ea: warm = 0xffbe01; break;                // code-drawn wordmark accent
+	}
+	return (Color)( ( (UnsignedInt)color & 0xFF000000 ) | warm );
+}
+
+static const Image *menuImage( const AsciiString &name )
+{
+	if( originalMenu() )
+	{
+		if( const Image *image = FindOriginalGeneralsMenuImage( name ) )
+			return image;
+	}
+	return TheMappedImageCollection->findImageByName( name );
+}
+
+static Bool sharedMenuImage( const AsciiString &name )
+{
+	const char *n = name.str();
+	const char *prefixes[] = { "Buttons-", "RadioButton", "Active-", "Disabled-", "TextEntry",
+		"ListBox", "ScrollBar", "VSlider", "HSlider", "ReturnButton", "MainMenu", NULL };
+	for( Int i = 0; prefixes[ i ]; ++i )
+		if( strncmp( n, prefixes[ i ], strlen( prefixes[ i ] ) ) == 0 )
+			return TRUE;
+	return name == "arrow" || name == "linebox" || name == "hilightedbox" || name == "dehilightedbox";
+}
+
+static void themeDrawData( WinDrawData *data )
+{
+	for( Int i = 0; i < MAX_DRAW_DATA; ++i )
+	{
+		data[ i ].color = menuColor( data[ i ].color );
+		data[ i ].borderColor = menuColor( data[ i ].borderColor );
+		if( data[ i ].image && sharedMenuImage( data[ i ].image->getName() ) )
+			data[ i ].image = menuImage( data[ i ].image->getName() );
+	}
+}
+
+static Color originalText( Color color, Int red, Int green, Int blue )
+{
+	// Keep a hidden label hidden and preserve authored translucency.
+	return (Color)( ( (UnsignedInt)color & 0xFF000000 ) | ( red << 16 ) | ( green << 8 ) | blue );
+}
+
+void applyMenuTheme( GameWindow *root )
+{
+	if( root == NULL || !originalMenu() )
+		return;
+	WinInstanceData *data = root->winGetInstanceData();
+	// The original Options outer frame is amber; its inset controls use the dark brown frame.
+	const Bool optionsFrame = data->m_enabledDrawData[ 0 ].color == GameMakeColor( 2, 2, 2, 175 );
+	themeDrawData( data->m_enabledDrawData );
+	themeDrawData( data->m_disabledDrawData );
+	themeDrawData( data->m_hiliteDrawData );
+	if( optionsFrame )
+		data->m_enabledDrawData[ 0 ].borderColor = GameMakeColor( 255, 190, 1, 255 );
+	TextDrawData *text[] = { &data->m_enabledText, &data->m_disabledText,
+		&data->m_hiliteText, &data->m_imeCompositeText };
+	for( Int i = 0; i < 4; ++i )
+	{
+		text[ i ]->color = menuColor( text[ i ]->color );
+		text[ i ]->borderColor = menuColor( text[ i ]->borderColor );
+	}
+	const Bool button = BitTest( root->winGetStyle(), GWS_PUSH_BUTTON ) ||
+		data->m_headerTemplateName == "MainButton" || data->m_headerTemplateName == "ButtonSmall";
+	const UnsignedInt enabled = (UnsignedInt)data->m_enabledText.color & 0x00FFFFFF;
+	if( button && enabled == 0xFFFFFF )
+		data->m_enabledText.color = originalText( data->m_enabledText.color, 226, 76, 23 );
+	else if( enabled == 0xFFFFFF && data->m_disabledText.color != data->m_enabledText.color &&
+		!BitTest( root->winGetStyle(), GWS_ENTRY_FIELD | GWS_COMBO_BOX | GWS_SCROLL_LISTBOX ) )
+	{
+		const Bool control = BitTest( root->winGetStyle(), GWS_CHECK_BOX | GWS_RADIO_BUTTON );
+		data->m_enabledText.color = control ? originalText( data->m_enabledText.color, 221, 73, 24 ) :
+			originalText( data->m_enabledText.color, 255, 190, 1 );
+	}
+	for( GameWindow *child = root->winGetChild(); child; child = child->winGetNext() )
+		applyMenuTheme( child );
+}
+
 Int px( Real at1080 )
 {
 	const Real scale = min( TheDisplay->getWidth() / 1920.0f, TheDisplay->getHeight() / 1080.0f );
@@ -97,13 +201,13 @@ void shell( void )
 	const Int width = TheDisplay->getWidth();
 	const Int height = TheDisplay->getHeight();
 	// both are retail art an incomplete install may lack
-	const Image *still = TheMappedImageCollection->findImageByName( "MainMenuBackdrop" );
+	const Image *still = menuImage( AsciiString( "MainMenuBackdrop" ) );
 	if( still )
 		TheDisplay->drawImage( still, 0, 0, width, height );
 	else
 		TheDisplay->drawFillRect( 0, 0, width, height, GROUND );
 	TheDisplay->drawFillRect( 0, 0, width, height, SHELL_DIM );
-	const Image *ruler = TheMappedImageCollection->findImageByName( "MainMenuRuler" );
+	const Image *ruler = menuImage( AsciiString( "MainMenuRuler" ) );
 	if( ruler )
 		TheDisplay->drawImage( ruler, boardX( 0.0f ), boardY( 0.0f ), boardX( 1920.0f ), boardY( 1080.0f ) );
 }
@@ -155,12 +259,12 @@ GameFont *titleFont( Int points )
 void panel( Int x, Int y, Int width, Int height, Color fill )
 {
 	TheDisplay->drawFillRect( x, y, width, height, fill );
-	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, FRAME );
+	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, menuColor( FRAME ) );
 }
 
 void rule( Int x, Int y, Int width )
 {
-	TheDisplay->drawFillRect( x, y, width, max( 1, px( 2 ) ), FRAME );
+	TheDisplay->drawFillRect( x, y, width, max( 1, px( 2 ) ), menuColor( FRAME ) );
 }
 
 void button( Int x, Int y, Int width, Int height )
@@ -175,11 +279,11 @@ void pushButton( Int x, Int y, Int width, Int height, ButtonLook look )
 	static const char *const PREFIX[] = { "Buttons-", "Buttons-HiLite-", "Buttons-Pushed-", "Buttons-Disabled-" };
 	AsciiString name;
 	name.format( "%sLeft", PREFIX[ look ] );
-	const Image *left = TheMappedImageCollection->findImageByName( name );
+	const Image *left = menuImage( name );
 	name.format( "%sMiddle", PREFIX[ look ] );
-	const Image *middle = TheMappedImageCollection->findImageByName( name );
+	const Image *middle = menuImage( name );
 	name.format( "%sRight", PREFIX[ look ] );
-	const Image *right = TheMappedImageCollection->findImageByName( name );
+	const Image *right = menuImage( name );
 	if( !left || !middle || !right )
 	{
 		button( x, y, width, height );	// retail art an incomplete install may lack
@@ -216,15 +320,15 @@ void pushButton( Int x, Int y, Int width, Int height, ButtonLook look )
 
 void edge( Int x, Int y, Int width, Int height )
 {
-	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, EDGE );
-	TheDisplay->drawOpenRect( x + 1, y + 1, width - 2, height - 2, 1.0f, EDGE_LIT );
-	TheDisplay->drawOpenRect( x + 2, y + 2, width - 4, height - 4, 1.0f, EDGE );
+	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, menuColor( EDGE ) );
+	TheDisplay->drawOpenRect( x + 1, y + 1, width - 2, height - 2, 1.0f, menuColor( EDGE_LIT ) );
+	TheDisplay->drawOpenRect( x + 2, y + 2, width - 4, height - 4, 1.0f, menuColor( EDGE ) );
 }
 
 void tab( Int x, Int y, Int width, Int height )
 {
 	TheDisplay->drawFillRect( x, y, width, height, PANEL );
-	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, TAB_EDGE );
+	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, menuColor( TAB_EDGE ) );
 }
 
 Color tab( Int x, Int y, Int width, Int height, Bool enabled, Bool open, Bool hovered )
@@ -232,15 +336,15 @@ Color tab( Int x, Int y, Int width, Int height, Bool enabled, Bool open, Bool ho
 	if( !enabled )
 	{
 		tab( x, y, width, height );
-		return MUTED;
+		return menuColor( MUTED );
 	}
 	if( hovered )
 	{
 		pushButton( x, y, width, height, open ? BUTTON_PUSHED : BUTTON_LIT );
-		return ACTIVE;
+		return menuColor( ACTIVE );
 	}
 	tab( x, y, width, height );
-	return open ? ACTIVE : INK;
+	return open ? menuColor( ACTIVE ) : INK;
 }
 
 void stripe( Int x, Int y, Int height, Color player )
@@ -259,7 +363,7 @@ void wordmark( DisplayString *words[ 2 ], Int right, Int y )
 	words[ 0 ]->getSize( &first, &height );
 	words[ 1 ]->getSize( &second, &height );
 	words[ 0 ]->draw( right - first - second, y, INK, SHADOW );
-	words[ 1 ]->draw( right - second, y, WORDMARK_BLUE, SHADOW );
+	words[ 1 ]->draw( right - second, y, menuColor( WORDMARK_BLUE ), SHADOW );
 }
 
 const WideChar HEADER_JOINER[] = { u' ', 0x00B7, u' ', 0 };
@@ -280,7 +384,7 @@ void header( DisplayString *title, DisplayString *subtitle, Int x, Int middle )
 	title->getSize( &titleWidth, &titleHeight );
 	title->draw( x, middle - titleHeight / 2, INK, SHADOW );
 	if( subtitle && subtitle->getTextLength() > 0 )
-		subtitle->draw( x + titleWidth + headerGap(), middle - subtitle->getFont()->height / 2, MUTED, SHADOW );
+		subtitle->draw( x + titleWidth + headerGap(), middle - subtitle->getFont()->height / 2, menuColor( MUTED ), SHADOW );
 }
 
 /** towupper in the C locale leaves every letter past ASCII as it is ("ORDU SEç"), so Latin-1's,
@@ -644,22 +748,22 @@ GameFont *sectionFont( void )
 
 void heading( DisplayString *words, Int x, Int y )
 {
-	words->draw( x, y, ACTIVE, SHADOW );
+	words->draw( x, y, menuColor( ACTIVE ), SHADOW );
 }
 
 void fact( DisplayString *label, DisplayString *value, Int x, Int y, Int width, Int height, Color valueColor )
 {
 	Int w, h;
 	label->getSize( &w, &h );
-	label->draw( x, y + ( height - h ) / 2, MUTED, SHADOW );
+	label->draw( x, y + ( height - h ) / 2, menuColor( MUTED ), SHADOW );
 	value->getSize( &w, &h );
 	value->draw( x + width - w, y + ( height - h ) / 2, valueColor, SHADOW );
-	TheDisplay->drawFillRect( x, y + height - 1, width, 1, GRID );
+	TheDisplay->drawFillRect( x, y + height - 1, width, 1, menuColor( GRID ) );
 }
 
 void track( Int x, Int y, Int width, Int height, Real fraction, Color fill )
 {
-	TheDisplay->drawFillRect( x, y, width, height, GRID );
+	TheDisplay->drawFillRect( x, y, width, height, menuColor( GRID ) );
 	const Int filled = REAL_TO_INT( width * max( 0.0f, min( 1.0f, fraction ) ) + 0.5f );
 	if( filled > 0 )
 		TheDisplay->drawFillRect( x, y, filled, height, fill );
@@ -924,7 +1028,7 @@ Color changeColor( Real change )
 {
 	if( change > 0.0f )
 		return GOLD;
-	return change < 0.0f ? MUTED : INK;
+	return change < 0.0f ? menuColor( MUTED ) : INK;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1006,8 +1110,8 @@ enum HeaderText
 {
 	HEADER_TITLE,
 	HEADER_SUBTITLE,
-	HEADER_MARK,				///< "Zero Hour"
-	HEADER_MARK_BLUE,		///< " Reforged"
+	HEADER_MARK,				///< "Generals"
+	HEADER_MARK_BLUE,		///< " Modernized"
 	HEADER_NICK,
 	HEADER_TIER,
 	HEADER_LADDER,
@@ -1098,7 +1202,7 @@ IRegion2D onlinePanel( void )
 void onlineBox( const IRegion2D &box )
 {
 	fill( box, black( 70 ) );
-	outline( box, FRAME );
+	outline( box, menuColor( FRAME ) );
 }
 
 Int onlineSection( DisplayString *words, Int left, Int right, Int top )
@@ -1107,8 +1211,8 @@ Int onlineSection( DisplayString *words, Int left, Int right, Int top )
 	if( words && words->getFont() != font )
 		words->setFont( font );
 	if( words && words->getTextLength() )
-		words->draw( left, top, ACTIVE, black( 160 ) );
-	litLine( left, top + menuPx( 24.0f ), right - left, 1, FRAME );
+		words->draw( left, top, menuColor( ACTIVE ), black( 160 ) );
+	litLine( left, top + menuPx( 24.0f ), right - left, 1, menuColor( FRAME ) );
 	return top + menuPx( 26.0f );
 }
 
@@ -1124,9 +1228,9 @@ Int onlineChip( DisplayString *label, Int x, Int middle, Bool lit )
 	r.hi.x = x + w + menuPx( 18.0f );
 	r.lo.y = middle - menuPx( 11.0f );
 	r.hi.y = middle + menuPx( 11.0f );
-	fill( r, lit ? withAlpha( EDGE, 60 ) : black( 90 ) );
-	outline( r, lit ? EDGE : FRAME );
-	label->draw( x + menuPx( 9.0f ), middle - h / 2, lit ? INK : MUTED, black( 160 ) );
+	fill( r, lit ? withAlpha( menuColor( EDGE ), 60 ) : black( 90 ) );
+	outline( r, lit ? menuColor( EDGE ) : menuColor( FRAME ) );
+	label->draw( x + menuPx( 9.0f ), middle - h / 2, lit ? INK : menuColor( MUTED ), black( 160 ) );
 	return r.hi.x - r.lo.x;
 }
 
@@ -1176,7 +1280,7 @@ static Int drawPlayerRow( Int right, Int middle, Int leftLimit )
 		t[ HEADER_NICK ]->setText( fitName( shown, t[ HEADER_NICK ]->getFont(), max( 0, room - rest ) ) );
 	}
 	const Int order[] = { HEADER_AI_VALUE, HEADER_AI, HEADER_LADDER_VALUE, HEADER_LADDER, HEADER_TIER, HEADER_NICK };
-	const Color colors[] = { INK, MUTED, INK, MUTED, MUTED, GOLD };
+	const Color colors[] = { INK, menuColor( MUTED ), INK, menuColor( MUTED ), menuColor( MUTED ), GOLD };
 	const Int gaps[] = { figureGap, group, figureGap, group, tierGap, nickGap };
 	Int x = right;
 	for( Int each = 0; each < 6; each++ )
@@ -1198,8 +1302,8 @@ static Int drawPlayerRow( Int right, Int middle, Int leftLimit )
 	else
 	{
 		fill( well, GameMakeColor( 10, 12, 20, 230 ) );
-		outline( well, withAlpha( FRAME, 200 ) );
-		drawCentred( t[ HEADER_WELL ], menuFont( MENU_TEXT_ROW_FIGURE ), well, MUTED );
+		outline( well, withAlpha( menuColor( FRAME ), 200 ) );
+		drawCentred( t[ HEADER_WELL ], menuFont( MENU_TEXT_ROW_FIGURE ), well, menuColor( MUTED ) );
 	}
 	return well.lo.x;
 }
@@ -1241,7 +1345,7 @@ static void drawNoticeRow( Int left, Int right, Int middle )
 }
 
 /** The server on the tab row, ending at right: its name and city in body type, the ping light 18 square,
-	* the round trip MUTED; the name cut where it reaches left. */
+	* the round trip menuColor( MUTED ); the name cut where it reaches left. */
 static void drawServerRow( Int left, Int right, Int middle )
 {
 	UnicodeString place, ping;
@@ -1259,7 +1363,7 @@ static void drawServerRow( Int left, Int right, Int middle )
 		Int w, h;
 		t[ HEADER_PING ]->getSize( &w, &h );
 		x -= w;
-		t[ HEADER_PING ]->draw( x, middle - h / 2, MUTED, black( 160 ) );
+		t[ HEADER_PING ]->draw( x, middle - h / 2, menuColor( MUTED ), black( 160 ) );
 		x -= menuPx( 8.0f );
 	}
 	const Image *light = ms >= 0 ? pingImage( ms ) : NULL;
@@ -1372,8 +1476,8 @@ void onlinePageInit( GameWindow *parent, const char *layout, OnlineTab open )
 		s_header[ each ] = TheDisplayStringManager->newDisplayString();
 		s_header[ each ]->setFont( menuFont( sizes[ each ], bold[ each ] ) );
 	}
-	s_header[ HEADER_MARK ]->setText( UnicodeString( u"Zero Hour" ) );
-	s_header[ HEADER_MARK_BLUE ]->setText( UnicodeString( u" Reforged" ) );
+	s_header[ HEADER_MARK ]->setText( UnicodeString( u"Generals" ) );
+	s_header[ HEADER_MARK_BLUE ]->setText( UnicodeString( u" Modernized" ) );
 	s_header[ HEADER_LADDER ]->setText( capitals( wordOr( "GUI:OnlineLadderShort", u"ELO" ) ) );
 	s_header[ HEADER_AI ]->setText( capitals( wordOr( "GUI:OnlineAIShort", u"Bot ELO" ) ) );
 	s_header[ HEADER_WELL ]->setText( UnicodeString( u"?" ) );
@@ -1433,16 +1537,16 @@ void onlineHeader( const UnicodeString &title, const UnicodeString &subtitle )
 	if( !subtitle.isEmpty() )
 	{
 		t[ HEADER_SUBTITLE ]->getSize( &w, &h );
-		t[ HEADER_SUBTITLE ]->draw( after - menuPx( 20.0f ), middle - h / 2, MUTED, black( 160 ) );
+		t[ HEADER_SUBTITLE ]->draw( after - menuPx( 20.0f ), middle - h / 2, menuColor( MUTED ), black( 160 ) );
 		after += w + menuPx( 20.0f );
 	}
 
 	const IRegion2D rule = boardRect( panelLeft + 2, MENU_HEADER_RULE + dy, panelRight - 2, MENU_HEADER_RULE + dy + 2 );
-	litLine( rule.lo.x, rule.lo.y, rule.hi.x - rule.lo.x, max( 1, rule.hi.y - rule.lo.y ), FRAME );
+	litLine( rule.lo.x, rule.lo.y, rule.hi.x - rule.lo.x, max( 1, rule.hi.y - rule.lo.y ), menuColor( FRAME ) );
 	// the foot's faint rule, 90 over the panel's foot, the keys 14 under it
 	const Int footY = ( signedOut ? ONLINE_LOGIN_BOTTOM : MENU_PANEL_BOTTOM ) - ( MENU_PANEL_BOTTOM - MENU_FOOT_RULE );
 	const IRegion2D foot = boardRect( panelLeft + 28, footY, panelRight - 28, footY + 1 );
-	TheDisplay->drawFillRect( foot.lo.x, foot.lo.y, foot.hi.x - foot.lo.x, 1, withAlpha( FRAME, 110 ) );
+	TheDisplay->drawFillRect( foot.lo.x, foot.lo.y, foot.hi.x - foot.lo.x, 1, withAlpha( menuColor( FRAME ), 110 ) );
 
 	if( signedOut )
 	{
@@ -1660,17 +1764,17 @@ static Color tickColor( Int index )
 {
 	const Int length = frameTickLength( index );
 	if( length == 14 )
-		return withAlpha( EDGE, 230 );
+		return withAlpha( menuColor( EDGE ), 230 );
 	if( length == 8 )
-		return withAlpha( EDGE, 190 );
-	return withAlpha( FRAME, 200 );
+		return withAlpha( menuColor( EDGE ), 190 );
+	return withAlpha( menuColor( FRAME ), 200 );
 }
 
 void frameA( const IRegion2D &panel )
 {
 	dimOutside( panel, 120 );
 	const Int x0 = panel.lo.x, y0 = panel.lo.y, x1 = panel.hi.x, y1 = panel.hi.y;
-	litEdge( panel, EDGE );
+	litEdge( panel, menuColor( EDGE ) );
 
 	// the scale, read from the top left corner
 	for( Int i = 0; ; i++ )
@@ -1695,17 +1799,17 @@ void frameA( const IRegion2D &panel )
 	// the corners' returns: an L standing FRAME_RETURN off each corner, its arms three returns long
 	const Int r = menuPx( (Real)FRAME_RETURN );
 	const Int arm = 3 * r;
-	litLine( x0 - r, y0 - r, arm, 1, EDGE );
-	litLine( x0 - r, y0 - r, 1, arm, EDGE );
-	litLine( x1 + r - arm, y0 - r, arm, 1, EDGE );
-	litLine( x1 + r - 1, y0 - r, 1, arm, EDGE );
-	litLine( x0 - r, y1 + r - 1, arm, 1, EDGE );
-	litLine( x0 - r, y1 + r - arm, 1, arm, EDGE );
-	litLine( x1 + r - arm, y1 + r - 1, arm, 1, EDGE );
-	litLine( x1 + r - 1, y1 + r - arm, 1, arm, EDGE );
+	litLine( x0 - r, y0 - r, arm, 1, menuColor( EDGE ) );
+	litLine( x0 - r, y0 - r, 1, arm, menuColor( EDGE ) );
+	litLine( x1 + r - arm, y0 - r, arm, 1, menuColor( EDGE ) );
+	litLine( x1 + r - 1, y0 - r, 1, arm, menuColor( EDGE ) );
+	litLine( x0 - r, y1 + r - 1, arm, 1, menuColor( EDGE ) );
+	litLine( x0 - r, y1 + r - arm, 1, arm, menuColor( EDGE ) );
+	litLine( x1 + r - arm, y1 + r - 1, arm, 1, menuColor( EDGE ) );
+	litLine( x1 + r - 1, y1 + r - arm, 1, arm, menuColor( EDGE ) );
 
 	// the one accent, over the title
-	litLine( x0 + menuPx( 32.0f ), y0 - menuPx( 2.0f ), menuPx( 200.0f ), menuPx( 3.0f ), EDGE_LIT );
+	litLine( x0 + menuPx( 32.0f ), y0 - menuPx( 2.0f ), menuPx( 200.0f ), menuPx( 3.0f ), menuColor( EDGE_LIT ) );
 }
 
 void menuHeader( DisplayString *title, DisplayString *subtitle )
@@ -1718,7 +1822,7 @@ void menuHeader( DisplayString *title, DisplayString *subtitle )
 		title->setFont( menuFont( MENU_TEXT_TITLE, TRUE ) );
 		Int w, h;
 		title->getSize( &w, &h );
-		title->draw( x, middle - h / 2, INK, black( 160 ) );
+		title->draw( x, middle - h / 2, originalMenu() ? GameMakeColor( 255, 190, 1, 255 ) : INK, black( 160 ) );
 		x += w + menuPx( 20.0f );
 	}
 	if( subtitle && subtitle->getTextLength() )
@@ -1726,69 +1830,71 @@ void menuHeader( DisplayString *title, DisplayString *subtitle )
 		subtitle->setFont( menuFont( MENU_TEXT_BODY ) );
 		Int w, h;
 		subtitle->getSize( &w, &h );
-		subtitle->draw( x, middle - h / 2, MUTED, black( 160 ) );
+		subtitle->draw( x, middle - h / 2, menuColor( MUTED ), black( 160 ) );
 	}
 	const IRegion2D rule = boardRect( MENU_PANEL_LEFT + 2, MENU_HEADER_RULE, MENU_PANEL_RIGHT - 2, MENU_HEADER_RULE + 2 );
-	litLine( rule.lo.x, rule.lo.y, rule.hi.x - rule.lo.x, max( 1, rule.hi.y - rule.lo.y ), FRAME );
+	litLine( rule.lo.x, rule.lo.y, rule.hi.x - rule.lo.x, max( 1, rule.hi.y - rule.lo.y ), menuColor( FRAME ) );
 }
 
 void menuTab( const IRegion2D &box, DisplayString *label, Bool open, Bool hovered )
 {
 	fill( box, black( 120 ) );
-	Color words = INK;
+	Color words = originalMenu() ? GameMakeColor( 226, 76, 23, 255 ) : INK;
 	if( open )
 	{
-		outline( box, GameMakeColor( 90, 120, 40, 255 ) );
+		outline( box, originalMenu() ? GameMakeColor( 122, 48, 1, 255 ) : GameMakeColor( 90, 120, 40, 255 ) );
 		const Int line = max( 1, menuPx( 2.0f ) );
-		litLine( box.lo.x, box.hi.y - line, box.hi.x - box.lo.x, line, ACTIVE );
-		words = ACTIVE;
+		litLine( box.lo.x, box.hi.y - line, box.hi.x - box.lo.x, line, menuColor( ACTIVE ) );
+		words = menuColor( ACTIVE );
 	}
 	else
-		outline( box, hovered ? EDGE_LIT : withAlpha( TAB_EDGE, 150 ) );
+		outline( box, hovered ? menuColor( EDGE_LIT ) : withAlpha( menuColor( TAB_EDGE ), 150 ) );
 	drawCentred( label, menuFont( MENU_TEXT_LABEL + 2, TRUE ), box, words );
 }
 
 void menuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool primary )
 {
 	fill( box, black( 170 ) );
-	Color words = INK;
+	Color words = originalMenu() ? GameMakeColor( 226, 76, 23, 255 ) : INK;
+	if( originalMenu() && ( state == KEY_HOVER || state == KEY_PRESSED ) )
+		words = GameMakeColor( 255, 191, 0, 255 );
 	if( state == KEY_DISABLED )
 	{
-		outline( box, FRAME );
-		words = MUTED;
+		outline( box, menuColor( FRAME ) );
+		words = menuColor( MUTED );
 	}
 	else if( primary )
 	{
 		// the lit key: an EDGE wash, the cyan line two pixels deep in its soft light, EDGE inside it
-		fill( box, withAlpha( EDGE, state == KEY_PRESSED ? 110 : 60 ) );
+		fill( box, withAlpha( menuColor( EDGE ), state == KEY_PRESSED ? 110 : 60 ) );
 		const Int w = box.hi.x - box.lo.x;
 		const Int h = box.hi.y - box.lo.y;
 		const Int line = max( 1, menuPx( 2.0f ) );
-		litLine( box.lo.x, box.lo.y, w, line, EDGE_LIT );
-		litLine( box.lo.x, box.hi.y - line, w, line, EDGE_LIT );
-		litLine( box.lo.x, box.lo.y, line, h, EDGE_LIT );
-		litLine( box.hi.x - line, box.lo.y, line, h, EDGE_LIT );
+		litLine( box.lo.x, box.lo.y, w, line, menuColor( EDGE_LIT ) );
+		litLine( box.lo.x, box.hi.y - line, w, line, menuColor( EDGE_LIT ) );
+		litLine( box.lo.x, box.lo.y, line, h, menuColor( EDGE_LIT ) );
+		litLine( box.hi.x - line, box.lo.y, line, h, menuColor( EDGE_LIT ) );
 		IRegion2D inner = box;
 		inner.lo.x += line;
 		inner.lo.y += line;
 		inner.hi.x -= line;
 		inner.hi.y -= line;
-		outline( inner, EDGE );
+		outline( inner, menuColor( EDGE ) );
 		if( state == KEY_HOVER )
 			fill( inner, GameMakeColor( 255, 255, 255, 14 ) );
 	}
 	else if( state == KEY_PRESSED )
 	{
-		fill( box, withAlpha( EDGE, 90 ) );
-		outline( box, EDGE );
+		fill( box, withAlpha( menuColor( EDGE ), 90 ) );
+		outline( box, menuColor( EDGE ) );
 	}
 	else if( state == KEY_HOVER )
 	{
 		fill( box, GameMakeColor( 255, 255, 255, 14 ) );
-		outline( box, EDGE_LIT );
+		outline( box, menuColor( EDGE_LIT ) );
 	}
 	else
-		outline( box, EDGE );
+		outline( box, menuColor( EDGE ) );
 	drawCentred( label, menuFont( MENU_TEXT_KEY, TRUE ), box, words );
 }
 
@@ -1847,11 +1953,11 @@ static void menuCheckBoxDraw( GameWindow *window, WinInstanceData *instData )
 	box.hi.x = box.lo.x + side;
 	box.hi.y = box.lo.y + side;
 	fill( box, black( 170 ) );
-	outline( box, state == KEY_DISABLED ? FRAME : state == KEY_HOVER ? EDGE_LIT : EDGE );
+	outline( box, state == KEY_DISABLED ? menuColor( FRAME ) : state == KEY_HOVER ? menuColor( EDGE_LIT ) : menuColor( EDGE ) );
 	if( BitTest( instData->getState(), WIN_STATE_SELECTED ) )
 	{
 		// the tick, two strokes, lit green (MUTED when the box cannot be changed)
-		const Color tick = state == KEY_DISABLED ? MUTED : ACTIVE;
+		const Color tick = state == KEY_DISABLED ? menuColor( MUTED ) : menuColor( ACTIVE );
 		const Real width = (Real)max( 2, menuPx( 3.0f ) );
 		const Int ax = box.lo.x + side / 5, ay = box.lo.y + side / 2;
 		const Int bx = box.lo.x + side * 2 / 5, by = box.hi.y - side / 4;
@@ -1867,7 +1973,7 @@ static void menuCheckBoxDraw( GameWindow *window, WinInstanceData *instData )
 			label->setFont( font );
 		Int w, h;
 		label->getSize( &w, &h );
-		label->draw( box.hi.x + menuPx( 12.0f ), ( r.lo.y + r.hi.y - h ) / 2, state == KEY_DISABLED ? MUTED : INK, black( 160 ) );
+		label->draw( box.hi.x + menuPx( 12.0f ), ( r.lo.y + r.hi.y - h ) / 2, state == KEY_DISABLED ? menuColor( MUTED ) : INK, black( 160 ) );
 	}
 }
 
@@ -1880,7 +1986,7 @@ void setMenuCheckBox( GameWindow *checkBox )
 void caretBlock( const IRegion2D &box, Bool hovered )
 {
 	fill( box, black( 170 ) );
-	outline( box, hovered ? EDGE_LIT : EDGE );
+	outline( box, hovered ? menuColor( EDGE_LIT ) : menuColor( EDGE ) );
 	const Int w = ( box.hi.x - box.lo.x ) / 3;
 	const Int cx = ( box.lo.x + box.hi.x ) / 2;
 	const Int cy = ( box.lo.y + box.hi.y ) / 2;
@@ -1894,7 +2000,7 @@ static void menuComboDraw( GameWindow *window, WinInstanceData *instData )
 	const IRegion2D r = windowRegion( window );
 	const KeyState state = keyStateOf( window, instData );
 	fill( r, black( 120 ) );
-	outline( r, state == KEY_DISABLED ? withAlpha( FRAME, 140 ) : state == KEY_HOVER ? EDGE_LIT : FRAME );
+	outline( r, state == KEY_DISABLED ? withAlpha( menuColor( FRAME ), 140 ) : state == KEY_HOVER ? menuColor( EDGE_LIT ) : menuColor( FRAME ) );
 }
 
 static void menuCaretDraw( GameWindow *window, WinInstanceData *instData )
@@ -1933,7 +2039,7 @@ void menuRow( const IRegion2D &row, RowState state, Bool zebra )
 	else if( state == ROW_HOVER )
 	{
 		fill( row, GameMakeColor( 255, 255, 255, 14 ) );
-		litLine( row.lo.x, row.lo.y, edge, row.hi.y - row.lo.y, EDGE_LIT );
+		litLine( row.lo.x, row.lo.y, edge, row.hi.y - row.lo.y, menuColor( EDGE_LIT ) );
 	}
 }
 
@@ -1944,7 +2050,7 @@ void columnHead( DisplayString *words, Int right, Int middle, Bool sorted )
 	words->setFont( menuFont( MENU_TEXT_LABEL, TRUE ) );
 	Int w, h;
 	words->getSize( &w, &h );
-	words->draw( right - w, middle - h / 2, sorted ? ACTIVE : INK, black( 160 ) );
+	words->draw( right - w, middle - h / 2, sorted ? menuColor( ACTIVE ) : INK, black( 160 ) );
 	if( sorted )
 	{
 		// the caret, a small down triangle before the words
@@ -1952,7 +2058,7 @@ void columnHead( DisplayString *words, Int right, Int middle, Bool sorted )
 		const Int x = right - w - menuPx( 6.0f ) - size;
 		const Int y = middle - size / 4;
 		for( Int row = 0; row < size / 2; row++ )
-			TheDisplay->drawFillRect( x + row, y + row, size - 2 * row, 1, ACTIVE );
+			TheDisplay->drawFillRect( x + row, y + row, size - 2 * row, 1, menuColor( ACTIVE ) );
 	}
 }
 
@@ -2048,14 +2154,14 @@ void boxShell( const IRegion2D &box, DisplayString *title, Bool overMatch )
 		title->draw( box.lo.x + menuPx( (Real)BOX_PAD ), box.lo.y + menuPx( 44.0f ) - h / 2, INK, black( 160 ) );
 	}
 	litLine( box.lo.x + menuPx( 2.0f ), box.lo.y + menuPx( 80.0f ), box.hi.x - box.lo.x - 2 * menuPx( 2.0f ),
-		max( 1, menuPx( 2.0f ) ), FRAME );
+		max( 1, menuPx( 2.0f ) ), menuColor( FRAME ) );
 }
 
 void boxFootRule( const IRegion2D &box )
 {
 	const Int pad = menuPx( (Real)BOX_PAD );
 	TheDisplay->drawFillRect( box.lo.x + pad, box.hi.y - menuPx( (Real)BOX_FOOT ), box.hi.x - box.lo.x - 2 * pad, 1,
-		withAlpha( FRAME, 110 ) );
+		withAlpha( menuColor( FRAME ), 110 ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2131,14 +2237,14 @@ void columnHeadAt( DisplayString *words, Int left, Int middle, Color color, Bool
 		words->setFont( font );
 	Int w, h;
 	words->getSize( &w, &h );
-	drawTracked( words->getText(), font, left, middle - h / 2, sorted ? ACTIVE : color, tracking1080 );
+	drawTracked( words->getText(), font, left, middle - h / 2, sorted ? menuColor( ACTIVE ) : color, tracking1080 );
 	if( sorted )
 	{
 		const Int size = menuPx( 8.0f );
 		const Int x = left - menuPx( 6.0f ) - size;
 		const Int y = middle - size / 4;
 		for( Int row = 0; row < size / 2; row++ )
-			TheDisplay->drawFillRect( x + row, y + row, size - 2 * row, 1, ACTIVE );
+			TheDisplay->drawFillRect( x + row, y + row, size - 2 * row, 1, menuColor( ACTIVE ) );
 	}
 }
 
@@ -2160,7 +2266,7 @@ void menuTab( const IRegion2D &box, DisplayString *label, Bool open, Bool hovere
 	Int tailW, h;
 	tail->getSize( &tailW, &h );
 	const Int lead = label->getWidth( -1 );
-	const Color words = open ? ACTIVE : INK;
+	const Color words = open ? menuColor( ACTIVE ) : INK;
 	const Int x = ( box.lo.x + box.hi.x - lead - tailW ) / 2;
 	const Int y = ( box.lo.y + box.hi.y - h ) / 2;
 	label->draw( x, y, words, black( 160 ) );
@@ -2219,11 +2325,11 @@ void setMenuListBox( GameWindow *listBox )
 	if( listBox == NULL )
 		return;
 	const Color ground = black( 235 );
-	const Color picked = withAlpha( EDGE, 90 );
+	const Color picked = withAlpha( menuColor( EDGE ), 90 );
 	GadgetListBoxSetColors( listBox,
-		ground, EDGE, picked, EDGE_LIT,
-		ground, FRAME, withAlpha( FRAME, 90 ), FRAME,
-		ground, EDGE_LIT, picked, EDGE_LIT );
+		ground, menuColor( EDGE ), picked, menuColor( EDGE_LIT ),
+		ground, menuColor( FRAME ), withAlpha( menuColor( FRAME ), 90 ), menuColor( FRAME ),
+		ground, menuColor( EDGE_LIT ), picked, menuColor( EDGE_LIT ) );
 	listBox->winClearStatus( WIN_STATUS_IMAGE );
 	listBox->winSetDrawFunc( TheWindowManager->getListBoxDrawFunc() );
 }
