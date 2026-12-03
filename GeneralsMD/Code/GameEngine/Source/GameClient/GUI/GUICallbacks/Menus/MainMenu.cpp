@@ -62,6 +62,8 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/WindowVideoManager.h"
 #include "GameClient/CampaignManager.h"
+#include "GameClient/RetailCampaignChoice.h"
+#include "GameClient/UIStyle.h"
 #include "GameClient/HotKey.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GUICallbacks.h"
@@ -323,14 +325,29 @@ static void showMissionMenu( const char *group )
 	TheTransitionHandler->setGroup( group );
 }
 
-// The side's original Generals campaign is offered when Campaign.ini names one and its first
-// mission's map is installed.  Leaves the campaign manager on it, or on none, so the side's own
-// campaign is set after this.
+// Availability follows Campaign.ini's actual mission maps, including nonconsecutive names.
+// A partial original campaign must not offer a route that later stops at a missing mission.
+Bool MainMenuCampaignInstalled( Campaign *campaign )
+{
+	if (!campaign || !TheFileSystem || !campaign->getNextMission(NULL)) return FALSE;
+	for (Campaign::MissionList::const_iterator it = campaign->m_missions.begin();
+		it != campaign->m_missions.end(); ++it)
+		if ((*it)->m_mapName.isEmpty() || !TheFileSystem->doesFileExist((*it)->m_mapName.str()))
+			return FALSE;
+	return TRUE;
+}
+
 static Bool generalsCampaignInstalled( const char *campaign )
 {
-	TheCampaignManager->setCampaign( campaign );
-	Mission *first = TheCampaignManager->getCurrentMission();
-	return first && TheFileSystem->doesFileExist( first->m_mapName.str() );
+	return TheCampaignManager && MainMenuCampaignInstalled(TheCampaignManager->findCampaign(campaign));
+}
+
+static Bool currentOriginalCampaignUnavailable()
+{
+	Campaign *campaign = TheCampaignManager ? TheCampaignManager->getCurrentCampaign() : NULL;
+	return campaign && (strcasecmp(campaign->m_name.str(), "GEN_USA") == 0 ||
+		strcasecmp(campaign->m_name.str(), "GEN_GLA") == 0 ||
+		strcasecmp(campaign->m_name.str(), "GEN_CHINA") == 0) && !MainMenuCampaignInstalled(campaign);
 }
 
 // A mod's own MainMenu.wnd is retail's layout: no mission panel, no pick panel.
@@ -342,6 +359,172 @@ static Bool missionPanelPresent( void )
 		if( !buttonMission[i] )
 			return FALSE;
 	return TRUE;
+}
+
+// Retail layouts have the stock difficulty panel, but no expansion/original campaign tabs.
+// Reuse their native question box before entering that panel, keeping the existing side flow.
+static GameWindow *retailCampaignChooser = NULL;
+static NameKeyType retailCampaignSideControl = NAMEKEY_INVALID;
+static RetailCampaignChoice retailCampaignChoice;
+static UnsignedByte retailCampaignKeyDown = 0;
+
+static Int retailCampaignSideIndex(Int control)
+{
+	if (control == buttonUSAID) return 0;
+	if (control == buttonGLAID) return 1;
+	if (control == buttonChinaID) return 2;
+	return -1;
+}
+
+static void chooseRetailCampaign(Bool original)
+{
+	const char *campaign = RetailCampaignChoice::campaignName(retailCampaignChoice.pendingSide(), true);
+	if (!retailCampaignChooser || !campaign || (original && !generalsCampaignInstalled(campaign))) return;
+	GameWindow *side = TheWindowManager->winGetWindowFromId(parentMainMenu, retailCampaignSideControl);
+	if (!side) return;
+	if (!retailCampaignChoice.select(original, generalsCampaignInstalled(campaign))) return;
+	TheWindowManager->winSendSystemMsg(parentMainMenu, GBM_SELECTED, (WindowMsgData)side, retailCampaignSideControl);
+	retailCampaignChoice.cancel();
+}
+
+static void chooseRetailOriginalCampaign() { chooseRetailCampaign(TRUE); }
+static void chooseRetailZeroHourCampaign() { chooseRetailCampaign(FALSE); }
+
+static WindowMsgHandledType retailCampaignChooserSystem(GameWindow *window, UnsignedInt msg,
+	WindowMsgData data1, WindowMsgData data2)
+{
+	if (msg == GWM_DESTROY && window == retailCampaignChooser)
+	{
+		retailCampaignChooser = NULL;
+		retailCampaignSideControl = NAMEKEY_INVALID;
+		retailCampaignChoice.cancel();
+		retailCampaignKeyDown = 0;
+	}
+	return MessageBoxSystem(window, msg, data1, data2);
+}
+
+static WindowMsgHandledType retailCampaignChooserInput(GameWindow *window, UnsignedInt msg,
+	WindowMsgData data1, WindowMsgData data2)
+{
+	if (msg != GWM_CHAR) return MSG_IGNORED;
+	const UnsignedByte key = (UnsignedByte)data1;
+	const Bool back = key == KEY_ESC || key == KEY_BACKSPACE;
+	const Bool original = key == KEY_O;
+	const Bool zeroHour = key == KEY_Z || key == KEY_ENTER || key == KEY_KPENTER;
+	if (!back && !original && !zeroHour) return MSG_IGNORED;
+	if (BitTest((UnsignedInt)data2, KEY_STATE_DOWN))
+	{
+		retailCampaignKeyDown = key;
+		return MSG_HANDLED;
+	}
+	if (!BitTest((UnsignedInt)data2, KEY_STATE_UP) || retailCampaignKeyDown != key) return MSG_HANDLED;
+	retailCampaignKeyDown = 0;
+	const char *name = back ? "MessageBox.wnd:ButtonCancel" :
+		original ? "MessageBox.wnd:ButtonYes" : "MessageBox.wnd:ButtonNo";
+	GameWindow *button = TheWindowManager->winGetWindowFromId(window, TheNameKeyGenerator->nameToKey(name));
+	if (button) TheWindowManager->winSendSystemMsg(window, GBM_SELECTED, (WindowMsgData)button, button->winGetWindowId());
+	return MSG_HANDLED;
+}
+
+// The ordinary tab walker deliberately stops at modal windows. Cycle only these native
+// choices, retaining the normal push-button handling for mouse, Enter and Space.
+static WindowMsgHandledType retailCampaignButtonInput(GameWindow *window, UnsignedInt msg,
+	WindowMsgData data1, WindowMsgData data2)
+{
+	if (msg == GWM_CHAR)
+	{
+		const UnsignedByte key = (UnsignedByte)data1;
+		if (key == KEY_TAB || key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT)
+		{
+			if (BitTest((UnsignedInt)data2, KEY_STATE_DOWN))
+			{
+				const Bool previous = key == KEY_UP || key == KEY_LEFT ||
+					(key == KEY_TAB && BitTest((UnsignedInt)data2, KEY_STATE_SHIFT));
+				const char *names[] = {"MessageBox.wnd:ButtonYes", "MessageBox.wnd:ButtonNo", "MessageBox.wnd:ButtonCancel"};
+				for (Int i = 0; i < 3; ++i)
+					if (window->winGetWindowId() == TheNameKeyGenerator->nameToKey(names[i]))
+					{
+						GameWindow *next = TheWindowManager->winGetWindowFromId(retailCampaignChooser,
+							TheNameKeyGenerator->nameToKey(names[(i + (previous ? 2 : 1)) % 3]));
+						if (next) TheWindowManager->winSetFocus(next);
+						break;
+					}
+			}
+			return MSG_HANDLED;
+		}
+	}
+	return GadgetPushButtonInput(window, msg, data1, data2);
+}
+
+static void showRetailCampaignChooser(NameKeyType control)
+{
+	if (retailCampaignChooser) return;
+	retailCampaignSideControl = control;
+	retailCampaignKeyDown = 0;
+	// Bypass the modern question-box dressing: retain the installed retail panel and gadgets.
+	retailCampaignChooser = TheWindowManager->gogoMessageBox(-1, -1, -1, -1,
+		MSG_BOX_YES | MSG_BOX_NO | MSG_BOX_CANCEL,
+		TheGameText->fetch("GUI:CampaignChooserTitle"), UnicodeString::TheEmptyString,
+		chooseRetailOriginalCampaign, chooseRetailZeroHourCampaign, NULL, NULL);
+	if (!retailCampaignChooser) return;
+	retailCampaignChooser->winSetSystemFunc(retailCampaignChooserSystem);
+	retailCampaignChooser->winSetInputFunc(retailCampaignChooserInput);
+	GameWindow *parent = TheWindowManager->winGetWindowFromId(retailCampaignChooser,
+		TheNameKeyGenerator->nameToKey("MessageBox.wnd:MessageBoxParent"));
+	const char *names[] = {"MessageBox.wnd:ButtonYes", "MessageBox.wnd:ButtonNo", "MessageBox.wnd:ButtonCancel"};
+	const char *labels[] = {"GUI:CampaignOriginalGenerals", "GUI:CampaignZeroHour", "GUI:Back"};
+	Int width, height, buttonWidth, buttonHeight;
+	parent->winGetSize(&width, &height);
+	GameWindow *first = TheWindowManager->winGetWindowFromId(parent, TheNameKeyGenerator->nameToKey(names[0]));
+	first->winGetSize(&buttonWidth, &buttonHeight);
+	// Keep the native title, panel and button states, with three compact wide choices.
+	const Int gap = buttonHeight / 4 > 0 ? buttonHeight / 4 : 1;
+	GameWindow *title = TheWindowManager->winGetWindowFromId(parent,
+		TheNameKeyGenerator->nameToKey("MessageBox.wnd:StaticTextTitle"));
+	Int titleX = 0, titleY = 0, titleWidth = 0, titleHeight = 2 * buttonHeight;
+	if (title)
+	{
+		title->winGetPosition(&titleX, &titleY);
+		title->winGetSize(&titleWidth, &titleHeight);
+	}
+	const Int top = titleY + titleHeight + 2 * gap;
+	height = top + 3 * buttonHeight + 3 * gap;
+	GameWindow *body = TheWindowManager->winGetWindowFromId(parent,
+		TheNameKeyGenerator->nameToKey("MessageBox.wnd:StaticTextMessage"));
+	if (body)
+	{
+		GadgetStaticTextSetText(body, UnicodeString::TheEmptyString);
+		body->winHide(TRUE);
+	}
+	parent->winSetSize(width, height);
+	Int rootX, rootY;
+	retailCampaignChooser->winGetScreenPosition(&rootX, &rootY);
+	parent->winSetPosition((TheDisplay->getWidth() - width) / 2 - rootX,
+		(TheDisplay->getHeight() - height) / 2 - rootY);
+	for (Int i = 0; i < 3; ++i)
+	{
+		GameWindow *button = TheWindowManager->winGetWindowFromId(parent, TheNameKeyGenerator->nameToKey(names[i]));
+		button->winSetPosition(2 * gap, top + i * (buttonHeight + gap));
+		button->winSetSize(width - 4 * gap, buttonHeight);
+		GadgetButtonSetText(button, UIStyle::capitals(TheGameText->fetch(labels[i])));
+		button->winSetInputFunc(retailCampaignButtonInput);
+	}
+	TheWindowManager->winSetFocus(TheWindowManager->winGetWindowFromId(parent,
+		TheNameKeyGenerator->nameToKey(names[1])));
+}
+
+// NULL means the modal owns the pending choice; no side/difficulty transition has begun yet.
+static const char *campaignForSideControl(NameKeyType control)
+{
+	const Int side = retailCampaignSideIndex(control);
+	if (const char *chosen = retailCampaignChoice.consume(side)) return chosen;
+	const char *original = RetailCampaignChoice::campaignName(side, true);
+	if (!missionPanelPresent() && original && retailCampaignChoice.begin(side, generalsCampaignInstalled(original)))
+	{
+		showRetailCampaignChooser(control);
+		return NULL;
+	}
+	return RetailCampaignChoice::campaignName(side, false);
 }
 
 // A side button's next panel: the pick panel when the side has both campaigns, else the mission
@@ -433,6 +616,7 @@ static void quitCallback( void )
 
 void setupGameStart(AsciiString mapName, GameDifficulty diff)
 {
+	if (!launchChallengeMenu && currentOriginalCampaignUnavailable()) return;
 	TheCampaignManager->setGameDifficulty(diff);
 
 	if (launchChallengeMenu)
@@ -455,6 +639,7 @@ void setupGameStart(AsciiString mapName, GameDifficulty diff)
 
 void prepareCampaignGame(GameDifficulty diff)
 {
+	if (!launchChallengeMenu && currentOriginalCampaignUnavailable()) return;
 	dontAllowTransitions = TRUE;
 	OptionPreferences pref;
 	pref.setCampaignDifficulty(diff);
@@ -487,6 +672,7 @@ static MessageBoxReturnType checkCDCallback( void *userData )
 static void doGameStart( void )
 {
 	startGame = FALSE;
+	if (currentOriginalCampaignUnavailable()) return;
 
 	if (TheGameLogic->isInGame())
 		TheGameLogic->clearGameData();
@@ -1260,6 +1446,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 		//---------------------------------------------------------------------------------------------
 		case GWM_DESTROY:
 		{
+			if (window == parentMainMenu && retailCampaignChooser)
+				TheWindowManager->winDestroy(retailCampaignChooser);
 			// Thrown away by a resolution change in a match, not left: the online session, its relay
 			// and the game info the running match reads every frame stay up.
 			if( window != NULL && window == mainMenuKeptOnline )
@@ -1512,6 +1700,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
+			if (retailCampaignChooser && (retailCampaignChoice.selectedSide() < 0 ||
+				retailCampaignChoice.selectedSide() != retailCampaignSideIndex(controlID))) break;
 
 			if(buttonPushed)
 				break;
@@ -1797,8 +1987,10 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(campaignSelected || dontAllowTransitions)
 					break;
+				const char *campaign = campaignForSideControl(buttonUSAID);
+				if (!campaign) break;
 				campaignPickShown = generalsCampaignInstalled( "GEN_USA" );
-				TheCampaignManager->setCampaign( "USA" );
+				TheCampaignManager->setCampaign( campaign );
 #ifdef _CAMPEA_DEMO
 				TheCampaignManager->setCampaign( "MD_USA_1_DEMO" );
 #endif
@@ -1826,8 +2018,10 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(campaignSelected || dontAllowTransitions)
 					break;
+				const char *campaign = campaignForSideControl(buttonGLAID);
+				if (!campaign) break;
 				campaignPickShown = generalsCampaignInstalled( "GEN_GLA" );
-				TheCampaignManager->setCampaign( "GLA" );
+				TheCampaignManager->setCampaign( campaign );
 #ifdef _CAMPEA_DEMO
 				TheCampaignManager->setCampaign( "MD_USA_2_DEMO" );
 #endif
@@ -1855,8 +2049,10 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(campaignSelected || dontAllowTransitions)
 					break;
+				const char *campaign = campaignForSideControl(buttonChinaID);
+				if (!campaign) break;
 				campaignPickShown = generalsCampaignInstalled( "GEN_CHINA" );
-				TheCampaignManager->setCampaign( "China" );
+				TheCampaignManager->setCampaign( campaign );
 #ifdef _CAMPEA_DEMO
 				TheCampaignManager->setCampaign( "MD_GLA_3_DEMO" );
 #endif
@@ -1882,21 +2078,21 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			}// end else if
 			else if(controlID == buttonEasyID)
 			{
-				if(dontAllowTransitions)
+				if(!campaignSelected || dontAllowTransitions)
 					break;
 
 				checkCDBeforeCampaign(DIFFICULTY_EASY);
 			}
 			else if(controlID == buttonMediumID)
 			{
-				if(dontAllowTransitions)
+				if(!campaignSelected || dontAllowTransitions)
 					break;
 
 				checkCDBeforeCampaign(DIFFICULTY_NORMAL);
 			}
 			else if(controlID == buttonHardID)
 			{
-				if(dontAllowTransitions)
+				if(!campaignSelected || dontAllowTransitions)
 					break;
 
 				checkCDBeforeCampaign(DIFFICULTY_HARD);
@@ -1947,6 +2143,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				static const char *const zeroHour[] = { "USA", "GLA", "China" };
 				static const char *const generals[] = { "GEN_USA", "GEN_GLA", "GEN_CHINA" };
 				const Int side = showSide - SHOW_USA;
+				if (!campaignSelected || side < 0 || side >= 3) break;
+				if (controlID == buttonCampaignGeneralsID &&
+					(!campaignPickShown || !generalsCampaignInstalled(generals[side]))) break;
 				TheCampaignManager->setCampaign( controlID == buttonCampaignZHID ? zeroHour[side] : generals[side] );
 				dontAllowTransitions = TRUE;
 				TheTransitionHandler->reverse("MainMenuCampaignPanelOut");
@@ -1957,6 +2156,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				if(dontAllowTransitions)
 					break;
 				Int m = missionButtonIndex(controlID);
+				if (!campaignSelected || !TheCampaignManager->getCurrentCampaign() ||
+					missionNames[m].isEmpty() || currentOriginalCampaignUnavailable()) break;
 				// the campaign starts here and carries on from it as it would have; every campaign
 				// mission starts at rank 0 whatever came before (CampaignManager::getRankPoints)
 				TheCampaignManager->setCampaignAndMission( TheCampaignManager->getCurrentCampaign()->m_name, missionNames[m] );

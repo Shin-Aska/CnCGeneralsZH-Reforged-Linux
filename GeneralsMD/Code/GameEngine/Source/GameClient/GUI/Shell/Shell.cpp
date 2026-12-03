@@ -49,6 +49,8 @@
 #include "Common/ArchiveFileSystem.h"
 #include "Common/GameState.h"
 #include "GameClient/Image.h"
+#include "GameClient/UIStyle.h"
+#include "Common/MenuMusic.h"
 #include <algorithm>
 #include "GameNetwork/Online/OnlineQueues.h"
 #include "Common/EarlyCommandLine.h"
@@ -453,6 +455,7 @@ void Shell::popImmediate( void )
 //-------------------------------------------------------------------------------------------------
 void Shell::popImmediateIntoGame( void )
 {
+	MenuMusic::hide();
 	if( !shutdownTopForImmediatePop() )
 		return;
 
@@ -645,15 +648,18 @@ void Shell::showShellMap(Bool useShellMap )
 	// we don't want any of this to show if we're loading straight into a file
 	if(TheGlobalData->m_initialFile.isNotEmpty() || !TheGameLogic )
 		return;
-	if(useShellMap && TheGlobalData->m_shellMapOn)
+	AsciiString wantedMap = TheGlobalData->m_shellMapName;
+	const Bool originalTheme = UIStyle::originalMenu();
+	const Bool stockMap = findEarlyCommandLineOption(L"-shellmap") == NULL &&
+		strcasecmp(wantedMap.str(), "Maps\\ShellMapMD\\ShellMapMD.map") == 0;
+	// The shell map is optional. An installed original layout can use its static art
+	// without borrowing the expansion's scene; explicit/custom backgrounds retain control.
+	if (originalTheme && stockMap) wantedMap = "Maps\\ShellMap1\\ShellMap1.map";
+	const Bool liveMap = useShellMap && TheGlobalData->m_shellMapOn &&
+		(!originalTheme || !stockMap || TheFileSystem->doesFileExist(wantedMap.str()));
+	MenuMusic::show(originalTheme && (!liveMap || stockMap), liveMap);
+	if(liveMap)
 	{
-		AsciiString wantedMap = TheGlobalData->m_shellMapName;
-		// Replace only the stock expansion backdrop, retaining explicit/custom map overrides.
-		if (TheGlobalData->m_useOriginalMainMenu && findEarlyCommandLineOption(L"-shellmap") == NULL
-			&& strcasecmp(wantedMap.str(), "Maps\\ShellMapMD\\ShellMapMD.map") == 0
-			&& TheMappedImageCollection && TheMappedImageCollection->loadOriginalMenuImages()
-			&& TheFileSystem->doesFileExist("Maps\\ShellMap1\\ShellMap1.map"))
-			wantedMap = "Maps\\ShellMap1\\ShellMap1.map";
 		// Options can switch the appearance while a shell map is running. Restart only that
 		// background when its selected map changes; opening another menu leaves it running.
 		if (TheGameLogic->isInGame() && TheGameLogic->getGameMode() == GAME_SHELL)
@@ -705,6 +711,7 @@ void Shell::showShellMap(Bool useShellMap )
 //-------------------------------------------------------------------------------------------------
 void Shell::hideShell( void )
 {
+	MenuMusic::hide();
 	// If we have the 3d background running, mark it to close
 	m_clearBackground = TRUE;
 

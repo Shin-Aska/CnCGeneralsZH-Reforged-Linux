@@ -2118,6 +2118,7 @@ GameEngine/Include/Common/MapObject.h
 GameEngine/Include/Common/MapReaderWriterInfo.h
 GameEngine/Include/Common/MatchHistory.h
 GameEngine/Include/Common/MatchRules.h
+GameEngine/Include/Common/MenuMusic.h
 GameEngine/Include/Common/MessageBoxFlags.h
 GameEngine/Include/Common/MessageStream.h
 GameEngine/Include/Common/MiniLog.h
@@ -2321,6 +2322,7 @@ GameEngine/Include/GameClient/RadarContactMarks.h
 GameEngine/Include/GameClient/RadiusDecal.h
 GameEngine/Include/GameClient/RayEffect.h
 GameEngine/Include/GameClient/ReachOverlay.h
+GameEngine/Include/GameClient/RetailCampaignChoice.h
 GameEngine/Include/GameClient/ScoreScreenLayout.h
 GameEngine/Include/GameClient/SelectionInfo.h
 GameEngine/Include/GameClient/SelectionPriority.h

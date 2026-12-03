@@ -19,6 +19,8 @@ int main(int argc, char **argv)
 	OriginalMainMenu::replaceAll(expected, "GUI:TRAINING", "GUI:Generals_Challenge");
 	assert(OriginalMainMenu::assemble(root) == expected);
 	assert(OriginalMainMenu::assemble("WINDOW\nEND\n").empty());
+	assert(OriginalMainMenu::assemble("MainMenu.wnd:MainMenuParent").empty());
+	assert(OriginalMainMenu::assemble("MainMenu.wnd:ButtonTRAINING").empty());
 	// Installed CRLF is preserved byte for byte except the two expansion compatibility tokens.
 	std::string crlf = root;
 	OriginalMainMenu::replaceAll(crlf, "\n", "\r\n");

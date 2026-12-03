@@ -3997,7 +3997,12 @@ void MilesAudioManager::playStream( AudioEventRTS *event, HSTREAM stream )
 	noteAudioStarted((UnsignedIntPtr) stream);	// before the start: a stream that ends at once still counts as this one
 	AIL_start_stream(stream);
 	if (event->getAudioEventInfo()->m_soundType == AT_Music) {
-		// Need to stop/fade out the old music here.
+		DEBUG_LOG(("MUSIC: started %s file %s handle %u\n", event->getEventName().str(),
+			event->getFilename().str(), (UnsignedInt)event->getPlayingHandle()));
+		// Opt-in evidence from the actual stream start, also available in packaged builds.
+		if (getenv("ZH_LOG_MUSIC"))
+			fprintf(stderr, "MUSIC: started %s file %s handle %u\n", event->getEventName().str(),
+				event->getFilename().str(), (UnsignedInt)event->getPlayingHandle());
 	}
 }
 

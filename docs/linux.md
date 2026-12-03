@@ -195,12 +195,19 @@ The final native application scenes were repeated separately.
 ## Menu appearance
 
 **Options → Interface → Menus → Original Main Menu** selects the original C&C Generals
-menu and warm colours. It starts enabled for fresh and existing profiles. Clear it for the
-Zero Hour menu, then press **Accept**. The change applies immediately in menus, or when you
-return to the main menu during a match. **Cancel** discards edits; **Defaults** selects Original.
-The independent `UseOriginalMainMenu = yes/no` preference does not change graphics, HD packs or rules.
-Existing graphics preference keys and numeric option values keep their prior meaning; player-facing
-settings now call the two looks **Original** and **Modern**.
+menu, warm colours and menu music when its layout and artwork are installed. Files bundled in
+Zero Hour's `ZH_Generals` directory count too. The preference starts enabled for fresh and
+existing profiles. Without those menu files the checkbox is disabled and the full Zero Hour
+presentation remains available; the saved choice returns when the files are installed again.
+Clear it for the Zero Hour menu, then press **Accept**. The change applies immediately in menus,
+or when you return to the main menu during a match. **Cancel** discards edits; **Defaults**
+selects Original when available. With shell maps disabled or the optional original shell map
+missing, the original menu uses its static background and music. Explicit shell-map overrides
+keep their own scene and music. Each original USA, GLA and China campaign is offered only when
+all its configured mission maps are installed; Zero Hour campaigns, skirmish and Options remain
+available independently. The `UseOriginalMainMenu = yes/no` preference does not change graphics,
+HD packs or rules. Existing graphics preference keys and numeric option values keep their prior
+meaning; player-facing settings call the two looks **Original** and **Modern**.
 
 ## Water reflections
 

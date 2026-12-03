@@ -21398,3 +21398,11 @@ END
 TOOLTIP:UseOriginalMainMenu
 "Das ursprüngliche C&C-Generals-Menü mit warmen Farben verwenden. Für das Zero-Hour-Menü deaktivieren. Übernehmen wirkt im Menü sofort, während einer Partie bei der Rückkehr ins Hauptmenü. Grafik, HD-Pakete und Spielregeln bleiben unabhängig."
 END
+
+GUI:CampaignChooserTitle
+"Kampagne wählen"
+END
+
+GUI:CampaignOriginalGenerals
+"Original-Generals"
+END

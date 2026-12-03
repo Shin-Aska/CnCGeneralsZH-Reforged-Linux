@@ -54,6 +54,7 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioRandomValue.h"
+#include "Common/AudioRequest.h"
 #include "Common/RandomValue.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "Common/AudioHandleSpecialValues.h"
@@ -61,7 +62,9 @@
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GameMemory.h"
+#include "Common/GameMusic.h"
 #include "Common/GlobalData.h"
+#include "Common/MenuMusic.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ScopedMutex.h"
@@ -200,6 +203,16 @@ void mountTheInstall( void )
 class TestAudio : public MilesAudioManager
 {
 public:
+	void updateMusic() { m_music->update(); }
+	AudioEventRTS *pendingMusic() const
+	{
+		AudioEventRTS *last = NULL;
+		for (std::list<AudioRequest *>::const_iterator it = m_audioRequests.begin(); it != m_audioRequests.end(); ++it)
+			if ((*it)->m_request == AR_Play && (*it)->m_usePendingEvent && (*it)->m_pendingEvent
+				&& (*it)->m_pendingEvent->getAudioEventInfo()->m_soundType == AT_Music)
+				last = (*it)->m_pendingEvent;
+		return last;
+	}
 	Real eventVolume(AudioHandle handle) const
 	{
 		for (std::list<PlayingAudio *>::const_iterator it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it)
@@ -628,6 +641,179 @@ TEST(two_track_changes_in_one_update_leave_one_track_playing)
 	TheAudio->removeAudioEvent( AHSV_StopTheMusic );
 	audio->runFor( 100 );
 	CHECK_EQ( audio->musicPlaying(), 0 );
+}
+
+TEST(original_shell_music_preserves_semantic_cue_and_authored_tracks)
+{
+	TestAudio *audio = theAudio();
+	audio->reset();
+	audio->setOn(TRUE, AudioAffect_All);
+	MenuMusic::show(TRUE, TRUE);
+	AudioEventRTS shell("Shell");
+	shell.setUninterruptable(TRUE);
+	shell.setShouldFade(TRUE);
+	const AudioEventInfo *shellInfo = audio->findAudioEventInfo(AsciiString("Shell"));
+	const AudioEventInfo *originalInfo = audio->findAudioEventInfo(AsciiString("Game_USA_06"));
+	CHECK(shellInfo && originalInfo);
+	if (!shellInfo || !originalInfo) return;
+	const AudioHandle handle = audio->addAudioEvent(&shell);
+	AudioEventRTS *pending = audio->pendingMusic();
+	CHECK(pending != NULL);
+	if (!pending) return;
+	CHECK_STR(pending->getEventName().str(), "Shell");
+	CHECK_EQ(pending->getPlayingHandle(), handle);
+	CHECK_EQ(pending->getAudioEventInfo(), shellInfo);
+	CHECK(pending->getShouldFade());
+	CHECK_NEAR(pending->getVolume(), shellInfo->m_volume, 0.0001f);
+	CHECK(strstr(pending->getFilename().str(), "USA_06.mp3") != NULL);
+
+	// A later authored cue is not replaced, even while the original shell remains active.
+	AudioEventRTS authored("Game_USA_08");
+	authored.setUninterruptable(TRUE);
+	audio->addAudioEvent(&authored);
+	pending = audio->pendingMusic();
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_08.mp3"));
+	CHECK(pending && pending->getEventName() == AsciiString("Game_USA_08"));
+
+	MenuMusic::show(FALSE, TRUE); // Zero Hour, including an explicit/custom shell map
+	audio->addAudioEvent(&shell);
+	pending = audio->pendingMusic();
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_11.mp3"));
+
+	// Missing optional original audio falls back to the normal Shell without changing its INI.
+	AudioEventInfo *original = const_cast<AudioEventInfo *>(originalInfo);
+	const AsciiString originalFilename = original->m_filename;
+	original->m_filename = "__missing_original_menu_theme__.mp3";
+	MenuMusic::show(TRUE, TRUE);
+	audio->addAudioEvent(&shell);
+	pending = audio->pendingMusic();
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_11.mp3"));
+	CHECK(pending && pending->getAudioEventInfo() == shellInfo);
+	original->m_filename = originalFilename;
+	MenuMusic::hide();
+	audio->reset();
+}
+
+TEST(static_menu_music_starts_once_switches_and_resumes_after_reset)
+{
+	TestAudio *audio = theAudio();
+	audio->reset();
+	audio->setOn(TRUE, AudioAffect_All);
+	MenuMusic::show(TRUE, FALSE); // -quickstart -noshellmap: no player or shell-map script required
+	audio->updateMusic();
+	AudioEventRTS *pending = audio->pendingMusic();
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_06.mp3"));
+	if (!pending) return;
+	const AudioHandle first = pending->getPlayingHandle();
+	for (Int i = 0; i < 5; ++i)
+	{
+		MenuMusic::show(TRUE, FALSE); // repeated init when returning from a submenu
+		audio->updateMusic();
+		pending = audio->pendingMusic();
+		CHECK(pending && pending->getPlayingHandle() == first);
+	}
+	MenuMusic::show(FALSE, FALSE);
+	audio->updateMusic();
+	pending = audio->pendingMusic();
+	CHECK(pending && pending->getPlayingHandle() != first);
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_11.mp3"));
+	const AudioHandle second = pending ? pending->getPlayingHandle() : 0;
+	audio->reset(); // returning to a static menu after game/audio cleanup permits one fresh theme
+	audio->updateMusic();
+	pending = audio->pendingMusic();
+	CHECK(pending && pending->getPlayingHandle() != second);
+	MenuMusic::hide();
+	audio->reset();
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL);
+	MenuMusic::show(TRUE, TRUE); // a live/custom shell map owns the timing of all its music
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL);
+	MenuMusic::hide();
+}
+
+TEST(static_menu_failed_theme_is_not_retried_or_allowed_to_preempt_authored_music)
+{
+	TestAudio *audio = theAudio();
+	audio->reset();
+	audio->setOn(TRUE, AudioAffect_All);
+	AudioEventInfo *shell = const_cast<AudioEventInfo *>(audio->findAudioEventInfo(AsciiString("Shell")));
+	CHECK(shell != NULL);
+	if (!shell) return;
+	const AsciiString saved = shell->m_filename;
+	shell->m_filename = "__missing_static_menu_theme__.mp3";
+	MenuMusic::show(FALSE, FALSE);
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() != NULL); // one actual attempt to open an unavailable file
+	for (Int i = 0; i < 3; ++i) audio->tick();
+	CHECK(audio->pendingMusic() == NULL);
+	for (Int i = 0; i < 5; ++i) audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL);
+	CHECK_EQ(audio->musicPlaying(), 0);
+	shell->m_filename = saved;
+	AudioEventRTS authored("Game_USA_08");
+	authored.setUninterruptable(TRUE);
+	audio->addAudioEvent(&authored);
+	for (Int i = 0; i < 5; ++i) audio->updateMusic();
+	CHECK(audio->pendingMusic() && audio->pendingMusic()->getEventName() == AsciiString("Game_USA_08"));
+	MenuMusic::hide();
+	audio->reset();
+	audio->setOn(FALSE, AudioAffect_Music);
+	MenuMusic::show(TRUE, FALSE);
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL);
+	audio->setOn(TRUE, AudioAffect_Music);
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() && strstr(audio->pendingMusic()->getFilename().str(), "USA_06.mp3"));
+	MenuMusic::hide();
+	audio->reset();
+	const Bool headless = TheGlobalData->m_headless;
+	TheWritableGlobalData->m_headless = TRUE;
+	MenuMusic::show(TRUE, FALSE);
+	audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL);
+	TheWritableGlobalData->m_headless = headless;
+	MenuMusic::hide();
+}
+
+TEST(static_menu_credits_owns_its_score_until_menu_reentry)
+{
+	TestAudio *audio = theAudio();
+	audio->reset();
+	audio->setOn(TRUE, AudioAffect_All);
+	MenuMusic::show(TRUE, FALSE);
+	audio->updateMusic();
+	AudioEventRTS *pending = audio->pendingMusic();
+	CHECK(pending && pending->getEventName() == AsciiString("Shell"));
+	const AudioHandle first = pending ? pending->getPlayingHandle() : 0;
+	// CreditsMenuInit suspends first; retail's pending shell clear can then reset audio.
+	MenuMusic::show(TRUE, FALSE);
+	MenuMusic::hide(FALSE);
+	audio->reset();
+	for (Int i = 0; i < 5; ++i) audio->updateMusic();
+	CHECK(audio->pendingMusic() == NULL); // reset must not resurrect Shell over Credits
+	// CreditsMenuUpdate submits its authored score only after that clear has completed.
+	audio->removeAudioEvent(AHSV_StopTheMusicFade);
+	AudioEventRTS credits("Credits");
+	credits.setUninterruptable(TRUE);
+	credits.setShouldFade(TRUE);
+	audio->addAudioEvent(&credits);
+	pending = audio->pendingMusic();
+	CHECK(pending && pending->getEventName() == AsciiString("Credits"));
+	const AudioHandle score = pending ? pending->getPlayingHandle() : 0;
+	for (Int i = 0; i < 5; ++i) audio->updateMusic();
+	pending = audio->pendingMusic();
+	CHECK(pending && pending->getPlayingHandle() == score);
+	// CreditsMenuShutdown rearms the static theme before queuing its outgoing fade.
+	MenuMusic::show(TRUE, FALSE);
+	audio->removeAudioEvent(AHSV_StopTheMusicFade);
+	audio->updateMusic();
+	pending = audio->pendingMusic();
+	CHECK(pending && pending->getEventName() == AsciiString("Shell"));
+	CHECK(pending && pending->getPlayingHandle() != first && pending->getPlayingHandle() != score);
+	CHECK(pending && strstr(pending->getFilename().str(), "USA_06.mp3"));
+	MenuMusic::hide();
+	audio->reset();
 }
 
 TEST(with_sound_switched_off_nothing_is_heard)

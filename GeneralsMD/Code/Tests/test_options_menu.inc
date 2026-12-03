@@ -1,3 +1,6 @@
+#include "GameClient/OriginalMainMenu.h"
+#include "GameClient/Image.h"
+
 // Native options preferences. The generator selfcheck owns tab, widget, and geometry checks;
 // these cases exercise persistent choices independently of their presentation.
 
@@ -136,4 +139,26 @@ TEST(early_hd_pack_selection_requires_explicit_yes_and_ignores_legacy_keys)
 	::fputs("hDpAcKtExTuReS = YeS\nHDPackUnits = true\nHDPackMaps = no\nHDPackSkins = yes\nHDPackSkins = no\n", fp);
 	CHECK_EQ(getEarlyHDPackMaskIn(fp), (unsigned)HDPacks::Textures);
 	::fclose(fp);
+}
+
+TEST(original_menu_missing_assets_do_not_rewrite_the_saved_preference)
+{
+	GlobalData *savedData = TheWritableGlobalData;
+	ImageCollection *savedImages = TheMappedImageCollection;
+	GlobalData *scratch = NEW GlobalData;
+	TheWritableGlobalData = scratch;
+	TheMappedImageCollection = NULL;
+	for (const char *choice : {"yes", "no"})
+	{
+		UserPreferences preferences;
+		preferences["UseOriginalMainMenu"] = choice;
+		loadOptionsFromPreferences(preferences);
+		CHECK(!OriginalMainMenuAvailable());
+		CHECK_EQ(scratch->m_useOriginalMainMenu, strcmp(choice, "yes") == 0);
+		saveOptionsToPreferences(preferences);
+		CHECK_STR(preferences["UseOriginalMainMenu"].str(), choice);
+	}
+	TheMappedImageCollection = savedImages;
+	TheWritableGlobalData = savedData;
+	delete scratch;
 }

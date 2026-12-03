@@ -22894,3 +22894,11 @@ END
 TOOLTIP:UseOriginalMainMenu
 "Меню оригинальной C&C Generals с тёплыми цветами. Снимите флажок для меню Zero Hour. Применяется сразу после принятия в меню, а во время матча — при возврате в главное меню. Графика, HD-пакеты и правила матча независимы."
 END
+
+GUI:CampaignChooserTitle
+"Выбор кампании"
+END
+
+GUI:CampaignOriginalGenerals
+"Оригинальный Generals"
+END

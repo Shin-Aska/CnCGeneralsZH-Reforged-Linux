@@ -25027,3 +25027,11 @@ END
 TOOLTIP:UseOriginalMainMenu
 "Orijinal C&C Generals menüsünü ve sıcak renklerini kullanır. Zero Hour menüsü için işareti kaldırın. Kabul Et menülerde hemen, maç sırasında ana menüye dönünce uygulanır. Grafik, HD İçerik ve maç kuralları bağımsız kalır."
 END
+
+GUI:CampaignChooserTitle
+"Sefer seçimi"
+END
+
+GUI:CampaignOriginalGenerals
+"Orijinal Generals"
+END

@@ -48,6 +48,7 @@
 #include "Common/GameMusic.h"
 
 #include "Common/AudioEventInfo.h"
+#include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioRequest.h"
@@ -55,6 +56,8 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
+#include "Common/FileSystem.h"
+#include "Common/MenuMusic.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -82,6 +85,97 @@
 //         Defines                                                         
 //----------------------------------------------------------------------------
 #define MUSIC_PATH "Data\\Audio\\Tracks"  // directory path to the music files
+
+namespace
+{
+	struct MenuMusicState
+	{
+		Bool active = FALSE;
+		Bool original = FALSE;
+		Bool liveMap = FALSE;
+		AudioHandle handle = AHSV_Error;
+		Bool requested = FALSE;
+	} s_menuMusic;
+
+	void stopStaticMenuMusic()
+	{
+		if (TheAudio && s_menuMusic.handle >= AHSV_FirstHandle)
+			TheAudio->removeAudioEvent(s_menuMusic.handle);
+		s_menuMusic.handle = AHSV_Error;
+		s_menuMusic.requested = FALSE;
+	}
+
+	void updateStaticMenuMusic()
+	{
+		if (!s_menuMusic.active || s_menuMusic.liveMap || !TheGlobalData)
+			return;
+		if (TheGlobalData->m_headless || !TheGlobalData->m_audioOn || !TheAudio->isOn(AudioAffect_Music))
+		{
+			s_menuMusic.requested = FALSE; // re-enabling music may start the menu's theme
+			return;
+		}
+		// showShellMap(FALSE) can queue a shell game's removal. Starting before that
+		// removal would have reset() immediately discard the new menu stream.
+		if (TheGameLogic && (TheGameLogic->isInGame() || TheGameLogic->isLoadingMap()))
+			return;
+		if (s_menuMusic.handle >= AHSV_FirstHandle && TheAudio->isCurrentlyPlaying(s_menuMusic.handle))
+			return;
+		// A failed or preempted stream is not a reason to keep requesting it. Credits
+		// and other front-end scripts may deliberately take the music over.
+		if (s_menuMusic.requested)
+			return;
+		s_menuMusic.requested = TRUE;
+		if (!TheAudio->findAudioEventInfo(AsciiString("Shell")))
+			return;
+		AudioEventRTS theme("Shell");
+		theme.setUninterruptable(TRUE); // the static menu may have no local player yet
+		s_menuMusic.handle = TheAudio->addAudioEvent(&theme);
+	}
+
+	void useOriginalShellFilename(AudioEventRTS *event)
+	{
+		if (!s_menuMusic.active || !s_menuMusic.original || event->getEventName() != AsciiString("Shell")
+			|| (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()))
+			return;
+		const AudioEventInfo *shell = event->getAudioEventInfo();
+		const AudioEventInfo *original = TheAudio->findAudioEventInfo(AsciiString("Game_USA_06"));
+		if (!original || original->m_soundType != AT_Music || original->m_filename.isEmpty())
+			return;
+		// Only the file changes. Shell stays the semantic event, with its own volume,
+		// fade and loop counters, so shell-map conditions still observe their Shell cue.
+		event->setAudioEventInfo(original);
+		event->generateFilename();
+		const Bool available = TheFileSystem && TheFileSystem->doesFileExist(event->getFilename().str());
+		event->setAudioEventInfo(shell);
+		if (!available)
+			event->generateFilename(); // optional original music missing: retain the normal Shell
+	}
+}
+
+void MenuMusic::show(Bool originalTheme, Bool liveShellMap)
+{
+	if (s_menuMusic.active && s_menuMusic.original == originalTheme && s_menuMusic.liveMap == liveShellMap)
+		return;
+	stopStaticMenuMusic();
+	s_menuMusic.active = TRUE;
+	s_menuMusic.original = originalTheme;
+	s_menuMusic.liveMap = liveShellMap;
+}
+
+void MenuMusic::hide(Bool stopTheme)
+{
+	if (stopTheme)
+		stopStaticMenuMusic();
+	else
+		audioReset();
+	s_menuMusic.active = FALSE;
+}
+
+void MenuMusic::audioReset()
+{
+	s_menuMusic.handle = AHSV_Error;
+	s_menuMusic.requested = FALSE;
+}
 
 
 //----------------------------------------------------------------------------
@@ -236,6 +330,7 @@ const MusicManager::MoodTrack *MusicManager::findTrack( const AsciiString& name 
 //-------------------------------------------------------------------------------------------------
 MusicManager::MusicManager()
 {
+	s_menuMusic = MenuMusicState();
 	startMatch();
 	m_lastFrame = 0;
 }
@@ -243,7 +338,7 @@ MusicManager::MusicManager()
 //-------------------------------------------------------------------------------------------------
 MusicManager::~MusicManager()
 {
-
+	s_menuMusic = MenuMusicState();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -267,6 +362,7 @@ void MusicManager::stopTrack( AudioHandle eventToRemove )
 //-------------------------------------------------------------------------------------------------
 void MusicManager::addAudioEvent( AudioEventRTS *eventToAdd )
 {
+	useOriginalShellFilename(eventToAdd);
 	const MoodTrack *track = findTrack( eventToAdd->getEventName() );
 	if (track != NULL && track->side.isNotEmpty())
 		m_side = track->side;
@@ -503,6 +599,7 @@ void MusicManager::changeTrack( Mood mood )
 //-------------------------------------------------------------------------------------------------
 void MusicManager::update( void )
 {
+	updateStaticMenuMusic();
 	if (m_stopHeld)
 		releaseHeldStop();
 	m_fadingOut = FALSE;		// a fading stop pairs only with a play in the same pass

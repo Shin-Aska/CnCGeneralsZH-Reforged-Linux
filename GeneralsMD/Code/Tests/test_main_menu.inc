@@ -96,3 +96,95 @@ TEST( main_menu_rail_keeps_its_size_off_the_right_edge )
 	CHECK_EQ( length( 14.0f, 720 ), 9 );
 	CHECK_EQ( length( 0.4f, 720 ), 1 );
 }
+
+#include "GameClient/CampaignManager.h"
+extern Bool MainMenuCampaignInstalled(Campaign *campaign);
+extern void setupGameStart(AsciiString mapName, GameDifficulty diff);
+extern void prepareCampaignGame(GameDifficulty diff);
+
+TEST(original_campaign_availability_checks_every_configured_map_independently)
+{
+	CHECK(bootOnce());
+	// Each mounted installation has its own existence cache. Model reinstall/removal
+	// with fresh FileSystem lifetimes, rather than editing files behind a cached answer.
+	FileSystem incompleteFiles, completeFiles, removedFiles;
+	FileSystem *savedFiles = TheFileSystem;
+	TheFileSystem = &incompleteFiles;
+	CampaignManager manager;
+	CampaignManager *savedManager = TheCampaignManager;
+	TheCampaignManager = &manager;
+	Campaign *usa = manager.newCampaign("gen_usa");
+	usa->m_firstMission = "usa01";
+	Mission *first = usa->newMission("usa01");
+	first->m_mapName = TEST_INI;
+	first->m_nextMission = "usa06"; // authored sequence skips numbers; never synthesize USA05
+	Mission *later = usa->newMission("usa06");
+	const std::string laterPath = std::string(TEST_INI) + ".later.map";
+	later->m_mapName = laterPath.c_str();
+	Campaign *china = manager.newCampaign("gen_china");
+	china->m_firstMission = "china01";
+	china->newMission("china01")->m_mapName = TEST_INI;
+	manager.setCampaign("gen_china");
+	remove(laterPath.c_str());
+	writeFile(TEST_INI, "map fixture");
+	CHECK(!MainMenuCampaignInstalled(NULL));
+	CHECK(!MainMenuCampaignInstalled(usa)); // first map alone is insufficient
+	CHECK(MainMenuCampaignInstalled(china));
+	CHECK(manager.getCurrentCampaign() == china); // capability queries change no selection
+	writeFile(laterPath.c_str(), "later map fixture");
+	TheFileSystem = &completeFiles;
+	CHECK(MainMenuCampaignInstalled(usa));
+	remove(laterPath.c_str());
+	TheFileSystem = &removedFiles;
+	CHECK(!MainMenuCampaignInstalled(usa));
+	CHECK(MainMenuCampaignInstalled(china));
+
+	// A stale difficulty/start command cannot cross the unavailable original campaign gate.
+	// These calls return before touching the real shell, transitions or preference file.
+	manager.setCampaign("gen_usa");
+	setupGameStart(first->m_mapName, DIFFICULTY_EASY);
+	prepareCampaignGame(DIFFICULTY_HARD);
+	CHECK(manager.getCurrentCampaign() == usa);
+	remove(TEST_INI);
+	TheCampaignManager = savedManager;
+	TheFileSystem = savedFiles;
+}
+
+#include "GameClient/RetailCampaignChoice.h"
+
+TEST(retail_campaign_choice_routes_each_side_and_cancels_without_stale_selection)
+{
+	RetailCampaignChoice choice;
+	const char *original[] = { "GEN_USA", "GEN_GLA", "GEN_CHINA" };
+	const char *zeroHour[] = { "USA", "GLA", "China" };
+	for (Int side = 0; side < 3; ++side)
+	{
+		CHECK(choice.begin(side, true));
+		CHECK(choice.consume(side) == NULL); // opening the chooser does not select or launch
+		CHECK(choice.select(true, true));
+		CHECK_STR(choice.consume(side), original[side]);
+		CHECK(choice.consume(side) == NULL); // only one side event consumes the accepted choice
+		CHECK(choice.begin(side, true));
+		CHECK(choice.select(false, true));
+		CHECK_STR(choice.consume(side), zeroHour[side]);
+		CHECK(!choice.begin(side, false)); // unavailable original bypasses chooser for this ZH side
+		CHECK_STR(RetailCampaignChoice::campaignName(side, false), zeroHour[side]);
+		CHECK(!choice.select(true, false));
+		CHECK(choice.consume(side) == NULL);
+		CHECK(choice.begin(side, true));
+		choice.cancel(); // native Back and Escape destroy the modal through the same cancel boundary
+		CHECK(!choice.select(true, true));
+		CHECK(choice.consume(side) == NULL);
+	}
+	CHECK(choice.begin(0, true));
+	CHECK(choice.select(true, true));
+	CHECK(!choice.begin(1, false)); // another unavailable side cannot inherit the prior USA choice
+	CHECK(choice.consume(0) == NULL);
+	CHECK(choice.consume(1) == NULL);
+	CHECK(choice.begin(2, true));
+	CHECK(!choice.select(true, false)); // files disappearing before acceptance cannot select Original
+	choice.cancel();
+	CHECK(choice.consume(2) == NULL);
+	CHECK(!choice.begin(-1, true));
+	CHECK(!choice.begin(3, true));
+}

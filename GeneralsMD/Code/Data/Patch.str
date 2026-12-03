@@ -11132,3 +11132,11 @@ END
 TOOLTIP:UseOriginalMainMenu
 "Use the original C&C Generals menu and warm colours. Clear this box for the Zero Hour menu. Accept applies immediately in menus; during a match it applies when you return to the main menu. Graphics, HD Artwork and match rules stay independent."
 END
+
+GUI:CampaignChooserTitle
+"Choose Campaign"
+END
+
+GUI:CampaignOriginalGenerals
+"Original Generals"
+END

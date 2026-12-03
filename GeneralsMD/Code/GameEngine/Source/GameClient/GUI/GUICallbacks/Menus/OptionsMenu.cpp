@@ -65,6 +65,7 @@
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/HeaderTemplate.h"
 #include "GameClient/Shell.h"
+#include "GameClient/OriginalMainMenu.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Mouse.h"
@@ -1330,6 +1331,8 @@ static void fillCatalogWidgets( void )
 		// A reused layout may still carry a dependency's grey state from the last open.
 		// Establish the native baseline before current device and match locks are applied.
 		widget->winEnable(TRUE);
+		if (strcmp(def.iniKey, "UseOriginalMainMenu") == 0)
+			widget->winEnable(OriginalMainMenuAvailable());
 
 #if !defined(_WIN32)
         Bool nativeSupported = FALSE;
@@ -1366,7 +1369,8 @@ static void fillCatalogWidgets( void )
 			if (!supported) continue;
 		}
 
-		const Int value = clampOptionValue( def, isHDPackChoice(def) ? getEarlyHDPackEnabled(def.iniKey) : def.get() );
+		const Int value = strcmp(def.iniKey, "UseOriginalMainMenu") == 0 && !OriginalMainMenuAvailable() ? 0 :
+			clampOptionValue( def, isHDPackChoice(def) ? getEarlyHDPackEnabled(def.iniKey) : def.get() );
 
 		switch( def.kind )
 		{
@@ -1424,6 +1428,10 @@ static void readCatalogWidgets( OptionPreferences &out )
 	for( Int i = 0; i < TheOptionCatalogCount; ++i )
 	{
 		const OptionDef& def = TheOptionCatalog[ i ];
+		// An unavailable feature retains its saved choice through Accept and Defaults,
+		// including custom layouts that omit its widget. Reinstallation restores it.
+		if (strcmp(def.iniKey, "UseOriginalMainMenu") == 0 && !OriginalMainMenuAvailable())
+			continue;
 		GameWindow *widget = findOptionWidget( def );
 		if( widget == NULL )
 		{

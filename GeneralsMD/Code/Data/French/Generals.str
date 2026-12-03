@@ -22909,3 +22909,11 @@ END
 TOOLTIP:UseOriginalMainMenu
 "Utiliser le menu de C&C Generals d’origine et ses couleurs chaudes. Décochez pour le menu Zero Hour. Accepter applique le choix immédiatement dans les menus, ou au retour au menu principal pendant une partie. Les graphismes, packs HD et règles de partie restent indépendants."
 END
+
+GUI:CampaignChooserTitle
+"Choisir une campagne"
+END
+
+GUI:CampaignOriginalGenerals
+"Generals original"
+END

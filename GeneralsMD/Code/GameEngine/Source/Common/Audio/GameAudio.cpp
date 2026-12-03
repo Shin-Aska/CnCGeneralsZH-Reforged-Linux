@@ -60,6 +60,7 @@
 #include "Lib/Clock.h"
 #include "Common/GameEngine.h"
 #include "Common/GameMusic.h"
+#include "Common/MenuMusic.h"
 #include "GameLogic/LogicRandomValue.h"
 
 #include <algorithm>
@@ -328,6 +329,7 @@ void AudioManager::postProcessLoad()
 //-------------------------------------------------------------------------------------------------
 void AudioManager::reset()
 {
+	MenuMusic::audioReset();
 	{
 		std::lock_guard<std::mutex> lock(m_preloadedAudioMutex);
 		m_preloadedAudio.clear();

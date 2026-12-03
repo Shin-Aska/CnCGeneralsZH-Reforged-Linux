@@ -61,6 +61,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 #include "Common/GameAudio.h"
+#include "Common/MenuMusic.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioHandleSpecialValues.h"
 
@@ -77,6 +78,7 @@
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GameText.h"
 #include "GameClient/UIStyle.h"
+#include "GameLogic/GameLogic.h"
 #include "Common/version.h"
 
 //-----------------------------------------------------------------------------
@@ -87,6 +89,8 @@ static NameKeyType parentMainMenuID = NAMEKEY_INVALID;
 // window pointers --------------------------------------------------------------------------------
 static GameWindow *parentMainMenu = NULL;
 static GameWindow *buttonBack = NULL;
+static Bool creditsMusicPending = FALSE;
+static Bool creditsWaitForShellClear = FALSE;
 
 /* The credits in the menu language (docs/plans/MENU-REDESIGN.md, package 4): an 800 px column of
 	 glass in the board's middle with frame A round it, over the shell map stepped back.  The title and
@@ -209,10 +213,13 @@ void CreditsMenuInit( WindowLayout *layout, void *userData )
 
 
 
-	TheAudio->removeAudioEvent( AHSV_StopTheMusicFade );
-	AudioEventRTS event( AsciiString( "Credits" ) );
-	event.setShouldFade( TRUE );
-	TheAudio->addAudioEvent( &event );
+	// Credits own their score until this screen closes. Suspending after the retail
+	// backdrop switch also prevents its temporary static menu from replacing Credits.
+	MenuMusic::hide(FALSE);
+	// Retail's showShellMap(FALSE) only queues the clear. Its audio reset must finish
+	// before this score is submitted, or it silently discards the new Credits request.
+	creditsWaitForShellClear = TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL;
+	creditsMusicPending = TRUE;
 
 
 }  // end CreditsMenuInit
@@ -222,6 +229,7 @@ void CreditsMenuInit( WindowLayout *layout, void *userData )
 //-------------------------------------------------------------------------------------------------
 void CreditsMenuShutdown( WindowLayout *layout, void *userData )
 {
+	creditsMusicPending = FALSE;
 	TheCredits->reset();
 	delete TheCredits;
 	TheCredits = NULL;
@@ -245,6 +253,16 @@ void CreditsMenuShutdown( WindowLayout *layout, void *userData )
 //-------------------------------------------------------------------------------------------------
 void CreditsMenuUpdate( WindowLayout *layout, void *userData )
 {
+	if (creditsMusicPending && (!TheGameLogic || (!TheGameLogic->isLoadingMap()
+		&& (!creditsWaitForShellClear || !TheGameLogic->isInGame()))))
+	{
+		creditsMusicPending = FALSE;
+		TheAudio->removeAudioEvent(AHSV_StopTheMusicFade);
+		AudioEventRTS event("Credits");
+		event.setShouldFade(TRUE);
+		event.setUninterruptable(TRUE); // a front-end score needs no local player
+		TheAudio->addAudioEvent(&event);
+	}
 
 	if(TheCredits)
 	{
