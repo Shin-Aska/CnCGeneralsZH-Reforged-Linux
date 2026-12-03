@@ -1,3 +1,6 @@
+#include "Common/LatchRestore.h"
+#include "Common/WellKnownKeys.h"
+
 // Independent reference facts: installed ZH INIZH.big Rank.ini has thresholds
 // 0/800/1500/2500/5000 and science-point grants 1/1/1/1/3. This fixture exercises
 // Player::addSkillPoints and cap behavior, rather than the rule-mask encoder.
@@ -33,6 +36,39 @@ struct ClassicGameplayWorld
     TheGameLogic->initializeMatchRules(&game, GAME_SKIRMISH);
   }
 };
+
+TEST(scripted_ai_skips_empty_teams_during_automatic_production)
+{
+  CHECK(bootOnce());
+  ClassicGameplayWorld world;
+  AI ai;
+  ScriptEngine scripts;
+  RankInfoStore ranks;
+  LatchRestore<AI *> aiBinding(TheAI, &ai);
+  LatchRestore<decltype(TheScriptEngine)> scriptBinding(TheScriptEngine, &scripts);
+  LatchRestore<RankInfoStore *> rankBinding(TheRankInfoStore, &ranks);
+
+  struct TeamProductionAI : AIPlayer
+  {
+    using AIPlayer::AIPlayer;
+    using AIPlayer::isPossibleToBuildTeam;
+  };
+
+  Player player(1);
+  *player.getMoney() = Money(500000);
+  Dict teamProperties;
+  // The Toxin General's unused worker team defines only unit counts.
+  teamProperties.setInt(TheKey_teamUnitMinCount1, 5);
+  teamProperties.setInt(TheKey_teamUnitMaxCount1, 5);
+  TeamPrototype *team = newInstance(TeamPrototype)(NULL, AsciiString("EmptyTeam"), &player, FALSE, &teamProperties, 1);
+  MemoryPoolObjectHolder teamHolder(team);
+  TeamProductionAI controller(&player);
+  Bool needsMoney = TRUE;
+  CHECK(!controller.isPossibleToBuildTeam(team, TRUE, needsMoney));
+  CHECK(!needsMoney);
+  // An explicit script order can still create an empty team to run its actions.
+  CHECK(controller.isPossibleToBuildTeam(team, FALSE, needsMoney));
+}
 
 TEST(classic_general_promotions_use_the_five_stock_thresholds_and_seven_science_points)
 {

@@ -3613,11 +3613,10 @@ Bool AIPlayer::isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFact
 		// Doesn't require an idle factory, so we're ok.
 		return true;
 	}
-	// Past the bank target a team waits in a factory's queue like any other buy.  The signature units
-	// (trainDoctrine) queue a rich factory several deep and it is never idle again: a Hard GLA against a
-	// turtle built one team in thirty minutes, sent no wave, and ended on 250,000 with 485 units idle at
-	// home.  A team's orders recruit what already stands idle (queueUnits) before anything is trained.
-	return (Int)m_player->getMoney()->countMoney() >= bankTarget();
+	// Enhanced skirmish AI can use a busy factory once it has a cash reserve. A team still needs
+	// a unit to train. Authored maps can have empty team templates, such as the Toxin General's
+	// "GLA Workers", that would otherwise keep winning the production check.
+	return anyFielded && canQueueTeamAtBusyFactory();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -6409,10 +6408,8 @@ void AIPlayer::queueUnits( void )
 			if (order->isWaitingToBuild())
 			{
 
-				// start the creation of a new unit; past the bank target in a busy factory's queue too, as
-				// isPossibleToBuildTeam lets the team start: a rich GLA's Arms Dealer stayed queued with the
-				// signature units, and 43 SCUD Launchers its teams were given were never trained
-				startTraining( order, team->m_priorityBuild || (Int)m_player->getMoney()->countMoney() >= bankTarget(), team->m_team->getName());
+				const Bool busyOK = team->m_priorityBuild || canQueueTeamAtBusyFactory();
+				startTraining( order, busyOK, team->m_team->getName());
 			}
 			else
 			{
@@ -10365,6 +10362,11 @@ Int AIPlayer::bankTarget( void )
 {
 	const AIDifficultyProfile *profile = getSkillProfile();
 	return aiBankTarget( m_incomePerSecond, profile->m_bankTargetSeconds, profile->m_bankTargetFloor );
+}
+
+Bool AIPlayer::canQueueTeamAtBusyFactory( void )
+{
+	return runsOwnAI() && (Int)m_player->getMoney()->countMoney() >= bankTarget();
 }
 
 AIPurchaseKind AIPlayer::purchaseKindOf( const ThingTemplate *tmpl ) const

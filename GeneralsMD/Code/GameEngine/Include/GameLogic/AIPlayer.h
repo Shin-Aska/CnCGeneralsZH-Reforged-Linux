@@ -542,6 +542,7 @@ protected:
 		* with a bank target, and the thing at the top that cannot be afforded yet has the money saved for
 		* it.  Off, every ask is yes and the engine's own money check decides, as before. */
 	Bool purchaseQueueOn(void);
+	Bool canQueueTeamAtBusyFactory(void);
 
 	/** The spend rule, on every rung with a bank target.  Measures the income, and with the bank past
 		* aiBankTarget spends what is over it: upgrades at half the payoff, extra units from idle factories
