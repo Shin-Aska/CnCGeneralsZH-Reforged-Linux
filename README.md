@@ -1,28 +1,39 @@
 # Command and Conquer Generals Modernized
 
-An experimental fork of Zero Hour Reforged that runs Generals and Zero Hour
-natively on 64-bit Linux with SDL3 and Vulkan. [Upstream project](https://zerohour.gg) ·
-[Upstream source](https://github.com/olcayseygan/CnCGeneralsZH-Reforged)
+**Generals Modernized** is a dedicated fork of **Command & Conquer Generals: Zero Hour Reforged**.
+It restores the original game balance, army rosters and in-game interface. The playable modes are
+campaigns, Generals’ Challenge, skirmish and multiplayer. [Classic restoration checklist](docs/classic-restoration-plan.md)
 
-The `feat/classic-mode` branch builds on Linux 4.5.2 and focuses on performance with the
-original Zero Hour rules. Its playable modes are limited to campaigns, Generals’ Challenge, skirmish and multiplayer.
-Players can choose Original or Modern graphics with the same match rules. [Restoration checklist](docs/classic-restoration-plan.md)
+The goal is to run *Generals* and *Zero Hour* from one standalone executable with a shared
+SDL3 GPU rendering pipeline for Windows, macOS and Linux. The project carries forward Reforged’s
+engine-level bug fixes and the Linux port’s graphical improvements, including modern water,
+improved shadows and weather effects. On Linux, players can use Original or Modern graphics
+with the same match rules.
+
+## Screenshots
+
+![A battle replay showing rockets and explosions across a wooded battlefield](.github/media/readme/battle-replay.png)
+
+| Generals main menu | Zero Hour main menu with Modern water |
+| --- | --- |
+| ![The gold Generals Modernized menu over a town with tanks and Humvees](.github/media/readme/generals-menu.png) | ![The blue Generals Modernized menu over a ship on modern water in the rain](.github/media/readme/zero-hour-menu.png) |
 
 ## Downloads
 
-[Download the latest Zero Hour Reforged Linux release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/latest)
+[Browse published Linux releases](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases)
 
 Choose an AppImage, portable archive, DEB, RPM, Arch package or Flatpak. Native builds
 target x86_64 and require glibc 2.31 or newer and fontconfig. [Package details](PORTING.md#linux-packages)
 
-For development builds, look for `linux-x86_64-packages` in the completed
+To try the current version of Generals Modernized, follow the [build instructions](#build).
+For packaged development builds, look for `linux-x86_64-packages` in completed
 [Linux workflow runs](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml).
 
 ## Play
 
 You’ll need a working Vulkan driver and your own installed copies of **Generals and Zero Hour**.
 
-1. Launch Reforged. Make the AppImage executable first. For the portable archive, extract it
+1. Launch Generals Modernized. Make the AppImage executable first. For the portable archive, extract it
    and run `./zero-hour-reforged.sh`.
 2. If prompted, select the Zero Hour folder containing `INIZH.big`. The launcher may also ask
    for the original Generals folder.
@@ -43,7 +54,7 @@ opens additional settings. **Back** returns to the first page. **Cancel** discar
 
 The original C&C Generals menu and warm colours are the default, including for existing profiles.
 Under **Options → Interface → Menus**, clear **Original Main Menu** to choose the Zero Hour menu.
-Press **Accept** to apply and save it; during a match the change appears when you return to the main menu.
+Press **Accept** to save it. During a match the change appears when you return to the main menu.
 This choice is independent of graphics, HD artwork and match rules.
 
 ## Experimental graphics
@@ -64,18 +75,16 @@ ground and water and crash visuals, including with Original Graphics enabled. It
 **Accept** to apply and save a change. **Water → Surface → Water Splashes** controls impact
 spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)
 
-Some of these options are still only in this fork, including path-traced reflections,
-volumetric toxin impacts and aircraft wash on Modern water.
-[What has reached upstream](docs/upstream-status.md)
-
-![A carrier and escort ships surrounded by helicopters and circular rotor wash on Modern water](.github/media/readme/fleet-water.png)
-
 ## Build
 
-Install the build dependencies for your distribution before compiling. [Linux build prerequisites](PORTING.md#linux)
+The Linux game uses SDL3 with Vulkan. The macOS port uses SDL3 with Metal, and the
+Windows game currently uses Direct3D. [Platform and renderer details](PORTING.md#standalone-sdl-gpu-renderer-and-future-windows-adoption)
+
+Install the build dependencies for your distribution before building the current Linux version.
+[Linux build prerequisites](PORTING.md#linux)
 
 ```sh
-git clone https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux.git
+git clone --branch feat/classic-mode https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux.git
 cd CnCGeneralsZH-Reforged-Linux
 ./build-linux.sh Release
 ./build-linux/ZeroHourReforged/bin/generals
@@ -89,5 +98,6 @@ cd CnCGeneralsZH-Reforged-Linux
 Include your distribution, GPU, driver and relevant logs in bug reports.
 [Contributing guide](CONTRIBUTING.md)
 
-Built on EA’s released source, İlyas Akın’s native port and work from TheSuperHackers.
+Built on EA’s released source, Olcay Seygan’s Zero Hour Reforged, İlyas Akın’s native port
+and work from TheSuperHackers. [Zero Hour Reforged source](https://github.com/olcayseygan/CnCGeneralsZH-Reforged) ·
 [GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode) · [Notices](NOTICE.md) · [License](LICENSE.md)

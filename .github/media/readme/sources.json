@@ -3,6 +3,45 @@
   "edits": "Lossless crops; the water-movement image adds arrows and a legend following the user-marked reference. No colour, exposure, game content or effect changes.",
   "images": [
     {
+      "output": "battle-replay.png",
+      "source": "User-supplied screenshot received in chat",
+      "capture_date": null,
+      "received_date": "2026-12-03",
+      "edits": "None. Copied byte-for-byte.",
+      "source_sha256": "5bd49a13a7d18b10683a19ea383b3466c68891fdf5e587ab96853dce833f3adb",
+      "size": [
+        1803,
+        864
+      ],
+      "output_sha256": "5bd49a13a7d18b10683a19ea383b3466c68891fdf5e587ab96853dce833f3adb"
+    },
+    {
+      "output": "generals-menu.png",
+      "source": "User-supplied screenshot received in chat",
+      "capture_date": null,
+      "received_date": "2026-12-03",
+      "edits": "None. Copied byte-for-byte.",
+      "source_sha256": "d652f044e8f83329c07c11f9adbab4263b968cf8ff8d7494bdc369f8a0948aeb",
+      "size": [
+        1920,
+        1080
+      ],
+      "output_sha256": "d652f044e8f83329c07c11f9adbab4263b968cf8ff8d7494bdc369f8a0948aeb"
+    },
+    {
+      "output": "zero-hour-menu.png",
+      "source": "User-supplied screenshot received in chat",
+      "capture_date": null,
+      "received_date": "2026-12-03",
+      "edits": "None. Copied byte-for-byte.",
+      "source_sha256": "8858addb75f21de2250680e3579f88ee9dad6de31f76aa8773551e7be0edd727",
+      "size": [
+        1920,
+        1080
+      ],
+      "output_sha256": "8858addb75f21de2250680e3579f88ee9dad6de31f76aa8773551e7be0edd727"
+    },
+    {
       "output": "fleet-water.png",
       "source": "User-supplied screenshot received in chat on 2026-11-30",
       "capture_date": null,
