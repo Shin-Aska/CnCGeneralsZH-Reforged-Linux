@@ -350,6 +350,9 @@ extern void ReplayControlInit( GameWindow *window );
 extern void ReplayControlDraw( GameWindow *window, WinInstanceData *instData );
 extern void ReplayControlStepSpeed( Int step );	///< the replay one speed button faster (+1) or slower (-1)
 extern Bool ReplayControlSingleStepPending();
+extern Bool ReplayControlSeekPending();
+extern Bool ReplayControlPaused();
+extern UnsignedInt ReplayControlWatchedFrame();
 
 
 // InGame Chat Controls --------------------------------------------------------------------------------

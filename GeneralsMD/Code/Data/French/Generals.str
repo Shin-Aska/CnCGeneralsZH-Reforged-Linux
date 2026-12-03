@@ -22929,3 +22929,7 @@ END
 GUI:CampaignOriginalGenerals
 "Generals original"
 END
+
+TOOLTIP:ReplaySeek
+"Cliquez ou faites glisser pour aller à %s."
+END

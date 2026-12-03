@@ -4050,8 +4050,18 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		{
 			if( TheGameLogic && !TheGameLogic->isInMultiplayerGame() )
 			{
-				Bool paused = !TheGameLogic->isGamePaused();
-				TheGameLogic->setGamePaused( paused );
+				Bool paused;
+				if (TheGameLogic->isInReplayGame() && ReplayControlSeekPending())
+				{
+					// Keep seeking to its target; Pause changes the state restored when it lands.
+					TheInGameUI->runSpectatorAction("replay:pause");
+					paused = ReplayControlPaused();
+				}
+				else
+				{
+					paused = !TheGameLogic->isGamePaused();
+					TheGameLogic->setGamePaused( paused );
+				}
 				// a paused replay is still watched: the camera moves and the strip's play button takes
 				// its click, and a replay has no orders for the input lock to hold back
 				if( paused && TheGameLogic->isInReplayGame() )

@@ -22914,3 +22914,7 @@ END
 GUI:CampaignOriginalGenerals
 "Оригинальный Generals"
 END
+
+TOOLTIP:ReplaySeek
+"Щёлкните или перетащите, чтобы перейти к %s."
+END

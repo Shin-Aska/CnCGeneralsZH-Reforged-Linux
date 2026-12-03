@@ -21418,3 +21418,7 @@ END
 GUI:CampaignOriginalGenerals
 "Original-Generals"
 END
+
+TOOLTIP:ReplaySeek
+"Klicken oder ziehen, um zu %s zu springen."
+END

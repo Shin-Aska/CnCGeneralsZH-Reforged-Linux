@@ -49,8 +49,8 @@ dev="${4:-}"
 rm -rf -- "$out"
 mkdir -p "$out"
 
-# Reject retired overlay paths in old data trees as well as clean checkouts. Keep the explicit
-# replacement files and shared visual data. Development staging still carries scenarios.
+# Stage Reforged's in-match ReplayControl.wnd over the original gameplay HUD. The replay browser
+# and Save Replay dialog use their installed archive layouts along with the other original menus.
 include_overlay_file() {
 	case "$1" in
 		INI/AIDataReforged.ini|INI/AnnouncerReforged.ini|INI/AodReforged.ini|\
@@ -65,7 +65,7 @@ include_overlay_file() {
 		Window/GenPowersShortcutBarGLA.wnd|Window/GenPowersShortcutBarChina.wnd|\
 		Window/GenPowersShortcutBarUS.wnd|Window/ControlBarPopupDescription.wnd|\
 		Window/Menus/MainMenu.wnd|Window/Menus/GameModeBox.wnd|INI/WindowTransitionsReforged.ini) return 1 ;;
-		Window/ReplayControl.wnd|Window/InGameChat.wnd|Window/Menus/Victorious.wnd|\
+		Window/InGameChat.wnd|Window/Menus/Victorious.wnd|\
 		Window/Menus/RCBuddyRequestMenu.wnd|Window/Menus/QuitMenu.wnd|Window/Menus/RCGameDetailsMenu.wnd|\
 		Window/Menus/QuitMessageBox.wnd|Window/Menus/PopupSaveLoad.wnd|Window/Menus/EstablishConnectionsScreen.wnd|\
 		Window/Menus/MessageBox.wnd|Window/Menus/RCNonBuddiesMenu.wnd|Window/Menus/DownloadMenu.wnd|\

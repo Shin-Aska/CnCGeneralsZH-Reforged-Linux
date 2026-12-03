@@ -3613,6 +3613,13 @@ if(Python3_Interpreter_FOUND)
            COMMAND ${Python3_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/Tools/singleplayer_layout.py selfcheck)
 
+  # Only active playback gets Reforged's layout. The replay menus come from the game archives.
+  if(ZH_PLATFORM_POSIX)
+    add_test(NAME replay_overlay_staging
+             COMMAND ${Python3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_replay_overlay.py)
+  endif()
+
   # The lobby settings tab moves the host's settings onto a page of their own in all three lobbies,
   # and takes EA's superweapon checkbox out.  Same three-file agreement, plus one more failure the
   # null checks make silent: a control left behind on the old row would be drawn under the chat log.

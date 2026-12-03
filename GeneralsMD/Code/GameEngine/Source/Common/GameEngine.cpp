@@ -3569,9 +3569,9 @@ Bool GameEngine::planOverlappedTick( void )
 	if (!TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 			|| TheGameLogic->isLoadingMap() || isVideoPass() || GameEngine_isShadowCaptureClock() || ControlServer_isLockstep())
 		return FALSE;
-	// The replay controls pause at the requested frame in the client update after the draw.
-	// A tick beside that draw would already have advanced past the frame before the pause.
-	if (ReplayControlSingleStepPending())
+	// A seek or single step lands in the client update after the draw. A tick beside that draw
+	// would advance past its target, or race the checkpoint load that replaces the world.
+	if (ReplayControlSeekPending())
 		return FALSE;
 #ifdef DEBUG_CRC
 	// VERIFY_CRC's two CRCs stand round the client update, and a tick beside its draw would be inside them

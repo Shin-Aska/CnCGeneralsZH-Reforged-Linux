@@ -1,12 +1,14 @@
 # Stock replay and observer regression checks
 
 The replay crash came from the custom strip requesting
-`ControlBar.wnd:ControlBarProBlockInputMoney`, absent from the stock control bar. The strip is retired.
-`ReplayControlInit` now captures the archive's actual device draw, preserves its draggable parent,
-four original gadgets and geometry, and exposes the original buttons/readout by clearing the unfinished
-SEE_THRU flags. The draw wrapper updates Pause/Resume, speed and availability before calling that
-same archive draw. Slower/Faster and Pause use the existing replay command path; Next Frame uses a
-one-frame seek and pauses at the logic target. No UI placement depends on a fork money panel.
+`ControlBar.wnd:ControlBarProBlockInputMoney`, absent from the stock control bar. The restored Reforged
+transport strip now anchors above the visible stock `ControlBarParent`, or at the screen bottom when
+that window is unavailable. Its position is clamped to the display on every layout pass. It retains
+Reforged's dark background, gold active speed and timeline, Pause/Resume and five explicit speeds,
+with exact Next Frame available while paused. Native transparent hit windows expose the painted
+controls. Seeking commits on release, right-click cancels it, and hover previews the target. The
+existing checkpoint path preserves pause state and speed; unfinished recordings retain their watched
+range after rewinding. No UI placement depends on a fork money panel.
 
 The observer crash came from enumerating the neutral map player as a computer opponent. The neutral
 player deliberately has `PLAYER_COMPUTER` type and a null PlayerTemplate (`Player::init(NULL)`), so
@@ -19,12 +21,16 @@ original human player. The reference loops and stock fields are in
 
 ## Native replay check
 
-Use the parent verifier's successfully recorded stock-skirmish fixture from
-`build-linux/classic-goal/evidence/integrated-replay`. Replay it with the rebuilt binary and original
-archive ReplayControl.wnd. Confirm no exit139 and no fork-strip/money-anchor lookup. Capture the actual
-four buttons plus speed readout, click Slower/Faster and confirm speed changes; Pause must stop frames,
-Next Frame must advance one frame and remain paused, and Resume must continue playback. The whole
-original parent should drag without changing gameplay selection. Repeat with the other graphics preset.
+Open a recorded skirmish through the original replay browser. The stock-skirmish fixture in
+`build-linux/classic-goal/evidence/integrated-replay` can also be used for playback.
+Capture the dark Reforged strip above the stock HUD before following a player. Check Pause/Resume,
+each speed from 0.5x through 8x, and Next Frame (one exact frame and still paused).
+Check running and paused forward/backward seeks,
+release-only scrubbing, right-click cancellation, hover preview and the visible gold timeline. Drag
+from the strip background and double-click there to restore its anchor. Confirm containment at
+800x600 and 1280x720, after a resolution change and while no player is followed. Repeat with both
+graphics presets. Zero-duration recordings show an unknown total and keep the already watched range
+through rewind; direct socket forward seeks still run to their target or EOF.
 
 ## Native observer check
 
@@ -36,8 +42,8 @@ widgets, then cancel back to the list. Test an ordinary replay observer, a defea
 and a second match in the same process to catch stale widget/row state. Both graphics presets must
 retain the same original controls. No proprietary WND/art is copied into tracked sources.
 
-These are source repairs with static checks only. Native tests belong to the parent runtime slot;
-this worker did not build, run, stage or install.
+Replay screenshots and native input checks are kept under
+`build-linux/classic-goal/native-acceptance/replay-playback-only` for each tested build and resolution.
 
 ## Wide HUD anchoring and persistent observer visibility
 

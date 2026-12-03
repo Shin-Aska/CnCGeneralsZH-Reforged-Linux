@@ -388,6 +388,7 @@ struct ReplaySeatInfo
 /// a replay as the lists show it, read off its header by PopulateReplayFileListbox (ReplayMenu.cpp)
 struct ReplayRowInfo
 {
+	AsciiString filename;			///< exact file name, independent of the displayed label
 	UnicodeString label;				///< the file's name, "Last Replay" for the newest
 	UnicodeString recorded;			///< date and time in the player's own format
 	UnicodeString map;
@@ -404,6 +405,7 @@ struct ReplayRowInfo
 
 /// the details of a row of a list PopulateReplayFileListbox filled, NULL for none
 const ReplayRowInfo *GetReplayRowInfo( GameWindow *listbox, Int row );
+void ClearReplayRows( GameWindow *listbox );
 /// a replay list's rows over EA's gadget: kinds names each column's field (SinglePlayerLayout's
 /// ReplayColumn), columns where each stands at 1080; a replay another build recorded is MUTED
 void DrawReplayRows( GameWindow *listbox, MenuBox::TextPool &pool, const SinglePlayerLayout::Column *columns,

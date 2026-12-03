@@ -78,6 +78,9 @@ static NameKeyType textEntryReplayNameKey = NAMEKEY_INVALID;
 
 static GameWindow *parent = NULL;
 static GameWindow *replaySavedParent = NULL;
+// A selected display label may equal the localized "Last Replay" while naming another file.
+static AsciiString selectedReplayFilename;
+static UnicodeString selectedReplayLabel;
 
 static time_t s_fileSavePopupStartTime = 0;
 static const time_t s_fileSavePopupDuration = 1000;
@@ -179,6 +182,9 @@ static void closeSaveMenu( GameWindow *window )
 //-------------------------------------------------------------------------------------------------
 void PopupReplayInit( WindowLayout *layout, void *userData )
 {
+	selectedReplayFilename.clear();
+	selectedReplayLabel.clear();
+	s_fileSavePopupStartTime = 0;
 
   // get ids for our children controls
 	buttonBackKey					 = NAMEKEY( "PopupReplay.wnd:ButtonBack" );
@@ -233,7 +239,8 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 	GadgetTextEntrySetText(textEntryReplayName, UnicodeString::TheEmptyString);
 	TheWindowManager->winSetFocus( textEntryReplayName );
 
-	//Disable the button immediately as the code above us starts off with an empty string.
+	// Populate also selects a row and sends GLM_SELECTED. Clear its suggested name above and keep
+	// Save disabled on entry; a later click or keyboard selection supplies an explicit filename.
 	GameWindow *control = TheWindowManager->winGetWindowFromId( parent, buttonSaveKey );
 	if( control )
 	{
@@ -247,6 +254,11 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 //-------------------------------------------------------------------------------------------------
 void PopupReplayShutdown( WindowLayout *layout, void *userData )
 {
+	ClearReplayRows(TheWindowManager->winGetWindowFromId(parent, listboxGamesKey));
+	selectedReplayFilename.clear();
+	selectedReplayLabel.clear();
+	s_fileSavePopupStartTime = 0;
+	replaySavedParent = NULL;
 	parent = NULL;
 	popupReplayText.clear();
 
@@ -390,7 +402,14 @@ static void saveReplay( UnicodeString filename )
 	filename.trim();
 	if (filename == TheGameText->fetch("GUI:LastReplay"))
 	{
-		translated = TheRecorder->getLastReplayFileName();
+		if (!selectedReplayFilename.isEmpty() && filename == selectedReplayLabel)
+		{
+			translated = selectedReplayFilename;
+			for (Int cut = 0; cut < TheRecorder->getReplayExtention().getLength(); ++cut)
+				translated.removeLastChar();
+		}
+		else
+			translated = TheRecorder->getLastReplayFileName();
 	}
 	else
 	{
@@ -561,9 +580,13 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
 				{
 					UnicodeString filename;
 					filename = GadgetListBoxGetText(listboxGames, rowSelected);
+					selectedReplayLabel = filename;
+					selectedReplayFilename.translate(GetReplayFilenameFromListbox(listboxGames, rowSelected));
 					GameWindow *textEntryReplayName = TheWindowManager->winGetWindowFromId( window, textEntryReplayNameKey );
 					DEBUG_ASSERTCRASH( textEntryReplayName != NULL, ("PopupReplaySystem - Unable to find text entry\n") );
 					GadgetTextEntrySetText(textEntryReplayName, filename);
+					// Programmatic text changes do not emit the entry's normal change notification.
+					TheWindowManager->winSendSystemMsg(window, GEM_UPDATE_TEXT, (WindowMsgData)textEntryReplayName, 0);
 				}
 			}
 

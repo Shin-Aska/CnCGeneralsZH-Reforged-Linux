@@ -34,6 +34,8 @@
 #if !defined(_WIN32)
 #include <unistd.h>		// getpid, for the replay checkpoint folder
 #endif
+#include <cerrno>
+#include <climits>
 #include "Lib/Clock.h"
 #include "Lib/WideCharFns.h"
 
@@ -2678,6 +2680,25 @@ static const std::string REPLAY_SPEED = REPLAY_ACTION + "speed:";
 	* it starts the replay over, and the frame has to outlive that. */
 static UnsignedInt TheReplaySeekFrame = 0;
 static Bool TheReplayStepOnly = FALSE;
+// The simulation must run during a seek, but the viewer's chosen pause state survives it and loads.
+static Bool TheReplayPauseAfterSeek = FALSE;
+// A zero-duration header has no known total. Keep the watched range through checkpoint loads.
+static UnsignedInt TheReplayHighWaterFrame = 0;
+
+UnsignedInt ReplayControlWatchedFrame()
+{
+	return max(TheReplayHighWaterFrame, TheGameLogic->getFrame());
+}
+
+Bool ReplayControlSeekPending()
+{
+	return TheReplaySeekFrame != 0;
+}
+
+Bool ReplayControlPaused()
+{
+	return ReplayControlSeekPending() ? TheReplayPauseAfterSeek : TheGameLogic->isGamePaused();
+}
 
 Bool ReplayControlSingleStepPending()
 {
@@ -2749,14 +2770,27 @@ static Int TheReplayPartedLoads = 0;
 	* and every load parted from the recording 100 frames later, so the fast jump ended on another game. */
 static const Bool REPLAY_FORWARD_FROM_CHECKPOINT = FALSE;
 
-static void seekReplay( UnsignedInt target )
+static void seekReplay( UnsignedInt target, Bool singleStep = FALSE )
 {
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	const UnsignedInt duration = TheRecorder->getPlaybackFrameDuration();
+	// Frame zero precedes the first saved world. Absolute scrubs in completed files stay before
+	// EOF, where Recorder closes playback; a single step can still advance into EOF to finish it.
+	// A zero-duration socket seek keeps its original contract: run to the target or Recorder EOF.
+	// The native timeline itself only offers that recording's already watched range.
+	const UnsignedInt end = singleStep || duration == 0 ? target : max(1u, duration - 1);
+	target = max(1u, min(target, max(1u, end)));
+	if (target < frame)
+	{
+		if (TheReplayCheckpoints.empty()) return;
+		target = max(target, TheReplayCheckpoints.begin()->first);
+	}
+	if (target == frame && !ReplayControlSeekPending()) return;
+	if (!ReplayControlSeekPending()) TheReplayPauseAfterSeek = TheGameLogic->isGamePaused();
 	TheReplayStepOnly = FALSE;
 	TheReplaySeekStartMs = Clock_Milliseconds();
 	TheGameLogic->setGamePaused( FALSE );
-	const UnsignedInt frame = TheGameLogic->getFrame();
-	// the first checkpoint is taken on the first frame, so only frame 0 has none behind it
-	Bool load = target <= frame && !TheReplayCheckpoints.empty();
+	Bool load = target < frame && !TheReplayCheckpoints.empty();
 	if( REPLAY_FORWARD_FROM_CHECKPOINT && target > frame && TheReplayPartedLoads == 0 )
 	{
 		// forward: the checkpoint at or before the target, if loading it beats simulating up to it
@@ -2847,6 +2881,7 @@ static void rewindReplay( UnsignedInt target )
 	std::map< UnsignedInt, ReplayCheckpoint >::const_iterator at = TheReplayCheckpoints.upper_bound( target );
 	if( at != TheReplayCheckpoints.begin() )
 		--at;
+	if (at == TheReplayCheckpoints.end()) return;
 	const ReplayCheckpoint &checkpoint = at->second;
 	const Bool forward = at->first > TheGameLogic->getFrame();
 
@@ -2898,6 +2933,8 @@ static void rewindReplay( UnsignedInt target )
 	TheTacticalView->setPitch( pitch );
 	TheTacticalView->setZoom( zoom );
 	TheGameEngine->setFramesPerSecondLimit( framesPerSecond );
+	// A checkpoint can have been saved while paused. Run its tail to the chosen target first.
+	TheGameLogic->setGamePaused( FALSE );
 
 	TheReplayLine++;
 	TheReplayLineLoadedFrom = at->first;
@@ -2942,7 +2979,10 @@ static void recoverFromPartedReplayLine( UnsignedInt frame )
 	if( !again )
 		return;
 	if( TheReplaySeekFrame == 0 )
+	{
+		TheReplayPauseAfterSeek = TheGameLogic->isGamePaused();
 		TheReplaySeekStartMs = Clock_Milliseconds();
+	}
 	TheReplaySeekFrame = target;
 	TheReplayRewindWaiting = TRUE;
 }
@@ -2951,12 +2991,15 @@ static void recoverFromPartedReplayLine( UnsignedInt frame )
 	* out here, and a seek stops on its frame rather than on the next picture drawn. */
 static void updateReplaySeek( void )
 {
-	if( !TheGameLogic->isInGame() || TheGameLogic->isLoadingMap() )
+	if( TheGameLogic->isLoadingMap() )
 		return;
-	if( !TheGameLogic->isInReplayGame() )
+	if( !TheGameLogic->isInGame() || !TheGameLogic->isInReplayGame() )
 	{
+		if (ReplayControlSeekPending()) TheWritableGlobalData->m_TiVOFastMode = FALSE;
 		TheReplaySeekFrame = 0;
 		TheReplayStepOnly = FALSE;
+		TheReplayPauseAfterSeek = FALSE;
+		TheReplayHighWaterFrame = 0;
 		TheReplayRewindWaiting = FALSE;
 		if( TheReplayCheckpointsOf.isNotEmpty() )
 		{
@@ -2969,9 +3012,13 @@ static void updateReplaySeek( void )
 	if( TheReplayCheckpointsOf != TheRecorder->getCurrentReplayFilename() )
 	{
 		forgetReplayCheckpoints();
+		TheReplayHighWaterFrame = 0;
 		TheReplayCheckpointsOf = TheRecorder->getCurrentReplayFilename();
 	}
 
+	// Update before a rewind replaces the world, and on every fast-forward client pass.
+	if (TheGameLogic->getFrame() == 0) TheReplayHighWaterFrame = 0;
+	TheReplayHighWaterFrame = max(TheReplayHighWaterFrame, TheGameLogic->getFrame());
 	if( TheReplayRewindWaiting )
 	{
 		TheReplayRewindWaiting = FALSE;
@@ -3007,13 +3054,10 @@ static void updateReplaySeek( void )
 		DEBUG_LOG(( "REPLAY SEEK to frame %u landed on %u in %u ms at %d fps, %u frames simulated in %u ms\n", TheReplaySeekFrame,
 			frame, nowMs - TheReplaySeekStartMs, TheGameEngine->getFramesPerSecondLimit(), simulated, simulatedMs ));
 		TheReplaySeekFrame = 0;
-		if( TheReplayStepOnly )
-		{
-			TheReplayStepOnly = FALSE;
-			TheGameLogic->setGamePaused( TRUE );
-			// A paused replay still accepts the next step, Resume and camera input.
-			TheInGameUI->setInputEnabled( TRUE );
-		}
+		TheReplayStepOnly = FALSE;
+		TheGameLogic->setGamePaused( TheReplayPauseAfterSeek );
+		// A paused replay still accepts another seek, Next Frame, Resume and camera input.
+		TheInGameUI->setInputEnabled( TRUE );
 	}
 }
 
@@ -3072,15 +3116,29 @@ void InGameUI::runSpectatorAction( const std::string &action )
 		TheObserverCamera.setFog( !TheObserverCamera.isFogOn() );
 	// the pause key's own message, so the key and the button are one path
 	else if( action == REPLAY_PAUSE && TheGameLogic->isInReplayGame() )
-		TheMessageStream->appendMessage( GameMessage::MSG_META_TOGGLE_PAUSE );
+	{
+		if (ReplayControlSeekPending()) TheReplayPauseAfterSeek = !TheReplayPauseAfterSeek;
+		else TheMessageStream->appendMessage( GameMessage::MSG_META_TOGGLE_PAUSE );
+	}
 	else if( action == "replay:step" && TheGameLogic->isInReplayGame() )
 	{
-		seekReplay( TheGameLogic->getFrame() + 1 );
-		TheReplayStepOnly = TRUE;
+		// The stock button is available only while paused, but the control socket also permits
+		// stepping a running replay or one whose header has no duration yet.
+		seekReplay( TheGameLogic->getFrame() + 1, TRUE );
+		TheReplayStepOnly = ReplayControlSeekPending();
+		TheReplayPauseAfterSeek = TRUE;
 	}
 	// replay:seek:N, a frame to jump to, for a script that has no pointer to put on the timeline
 	else if( action.compare( 0, REPLAY_SEEK_TO.size(), REPLAY_SEEK_TO ) == 0 && TheGameLogic->isInReplayGame() )
-		seekReplay( (UnsignedInt)atoi( action.substr( REPLAY_SEEK_TO.size() ).c_str() ) );
+	{
+		const std::string number = action.substr(REPLAY_SEEK_TO.size());
+		char *end = NULL;
+		errno = 0;
+		const unsigned long target = strtoul(number.c_str(), &end, 10);
+		if (!number.empty() && number[0] >= '0' && number[0] <= '9' && end && *end == '\0'
+				&& errno != ERANGE && target <= UINT_MAX)
+			seekReplay((UnsignedInt)target);
+	}
 	else if( action.compare( 0, REPLAY_SPEED.size(), REPLAY_SPEED ) == 0 && TheGameLogic->isInReplayGame() )
 		TheGameEngine->setFramesPerSecondLimit( atoi( action.substr( REPLAY_SPEED.size() ).c_str() ) * replayNormalFramesPerSecond() / PERCENT );
 }

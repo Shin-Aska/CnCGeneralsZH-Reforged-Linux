@@ -11152,3 +11152,7 @@ END
 GUI:CampaignOriginalGenerals
 "Original Generals"
 END
+
+TOOLTIP:ReplaySeek
+"Click or drag to jump to %s."
+END
