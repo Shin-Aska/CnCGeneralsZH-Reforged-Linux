@@ -28110,6 +28110,7 @@ TEST(chroma_money_bar_is_a_thousand_credits_a_lamp)
 
 #include "test_camera_behavior.inc"
 #include "test_cinematic_camera.inc"
+#include "test_menu_motion.inc"
 #include "test_observer_camera.inc"
 #include "test_production_input.inc"
 #include "test_hotkey_scheme.inc"

@@ -75,6 +75,7 @@ static WindowLayout *fullQuitMenuLayout = NULL;
 static WindowLayout *noSaveLoadQuitMenuLayout = NULL;
 
 static Bool isVisible = FALSE;
+static Bool quitMenuOriginalAppearance = FALSE;
 
 static GameWindow *quitConfirmationWindow = NULL;
 
@@ -347,6 +348,15 @@ void MatchBandDraw( GameWindow *window, WinInstanceData * )
 
 void destroyQuitMenu()
 {
+	// Finish and detach both variants before destroying their windows. A queued open must
+	// never replay into a reset HUD or a newly created menu after Options/scene changes.
+	if (TheTransitionHandler)
+	{
+		TheTransitionHandler->remove("QuitFull", TRUE);
+		TheTransitionHandler->remove("QuitFullBack", TRUE);
+		TheTransitionHandler->remove("QuitNoSave", TRUE);
+		TheTransitionHandler->remove("QuitNoSaveBack", TRUE);
+	}
   // destroy the quit menu
 	quitConfirmationWindow = NULL;
 	if(fullQuitMenuLayout)
@@ -580,21 +590,34 @@ static void restartMissionMenu()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** The menu's coming and going.  EA's QuitFull and QuitNoSave transitions flashed its art in key by
-	* key; the menu language draws no art and the box stands as it opens, so it is shown and hidden
-	* outright, as it already was with window animation off. */
+/** Both retail skins retain their authored show/back groups. Code-drawn menus and
+	* the explicit animation opt-out keep immediate visibility changes. */
 //-------------------------------------------------------------------------------------------------
 static void showQuitMenuLayout( const char *group )
 {
-	TheTransitionHandler->remove( group );
+	const char *back = quitMenuLayout == noSaveLoadQuitMenuLayout ? "QuitNoSaveBack" : "QuitFullBack";
+	// Reopening an interrupted close starts a fresh show, never a pending open behind Back.
+	TheTransitionHandler->remove(back, TRUE);
+	TheTransitionHandler->remove(group, TRUE);
 	quitMenuLayout->hide( FALSE );
+	if (TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL && TheGlobalData->m_animateWindows)
+		TheTransitionHandler->setGroup(group);
 }
 
-static void hideQuitMenuLayout( void )
+static void hideQuitMenuLayout( Bool immediate = FALSE )
 {
 	if( quitMenuLayout == NULL )
 		return;
-	quitMenuLayout->hide( TRUE );
+	const char *group = quitMenuLayout == noSaveLoadQuitMenuLayout ? "QuitNoSave" : "QuitFull";
+	const char *back = quitMenuLayout == noSaveLoadQuitMenuLayout ? "QuitNoSaveBack" : "QuitFullBack";
+	if (!immediate && TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL && TheGlobalData->m_animateWindows)
+		TheTransitionHandler->reverse(back);
+	else
+	{
+		TheTransitionHandler->remove(group, TRUE);
+		TheTransitionHandler->remove(back, TRUE);
+		quitMenuLayout->hide( TRUE );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -603,9 +626,11 @@ void HideQuitMenu( void )
 {
 	// Note: This is called as a safety a lot, without checking for the prescence of the quit menu.
 	// So don't do anything that counts on that menu actually being here.
+	// This safety path also settles an already-closing menu. Reversing Back a second
+	// time would toggle it forward and could leave an unpaused game with visible menu art.
+	hideQuitMenuLayout(TRUE);
 	if(!isVisible)
 		return;
-	hideQuitMenuLayout();
 
 	TheInGameUI->setQuitMenuVisible( FALSE );
 	isVisible = FALSE;
@@ -622,6 +647,11 @@ void HideQuitMenu( void )
 //-------------------------------------------------------------------------------------------------
 void ToggleQuitMenu()
 {
+	const Bool originalAppearance = UIStyle::originalMenu();
+	if (!isVisible && (fullQuitMenuLayout || noSaveLoadQuitMenuLayout) &&
+		quitMenuOriginalAppearance != originalAppearance)
+		destroyQuitMenu();
+	quitMenuOriginalAppearance = originalAppearance;
 	
 	//Added By Sadullah Nader
 	//Added a check to see if we're not in game yet

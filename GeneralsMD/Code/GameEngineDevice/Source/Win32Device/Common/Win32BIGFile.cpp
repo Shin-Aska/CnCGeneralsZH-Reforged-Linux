@@ -159,7 +159,16 @@ Bool Win32BIGFile::getFileInfo(const AsciiString& filename, FileInfo *fileInfo) 
 		return FALSE;
 	}
 
-	TheLocalFileSystem->getFileInfo(AsciiString(m_file->getName()), fileInfo);
+	if (m_file == NULL || !TheLocalFileSystem->getFileInfo(AsciiString(m_file->getName()), fileInfo))
+		return FALSE;
+	// A complete directory can survive an interrupted copy whose final payload did not.
+	// Use the actual backing-file size, not BIG's declared size, without reading member bytes.
+	const unsigned long long archiveSize = ((unsigned long long)(UnsignedInt)fileInfo->sizeHigh << 32) |
+		(UnsignedInt)fileInfo->sizeLow;
+	if (tempFileInfo->m_size != 0 && ((unsigned long long)tempFileInfo->m_offset > archiveSize ||
+		(unsigned long long)tempFileInfo->m_size > archiveSize - tempFileInfo->m_offset))
+		return FALSE;
+
 
 	// fill in the size info.  Since the size can't be bigger than a JUNK file, the high Int will always be 0.
 	fileInfo->sizeHigh = 0;

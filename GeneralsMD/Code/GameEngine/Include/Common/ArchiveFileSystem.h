@@ -186,6 +186,8 @@ class ArchiveFileSystem : public SubsystemInterface
 
 	/// Read a member from an already-mounted original Generals archive without changing VFS priority.
 	File *openBaseGameFile(const AsciiString& filename, const char *archiveName);
+	/// Check the same selected base providers using member metadata; never read the payload.
+	Bool baseGameFileExists(const AsciiString& filename, const char *archiveName) const;
 	/// Private original-menu filenames resolve only through the base INI/texture archives.
 	File *openOriginalMenuFile(const char *filename);
 	static Bool isOriginalMenuFile(const char *filename);

@@ -45,11 +45,13 @@ struct OnlinePlayerInfo;
 namespace UIStyle
 {
 
-	/// The saved shell preference with the original retail menu resources available.
+	/// The live menu appearance; a preference accepted during a match waits for shell return.
 	Bool originalMenu( void );
 	/// A shell colour in the selected palette, retaining its alpha and any unrelated colours.
 	Color menuColor( Color color );
-	/// Apply only to a newly created front-end layout, never to the gameplay window tree.
+	/// Skin lookup for shell and match-menu callbacks, preserving non-skin resources and explicit WND overlays.
+	const Image *menuImage( const AsciiString &name, GameWindow *owner = NULL );
+	/// Apply only to a newly created shell/match-menu layout, never to the gameplay window tree.
 	/// Keeps native controls, fonts, geometry and state data; only shared menu art/colours change.
 	void applyMenuTheme( GameWindow *root );
 	/// type sizes in a layout's points (authored at 800x600), the sizes the .wnd files use

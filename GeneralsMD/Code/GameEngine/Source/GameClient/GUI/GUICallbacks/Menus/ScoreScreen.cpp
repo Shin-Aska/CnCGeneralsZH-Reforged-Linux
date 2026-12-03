@@ -2520,7 +2520,7 @@ void grabMultiPlayerInfo( void )
 	player = ThePlayerList->getLocalPlayer();
 	if (player)
 	{
-		const Image *image = TheMappedImageCollection->findImageByName("MutiPlayer_ScoreScreen");
+		const Image *image = UIStyle::menuImage("MutiPlayer_ScoreScreen", parent);
 		if(image)
 		{
 			parent->winSetEnabledImage(0, image);
@@ -2603,7 +2603,7 @@ void grabSinglePlayerInfo( void )
 		PlayerTemplate const *fact = ThePlayerList->getLocalPlayer()->getPlayerTemplate();
 		if(fact != NULL)
 		{
-			const Image *image = TheMappedImageCollection->findImageByName(ThePlayerList->getLocalPlayer()->getPlayerTemplate()->getScoreScreen());
+			const Image *image = UIStyle::menuImage(ThePlayerList->getLocalPlayer()->getPlayerTemplate()->getScoreScreen(), parent);
 			if(image)
 			{
 				parent->winSetEnabledImage(0, image);

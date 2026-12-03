@@ -648,9 +648,12 @@ Bool ArchiveFileSystem::isOriginalMenuFile(const char *filename)
 	return FALSE;
 }
 
-File *ArchiveFileSystem::openBaseGameFile(const AsciiString& filename, const char *archiveName)
+namespace {
+// Reads and metadata probes share the exact selected-install/fallback archive ordering.
+template <typename Result, typename Probe>
+Result baseGameMember(const ArchiveFileSystem &fs, const char *archiveName, Probe probe)
 {
-	AsciiString wanted = m_baseGameDirectory;
+	AsciiString wanted = fs.m_baseGameDirectory;
 	wanted.concat(archiveName);
 	wanted.toLower();
 	std::string expected(wanted.str());
@@ -658,7 +661,7 @@ File *ArchiveFileSystem::openBaseGameFile(const AsciiString& filename, const cha
 	// Prefer the installation the loader selected, then an already-mounted exact base basename.
 	// The latter covers supported merged/split roots; WindowZH/INIZH/TexturesZH never match.
 	for (Int pass = 0; pass < 2; ++pass)
-		for (ArchiveFileMap::iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
+		for (ArchiveFileMap::const_iterator it = fs.getArchiveFileMap().begin(); it != fs.getArchiveFileMap().end(); ++it)
 		{
 			AsciiString lower = it->first;
 			lower.toLower();
@@ -668,11 +671,27 @@ File *ArchiveFileSystem::openBaseGameFile(const AsciiString& filename, const cha
 			const std::string basename = path.substr(slash == std::string::npos ? 0 : slash + 1);
 			if ((pass == 0 && path == expected) || (pass == 1 && strcasecmp(basename.c_str(), archiveName) == 0))
 			{
-				File *file = it->second->openFile(filename.str(), File::READ | File::BINARY);
-				if (file) return file;
+				Result result = probe(*it->second);
+				if (result) return result;
 			}
 		}
-	return NULL;
+	return Result();
+}
+} // namespace
+
+File *ArchiveFileSystem::openBaseGameFile(const AsciiString& filename, const char *archiveName)
+{
+	return baseGameMember<File *>(*this, archiveName, [&](ArchiveFile &archive) {
+		return archive.openFile(filename.str(), File::READ | File::BINARY);
+	});
+}
+
+Bool ArchiveFileSystem::baseGameFileExists(const AsciiString& filename, const char *archiveName) const
+{
+	return baseGameMember<Bool>(*this, archiveName, [&](ArchiveFile &archive) {
+		FileInfo info;
+		return archive.getFileInfo(filename, &info);
+	});
 }
 
 File *ArchiveFileSystem::openOriginalMenuFile(const char *filename)

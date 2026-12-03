@@ -3103,6 +3103,8 @@ Int parseUpdateImages(char *args[], int num)
 static CommandLineParam params[] =
 {
 	{ "-noshellmap", parseNoShellMap },
+	{ "-nosizzle", parseNoSizzle },
+	{ "-noShellAnim", parseNoWindowAnimation },
 	{ "-win", parseWin },
 	{ "-borderless", parseBorderless },
 	{ "-xres", parseXRes },
@@ -3205,7 +3207,6 @@ static CommandLineParam params[] =
 	{ "-nofx", parseNoFX },
 	{ "-ignoresync", parseSync },
 	{ "-shellmap", parseShellMap },
-	{ "-noShellAnim", parseNoWindowAnimation },
 	{ "-winCursors", parseWinCursors },
 	{ "-constantDebug", parseConstantDebug },
 	{ "-noagpfix", parseIncrAGPBuf },

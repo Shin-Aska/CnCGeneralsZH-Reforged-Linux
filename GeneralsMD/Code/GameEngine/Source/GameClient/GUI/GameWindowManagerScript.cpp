@@ -527,7 +527,20 @@ enum LayoutPlacement
 static LayoutPlacement theLayoutPlacement = LAYOUT_STRETCH;
 static Bool theOriginalMenuLayout = FALSE;
 static Bool theLiveOriginalMainMenu = FALSE;
-Bool MainMenuUsesOriginalLayout() { return theLiveOriginalMainMenu; }
+static Bool theLiveMenuAppearanceKnown = FALSE;
+Bool MainMenuUsesOriginalLayout()
+{
+	// Direct-to-match launches never create MainMenu.wnd. Snapshot the loaded preference
+	// before their first pause/score menu, then retain it until a main-menu rebuild updates it.
+	if (!theLiveMenuAppearanceKnown && TheGlobalData && TheMappedImageCollection && TheArchiveFileSystem &&
+		!TheArchiveFileSystem->getArchiveFileMap().empty())
+	{
+		theLiveOriginalMainMenu = TheGlobalData->m_useOriginalMainMenu && OriginalMainMenuAvailable() &&
+			!OriginalMenuLayoutOverride("MainMenu.wnd");
+		theLiveMenuAppearanceKnown = TRUE;
+	}
+	return theLiveOriginalMainMenu;
+}
 /// a shell screen: stretched when authored at 4:3 as EA's were, fitted when authored wider (the
 /// staging rooms at 1920x1080), so a crest, a map preview and its start spots keep their shape
 static Bool theLayoutIsShellScreen = FALSE;
@@ -2897,18 +2910,7 @@ WindowLayoutInfo::WindowLayoutInfo() :
 namespace {
 Bool explicitMainMenuOverlay()
 {
-#if !defined(_WIN32)
-	if (explicitOverlayByCommandLine() && TheLocalFileSystem)
-	{
-		const std::vector<std::string> overlays = PosixPath_Overlays();
-		for (size_t i = 0; i < overlays.size(); ++i)
-		{
-			const std::string path = overlays[i] + "/Window/Menus/MainMenu.wnd";
-			if (TheLocalFileSystem->doesFileExist(path.c_str())) return TRUE;
-		}
-	}
-#endif
-	return FALSE;
+	return OriginalMenuLayoutOverride("MainMenu.wnd");
 }
 
 std::string readMenuFile(File *file)
@@ -2924,10 +2926,10 @@ std::string readMenuFile(File *file)
 
 File *originalMainMenuFile(const char *path)
 {
-	if (!TheGlobalData || !TheGlobalData->m_useOriginalMainMenu || !TheArchiveFileSystem || !TheMappedImageCollection)
+	if (!TheGlobalData || !TheGlobalData->m_useOriginalMainMenu || !TheArchiveFileSystem || !OriginalMainMenuAvailable())
 		return NULL;
 	std::string retail = readMenuFile(TheArchiveFileSystem->openBaseGameFile("Window\\Menus\\MainMenu.wnd", "Window.big"));
-	if (retail.empty() || !TheMappedImageCollection->loadOriginalMenuImages()) return NULL;
+	if (retail.empty()) return NULL;
 	std::string text = OriginalMainMenu::assemble(retail);
 	if (text.empty()) return NULL;
 	// Namespace only images present in the base game. Added expansion-only widgets can keep
@@ -2952,6 +2954,23 @@ File *originalMainMenuFile(const char *path)
 	return NULL;
 }
 } // namespace
+
+bool OriginalMenuLayoutOverride(const std::string &layout)
+{
+#if !defined(_WIN32)
+	if (explicitOverlayByCommandLine() && TheLocalFileSystem)
+	{
+		std::string relative = OriginalMainMenu::lowerPath(layout);
+		if (relative.find('/') == std::string::npos) relative = "window/menus/" + relative;
+		else if (relative.compare(0, 6, "menus/") == 0) relative = "window/" + relative;
+		if (relative.compare(0, 7, "window/") != 0 || relative.find("..") != std::string::npos) return false;
+		const std::vector<std::string> overlays = PosixPath_Overlays();
+		for (size_t i = 0; i < overlays.size(); ++i)
+			if (TheLocalFileSystem->doesFileExist((overlays[i] + "/" + relative).c_str())) return true;
+	}
+#endif
+	return false;
+}
 
 // GameWindowManager::winCreateFromScript =====================================
 /** Parse through a window .wnd file and create all the windows
@@ -3005,7 +3024,11 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
 	theOriginalMenuLayout = FALSE;
 	inFile = mainMenu && !customMainMenu ? originalMainMenuFile(filepath) : NULL;
 	if (inFile) theOriginalMenuLayout = TRUE;
-	if (mainMenu) theLiveOriginalMainMenu = theOriginalMenuLayout;
+	if (mainMenu)
+	{
+		theLiveOriginalMainMenu = theOriginalMenuLayout;
+		theLiveMenuAppearanceKnown = TRUE;
+	}
 	if (!inFile) inFile = TheFileSystem->openFile(filepath, File::READ);
 	if (inFile == NULL)
 	{
@@ -3159,9 +3182,8 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
 
 	// Native shell widgets keep their authored positions and callbacks. Theme only their art
 	// and known palette colors; the actual original main menu already carries retail colors.
-	const Bool settingsLayout = menuPath == "window\\menus\\optionsmenuclassic.wnd" ||
-		menuPath == "window\\menus\\optionsmenu.wnd" || menuPath == "window\\menus\\hdassetsmenu.wnd";
-	if ((theLayoutIsShellScreen || settingsLayout) && !theOriginalMenuLayout && !customMainMenu)
+	if ((theLayoutIsShellScreen || OriginalMainMenu::matchMenuLayout(menuPath)) &&
+		!theOriginalMenuLayout && !OriginalMenuLayoutOverride(menuPath))
 		for (std::list<GameWindow *>::iterator it = scriptInfo.windows.begin(); it != scriptInfo.windows.end(); ++it)
 			UIStyle::applyMenuTheme(*it);
 

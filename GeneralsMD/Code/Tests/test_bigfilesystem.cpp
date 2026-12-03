@@ -431,6 +431,32 @@ public:
 	size_t queuedArt() const { return m_reforgedArt.size(); }
 	const char *firstQueuedArt() const { return m_reforgedArt.empty() ? "" : m_reforgedArt.front().str(); }
 };
+class BaseMemberProbeArchive : public ArchiveFile
+{
+public:
+	BaseMemberProbeArchive(const char *label, std::vector<std::string> &probes) : m_label(label), m_probes(probes)
+	{ m_file = NULL; }
+	std::set<std::string> members;
+	unsigned opens = 0;
+	Bool getFileInfo(const AsciiString &name, FileInfo *info) const override
+	{
+		m_probes.push_back(m_label);
+		if (!members.count(lower(name.str()))) return FALSE;
+		*info = FileInfo{};
+		info->sizeLow = 64 * 1024 * 1024; // a large member still needs no payload allocation/read
+		return TRUE;
+	}
+	File *openFile(const Char *, Int = 0) override { ++opens; return NULL; }
+	void closeAllFiles() override {}
+	AsciiString getName() override { return m_label.c_str(); }
+	AsciiString getPath() override { return m_label.c_str(); }
+	void setSearchPriority(Int) override {}
+	void close() override {}
+private:
+	std::string m_label;
+	std::vector<std::string> &m_probes;
+};
+
 void write_hd_gate_big(const std::string &path)
 {
 	const char *const names[] = {"Art\\Textures\\chosen.dds", "Data\\INI\\forbidden.ini"};
@@ -449,6 +475,90 @@ void write_hd_gate_big(const std::string &path)
 	CHECK(fp != NULL);
 	if (fp) { CHECK_EQ(fwrite(bytes.data(), 1, bytes.size(), fp), bytes.size()); fclose(fp); }
 }
+}
+
+TEST(base_game_menu_preflight_uses_metadata_and_preserves_selected_provider_fallback)
+{
+	ensure_memory();
+	std::vector<std::string> probes;
+	HDGateBigFileSystem fs(0);
+	fs.m_baseGameDirectory = "Selected\\";
+	BaseMemberProbeArchive *selected = new BaseMemberProbeArchive("selected", probes);
+	BaseMemberProbeArchive *fallback = new BaseMemberProbeArchive("fallback", probes);
+	BaseMemberProbeArchive *expansion = new BaseMemberProbeArchive("expansion", probes);
+	BaseMemberProbeArchive *other = new BaseMemberProbeArchive("other", probes);
+	selected->members.insert("art\\textures\\present.tga");
+	fallback->members.insert("art\\textures\\present.tga");
+	fallback->members.insert("art\\textures\\fallback.tga");
+	expansion->members.insert("art\\textures\\zh-only.tga");
+	other->members.insert("art\\textures\\mod-only.tga");
+	fs.mount(selected, "Selected\\Textures.big");
+	fs.mount(fallback, "Other/tExTuReS.BIG");
+	fs.mount(expansion, "TexturesZH.big");
+	fs.mount(other, "MyTextures.big");
+	CHECK(fs.baseGameFileExists("Art\\Textures\\present.tga", "Textures.big"));
+	CHECK_EQ(probes.size(), (size_t)1);
+	CHECK_STR(probes[0].c_str(), "selected");
+	probes.clear();
+	CHECK(fs.baseGameFileExists("Art\\Textures\\fallback.tga", "Textures.big"));
+	CHECK_EQ(probes.size(), (size_t)2);
+	CHECK_STR(probes[0].c_str(), "selected");
+	CHECK_STR(probes[1].c_str(), "fallback");
+	CHECK(!fs.baseGameFileExists("Art\\Textures\\zh-only.tga", "Textures.big"));
+	CHECK(!fs.baseGameFileExists("Art\\Textures\\mod-only.tga", "Textures.big"));
+	CHECK(!fs.baseGameFileExists("Art\\Textures\\missing.tga", "Textures.big"));
+	CHECK_EQ(selected->opens + fallback->opens + expansion->opens + other->opens, 0u);
+	// Real reads still try the selected provider and exact-basename fallbacks, even on open failure.
+	CHECK(fs.openBaseGameFile("Art\\Textures\\missing.tga", "Textures.big") == NULL);
+	CHECK_EQ(selected->opens, 2u);
+	CHECK_EQ(fallback->opens, 1u);
+	CHECK_EQ(expansion->opens + other->opens, 0u);
+}
+
+TEST(base_game_metadata_rejects_truncated_member_and_uses_complete_base_fallback)
+{
+	ensure_memory();
+	const std::string root = temp_root("base_member_truncated_fixture");
+	CHECK_EQ(mkdir(root.c_str(), 0700), 0);
+	CHECK_EQ(mkdir((root + "/Selected").c_str(), 0700), 0);
+	CHECK_EQ(mkdir((root + "/Other").c_str(), 0700), 0);
+	const std::string selectedPath = root + "/Selected/INI.big";
+	const std::string fallbackPath = root + "/Other/INI.big";
+	write_hd_gate_big(selectedPath);
+	write_hd_gate_big(fallbackPath);
+	struct stat full;
+	CHECK_EQ(stat(selectedPath.c_str(), &full), 0);
+	CHECK_EQ(truncate(selectedPath.c_str(), full.st_size - 1), 0); // directory intact; last 3-byte member lacks one byte
+	HDGateLocalFileSystem local;
+	LocalFileSystem *saved = TheLocalFileSystem;
+	TheLocalFileSystem = &local;
+	{
+		HDGateBigFileSystem fs(0);
+		fs.m_baseGameDirectory = (root + "/Selected/").c_str();
+		ArchiveFile *selected = fs.openArchiveFile(selectedPath.c_str());
+		CHECK(selected != NULL);
+		if (selected) fs.mount(selected, selectedPath.c_str());
+		const unsigned before = local.opens;
+		CHECK(fs.baseGameFileExists("Art\\Textures\\chosen.dds", "INI.big")); // earlier complete member survives
+		CHECK(!fs.baseGameFileExists("Data\\INI\\forbidden.ini", "INI.big"));
+		CHECK_EQ(local.opens, before); // metadata preflight did not open/read either member
+		ArchiveFile *fallback = fs.openArchiveFile(fallbackPath.c_str());
+		CHECK(fallback != NULL);
+		if (fallback) fs.mount(fallback, fallbackPath.c_str());
+		CHECK(fs.baseGameFileExists("Data\\INI\\forbidden.ini", "INI.big"));
+		File *file = fs.openBaseGameFile("Data\\INI\\forbidden.ini", "INI.big");
+		CHECK(file != NULL);
+		if (file)
+		{
+			char bytes[4] = {};
+			CHECK_EQ(file->read(bytes, 3), 3);
+			CHECK_STR(bytes, "bad");
+			file->close();
+		}
+	}
+	TheLocalFileSystem = saved;
+	remove(selectedPath.c_str()); remove(fallbackPath.c_str());
+	rmdir((root + "/Selected").c_str()); rmdir((root + "/Other").c_str()); rmdir(root.c_str());
 }
 
 TEST(hd_packs_reject_direct_opens_before_content_and_preserve_unrelated_mods)

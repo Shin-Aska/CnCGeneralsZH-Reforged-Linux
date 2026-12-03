@@ -24,6 +24,28 @@ int main(int argc, char **argv)
 	OriginalMainMenu::replaceAll(crlf, "\n", "\r\n");
 	OriginalMainMenu::replaceAll(expected, "\n", "\r\n");
 	assert(OriginalMainMenu::assemble(crlf) == expected);
+	// Every native skin state may use the private original resources, including callbacks
+	// that install a score background after the window script has already been loaded.
+	for (const char *image : {"BlackSquare", "GeneralsLogo", "MainMenuRuler", "MainMenuBackdrop", "MutiPlayer_ScoreScreen",
+		"America_ScoreScreen", "China_ScoreScreen", "GLA_ScoreScreen", "Buttons-Left", "Buttons-Middle", "Buttons-Right",
+		"Buttons-Pushed-Left", "Buttons-Pushed-Middle", "Buttons-Pushed-Right", "Buttons-HiLite-Left",
+		"Buttons-HiLite-Middle", "Buttons-HiLite-Right", "Buttons-Disabled-Left", "Buttons-Disabled-Middle",
+		"Buttons-Disabled-Right", "ListBoxHiliteItemLeftEnd", "OriginalGeneralsMenu_GeneralsLogo"})
+		assert(OriginalMainMenu::skinImage(image));
+	for (const char *image : {"UnitCreated", "UnitLost", "SuppliesCollected", "BuildingDestroyed", "PlayerStart",
+		"AmericaIcon", "ChinaIcon", "GLAIcon", "InGameUIChinaBase", "PortraitUSAFlag", "CustomScoreBackdrop", "WarSchoolWindow"})
+		assert(!OriginalMainMenu::skinImage(image));
+	// Only this score subpanel receives the original chat-panel equivalent. Expansion/mod
+	// uses elsewhere keep their named art, and disabled/hilite BlackSquare stays idempotent.
+	assert(OriginalMainMenu::skinImageSource("WarSchoolWindow", "ScoreScreen.wnd:ListboxWarschoolAdvice") == "BlackSquare");
+	assert(OriginalMainMenu::skinImageSource("WarSchoolWindow", "OtherMenu.wnd:ListboxWarschoolAdvice") == "WarSchoolWindow");
+	assert(OriginalMainMenu::skinImageSource("WarSchoolWindow") == "WarSchoolWindow");
+	assert(OriginalMainMenu::skinImageSource("OriginalGeneralsMenu_BlackSquare", "ScoreScreen.wnd:ListboxWarschoolAdvice") == "BlackSquare");
+	for (const char *layout : {"Window\\Menus\\QuitMenu.wnd", "Menus/QuitNoSave.wnd", "SaveLoad.wnd",
+		"PopupSaveLoad.wnd", "MESSAGEBOX.WND", "QuitMessageBox.wnd", "OptionsMenuClassic.wnd", "HDAssetsMenu.wnd"})
+		assert(OriginalMainMenu::matchMenuLayout(layout));
+	for (const char *layout : {"ControlBar.wnd", "GeneralsExpPoints.wnd", "ReplayControl.wnd", "Diplomacy.wnd", "InGameChat.wnd"})
+		assert(!OriginalMainMenu::matchMenuLayout(layout));
 	if (argc == 2)
 	{
 		std::ifstream file(argv[1]);

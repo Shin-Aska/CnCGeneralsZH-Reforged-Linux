@@ -95,7 +95,7 @@
       "args": [
         "-root",
         "${workspaceFolder}/build-linux/play-root",
-        "-quickstart",
+        "-nosizzle",
         "-noshellmap",
         "-multiInstance"
       ],

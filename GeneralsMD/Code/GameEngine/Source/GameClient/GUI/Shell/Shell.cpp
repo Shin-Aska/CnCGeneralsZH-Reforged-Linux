@@ -306,7 +306,7 @@ void Shell::push( AsciiString filename, Bool shutdownImmediate )
 {
 
 	// sanity
-	if( filename.isEmpty() )
+	if( filename.isEmpty() || m_pendingPop )
 		return;
 
 	//
@@ -386,6 +386,11 @@ void Shell::push( AsciiString filename, Bool shutdownImmediate )
 //-------------------------------------------------------------------------------------------------
 void Shell::pop( void )
 {
+	// The outgoing layout owns its timed shutdown until it calls shutdownComplete. Repeated
+	// Back clicks must not restart it or turn an in-flight push into both a push and a pop.
+	if( m_pendingPush || m_pendingPop )
+		return;
+
 	WindowLayout *screen = top();
 	if(TheGameSpyInfo)
 			GameSpyCloseAllOverlays();
@@ -937,27 +942,6 @@ Bool Shell::isAnimFinished( void )
 		return m_animateWindowManager->isFinished();
 	else
 		return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** The menus ignored a click until the animation it landed in had played out, so a player who knew
-	* where the next button was had to wait for every slide.  Now a click or key cuts the animation:
-	* every transition and slide jumps to its last frame, and a screen that was waiting on its exit
-	* animation to push or pop the next one is let go at once (its own update makes that call), so the
-	* click that cut it lands on the screen it was heading for.  With nothing pressed the animations
-	* play as before. */
-//-------------------------------------------------------------------------------------------------
-void Shell::cutAnimations( void )
-{
-	TheTransitionHandler->finish();
-	m_animateWindowManager->finish();
-
-	if( (m_pendingPush || m_pendingPop) && top() )
-	{
-		top()->runUpdate( NULL );
-		TheTransitionHandler->finish();
-		m_animateWindowManager->finish();
-	}
 }
 
 void Shell::reverseAnimatewindow( void )

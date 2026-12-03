@@ -618,8 +618,10 @@ The two normal launches are also available under **Terminal → Run Task** with 
 All four profiles and both launch tasks run `CC=gcc-16 CXX=g++-16 ./build-linux.sh Release`
 before launching. The AI entries use seed 0, the `brutal` AI command-line setting, an observer
 camera and a 12,000-frame limit.
-Each entry passes `-root`, `-quickstart`, `-noshellmap` and `-multiInstance`. They use the staged
-executable and overlay, and keep settings, saves and replays under `build-linux/vscode-user`.
+The Play entries pass `-root`, `-nosizzle`, `-noshellmap` and `-multiInstance`: they skip the sizzle
+video and background map while keeping menu animations. The AI entries retain `-quickstart`, which
+also disables window animations. Both use the staged executable and overlay, and keep settings,
+saves and replays under `build-linux/vscode-user`.
 Edit the `-root` argument in both `launch.json` and `tasks.json` if your prepared farm is elsewhere.
 The normal profiles keep their arguments in `command`; the debugger profiles and process tasks
 use `args`.

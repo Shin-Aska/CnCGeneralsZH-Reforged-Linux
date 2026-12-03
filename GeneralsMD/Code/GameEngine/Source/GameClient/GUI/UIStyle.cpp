@@ -48,6 +48,8 @@
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/Shell.h"
+#include "GameClient/OriginalMainMenu.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Image.h"
 #include "GameLogic/AI.h"
@@ -79,8 +81,9 @@ const Color SHELL_DIM = GameMakeColor( 2, 4, 12, 120 );
 
 Bool originalMenu( void )
 {
-	return TheGlobalData && TheGlobalData->m_useOriginalMainMenu && TheMappedImageCollection &&
-		TheMappedImageCollection->loadOriginalMenuImages();
+	// The live layout owns the theme. A preference accepted in a match waits for the
+	// deferred shell rebuild; an explicit layout override also keeps its actual theme.
+	return MainMenuUsesOriginalLayout();
 }
 
 Color menuColor( Color color )
@@ -107,35 +110,36 @@ Color menuColor( Color color )
 	return (Color)( ( (UnsignedInt)color & 0xFF000000 ) | warm );
 }
 
-static const Image *menuImage( const AsciiString &name )
+
+const Image *menuImage( const AsciiString &name, GameWindow *owner )
 {
-	if( originalMenu() )
+	Bool custom = FALSE;
+	std::string window;
+	if (owner)
 	{
-		if( const Image *image = FindOriginalGeneralsMenuImage( name ) )
+		window = owner->winGetInstanceData()->m_decoratedNameString.str();
+		std::string layout = window;
+		layout.erase(layout.find(':') == std::string::npos ? layout.size() : layout.find(':'));
+		custom = OriginalMenuLayoutOverride(layout);
+	}
+	const std::string retail = OriginalMainMenu::skinImageSource(name.str(), window);
+	if( originalMenu() && !custom && OriginalMainMenu::skinImage(retail) )
+	{
+		if( const Image *image = FindOriginalGeneralsMenuImage( retail.c_str() ) )
 			return image;
 	}
 	return TheMappedImageCollection->findImageByName( name );
 }
 
-static Bool sharedMenuImage( const AsciiString &name )
-{
-	const char *n = name.str();
-	const char *prefixes[] = { "Buttons-", "RadioButton", "Active-", "Disabled-", "TextEntry",
-		"ListBox", "ScrollBar", "VSlider", "HSlider", "ReturnButton", "MainMenu", NULL };
-	for( Int i = 0; prefixes[ i ]; ++i )
-		if( strncmp( n, prefixes[ i ], strlen( prefixes[ i ] ) ) == 0 )
-			return TRUE;
-	return name == "arrow" || name == "linebox" || name == "hilightedbox" || name == "dehilightedbox";
-}
-
-static void themeDrawData( WinDrawData *data )
+static void themeDrawData( WinDrawData *data, GameWindow *owner )
 {
 	for( Int i = 0; i < MAX_DRAW_DATA; ++i )
 	{
 		data[ i ].color = menuColor( data[ i ].color );
 		data[ i ].borderColor = menuColor( data[ i ].borderColor );
-		if( data[ i ].image && sharedMenuImage( data[ i ].image->getName() ) )
-			data[ i ].image = menuImage( data[ i ].image->getName() );
+		if( data[ i ].image && OriginalMainMenu::skinImage(OriginalMainMenu::skinImageSource(
+			data[ i ].image->getName().str(), owner->winGetInstanceData()->m_decoratedNameString.str())) )
+			data[ i ].image = menuImage( data[ i ].image->getName(), owner );
 	}
 }
 
@@ -152,9 +156,9 @@ void applyMenuTheme( GameWindow *root )
 	WinInstanceData *data = root->winGetInstanceData();
 	// The original Options outer frame is amber; its inset controls use the dark brown frame.
 	const Bool optionsFrame = data->m_enabledDrawData[ 0 ].color == GameMakeColor( 2, 2, 2, 175 );
-	themeDrawData( data->m_enabledDrawData );
-	themeDrawData( data->m_disabledDrawData );
-	themeDrawData( data->m_hiliteDrawData );
+	themeDrawData( data->m_enabledDrawData, root );
+	themeDrawData( data->m_disabledDrawData, root );
+	themeDrawData( data->m_hiliteDrawData, root );
 	if( optionsFrame )
 		data->m_enabledDrawData[ 0 ].borderColor = GameMakeColor( 255, 190, 1, 255 );
 	TextDrawData *text[] = { &data->m_enabledText, &data->m_disabledText,

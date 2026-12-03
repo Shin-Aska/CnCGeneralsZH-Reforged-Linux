@@ -129,6 +129,6 @@ fi
 diff -r --no-dereference "$temporary/expected-package" "$package" || fail "failed build changed the installed package"
 CC="${CC:-cc}" bash "$publisher" --build "$package/bin/generals" --play -maxframes 5 > "$temporary/play.log" 2>&1 \
   || { cat "$temporary/play.log"; fail "build and play failed"; }
-[ "$(tail -n 5 "$temporary/play.log")" = "$(printf '%s\n' -quickstart -noshellmap -multiInstance -maxframes 5)" ] \
+[ "$(tail -n 5 "$temporary/play.log")" = "$(printf '%s\n' -nosizzle -noshellmap -multiInstance -maxframes 5)" ] \
   || fail "play did not start the newly built executable with its launch arguments"
 echo "ok: failed builds cannot publish stale binaries; a successful build can publish and start the game"

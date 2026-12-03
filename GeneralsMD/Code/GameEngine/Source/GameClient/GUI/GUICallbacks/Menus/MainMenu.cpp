@@ -1516,8 +1516,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			if(buttonPushed)
 				break;
 
-			// the press that brought this click cut the transitions (Shell::cutAnimations), so the
-			// panel it was waiting on is in place: take the click now rather than on the next update
+			// Admit a click as soon as the authored transition finishes, even if the next shell
+			// layout update has not cleared its navigation guard yet.
 			if(dontAllowTransitions && TheTransitionHandler->isFinished())
 				dontAllowTransitions = FALSE;
 #if defined _DEBUG || defined _INTERNAL || defined _PROFILE

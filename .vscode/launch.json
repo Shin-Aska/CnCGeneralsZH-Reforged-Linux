@@ -9,7 +9,7 @@
       "args": [
         "-root",
         "${workspaceFolder}/build-linux/play-root",
-        "-quickstart",
+        "-nosizzle",
         "-noshellmap",
         "-multiInstance"
       ],
@@ -94,7 +94,7 @@
       "type": "node-terminal",
       "request": "launch",
       "autoAttachChildProcesses": false,
-      "command": "exec \"${env:HOME}/Games/ZeroHourReforged/bin/generals\" -quickstart -noshellmap -multiInstance",
+      "command": "exec \"${env:HOME}/Games/ZeroHourReforged/bin/generals\" -nosizzle -noshellmap -multiInstance",
       "cwd": "${env:HOME}/Games/ZeroHourReforged",
       "preLaunchTask": "Linux: Publish thin executable"
     },
@@ -103,7 +103,7 @@
       "type": "node-terminal",
       "request": "launch",
       "autoAttachChildProcesses": false,
-      "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance",
+      "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance",
       "cwd": "${workspaceFolder}",
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"

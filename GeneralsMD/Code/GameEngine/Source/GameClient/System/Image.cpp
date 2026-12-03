@@ -44,6 +44,7 @@
 #include "Common/ArchiveFileSystem.h"
 #include "Common/file.h"
 #include "GameClient/Image.h"
+#include "GameClient/OriginalMainMenu.h"
 #include "Common/NameKeyGenerator.h"
 
 static void parseRetiredField( INI *, void *, void *, const void * )
@@ -287,7 +288,12 @@ Bool ImageCollection::loadOriginalMenuImages()
 	m_originalMenuImagesTried = TRUE; // negative availability is cached for this collection's lifetime
 	File *layout = TheArchiveFileSystem->openBaseGameFile("Window\\Menus\\MainMenu.wnd", "Window.big");
 	if (!layout) return FALSE;
+	std::string retail;
+	char bytes[4096];
+	Int count;
+	while ((count = layout->read(bytes, sizeof(bytes))) > 0) retail.append(bytes, count);
 	layout->close();
+	if (OriginalMainMenu::assemble(retail).empty()) return FALSE;
 	// These atlases contain the menu skin, logo, backdrop and faction panels. Missing base art
 	// selects the complete Zero Hour fallback, never an original layout with invisible controls.
 	static const char *const textures[] = {
@@ -298,9 +304,17 @@ Bool ImageCollection::loadOriginalMenuImages()
 		AsciiString path;
 		if (i < 3) path.format("Art\\Textures\\%s", textures[i]);
 		else path.format("Art\\Textures\\SCShellUserInterface512_%03d.tga", i - 2);
-		File *texture = TheArchiveFileSystem->openBaseGameFile(path, "Textures.big");
-		if (!texture) return FALSE;
-		texture->close();
+		if (!TheArchiveFileSystem->baseGameFileExists(path, "Textures.big")) return FALSE;
+	}
+	// These standalone retail textures are the ruler and the score backdrops. They share
+	// the menu skin but cannot borrow the expansion's blue copies when Original is active.
+	static const char *const backdrops[] = { "MainMenuRuleruserinterface.tga", "MutiPlayer_ScoreScreenuserinterface.tga",
+		"America_ScoreScreenuserinterface.tga", "China_ScoreScreenuserinterface.tga", "GLA_ScoreScreenuserinterface.tga" };
+	for (Int i = 0; i < (Int)ARRAY_SIZE(backdrops); ++i)
+	{
+		AsciiString path("Art\\Textures\\");
+		path.concat(backdrops[i]);
+		if (!TheArchiveFileSystem->baseGameFileExists(path, "Textures.big")) return FALSE;
 	}
 	static const char *const files[] = {
 		"Data\\INI\\MappedImages\\TextureSize_512\\HandCreatedMappedImages.INI",
@@ -312,9 +326,7 @@ Bool ImageCollection::loadOriginalMenuImages()
 	// Check every source before parsing: a partial installation falls back to Zero Hour.
 	for (Int i = 0; i < (Int)ARRAY_SIZE(files); ++i)
 	{
-		File *file = TheArchiveFileSystem->openBaseGameFile(files[i], "INI.big");
-		if (!file) return FALSE;
-		file->close();
+		if (!TheArchiveFileSystem->baseGameFileExists(files[i], "INI.big")) return FALSE;
 	}
 	ImageCollection originals;
 	ImageCollection *normal = TheMappedImageCollection;
@@ -335,9 +347,31 @@ Bool ImageCollection::loadOriginalMenuImages()
 		throw;
 	}
 	TheMappedImageCollection = normal;
+	static const char *const requiredImages[] = { "BlackSquare", "GeneralsLogo", "MainMenuRuler", "MainMenuBackdrop", "MutiPlayer_ScoreScreen",
+		"America_ScoreScreen", "China_ScoreScreen", "GLA_ScoreScreen", "Buttons-Left", "Buttons-Pushed-Left",
+		"Buttons-HiLite-Left", "Buttons-Disabled-Left" };
+	for (Int i = 0; i < (Int)ARRAY_SIZE(requiredImages); ++i)
+		if (!originals.findImageByName(requiredImages[i])) return FALSE;
+	std::map<std::string, Bool> texturesPresent;
 	for (std::map<unsigned,Image *>::iterator it = originals.m_imageMap.begin(); it != originals.m_imageMap.end(); ++it)
 	{
 		Image *image = it->second;
+		// The retail INIs also contain obsolete definitions whose textures never shipped
+		// (MainMenuBlackBorder among them). Do not namespace a missing texture into a live menu.
+		const std::string filename(image->getFilename().str());
+		std::map<std::string, Bool>::iterator present = texturesPresent.find(filename);
+		if (present == texturesPresent.end())
+		{
+			AsciiString path("Art\\Textures\\");
+			path.concat(image->getFilename());
+			const Bool exists = TheArchiveFileSystem->baseGameFileExists(path, "Textures.big");
+			present = texturesPresent.insert(std::make_pair(filename, exists)).first;
+		}
+		if (!present->second)
+		{
+			image->deleteInstance();
+			continue;
+		}
 		AsciiString name("OriginalGeneralsMenu_");
 		name.concat(image->getName());
 		image->setName(name);
@@ -355,4 +389,10 @@ const Image *FindOriginalGeneralsMenuImage(const AsciiString& name)
 {
 	return TheMappedImageCollection && TheMappedImageCollection->loadOriginalMenuImages()
 		? TheMappedImageCollection->findOriginalMenuImage(name) : NULL;
+}
+
+// The image collection caches both the usable layout and its private artwork together.
+bool OriginalMainMenuAvailable()
+{
+	return TheMappedImageCollection && TheMappedImageCollection->loadOriginalMenuImages();
 }

@@ -136,5 +136,5 @@ if [ "$#" -gt 0 ]; then
   shift  # --play
   exec {package_lock}<&-
   cd -- "$package"
-  exec "$package/$executable" -quickstart -noshellmap -multiInstance "$@"
+  exec "$package/$executable" -nosizzle -noshellmap -multiInstance "$@"
 fi

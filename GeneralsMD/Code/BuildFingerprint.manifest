@@ -5147,6 +5147,7 @@ Tests/test_main_menu.inc
 Tests/test_map_ini_rollback.inc
 Tests/test_map_picker.inc
 Tests/test_menu_boxes.inc
+Tests/test_menu_motion.inc
 Tests/test_menu_style.inc
 Tests/test_miles_effects.cpp
 Tests/test_miles_miniaudio.cpp
