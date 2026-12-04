@@ -24,6 +24,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/OptionsCatalog.h"
+#include "Platform/ModernWaterBuild.h"
+#include <optional>
 #if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/HardwareRaySun.h"
 #endif
@@ -158,6 +160,20 @@ OPTION_INT_ACCESSORS( m_waterRefractionQuality )
 OPTION_INT_ACCESSORS( m_waterReflectionDetail )
 OPTION_INT_ACCESSORS( m_cloudStyle )
 OPTION_BOOL_ACCESSORS( m_classicGraphics )
+
+// Only water can change this part of the presentation between frames. Other consumers
+// of m_classicGraphics still need the startup value for their loaded resources.
+static std::optional<bool> acceptedOriginalWaterGraphics;
+
+bool ModernWater::UsesOriginalGraphics()
+{
+	return acceptedOriginalWaterGraphics.value_or(!TheGlobalData || TheGlobalData->m_classicGraphics);
+}
+
+void ModernWater::ApplyOriginalGraphics(bool original)
+{
+	acceptedOriginalWaterGraphics = original;
+}
 OPTION_BOOL_ACCESSORS( m_hdPackTextures )
 OPTION_BOOL_ACCESSORS( m_hdPackUnits )
 OPTION_BOOL_ACCESSORS( m_hdPackMaps )
@@ -1356,6 +1372,7 @@ Int optionDefaultValue( const OptionDef& def )
 
 void loadOptionsFromPreferences( UserPreferences& pref )
 {
+	acceptedOriginalWaterGraphics.reset();
 	if( TheOptionDefaultsOwner != TheGlobalData )
 	{
 		TheOptionDefaultsOwner = TheGlobalData;

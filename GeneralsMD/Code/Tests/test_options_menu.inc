@@ -56,6 +56,33 @@ TEST(original_main_menu_preference_defaults_and_round_trips_independently)
 	TheWritableGlobalData = saved;
 }
 
+TEST(accepted_water_graphics_can_change_before_startup_resources_reload)
+{
+	GlobalData *saved = TheWritableGlobalData;
+	GlobalData *scratch = NEW GlobalData;
+	TheWritableGlobalData = scratch;
+	UserPreferences preferences;
+	preferences["ClassicGraphics"] = "yes";
+	preferences["WaterStyle"] = "1";
+	loadOptionsFromPreferences(preferences);
+	CHECK(ModernWater::UsesOriginalGraphics());
+
+	ModernWater::ApplyOriginalGraphics(false);
+	findOptionDef("UseOriginalMainMenu")->set(0);
+	CHECK(!ModernWater::UsesOriginalGraphics());
+	CHECK(scratch->m_classicGraphics);
+	CHECK_EQ(scratch->m_waterStyle, 1);
+	ModernWater::ApplyOriginalGraphics(true);
+	CHECK(ModernWater::UsesOriginalGraphics());
+	CHECK_EQ(scratch->m_waterStyle, 1);
+
+	preferences["ClassicGraphics"] = "no";
+	loadOptionsFromPreferences(preferences);
+	CHECK(!ModernWater::UsesOriginalGraphics());
+	TheWritableGlobalData = saved;
+	delete scratch;
+}
+
 TEST( native_options_keep_filter_and_reflection_preferences_independent )
 {
 	GlobalData *saved = TheWritableGlobalData;

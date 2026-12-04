@@ -402,7 +402,7 @@ static Bool wireframeForDebug = 0;
 
 static Bool waterFoam(void)
 {
-    return TheGlobalData->m_waterFoam && !TheGlobalData->m_classicGraphics && TheGlobalData->m_waterStyle == 0
+    return TheGlobalData->m_waterFoam && !ModernWater::UsesOriginalGraphics() && TheGlobalData->m_waterStyle == 0
 #if ZH_VULKAN_WATER
         && DX8Wrapper::Supports_Renderer_Feature(RendererFeature::WaterFoam) && RenderWaterFoam::Ready();
 #else
@@ -1835,7 +1835,7 @@ bool Supported()
 		quality slider and its presets leave WaterStyle alone: Modern is the player's own pick. */
 static Bool wantsModernWater(void)
 {
-	return TheGlobalData && TheGlobalData->m_waterStyle != 0 && !TheGlobalData->m_classicGraphics
+	return TheGlobalData && TheGlobalData->m_waterStyle != 0 && !ModernWater::UsesOriginalGraphics()
 		&& ModernWater::Supported();
 }
 
@@ -2338,7 +2338,7 @@ void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrecti
 	// The checkbox also gates the clarity supplied by material rules.
 	if (!TheGlobalData->m_underwaterClarity)
 		materialOptics.x = 0.0f;
-	else if (!TheGlobalData->m_classicGraphics && !river && WaterUnderwaterClarity::Supported())
+	else if (!ModernWater::UsesOriginalGraphics() && !river && WaterUnderwaterClarity::Supported())
 		materialOptics.x = max(materialOptics.x, WaterUnderwaterClarity::Strength);
 	materialParameters.w = pathReady ? 2.0f
 		: (WaterScreenReflection::Traces(mode) || WaterScreenReflection::IsPathTraced(mode) ? 1.0f : 0.0f);
@@ -4437,7 +4437,7 @@ void WaterRenderObjClass::update( void )
 			// Reconstruct all water presentation phases, including legacy fallback textures, from
 			// the same absolute time. No repeated-add drift and no inherited shell/load phase.
 			const double step=capturePicture*(AUTHORED_FPS/double(LOGICFRAMES_PER_SECOND))
-				*(TheGlobalData->m_classicGraphics ? 1.0 : double(WATER_SCROLL_SPEED));
+				*(ModernWater::UsesOriginalGraphics() ? 1.0 : double(WATER_SCROLL_SPEED));
 			m_riverVOrigin=(Real)(0.002*step);
 			m_riverXOffset=(Real)std::fmod((0.0125*33/5000)*step,1.0);
 			m_riverYOffset=(Real)std::fmod((2*0.0125*33/5000)*step,1.0);
@@ -4445,7 +4445,7 @@ void WaterRenderObjClass::update( void )
 			m_bumpFrameAccum=(Real)(bump-std::floor(bump));
 			m_iBumpFrame=(Int)std::fmod(std::floor(bump),double(NUM_BUMP_FRAMES));
 		} else {
-		const Real step = elapsedSec * AUTHORED_FPS * (TheGlobalData->m_classicGraphics ? 1.0f : WATER_SCROLL_SPEED);
+		const Real step = elapsedSec * AUTHORED_FPS * (ModernWater::UsesOriginalGraphics() ? 1.0f : WATER_SCROLL_SPEED);
 
 		m_riverVOrigin += 0.002f * step;
 		m_riverXOffset += (Real)(0.0125*33/5000) * step;

@@ -20,4 +20,8 @@ namespace ModernWater {
 // W3DWater.cpp answers for the game; the tests that link no device take HazardCloudUnsupported.cpp's no.
 bool Supported();
 
+// The water surface and its effects follow Original Graphics as soon as Options is accepted.
+bool UsesOriginalGraphics();
+void ApplyOriginalGraphics(bool original);
+
 } // namespace ModernWater

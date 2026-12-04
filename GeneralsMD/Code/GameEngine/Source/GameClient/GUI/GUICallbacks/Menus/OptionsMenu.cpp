@@ -1505,8 +1505,8 @@ static void readCatalogWidgets( OptionPreferences &out )
             !validateHardwareRayTracingChoice(widget,FALSE)) value=0;
 #endif
 
-		// Only the file moves.  This run keeps the archives, the tile and the shadow pass it started with,
-		// and everything that asks GlobalData has to go on agreeing with them until the next start.
+		// Archives, terrain tiles and the shadow pass keep their startup configuration.
+		// SDL Vulkan water can switch on the next draw, including after a shell rebuild.
         if (isHDPackChoice(def)) {
             if ((value != 0) != getEarlyHDPackEnabled(def.iniKey))
                 out[AsciiString(def.iniKey)] = formatOptionValue(def, value);
@@ -1515,7 +1515,12 @@ static void readCatalogWidgets( OptionPreferences &out )
 		if( strcmp( def.iniKey, "ClassicGraphics" ) == 0 )
 		{
 			if( ( value != 0 ) != getEarlyOptionBool( def.iniKey, true ) )
+			{
+#if defined(ZH_RENDERER_SDL_VULKAN)
+				ModernWater::ApplyOriginalGraphics(value != 0);
+#endif
 				out[ AsciiString( def.iniKey ) ] = formatOptionValue( def, value );
+			}
 			continue;
 		}
 
