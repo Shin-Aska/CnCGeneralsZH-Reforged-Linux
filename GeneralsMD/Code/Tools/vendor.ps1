@@ -66,7 +66,8 @@ function Get-TopLevel($folder, [string[]] $extensions) {
 function Install-Zlib {
   $destination = Join-Path $libraries 'Source\Compression\ZLib'
   if ((Test-Path (Join-Path $destination 'deflate.c')) -and -not $Force) { return }
-  $archive = Get-File 'https://zlib.net/fossils/zlib-1.1.4.tar.gz' (Join-Path $work 'zlib-1.1.4.tar.gz')
+  $archive = Get-File 'https://codeload.github.com/madler/zlib/zip/a383133c4e7b93113cee912f213cf9502d785fa7' (Join-Path $work 'zlib-1.1.4.zip')
+  if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '1bdcfab5468ad13cb6a249316b7cfef7a02587162565060c64ba153135841776') { throw "zlib 1.1.4 checksum mismatch: $archive" }
   $source = Expand-Source $archive 'zlib'
   Copy-Files (Get-TopLevel $source @('.c', '.h') | Where-Object { $_.Name -ne 'maketree.c' }) $destination
   Step "zlib 1.1.4 -> Libraries\Source\Compression\ZLib"

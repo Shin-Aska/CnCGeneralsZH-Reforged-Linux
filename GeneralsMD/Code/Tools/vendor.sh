@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#	Copyright 2026 İlyas Akın
+#	Copyright 2026 Ä°lyas AkÄ±n
 #	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 #
 #	This program is free software: you can redistribute it and/or modify
@@ -154,7 +154,8 @@ install_zlib() {
     return 0
   fi
   local archive source
-  archive=$(get_file 'https://zlib.net/fossils/zlib-1.1.4.tar.gz' "$work/zlib-1.1.4.tar.gz")
+  archive=$(get_file 'https://codeload.github.com/madler/zlib/zip/a383133c4e7b93113cee912f213cf9502d785fa7' "$work/zlib-1.1.4.zip")
+  [ "$(sha256_of "$archive")" = '1bdcfab5468ad13cb6a249316b7cfef7a02587162565060c64ba153135841776' ] || { echo "[vendor] zlib 1.1.4 checksum mismatch: $archive" >&2; return 1; }
   source=$(expand_source "$archive" 'zlib')
   local IFS=$'\n'
   copy_files "$destination" $(list_top_level "$source" '.c,.h' 'maketree.c')
