@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#	Copyright 2026 İlyas Akın
+#	Copyright 2026 Ä°lyas AkÄ±n
 #	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 #
 #	This program is free software: you can redistribute it and/or modify
@@ -44,6 +44,14 @@ printf '// Zero Hour Reforged: altered\n' > "$sources/Compression/LZHCompress/Co
 printf '// Zero Hour Reforged: C only\n// Zero Hour Reforged: GSI_UNIX\n' \
   > "$sources/GameSpy/include/gamespy/gsplatform.h"
 printf '// ZH_SDL_GPU_METAL_WINDOWLESS\n' > "$sources/SDL3/src/gpu/metal/SDL_gpu_metal.m"
+# Build a tiny Win32 source fixture from the context and removed lines in the
+# tracked patch. Both the initial apply and later already-patched checks run.
+mkdir -p "$sources/SDL3/src/video/windows"
+frame_patch=sdl3-win32-external-frame.patch
+cp "$code/Libraries/Source/$frame_patch" "$sources/"
+awk '/^@@ / { hunk=1; print ""; next }
+     hunk && /^[- ]/ { print substr($0,2); next }
+     hunk && /^$/ { print "" }' "$sources/$frame_patch" > "$sources/SDL3/src/video/windows/SDL_windowsevents.c"
 # The private Vulkan hook verifies a known, already-patched source hash and copies
 # its tracked sidecars on every run. Use the real sidecars with a synthetic SDL
 # source file. The hash stub reports the expected patched source hash.
