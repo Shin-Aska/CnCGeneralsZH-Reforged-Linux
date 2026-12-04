@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('Build', 'Publish', 'PublishAndPlay', 'Play', 'Skirmish')]
+    [ValidateSet('Build', 'Publish', 'PublishAndPlay', 'PublishStandalone', 'Play', 'Skirmish')]
     [string]$Action
 )
 
@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $config = @{
     buildDir = 'build-win-gcc16'
     runDir = "$HOME/Games/ZeroHourReforged"
+    nsisCompiler = $null
     profileDir = "$env:LOCALAPPDATA/ZeroHourReforged/ide-profile"
 }
 $localFile = Join-Path $PSScriptRoot 'windows-game.local.json'
@@ -20,6 +21,7 @@ if (Test-Path -LiteralPath $localFile) {
     }
 }
 foreach ($key in @($config.Keys)) {
+    if ($key -eq 'nsisCompiler' -and !$config[$key]) { continue }
     $path = $config[$key]
     if ([string]::IsNullOrWhiteSpace($path)) { throw "Missing $key in $localFile" }
     if (![IO.Path]::IsPathRooted($path)) { $path = Join-Path $PSScriptRoot $path }
@@ -35,15 +37,47 @@ function Assert-PrivateDirectory([string]$path) {
     }
 }
 
+function Publish-GameFiles([string]$runDir) {
+    $exe = Join-Path $runDir 'generals.exe'
+    [IO.Directory]::CreateDirectory($runDir) | Out-Null
+    $active = Get-Process -Name generals -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+    if ($active) { throw "Close the game running from $runDir before publishing." }
+    $tempExe = Join-Path $runDir ("generals-{0}.tmp" -f [guid]::NewGuid())
+    try {
+        & $cache.CMAKE_STRIP --preserve-dates --strip-all -o $tempExe (Join-Path $buildDir 'generals.exe')
+        if ($LASTEXITCODE) { throw "Stripping generals.exe failed ($LASTEXITCODE)." }
+
+        & $python (Join-Path $codeDir 'Tools/stage_overlay.py') (Join-Path $codeDir 'Data') $runDir --update-package
+        if ($LASTEXITCODE) { throw "Staging the release overlay failed ($LASTEXITCODE)." }
+        $builtRuntime = Join-Path $codeDir 'Libraries/Source/FFmpeg/dist/bin'
+        foreach ($name in 'avcodec-62.dll','avformat-62.dll','avutil-60.dll','swresample-6.dll','swscale-9.dll') {
+            & robocopy.exe $builtRuntime $runDir $name /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8 -or !(Test-Path -LiteralPath (Join-Path $runDir $name))) {
+                throw "Could not stage $name from the Windows build."
+            }
+        }
+        foreach ($name in 'libgcc_s_seh-1.dll','libmcfgthread-2.dll') {
+            Copy-Item -LiteralPath (Join-Path $compilerBin $name) -Destination $runDir -Force
+        }
+        if ([IO.File]::Exists($exe)) {
+            # File.Replace needs a true null for its optional backup path on Windows PowerShell.
+            [IO.File]::Replace($tempExe, $exe, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($tempExe, $exe)
+        }
+    } finally {
+        if ([IO.File]::Exists($tempExe)) { [IO.File]::Delete($tempExe) }
+    }
+}
+
 $runDir = $config.runDir
 $exe = Join-Path $runDir 'generals.exe'
 if ($Action -ne 'Build') {
     Assert-PrivateDirectory $runDir
     Assert-PrivateDirectory $config.profileDir
-
 }
 
-if ($Action -in 'Build','Publish','PublishAndPlay') {
+if ($Action -in 'Build','Publish','PublishAndPlay','PublishStandalone') {
     $buildDir = $config.buildDir
     $cacheFile = Join-Path $buildDir 'CMakeCache.txt'
     if (!(Test-Path -LiteralPath $cacheFile)) {
@@ -68,39 +102,29 @@ if ($Action -in 'Build','Publish','PublishAndPlay') {
     if ($runDir -in $buildDir,([IO.Path]::GetFullPath((Join-Path $codeDir '..\Run')))) {
         throw 'Choose a separate staged runDir to preserve the full build executable.'
     }
-    [IO.Directory]::CreateDirectory($runDir) | Out-Null
-    $active = Get-Process -Name generals -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
-    if ($active) { throw "Close the game running from $runDir before publishing." }
-    $tempExe = Join-Path $runDir ("generals-{0}.tmp" -f [guid]::NewGuid())
-    try {
-        & $cache.CMAKE_STRIP --strip-all -o $tempExe (Join-Path $buildDir 'generals.exe')
-        if ($LASTEXITCODE) { throw "Stripping generals.exe failed ($LASTEXITCODE)." }
-
-        # A pre-existing build tree can acquire this cache entry during the build above.
-        $python = (Select-String -LiteralPath $cacheFile -Pattern '^ZH_OVERLAY_PYTHON:INTERNAL=(.+)$').Matches.Groups[1].Value
-        if (!$python) { throw "CMake did not configure the overlay interpreter in $cacheFile." }
-        & $python (Join-Path $codeDir 'Tools/stage_overlay.py') (Join-Path $codeDir 'Data') $runDir --update-package
-        if ($LASTEXITCODE) { throw "Staging the release overlay failed ($LASTEXITCODE)." }
-        $builtRuntime = Join-Path $codeDir '..\Run'
-        foreach ($name in 'avcodec-62.dll','avformat-62.dll','avutil-60.dll','swresample-6.dll','swscale-9.dll') {
-            & robocopy.exe $builtRuntime $runDir $name /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-            if ($LASTEXITCODE -ge 8 -or !(Test-Path -LiteralPath (Join-Path $runDir $name))) {
-                throw "Could not stage $name from the Windows build."
+    # A pre-existing build tree can acquire this cache entry during the build above.
+    $python = (Select-String -LiteralPath $cacheFile -Pattern '^ZH_OVERLAY_PYTHON:INTERNAL=(.+)$').Matches.Groups[1].Value
+    if (!$python) { throw "CMake did not configure the overlay interpreter in $cacheFile." }
+    if ($Action -eq 'PublishStandalone') {
+        $output = Join-Path $runDir 'Standalone/GeneralsModernized.exe'
+        Assert-PrivateDirectory (Split-Path -Parent $output)
+        $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+        $stage = Join-Path $tempRoot ("generals-package-" + [guid]::NewGuid())
+        try {
+            Publish-GameFiles $stage
+            $nsisArgs = @()
+            if ($config.nsisCompiler) { $nsisArgs += $config.nsisCompiler }
+            & $python (Join-Path $PSScriptRoot 'Tools/WindowsPackage/package.py') $stage $output $compilerBin @nsisArgs
+            if ($LASTEXITCODE) { throw "Creating the standalone executable failed ($LASTEXITCODE)." }
+        } finally {
+            if ((Split-Path -Parent ([IO.Path]::GetFullPath($stage))) -eq $tempRoot -and (Test-Path -LiteralPath $stage)) {
+                Remove-Item -LiteralPath $stage -Recurse -Force
             }
         }
-        foreach ($name in 'libgcc_s_seh-1.dll','libmcfgthread-2.dll') {
-            Copy-Item -LiteralPath (Join-Path $compilerBin $name) -Destination $runDir -Force
-        }
-        if ([IO.File]::Exists($exe)) {
-            # File.Replace needs a true null for its optional backup path on Windows PowerShell.
-            [IO.File]::Replace($tempExe, $exe, [System.Management.Automation.Language.NullString]::Value)
-        } else {
-            [IO.File]::Move($tempExe, $exe)
-        }
-        Write-Host "Published $exe ($((Get-Item -LiteralPath $exe).Length) bytes)."
-    } finally {
-        if ([IO.File]::Exists($tempExe)) { [IO.File]::Delete($tempExe) }
+        return
     }
+    Publish-GameFiles $runDir
+    Write-Host "Published $exe ($((Get-Item -LiteralPath $exe).Length) bytes)."
     if ($Action -eq 'Publish') { return }
 }
 

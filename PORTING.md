@@ -359,6 +359,20 @@ overlay filter. Stock menus, gameplay rooms, and cursors come from the installed
 publishing. **Play (no debugger)** and **AI skirmish (no debugger)** launch the staged executable
 with the same profile. **Build Release** builds the full executable in the configured tree.
 
+For a single file to share, run **Windows: Publish standalone executable** from VS Code's
+**Run Task** menu or from CLion's run configurations. The PowerShell equivalent is
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows-game.ps1 PublishStandalone`.
+Publishing requires NSIS 3. Install it in its default location, add it to PATH, or set
+`nsisCompiler` in `windows-game.local.json` to the full path to `makensis.exe`. The publisher writes `Standalone\GeneralsModernized.exe` under your configured `runDir`.
+Copy that file anywhere and double-click it on a Windows x64 machine with both Steam games installed
+and a Vulkan-capable driver. It carries the Windows runtime DLLs and the Modernized overlay.
+
+The first launch extracts the runtime to `%LOCALAPPDATA%\GeneralsModernized\packages\<payload hash>`.
+Later launches reuse it. The game discovers Steam libraries and uses its normal Windows player
+profile. An explicit `ZH_USER_DATA_DIR` still overrides the profile. The launcher forwards game arguments and the game’s exit code. Players need only the EXE,
+the installed games and the graphics driver. With the game closed, you can delete an old
+payload hash directory to recover space. Launching that version again recreates its cache.
+
 The Windows Vulkan build uses the Linux Modernized hotkey defaults. In the Classic scheme,
 stock command buttons take their letters from the game labels. The in-game hotkey editor
 saves overrides in the player profile. Ctrl+Shift+W cycles water reflections during play

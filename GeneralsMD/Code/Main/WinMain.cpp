@@ -1529,11 +1529,14 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			findEarlyCommandLineOption( L"-multiInstance" ) == NULL &&
 			!isUnattendedProcess())
 	{
-		if( startLauncher() )
+		const bool standalone = findEarlyCommandLineOption( L"-standalone" ) != NULL;
+		if( !standalone && startLauncher() )
 			return 0;
 		if( !WinSteam::hasBothGames() )
 		{
-			::MessageBoxA( NULL, "Start Generals Modernized from its launcher, or install Generals and Zero Hour through Steam.", "Generals Modernized", MB_OK | MB_ICONINFORMATION );
+			::MessageBoxA( NULL, standalone
+				? "Install Command & Conquer Generals and Zero Hour through Steam to play Generals Modernized."
+				: "Start Generals Modernized from its launcher, or install Generals and Zero Hour through Steam.", "Generals Modernized", MB_OK | MB_ICONINFORMATION );
 			return 1;
 		}
 	}

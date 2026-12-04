@@ -170,6 +170,21 @@
       }
     },
     {
+      "label": "Windows: Publish standalone executable",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/windows-game.ps1",
+        "PublishStandalone"
+      ],
+      "problemMatcher": []
+    },
+    {
       "label": "Windows: Publish thin executable (only)",
       "type": "process",
       "command": "powershell.exe",
