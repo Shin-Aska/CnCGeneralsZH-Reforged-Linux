@@ -1,6 +1,8 @@
 // Windows storage for the optional HD pack manager. Children are opened relative
 // to pinned directory handles. A reparse point is never followed by a writer.
 #pragma once
+
+#ifdef _WIN32
 #include <windows.h>
 #include <winternl.h>
 #include <filesystem>
