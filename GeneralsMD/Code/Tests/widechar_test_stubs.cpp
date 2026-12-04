@@ -65,6 +65,8 @@ AsciiString GameState::realMapPathToPortableMapPath( const AsciiString & ) const
 AsciiString ScienceStore::getInternalNameForScience( ScienceType ) const { notOnThisPath( "ScienceStore" ); return AsciiString(); }
 ScienceType ScienceStore::getScienceFromInternalName( const AsciiString & ) const { notOnThisPath( "ScienceStore" ); return SCIENCE_INVALID; }
 const UpgradeTemplate *UpgradeCenter::findUpgrade( const AsciiString & ) const { notOnThisPath( "UpgradeCenter" ); return NULL; }
+Bool Upgrade_isRetiredVisualMarker( const AsciiString & ) { notOnThisPath( "Upgrade_isRetiredVisualMarker" ); return FALSE; }
+void Upgrade_refuseUnsupportedSave( const AsciiString & ) { notOnThisPath( "Upgrade_refuseUnsupportedSave" ); }
 UpgradeTemplate *UpgradeCenter::firstUpgradeTemplate( void ) { notOnThisPath( "UpgradeCenter" ); return NULL; }
 template<> const char *KindOfMaskType::s_bitNameList[] = { NULL };
 // GCC emits inline destructors that clang does not - MessageStream.h's GameMessageArgument, which
