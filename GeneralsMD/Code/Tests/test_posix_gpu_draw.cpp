@@ -50,6 +50,7 @@
 #include "Platform/WaterPerformanceSettings.h"
 #include "GameClient/TreeWaterSway.h"
 
+#include "test_environment.h"
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
@@ -63,7 +64,7 @@ static int failures = 0;
 #define CHECK(condition) \
 	do { if (!(condition)) { ++failures; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition); } } while (0)
 
-static const unsigned SIZE = 32;
+static const unsigned TARGET_SIZE = 32;
 
 struct ScreenVertex
 {
@@ -88,13 +89,13 @@ static std::vector<uint8_t> pixels;
 static void read_back(PosixDevice9 *device)
 {
 	SdlGpuFrame *gpu = device->Get_Gpu();
-	CHECK(gpu->Read_Back(gpu->Back_Buffer(), SIZE, SIZE, pixels));
+	CHECK(gpu->Read_Back(gpu->Back_Buffer(), TARGET_SIZE, TARGET_SIZE, pixels));
 }
 
 // The pixel as D3DCOLOR (A8R8G8B8).
 static uint32_t at(unsigned x, unsigned y)
 {
-	const uint8_t *p = &pixels[(y * SIZE + x) * 4];
+	const uint8_t *p = &pixels[(y * TARGET_SIZE + x) * 4];
 	return ((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | p[0];
 }
 
@@ -521,7 +522,7 @@ static void check_render_targets(PosixDevice9 *device)
 	CHECK(device->Present(NULL, NULL, NULL, NULL) == D3D_OK);
 	device->Clear(0, NULL, D3DCLEAR_TARGET, GREEN, 1.0f, 0);
 	IDirect3DSurface9 *front = NULL;
-	CHECK(device->CreateOffscreenPlainSurface(SIZE, SIZE, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &front, NULL) == D3D_OK);
+	CHECK(device->CreateOffscreenPlainSurface(TARGET_SIZE, TARGET_SIZE, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &front, NULL) == D3D_OK);
 	CHECK(device->GetFrontBufferData(0, front) == D3D_OK);
 	CHECK(front->LockRect(&locked, NULL, D3DLOCK_READONLY) == D3D_OK);
 	CHECK(((const uint32_t *)((const uint8_t *)locked.pBits + 8 * locked.Pitch))[8] == RED);
@@ -788,7 +789,7 @@ static void check_sun_capture(PosixDevice9 *device)
     CHECK(!device->End_Sun_Shadow()); // rejected capture must not authorize stencil suppression
     CHECK(!device->Read_Sun_Shadow(depth));
     device->Clear_Sun_Shadow();
-    sceneView={0,0,SIZE,SIZE,0,1};device->SetViewport(&sceneView);
+    sceneView={0,0,TARGET_SIZE,TARGET_SIZE,0,1};device->SetViewport(&sceneView);
     device->SetRenderState(D3DRS_CULLMODE,D3DCULL_CCW);
     printf("sun capture: alpha/rotor and additive rules, scene color/depth/state, empty/resize/refusal checked\n");
 }
@@ -833,7 +834,7 @@ static void check_sun_receivers(PosixDevice9 *device)
     CHECK(SunShadow::OwnsSceneShadows(device));
     const auto draw = [&] {
         D3DVIEWPORT9 current; device->GetViewport(&current);
-        D3DVIEWPORT9 whole={0,0,SIZE,SIZE,0,1}; device->SetViewport(&whole);
+        D3DVIEWPORT9 whole={0,0,TARGET_SIZE,TARGET_SIZE,0,1}; device->SetViewport(&whole);
         device->Clear(0,NULL,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,BLUE,1,0);
         device->SetViewport(&current);
         CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,receiver,sizeof(V))==D3D_OK);
@@ -905,7 +906,7 @@ static void check_sun_receivers(PosixDevice9 *device)
     // same camera, depth attachment and viewport. Read both targets independently.
     IDirect3DTexture9 *otherTexture=NULL;
     IDirect3DSurface9 *otherTarget=NULL,*back=NULL,*copy=NULL;
-    CHECK(device->CreateTexture(SIZE,SIZE,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,
+    CHECK(device->CreateTexture(TARGET_SIZE,TARGET_SIZE,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,
         D3DPOOL_DEFAULT,&otherTexture,NULL)==D3D_OK);
     CHECK(otherTexture->GetSurfaceLevel(0,&otherTarget)==D3D_OK);
     CHECK(device->GetRenderTarget(0,&back)==D3D_OK);
@@ -913,7 +914,7 @@ static void check_sun_receivers(PosixDevice9 *device)
     device->SetViewport(&viewport);
     CHECK(!SunShadow::ReceivesView(device)); CHECK(!SunShadow::OwnsSceneShadows(device));
     draw(); CHECK(pixels==shadowed); // draw() reads the original back buffer
-    CHECK(device->CreateOffscreenPlainSurface(SIZE,SIZE,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&copy,NULL)==D3D_OK);
+    CHECK(device->CreateOffscreenPlainSurface(TARGET_SIZE,TARGET_SIZE,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&copy,NULL)==D3D_OK);
     CHECK(device->GetRenderTargetData(otherTarget,copy)==D3D_OK);
     D3DLOCKED_RECT locked;
     CHECK(copy->LockRect(&locked,NULL,D3DLOCK_READONLY)==D3D_OK);
@@ -982,7 +983,7 @@ static void check_sun_receivers(PosixDevice9 *device)
     CHECK(!parameters());
     CHECK(SunShadow::Begin(device,32)); CHECK(SunShadow::End(device)); CHECK(parameters());
     device->SetTransform(D3DTS_VIEW,&identity); device->SetTransform(D3DTS_PROJECTION,&identity);
-    viewport={0,0,SIZE,SIZE,0,1};device->SetViewport(&viewport);
+    viewport={0,0,TARGET_SIZE,TARGET_SIZE,0,1};device->SetViewport(&viewport);
     device->SetRenderState(D3DRS_CULLMODE,D3DCULL_CCW);
     } // no capture or stencil ownership may escape its scene
     CHECK(!SunShadow::ReceivesView(device)); CHECK(!SunShadow::OwnsSceneShadows(device));
@@ -1037,7 +1038,7 @@ static void check_sun_smoke(PosixDevice9 *device)
     SunShadow::SceneScope scene(device,true);
     device->SetTransform(D3DTS_WORLD,&identity); device->SetTransform(D3DTS_VIEW,&identity);
     device->SetTransform(D3DTS_PROJECTION,&identity);
-    D3DVIEWPORT9 viewport={0,0,SIZE,SIZE,0,1};device->SetViewport(&viewport);
+    D3DVIEWPORT9 viewport={0,0,TARGET_SIZE,TARGET_SIZE,0,1};device->SetViewport(&viewport);
     begin(device,0);
     device->SetRenderState(D3DRS_ZENABLE,1);device->SetRenderState(D3DRS_ZWRITEENABLE,1);
     device->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);device->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
@@ -1114,7 +1115,7 @@ static void check_sun_smoke(PosixDevice9 *device)
     CHECK(SunShadow::FillSmoke(device,nullptr,0,0));draw(.9f,WHITE,.25f);CHECK_PIXEL(17,15,WHITE);
     CHECK(!gpu->Sun_Smoke_Texture());
     device->SetTransform(D3DTS_VIEW,&identity);device->SetTransform(D3DTS_PROJECTION,&identity);
-    viewport={0,0,SIZE,SIZE,0,1};device->SetViewport(&viewport);
+    viewport={0,0,TARGET_SIZE,TARGET_SIZE,0,1};device->SetViewport(&viewport);
     device->SetRenderState(D3DRS_ZWRITEENABLE,1);
     // Cloaked casters use Windows' noise coverage; resetting the effect restores full coverage.
     for(float opacity : {0.0f,.5f,1.0f,2.0f}) {
@@ -1150,7 +1151,7 @@ static void check_terrain_sun(PosixDevice9 *device)
     CHECK(PosixRenderer_Supports_Feature(device,RendererFeature::GroundFoliage));
     D3DMATRIX identity={}; identity._11=identity._22=identity._33=identity._44=1;
     for (auto transform:{D3DTS_WORLD,D3DTS_VIEW,D3DTS_PROJECTION}) device->SetTransform(transform,&identity);
-    D3DVIEWPORT9 whole={0,0,SIZE,SIZE,0,1};device->SetViewport(&whole);
+    D3DVIEWPORT9 whole={0,0,TARGET_SIZE,TARGET_SIZE,0,1};device->SetViewport(&whole);
     begin(device,BLUE);
     device->SetVertexShader(nullptr);device->SetPixelShader(nullptr);
     device->Set_Emissive(false);device->Set_Headlights(nullptr,0,nullptr);device->Set_Blast_Lights(nullptr,0);
@@ -1247,7 +1248,7 @@ static void check_terrain_sun(PosixDevice9 *device)
         // new one. The left reader must retain the old resource and the right
         // reader must see the replacement, without a readback between them.
         CHECK(device->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,BLUE,1,0)==D3D_OK);
-        D3DVIEWPORT9 left={0,0,SIZE/2,SIZE,0,1},right={SIZE/2,0,SIZE/2,SIZE,0,1};
+        D3DVIEWPORT9 left={0,0,TARGET_SIZE/2,TARGET_SIZE,0,1},right={TARGET_SIZE/2,0,TARGET_SIZE/2,TARGET_SIZE,0,1};
         device->SetViewport(&left);
         CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,ground,sizeof(V))==D3D_OK);
         for(unsigned i=0;i<64;++i)relief[4*i]=128;
@@ -1315,7 +1316,7 @@ static void check_terrain_sun(PosixDevice9 *device)
     unsigned char resetRelief[4]={255,128,128,255};
     CHECK(RenderLighting::SetTerrainReliefMap(device,resetRelief,1,1));
     RenderLighting::SetTerrainRelief(device,true);
-    D3DPRESENT_PARAMETERS parameters={};parameters.BackBufferWidth=parameters.BackBufferHeight=SIZE;
+    D3DPRESENT_PARAMETERS parameters={};parameters.BackBufferWidth=parameters.BackBufferHeight=TARGET_SIZE;
     parameters.BackBufferFormat=D3DFMT_X8R8G8B8;parameters.Windowed=1;
     parameters.EnableAutoDepthStencil=1;parameters.AutoDepthStencilFormat=D3DFMT_D24S8;
     CHECK(device->Reset(&parameters)==D3D_OK);CHECK(RenderLighting::HoldsTerrainHeights(device));
@@ -1383,15 +1384,15 @@ static void check_sun_trees(PosixDevice9 *device, bool grass = false)
             const float wind[]={phase,0,0,0};device->SetVertexShaderConstantF(9,wind,1);
             device->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,BLUE,1,0);
             device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,leafQuad,sizeof(TreeVertex));read_back(device);
-            std::vector<bool> colourCoverage(SIZE*SIZE);
-            for (unsigned y=0;y<SIZE;++y) for (unsigned x=0;x<SIZE;++x)
-                colourCoverage[y*SIZE+x]=near_colour(at(x,y),WHITE);
+            std::vector<bool> colourCoverage(TARGET_SIZE*TARGET_SIZE);
+            for (unsigned y=0;y<TARGET_SIZE;++y) for (unsigned x=0;x<TARGET_SIZE;++x)
+                colourCoverage[y*TARGET_SIZE+x]=near_colour(at(x,y),WHITE);
             CHECK(SunShadow::Begin(device,32));
             device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,leafQuad,sizeof(TreeVertex));
             CHECK(SunShadow::End(device));
             std::vector<float> map;CHECK(device->Read_Sun_Shadow(map));
-            CHECK(map.size()==SIZE*SIZE);
-            if (map.size()==SIZE*SIZE) {
+            CHECK(map.size()==TARGET_SIZE*TARGET_SIZE);
+            if (map.size()==TARGET_SIZE*TARGET_SIZE) {
                 for (unsigned p=0;p<map.size();++p) CHECK(colourCoverage[p]==(map[p]<1));
                 const int shift=int(phase*windWeight*4);
                 for (int x=0;x<32;++x)
@@ -1511,12 +1512,12 @@ static void check_sun_water(PosixDevice9 *device)
         const auto lit=render(0),shadow=render(.8f);
         unsigned darkened=0, translatedShadow=0;
         for(unsigned y=8;y<24;++y)for(unsigned x=4;x<28;++x)for(unsigned c=0;c<3;++c) {
-            const unsigned at=(y*SIZE+x)*4+c;
+            const unsigned at=(y*TARGET_SIZE+x)*4+c;
             if(x<12 && shadow[at]+2<lit[at]) ++darkened;
             if(x>=17 && x<=18 && shadow[at]+2<lit[at]) ++translatedShadow;
             if(x>20) CHECK(shadow[at]==lit[at]);
         }
-        if(darkened<=100)printf("water %s: darkened %u, lit=%u,%u,%u shadow=%u,%u,%u\n",name,darkened,lit[(16*SIZE+8)*4],lit[(16*SIZE+8)*4+1],lit[(16*SIZE+8)*4+2],shadow[(16*SIZE+8)*4],shadow[(16*SIZE+8)*4+1],shadow[(16*SIZE+8)*4+2]);
+        if(darkened<=100)printf("water %s: darkened %u, lit=%u,%u,%u shadow=%u,%u,%u\n",name,darkened,lit[(16*TARGET_SIZE+8)*4],lit[(16*TARGET_SIZE+8)*4+1],lit[(16*TARGET_SIZE+8)*4+2],shadow[(16*TARGET_SIZE+8)*4],shadow[(16*TARGET_SIZE+8)*4+1],shadow[(16*TARGET_SIZE+8)*4+2]);
         CHECK(darkened>100);
         CHECK(translatedShadow>24);
         {SunShadow::ReceiverExclusion exclusion(device);CHECK(render(.8f)==lit);}
@@ -1567,7 +1568,7 @@ static void check_sun_reset(PosixDevice9 *device)
 static PosixDevice9 *sun_fault_device(IDirect3D9 *adapter)
 {
     D3DPRESENT_PARAMETERS parameters={};
-    parameters.BackBufferWidth=parameters.BackBufferHeight=SIZE;
+    parameters.BackBufferWidth=parameters.BackBufferHeight=TARGET_SIZE;
     parameters.BackBufferFormat=D3DFMT_X8R8G8B8;
     parameters.Windowed=parameters.EnableAutoDepthStencil=1;
     parameters.AutoDepthStencilFormat=D3DFMT_D24S8;
@@ -1761,11 +1762,11 @@ static void check_prepared_water_fft(IDirect3D9 *adapter)
     const auto draw=[&](){CHECK(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST,2,vertices,sizeof(V))==D3D_OK);};
     const auto checkDepth=[&](float expected){
         std::vector<float> depth;
-        CHECK(gpu->Read_Depth(gpu->Back_Buffer_Target().Depth,SIZE,SIZE,depth));
-        CHECK(depth.size()==SIZE*SIZE);
-        if(depth.size()==SIZE*SIZE) {
-            CHECK(std::fabs(depth[8*SIZE+8]-expected)<.001f);
-            CHECK(std::fabs(depth[24*SIZE+24]-expected)<.001f);
+        CHECK(gpu->Read_Depth(gpu->Back_Buffer_Target().Depth,TARGET_SIZE,TARGET_SIZE,depth));
+        CHECK(depth.size()==TARGET_SIZE*TARGET_SIZE);
+        if(depth.size()==TARGET_SIZE*TARGET_SIZE) {
+            CHECK(std::fabs(depth[8*TARGET_SIZE+8]-expected)<.001f);
+            CHECK(std::fabs(depth[24*TARGET_SIZE+24]-expected)<.001f);
         }
     };
     WaterPerformanceSettings::Applied().requestedFftResolution=128;
@@ -2017,11 +2018,11 @@ static void check_quad_derivatives(PosixDevice9 *device)
 				((uint32_t *)((uint8_t *)locked.pBits + y * locked.Pitch))[x] = 0xFF000000u | ((level * 32 + 16) << 16);
 		texture->UnlockRect(level);
 	}
-	const float S = (float)SIZE;
+	const float S = (float)TARGET_SIZE;
 	const ScreenVertex triangles[6] = {
 		{ 0, 0, 0.5f, 1, WHITE, 0, 0 }, { S, 0, 0.5f, 1, WHITE, 1, 0 }, { 0, S, 0.5f, 1, WHITE, 0, 1 },
 		{ S, 0, 0.5f, 1, WHITE, 16, 0 }, { S, S, 0.5f, 1, WHITE, 16, 16 }, { 0, S, 0.5f, 1, WHITE, 0, 16 } };
-	int maps[2][SIZE * SIZE];
+	int maps[2][TARGET_SIZE * TARGET_SIZE];
 	for (int calls = 1; calls <= 2; ++calls) {
 		begin(device, BLUE);
 		device->SetTexture(0, texture);
@@ -2039,22 +2040,22 @@ static void check_quad_derivatives(PosixDevice9 *device)
 			device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, triangles + 3, sizeof(ScreenVertex));
 		}
 		read_back(device);
-		for (unsigned y = 0; y < SIZE; ++y)
-			for (unsigned x = 0; x < SIZE; ++x)
-				maps[calls - 1][y * SIZE + x] = level_of(at(x, y));
+		for (unsigned y = 0; y < TARGET_SIZE; ++y)
+			for (unsigned x = 0; x < TARGET_SIZE; ++x)
+				maps[calls - 1][y * TARGET_SIZE + x] = level_of(at(x, y));
 	}
 	int differ = 0;
-	for (unsigned i = 0; i < SIZE * SIZE; ++i) differ += maps[0][i] != maps[1][i];
+	for (unsigned i = 0; i < TARGET_SIZE * TARGET_SIZE; ++i) differ += maps[0][i] != maps[1][i];
 	CHECK(differ == 0);
-	CHECK(maps[0][2 * SIZE + 2] == 1 && maps[0][29 * SIZE + 29] == 5);	// the two scales took their levels
+	CHECK(maps[0][2 * TARGET_SIZE + 2] == 1 && maps[0][29 * TARGET_SIZE + 29] == 5);	// the two scales took their levels
 	// The same with triangles a few pixels across, as the small models C1 found are: a grid of cells,
 	// each two triangles, alternating between the two scales, drawn as one call and as one per triangle.
 	for (unsigned cell_size = 2; cell_size <= 4; cell_size *= 2) {
 		std::vector<ScreenVertex> grid;
-		for (unsigned cy = 0; cy < SIZE; cy += cell_size) {
-			for (unsigned cx = 0; cx < SIZE; cx += cell_size) {
+		for (unsigned cy = 0; cy < TARGET_SIZE; cy += cell_size) {
+			for (unsigned cx = 0; cx < TARGET_SIZE; cx += cell_size) {
 				const float l = (float)cx + 0.3f, t = (float)cy + 0.3f, r = l + cell_size, b = t + cell_size;
-				const float scale = (((cx + cy) / cell_size) & 1) ? 16.0f / SIZE : 1.0f / SIZE;
+				const float scale = (((cx + cy) / cell_size) & 1) ? 16.0f / TARGET_SIZE : 1.0f / TARGET_SIZE;
 				const ScreenVertex c[4] = {
 					{ l, t, 0.5f, 1, WHITE, l * scale, t * scale }, { r, t, 0.5f, 1, WHITE, r * scale, t * scale },
 					{ l, b, 0.5f, 1, WHITE, l * scale, b * scale }, { r, b, 0.5f, 1, WHITE, r * scale, b * scale } };
@@ -2077,12 +2078,12 @@ static void check_quad_derivatives(PosixDevice9 *device)
 				}
 			}
 			read_back(device);
-			for (unsigned y = 0; y < SIZE; ++y)
-				for (unsigned x = 0; x < SIZE; ++x)
-					maps[calls - 1][y * SIZE + x] = level_of(at(x, y));
+			for (unsigned y = 0; y < TARGET_SIZE; ++y)
+				for (unsigned x = 0; x < TARGET_SIZE; ++x)
+					maps[calls - 1][y * TARGET_SIZE + x] = level_of(at(x, y));
 		}
 		int small_differ = 0;
-		for (unsigned i = 0; i < SIZE * SIZE; ++i) small_differ += maps[0][i] != maps[1][i];
+		for (unsigned i = 0; i < TARGET_SIZE * TARGET_SIZE; ++i) small_differ += maps[0][i] != maps[1][i];
 		if (small_differ != 0) {
 			++failures;
 			printf("FAIL quad derivatives, %ux%u cells: %d pixels take a different level in one draw than in one per triangle\n",
@@ -2106,7 +2107,7 @@ static void check_quad_derivatives(PosixDevice9 *device)
 		ib->Lock(0, 0, &locked, 0); memcpy(locked, list, sizeof(list)); ib->Unlock();
 		ScreenVertex expanded[6];
 		for (int i = 0; i < 6; ++i) expanded[i] = shared[list[i]];
-		int indexed[3][SIZE * SIZE];
+		int indexed[3][TARGET_SIZE * TARGET_SIZE];
 		for (int way = 0; way < 3; ++way) {
 			begin(device, BLUE);
 			device->SetTexture(0, texture);
@@ -2130,12 +2131,12 @@ static void check_quad_derivatives(PosixDevice9 *device)
 				device->SetIndices(NULL);
 			}
 			read_back(device);
-			for (unsigned y = 0; y < SIZE; ++y)
-				for (unsigned x = 0; x < SIZE; ++x)
-					indexed[way][y * SIZE + x] = level_of(at(x, y));
+			for (unsigned y = 0; y < TARGET_SIZE; ++y)
+				for (unsigned x = 0; x < TARGET_SIZE; ++x)
+					indexed[way][y * TARGET_SIZE + x] = level_of(at(x, y));
 		}
 		int one_two = 0, two_unindexed = 0;
-		for (unsigned i = 0; i < SIZE * SIZE; ++i) {
+		for (unsigned i = 0; i < TARGET_SIZE * TARGET_SIZE; ++i) {
 			one_two += indexed[0][i] != indexed[1][i];
 			two_unindexed += indexed[1][i] != indexed[2][i];
 		}
@@ -2191,8 +2192,8 @@ int main()
 	IDirect3D9 *d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	D3DPRESENT_PARAMETERS parameters;
 	memset(&parameters, 0, sizeof(parameters));
-	parameters.BackBufferWidth = SIZE;
-	parameters.BackBufferHeight = SIZE;
+	parameters.BackBufferWidth = TARGET_SIZE;
+	parameters.BackBufferHeight = TARGET_SIZE;
 	parameters.BackBufferFormat = D3DFMT_X8R8G8B8;
 	parameters.Windowed = 1;
 	parameters.EnableAutoDepthStencil = 1;

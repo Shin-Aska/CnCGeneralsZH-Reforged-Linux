@@ -27,11 +27,12 @@
 void Register_Engine_Shader(const void *shader, const char *name);
 
 #if defined(ZH_RENDERER_SDL_GPU)
+#include "Platform/RenderTypes.h"
 void PosixDevice_Name_Shader(const void *shader, const char *name);
 /// The engine's own D3D8 declaration a vertex declaration of the device's was decoded from
 /// (d3d8shadertranslate), through its D3DVSD_END: kept on the declaration for capture version 3, so
 /// the tests' shader interpreter can read the vN mapping from the tokens themselves.
-void PosixDevice_Keep_D3D8_Declaration(void *declaration, const unsigned int *d3d8_tokens);
+void PosixDevice_Keep_D3D8_Declaration(void *declaration, const RenderUInt32 *d3d8_tokens);
 #endif
 
 #endif // ENGINESHADERNAME_H

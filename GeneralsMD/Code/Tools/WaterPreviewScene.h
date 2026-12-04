@@ -315,8 +315,8 @@ private:
             if (mode==3) {
                 const float material[4]={parameters[0],parameters[1],parameters[2],parameters[3]};
                 for (unsigned half=0;half<2;++half) {
-                    const unsigned left=std::max(viewport.X,half?bank.width/2:0u);
-                    const unsigned right=std::min(viewport.X+viewport.Width,half?bank.width:bank.width/2);
+                    const unsigned left=std::max<unsigned>(viewport.X,half?bank.width/2:0u);
+                    const unsigned right=std::min<unsigned>(viewport.X+viewport.Width,half?bank.width:bank.width/2);
                     if (right<=left) continue;
                     const D3DVIEWPORT9 crop={left,viewport.Y,right-left,viewport.Height,viewport.MinZ,viewport.MaxZ};
                     const float scale=float(viewport.Width)/crop.Width;

@@ -49,7 +49,9 @@
 #include "W3DDevice/Common/W3DModuleFactory.h"
 #include "W3DDevice/GameLogic/W3DGameLogic.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
+#if defined(_MSC_VER)
 #include "W3DDevice/GameClient/W3DWebBrowser.h"
+#endif
 #include "W3DDevice/Common/W3DFunctionLexicon.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/Common/W3DFunctionLexicon.h"
@@ -115,7 +117,14 @@ inline Radar *Win32GameEngine::createRadar( void )
 		return NEW HeadlessRadar;
 	return NEW W3DRadar;
 }
-inline WebBrowser *Win32GameEngine::createWebBrowser( void ) { return NEW CComObject<W3DWebBrowser>; }
+inline WebBrowser *Win32GameEngine::createWebBrowser( void )
+{
+#if defined(_MSC_VER)
+	return NEW CComObject<W3DWebBrowser>;
+#else
+	return nullptr;
+#endif
+}
 inline AudioManager *Win32GameEngine::createAudioManager( void ) { return NEW MilesAudioManager; }
  
 #endif  // end __WIN32GAMEENGINE_H_

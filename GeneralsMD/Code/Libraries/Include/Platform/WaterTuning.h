@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -58,7 +59,7 @@ inline double LegacyTravelAngle(double wind) {
     return NormalizeAngle((std::max)(-180.,(std::min)(180.,wind))+180);
 }
 inline bool Enabled() {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     static const bool enabled=[] {
         const char *clean=std::getenv("ZH_WATER_CLEAN"), *tune=std::getenv("ZH_WATER_TUNING");
         return !(clean && std::strcmp(clean,"0")==0) && tune && std::strcmp(tune,"1")==0;
@@ -198,11 +199,12 @@ inline std::string Serialize(const Values &values) {
 class Watcher {
     std::string path;
     std::chrono::steady_clock::time_point next{};
-    struct stat seen{};bool haveSeen=false,started=false,reportedCreate=false;
+    std::string seenContent;
+    bool haveSeen=false,started=false,reportedCreate=false,invalidReported=false;
     unsigned publishedMap=~0u;
 public:
     void Poll(const char *userData,std::chrono::steady_clock::time_point now=std::chrono::steady_clock::now()) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
         if(now<next)return;
         next=now+std::chrono::milliseconds(500);
         if(!started) {
@@ -225,7 +227,9 @@ public:
                 const bool written=std::fprintf(file,"{\"travel_angle\":%.12g,\"strength\":%.12g,\"dominant\":%s}\n",
                     map.angle,map.strength,map.dominant?"true":"false")>0;
                 const bool closed=std::fclose(file)==0;
-                if(written && closed && std::rename(temporary.c_str(),destination.c_str())==0)publishedMap=map.revision;
+                std::error_code error;
+                if(written && closed) std::filesystem::rename(temporary,destination,error);
+                if(written && closed && !error)publishedMap=map.revision;
                 else std::remove(temporary.c_str());
             }
         }
@@ -246,18 +250,23 @@ public:
             }
             return;
         }
-        if(haveSeen && stamp.st_mtim.tv_sec==seen.st_mtim.tv_sec && stamp.st_mtim.tv_nsec==seen.st_mtim.tv_nsec
-            && stamp.st_size==seen.st_size && stamp.st_ino==seen.st_ino)return;
+        std::error_code timeError;
+        const auto stampTime=std::filesystem::last_write_time(path,timeError);
+        if(timeError)return;
         if(stamp.st_size<0 || stamp.st_size>65536 || !S_ISREG(stamp.st_mode)) {
-            seen=stamp;haveSeen=true;std::fprintf(stderr,"water tuning: nonregular or oversized file ignored\n");return;
+            if(!invalidReported) std::fprintf(stderr,"water tuning: nonregular or oversized file ignored\n");
+            invalidReported=true;haveSeen=true;return;
         }
         std::ifstream input(path,std::ios::binary);if(!input)return;
         std::string content(size_t(stamp.st_size),'\0');input.read(content.data(),content.size());
         struct stat after{};
         if(input.gcount()!=std::streamsize(content.size()) || ::stat(path.c_str(),&after)!=0
             || after.st_size!=stamp.st_size || after.st_ino!=stamp.st_ino
-            || after.st_mtim.tv_sec!=stamp.st_mtim.tv_sec || after.st_mtim.tv_nsec!=stamp.st_mtim.tv_nsec)return;
-        seen=stamp;haveSeen=true;
+            || std::filesystem::last_write_time(path,timeError)!=stampTime || timeError)return;
+        // Editors can preserve both the size and timestamp. Read the bounded tuning
+        // file twice a second during an opt-in session and apply only changed bytes.
+        if(haveSeen && !invalidReported && content==seenContent)return;
+        haveSeen=true;invalidReported=false;seenContent=content;
         const Values values=Parse(content,Current(),[](unsigned line,const char *reason) {
             std::fprintf(stderr,"water tuning: line %u: %s\n",line,reason);
         });

@@ -18,6 +18,9 @@
 // Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 
 #include "dx11device.h"
+#if defined(__MINGW64__)
+#include "Platform/MinGWSEH.h"
+#endif
 
 #include <dxgi1_5.h>
 #include <stdlib.h>	// getenv
@@ -265,7 +268,7 @@ HRESULT DX11DeviceClass::Create_Device_Guarded(bool with_swap_chain, D3D_DRIVER_
 	UINT flags, const DXGI_SWAP_CHAIN_DESC * swap_chain)
 {
 	const UINT feature_level_count = sizeof(REQUESTED_FEATURE_LEVELS)/sizeof(D3D_FEATURE_LEVEL);
-	__try {
+	auto create = [&]() -> HRESULT {
 		if (with_swap_chain) {
 			return D3D11CreateDeviceAndSwapChain(NULL, driver_type, NULL, flags,
 				REQUESTED_FEATURE_LEVELS, feature_level_count, D3D11_SDK_VERSION, swap_chain,
@@ -273,8 +276,16 @@ HRESULT DX11DeviceClass::Create_Device_Guarded(bool with_swap_chain, D3D_DRIVER_
 		}
 		return D3D11CreateDevice(NULL, driver_type, NULL, flags, REQUESTED_FEATURE_LEVELS,
 			feature_level_count, D3D11_SDK_VERSION, &Device, &FeatureLevel, &Context);
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER) {
+	};
+#if defined(__MINGW64__)
+	HRESULT result;
+	if (ZhGuardWindowsCall([&]() { result = create(); }, ZhHandleStructuredException))
+		return result;
+#else
+	__try { return create(); }
+	__except (EXCEPTION_EXECUTE_HANDLER)
+#endif
+	{
 		// Whatever the create wrote before it faulted is not an object that is safe to Release.
 		SwapChain = NULL;
 		Device = NULL;

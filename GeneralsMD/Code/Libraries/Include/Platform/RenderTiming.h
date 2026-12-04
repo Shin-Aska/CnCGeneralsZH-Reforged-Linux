@@ -131,7 +131,7 @@ struct ColdSequence {
 };
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 // Called at the render sync point; consumed once by the next device Present.
 void PosixGpuTimingStampLogicFrame(std::uint32_t frame, bool eligible);
 // Diagnostic-only lifecycle markers use the same SDL epoch as Present CSVs.

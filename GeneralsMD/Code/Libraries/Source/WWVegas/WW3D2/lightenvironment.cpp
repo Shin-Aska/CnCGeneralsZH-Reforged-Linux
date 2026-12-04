@@ -237,7 +237,7 @@ LightEnvironmentClass::~LightEnvironmentClass(void)
 
 void LightEnvironmentClass::Reset(const Vector3 & object_center,const Vector3 & ambient)
 {
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 	HasStaticLighting = false;
 #endif
 	LightCount = 0;
@@ -306,7 +306,7 @@ void LightEnvironmentClass::Add_Light(const LightClass & light)
 	}
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 void LightEnvironmentClass::Capture_Static_Lighting()
 {
 	HasStaticLighting = true;
@@ -328,7 +328,7 @@ bool LightEnvironmentClass::Get_Static_Lighting(LightEnvironmentClass &result) c
 
 void LightEnvironmentClass::Pre_Render_Update(const Matrix3D & camera_tm)
 {
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 	if (HasStaticLighting) {
 		LightEnvironmentClass alternate;
 		alternate.Reset(ObjectCenter, StaticInputAmbient);

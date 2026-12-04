@@ -1,6 +1,6 @@
 #include "Common/HDAssetsManager.h"
 #include "Common/HDAssetsTransport.h"
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include <mbedtls/sha256.h>
 #include <algorithm>
 #include <atomic>
@@ -18,9 +18,13 @@
 #include <thread>
 #include <cerrno>
 #include <fcntl.h>
+#ifdef _WIN32
+#include "HDAssetsWindowsFiles.h"
+#else
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace HDAssets {
 #ifdef HD_ASSETS_TESTING
@@ -70,6 +74,33 @@ struct FD {
     FD(const FD &) = delete;
     FD &operator=(const FD &) = delete;
 };
+#ifdef _WIN32
+using namespace WindowsFiles;
+using WindowsFiles::FileInfo;
+inline int syncFile(int fd) { return _commit(fd); }
+inline int syncDirectory(int) { return 0; } // Win32 has no directory fsync.
+inline int truncateFile(int fd) { return _chsize_s(fd,0); }
+#else
+using FileInfo = struct stat;
+inline int fileInfo(int fd, FileInfo *info) { return fstat(fd,info); }
+inline int childInfo(int dir,const char *name,FileInfo *info) { return fstatat(dir,name,info,AT_SYMLINK_NOFOLLOW); }
+inline int readFile(int dir,const char *name) { return openat(dir,name,O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK); }
+inline int syncFile(int fd) { return fsync(fd); }
+inline int syncDirectory(int fd) { return fsync(fd); }
+inline int truncateFile(int fd) { return ftruncate(fd,0); }
+inline int removalFile(int dir,const char *name) { return readFile(dir,name); }
+inline int removeFile(int,int dir,const char *name) { return unlinkat(dir,name,0); }
+inline int renameFile(int,int src,const char *old,int dst,const char *name,bool replace) {
+    if(replace) return renameat(src,old,dst,name);
+    if(linkat(src,old,dst,name,0)) return -1;
+    return unlinkat(src,old,0);
+}
+inline int lockFile(int fd,bool exclusive) { return flock(fd,(exclusive?LOCK_EX:LOCK_SH)|LOCK_NB); }
+inline int downgrade(int fd) { return flock(fd,LOCK_SH); }
+inline bool sameTimes(const FileInfo &a,const FileInfo &b) {
+    return a.st_mtim.tv_sec==b.st_mtim.tv_sec && a.st_mtim.tv_nsec==b.st_mtim.tv_nsec &&
+        a.st_ctim.tv_sec==b.st_ctim.tv_sec && a.st_ctim.tv_nsec==b.st_ctim.tv_nsec;
+}
 int openDirectory(const std::string &path) {
     if (path.empty() || path[0] != '/') return -1;
     int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -90,11 +121,12 @@ int childDirectory(int parent, const char *name, bool strict = true) {
     if (fd < 0 || fstat(fd, &s) || !S_ISDIR(s.st_mode) || s.st_uid != geteuid() || (s.st_mode & (strict ? 0022 : 0002))) { if (fd >= 0) close(fd); return -1; }
     return fd;
 }
-int privateFile(int dir, const char *name, int flags) {
+int privateFile(int dir, const char *name, int flags, bool = false) {
     int fd = openat(dir, name, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (!ownedRegular(fd)) { if (fd >= 0) close(fd); return -1; }
     return fd;
 }
+#endif
 bool writeAll(int fd, const std::string &s) {
     size_t offset = 0;
     while (offset < s.size()) { ssize_t n = write(fd, s.data() + offset, s.size() - offset); if (n < 0 && errno == EINTR) continue; if (n <= 0) return false; offset += n; }
@@ -119,7 +151,7 @@ std::string fingerprint(int fd, const std::function<bool()> &proceed) {
     return result;
 }
 struct Owner { uint64_t device = 0, inode = 0; bool pending = false; };
-bool same(const Owner &o, const struct stat &s) { return o.device == uint64_t(s.st_dev) && o.inode == uint64_t(s.st_ino) && S_ISREG(s.st_mode) && s.st_nlink == 1; }
+bool same(const Owner &o, const FileInfo &s) { return o.device == uint64_t(s.st_dev) && o.inode == uint64_t(s.st_ino) && S_ISREG(s.st_mode) && s.st_nlink == 1; }
 }
 
 struct Manager::Impl {
@@ -159,22 +191,22 @@ struct Manager::Impl {
         // O_EXCL and a fresh random-free per-process serial avoid following/replacing hostile temp files.
         static std::atomic<unsigned> serial{0};
         std::string tmp = "state.tmp-" + std::to_string(getpid()) + "-" + std::to_string(++serial);
-        FD fd(privateFile(state, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL));
-        if (fd.n < 0 || !writeAll(fd.n, data.str()) || fsync(fd.n) || renameat(state, tmp.c_str(), state, "state")) {
-            if (fd.n >= 0) unlinkat(state, tmp.c_str(), 0);
+        FD fd(privateFile(state, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, true));
+        if (fd.n < 0 || !writeAll(fd.n, data.str()) || syncFile(fd.n) || renameFile(fd.n, state, tmp.c_str(), state, "state",true)) {
+            if (fd.n >= 0) removeFile(fd.n, state, tmp.c_str());
             view.error = "Cannot save HD Assets settings and ownership safely."; return false;
         }
         // rename is the commit point: after it succeeds memory must retain the new state.
         // A failed directory fsync makes crash durability uncertain, so surface that fact without
         // pretending that an already visible transaction was rolled back.
-        int synced; do { synced = fsync(state); } while (synced && errno == EINTR);
+        int synced; do { synced = syncDirectory(state); } while (synced && errno == EINTR);
         if (synced) view.error = "HD Assets settings were saved, but crash durability could not be confirmed.";
         return true;
     }
     bool load() {
         FD fd(privateFile(state, "state", O_RDONLY));
-        if (fd.n < 0) { struct stat s; return fstatat(state, "state", &s, AT_SYMLINK_NOFOLLOW) < 0 && errno == ENOENT; }
-        struct stat s; if (fstat(fd.n, &s) || s.st_size > 65536) return false;
+        if (fd.n < 0) { FileInfo s; return childInfo(state, "state", &s) < 0 && errno == ENOENT; }
+        FileInfo s; if (fileInfo(fd.n, &s) || s.st_size > 65536) return false;
         std::string text; char bytes[4096]; ssize_t n;
         while ((n = read(fd.n, bytes, sizeof(bytes))) != 0) { if (n < 0) { if (errno == EINTR) continue; return false; } text.append(bytes, n); }
         std::istringstream lines(text); std::string line;
@@ -190,19 +222,41 @@ struct Manager::Impl {
         return true;
     }
     bool matching(int fd, const Archive &a) {
-        struct stat before, after;
-        if (fd < 0 || fstat(fd, &before) || !S_ISREG(before.st_mode) || before.st_size < 0 || uint64_t(before.st_size) != sizeOf(a)) return false;
+        FileInfo before, after;
+        if (fd < 0 || fileInfo(fd, &before) || !S_ISREG(before.st_mode) || before.st_size < 0 || uint64_t(before.st_size) != sizeOf(a)) return false;
         const bool hash = fingerprint(fd, [&] { return !stop.load(); }) == hashOf(a);
-        return hash && !fstat(fd, &after) && before.st_dev == after.st_dev && before.st_ino == after.st_ino && before.st_size == after.st_size && before.st_mtim.tv_sec == after.st_mtim.tv_sec && before.st_mtim.tv_nsec == after.st_mtim.tv_nsec && before.st_ctim.tv_sec == after.st_ctim.tv_sec && before.st_ctim.tv_nsec == after.st_ctim.tv_nsec;
+        return hash && !fileInfo(fd, &after) && before.st_dev == after.st_dev && before.st_ino == after.st_ino && before.st_size == after.st_size && sameTimes(before,after);
     }
     bool readOnlyArt(const std::string &directory) {
         // Preserve the pre-existing manual-overlay behavior (including user symlinks) without
         // managing any path through that symlink. Only canonical, anchored read descriptors survive.
         closeFiles(); writable = false; canRemove = false;
+#ifdef _WIN32
+        // Resolve a manual junction once. Only the canonical directory can be read here.
+        HANDLE manual=CreateFileW((std::filesystem::path(directory)/"ReforgedArt").c_str(),FILE_READ_ATTRIBUTES|FILE_TRAVERSE,
+            FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+        if(manual==INVALID_HANDLE_VALUE) return false;
+        std::wstring finalPath(32768,L'\0');
+        DWORD length=GetFinalPathNameByHandleW(manual,finalPath.data(),DWORD(finalPath.size()),FILE_NAME_NORMALIZED);
+        if(!length || length>=finalPath.size() || !WindowsFiles::regular(manual,true)) { CloseHandle(manual); return false; }
+        art=WindowsFiles::descriptor(manual,_O_RDONLY);
+        if(art<0) return false;
+        finalPath.resize(length);
+        if (finalPath.compare(0,8,L"\\\\?\\UNC\\")==0) finalPath=L"\\\\"+finalPath.substr(8);
+        else if (finalPath.size()>5 && finalPath.compare(0,4,L"\\\\?\\")==0 && finalPath[5]==L':') finalPath.erase(0,4);
+        const std::filesystem::path resolved(finalPath);
+        state=WindowsFiles::descriptor(WindowsFiles::child(art,L".hd-assets-v420",FILE_TRAVERSE,FILE_OPEN,true),_O_RDONLY);
+        if(state<0 && errno!=ENOENT) return false;
+        if(state>=0) {
+            liveLock=privateFile(state,"live.lock",O_RDONLY);
+            if(liveLock<0 || lockFile(liveLock,false)) return false;
+        }
+        view.artDirectory=resolved.string();
+#else
         char canonical[PATH_MAX];
         if (!realpath((directory + "/ReforgedArt").c_str(), canonical) || (art = openDirectory(canonical)) < 0) return false;
-        struct stat child{};
-        if (!fstatat(art, ".hd-assets-v420", &child, AT_SYMLINK_NOFOLLOW) && S_ISDIR(child.st_mode)) {
+        FileInfo child{};
+        if (!childInfo(art, ".hd-assets-v420", &child) && S_ISDIR(child.st_mode)) {
             state = openat(art, ".hd-assets-v420", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             if (state < 0) return false;
             liveLock = privateFile(state, "live.lock", O_RDONLY);
@@ -212,6 +266,7 @@ struct Manager::Impl {
         // Without an existing state directory no file can be manager-owned. A later manager never
         // adopts these pre-existing files, so their read-only mount cannot race owned-file removal.
         view.artDirectory = canonical;
+#endif
         view.error = "HD Assets is read-only for this artwork directory; existing manual art is preserved.";
         return true;
     }
@@ -222,13 +277,19 @@ struct Manager::Impl {
             if (!i->second.pending) { ++i; continue; }
             const Archive *a = record(i->first);
             if (!a) { ++i; continue; } // Preserve historical ownership and its file, including old pending removals.
-            FD fd(openat(art, i->first.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
-            struct stat opened{}, path{};
-            bool mine = fd.n >= 0 && !fstat(fd.n, &opened) && same(i->second, opened);
-            bool absent = fstatat(art, i->first.c_str(), &path, AT_SYMLINK_NOFOLLOW) < 0 && errno == ENOENT;
-            if (mine && matching(fd.n, *a) && !fstatat(art, i->first.c_str(), &path, AT_SYMLINK_NOFOLLOW) && same(i->second, path)) {
-                if (unlinkat(art, i->first.c_str(), 0)) { view.error = "A scheduled HD archive could not be removed."; ++i; continue; }
-                fsync(art);
+            FD fd(removalFile(art,i->first.c_str()));
+            FileInfo opened{}, path{};
+            bool mine = fd.n >= 0 && !fileInfo(fd.n, &opened) && same(i->second, opened);
+            const int pathResult = childInfo(art, i->first.c_str(), &path);
+            bool absent = pathResult < 0 && errno == ENOENT;
+            if (fd.n < 0 && !absent && (pathResult < 0 || same(i->second, path))) {
+                view.error = "A scheduled HD archive is in use or inaccessible. Removal will be retried on restart.";
+                ++i;
+                continue;
+            }
+            if (mine && matching(fd.n, *a) && !childInfo(art, i->first.c_str(), &path) && same(i->second, path)) {
+                if (removeFile(fd.n, art, i->first.c_str())) { view.error = "A scheduled HD archive could not be removed."; ++i; continue; }
+                syncDirectory(art);
             } else if (!absent && mine) { // A changed owned file becomes manual; never delete it.
                 view.error = "A changed HD archive was preserved as a manual installation.";
             }
@@ -246,8 +307,8 @@ struct Manager::Impl {
             pending |= owner != inventory.end() && owner->second.pending;
             if (present) {
                 p.downloaded += sizeOf(a);
-                struct stat disk{};
-                if (owner != inventory.end() && !fstatat(art, a.name, &disk, AT_SYMLINK_NOFOLLOW) && same(owner->second, disk) && uint64_t(disk.st_size) == sizeOf(a)) p.removableBytes += disk.st_size;
+                FileInfo disk{};
+                if (owner != inventory.end() && !childInfo(art, a.name, &disk) && same(owner->second, disk) && uint64_t(disk.st_size) == sizeOf(a)) p.removableBytes += disk.st_size;
             }
         }
         p.state = pending ? PackState::RemovalPending : all ? (managed ? PackState::InstalledManaged : PackState::InstalledManual) : PackState::Missing;
@@ -259,9 +320,9 @@ struct Manager::Impl {
         bool changed = false;
         for (const auto &a : archives) {
             if (stop) return;
-            FD fd(openat(art, a.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+            FD fd(readFile(art,a.name));
             bool matches = matching(fd.n, a);
-            struct stat s{}; bool regular = fd.n >= 0 && !fstat(fd.n, &s);
+            FileInfo s{}; bool regular = fd.n >= 0 && !fileInfo(fd.n, &s);
             std::lock_guard<std::mutex> guard(mutex);
             if (matches) verified.insert(a.name);
             auto owner = inventory.find(a.name);
@@ -282,12 +343,13 @@ struct Manager::Impl {
     }
     bool install(const Archive &a, uint64_t completed) {
         std::string part = std::string(a.name) + ".part";
-        FD fd(privateFile(state, part.c_str(), O_RDWR | O_CREAT));
+        FD fd(privateFile(state, part.c_str(), O_RDWR | O_CREAT, true));
         if (fd.n < 0) { error("Cannot safely open the partial archive."); return false; }
-        struct stat partial{};
-        if (fstat(fd.n, &partial) || uint64_t(partial.st_size) > sizeOf(a)) {
+        FileInfo partial{};
+        if (fileInfo(fd.n, &partial)) { error("Cannot inspect the partial archive."); return false; }
+        if (uint64_t(partial.st_size) > sizeOf(a)) {
             // Only a regular manager partial is truncated; never a .big or external path.
-            if (ftruncate(fd.n, 0)) return false;
+            if (truncateFile(fd.n)) return false;
         }
         std::vector<std::string> sources;
         { std::lock_guard<std::mutex> guard(mutex); sources = view.sources; }
@@ -304,23 +366,23 @@ struct Manager::Impl {
                 Transport::fetch
 #endif
                 (source, a.name, sizeOf(a), fd.n, [&] { return control(); }, [&](uint64_t amount) { std::lock_guard<std::mutex> guard(mutex); view.packs[index(a.pack)].downloaded = completed + amount; }, why);
-            if (fsync(fd.n)) { error("Cannot save the partial archive (check available disk space)."); return false; }
+            if (syncFile(fd.n)) { error("Cannot save the partial archive (check available disk space)."); return false; }
             if (!control()) { if (!waitPaused(a.pack)) return false; continue; }
             ++attempt;
             if (!fetched) continue;
             { std::lock_guard<std::mutex> guard(mutex); view.packs[index(a.pack)].state = PackState::Verifying; view.packs[index(a.pack)].detail = "Checking the official SHA-256 of " + std::string(a.name) + "."; }
-            struct stat beforeHash{}, afterHash{};
-            if (fstat(fd.n, &beforeHash)) { error("Cannot inspect the partial archive before verification."); return false; }
+            FileInfo beforeHash{}, afterHash{};
+            if (fileInfo(fd.n, &beforeHash)) { error("Cannot inspect the partial archive before verification."); return false; }
             std::string hash = fingerprint(fd.n, [&] { return control(); });
             if (!control()) { if (!waitPaused(a.pack)) return false; continue; }
-            if (fstat(fd.n, &afterHash) || beforeHash.st_size != afterHash.st_size || beforeHash.st_mtim.tv_sec != afterHash.st_mtim.tv_sec || beforeHash.st_mtim.tv_nsec != afterHash.st_mtim.tv_nsec || beforeHash.st_ctim.tv_sec != afterHash.st_ctim.tv_sec || beforeHash.st_ctim.tv_nsec != afterHash.st_ctim.tv_nsec) { error("The partial archive changed while it was being verified."); return false; }
-            if (hash != hashOf(a)) { why = "The archive does not match the official SHA-256; corrupt bytes were discarded."; if (ftruncate(fd.n, 0) || fsync(fd.n)) return false; continue; }
-            struct stat s{}, path{};
-            if (fstat(fd.n, &s) || !S_ISREG(s.st_mode) || s.st_nlink != 1 || uint64_t(s.st_size) != sizeOf(a) || fstatat(state, part.c_str(), &path, AT_SYMLINK_NOFOLLOW) || path.st_dev != s.st_dev || path.st_ino != s.st_ino) { error("The partial archive changed during verification."); return false; }
-            // Link publication is atomic and fails if *any* destination (including a symlink) exists.
+            if (fileInfo(fd.n, &afterHash) || beforeHash.st_size != afterHash.st_size || !sameTimes(beforeHash,afterHash)) { error("The partial archive changed while it was being verified."); return false; }
+            if (hash != hashOf(a)) { why = "The archive does not match the official SHA-256; corrupt bytes were discarded."; if (truncateFile(fd.n) || syncFile(fd.n)) return false; continue; }
+            FileInfo s{}, path{};
+            if (fileInfo(fd.n, &s) || !S_ISREG(s.st_mode) || s.st_nlink != 1 || uint64_t(s.st_size) != sizeOf(a) || childInfo(state, part.c_str(), &path) || path.st_dev != s.st_dev || path.st_ino != s.st_ino) { error("The partial archive changed during verification."); return false; }
+            // Archive publication is atomic and fails if *any* destination (including a symlink) exists.
             // A crash before inventory commit leaves a manual archive, which is never adopted or deleted.
-            if (linkat(state, part.c_str(), art, a.name, 0)) { error("An existing archive was preserved; remove it manually before retrying this pack."); return false; }
-            if (unlinkat(state, part.c_str(), 0) || fsync(art) || fsync(state)) { error("The archive was published but its ownership could not be recorded safely."); return false; }
+            if (renameFile(fd.n, state, part.c_str(), art, a.name,false)) { error("An existing archive was preserved; remove it manually before retrying this pack."); return false; }
+            if (syncDirectory(art) || syncDirectory(state)) { error("The archive was published but its ownership could not be recorded safely."); return false; }
             { std::lock_guard<std::mutex> guard(mutex);
               inventory[a.name] = {uint64_t(s.st_dev), uint64_t(s.st_ino), false}; verified.insert(a.name);
               if (!save()) { inventory.erase(a.name); return false; }
@@ -384,15 +446,15 @@ void Manager::initialize(const std::string &userDirectory) {
     }
     p.liveLock = privateFile(p.state, "live.lock", O_RDWR | O_CREAT);
     if (p.liveLock < 0) { p.view.error = "Cannot safely lock the HD Assets directory."; return; }
-    p.canRemove = flock(p.liveLock, LOCK_EX | LOCK_NB) == 0;
-    if (!p.canRemove && flock(p.liveLock, LOCK_SH | LOCK_NB)) { p.view.error = "Another instance is applying HD Assets changes; restart after it finishes."; return; }
+    p.canRemove = lockFile(p.liveLock,true) == 0;
+    if (!p.canRemove && lockFile(p.liveLock,false)) { p.view.error = "Another instance is applying HD Assets changes; restart after it finishes."; return; }
     p.view.artDirectory = directory + "/ReforgedArt";
     p.writerLock = privateFile(p.state, "writer.lock", O_RDWR | O_CREAT);
-    p.writable = p.writerLock >= 0 && flock(p.writerLock, LOCK_EX | LOCK_NB) == 0;
+    p.writable = p.writerLock >= 0 && lockFile(p.writerLock,true) == 0;
     if (!p.load()) { p.inventory.clear(); p.view.sources = {official}; p.view.invitationSeen = true; p.writable = false; p.view.error = "HD Assets settings are invalid; existing archives have been preserved."; }
     else if (!p.writable) p.view.error = "Another running instance controls HD Assets. This instance is read-only.";
     p.applyRemovals();
-    if (p.canRemove && flock(p.liveLock, LOCK_SH)) { p.writable = false; p.view.error = "Cannot hold the HD Assets live-instance lock."; return; }
+    if (p.canRemove && downgrade(p.liveLock)) { p.writable = false; p.view.error = "Cannot hold the HD Assets live-instance lock."; return; }
     p.worker = std::thread([&p] { p.run(); });
 }
 void Manager::inspectPacks() {

@@ -1,5 +1,6 @@
 // Full/static environment ownership, per-draw fallback, and actual native light receivers.
 #include "PreRTS.h"
+#include "test_environment.h"
 #include "Common/GameMemory.h"
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"

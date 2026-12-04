@@ -1205,7 +1205,7 @@ Bool HeightMapRenderObjClass::tileInView(const FrustumClass &frustum, Int tileX,
 	const Real x0 = (tileX*VERTEX_BUFFER_TILE_LENGTH + m_map->getDrawOrgX() - border)*MAP_XY_FACTOR;
 	const Real y0 = (tileY*VERTEX_BUFFER_TILE_LENGTH + m_map->getDrawOrgY() - border)*MAP_XY_FACTOR;
 	const Real side = VERTEX_BUFFER_TILE_LENGTH*MAP_XY_FACTOR;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	return terrainChunkInView(frustum, Vector3(x0, y0, m_tileMinZ[tile]),
 		Vector3(x0 + side, y0 + side, m_tileMaxZ[tile]));
 #else

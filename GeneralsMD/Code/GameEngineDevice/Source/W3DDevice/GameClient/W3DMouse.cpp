@@ -73,11 +73,7 @@ static class MouseThreadClass : public ThreadClass
 {
 
 public:
-#if defined(_WIN32)
-	MouseThreadClass::MouseThreadClass() : ThreadClass() {}
-#else
-	MouseThreadClass() : ThreadClass() {}	// a qualified name inside its own class is MSVC's leniency, not C++
-#endif
+	MouseThreadClass() = default;
 
 	void Thread_Function();
 

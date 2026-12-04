@@ -1,7 +1,8 @@
 // Experimental reflection geometry: opaque scene meshes and known terrain.
 // Primary hits retain bounded texture detail; secondary albedo is sampled per triangle. Batched trees/bridge decks,
 // particles, cutout/blended materials and procedural vertex effects are not exported.
-#if defined(__linux__)
+#include "Platform/ModernWaterBuild.h"
+#if ZH_VULKAN_WATER
 #include "W3DWaterPathScene.h"
 #include "Platform/WaterPathCaptureScope.h"
 #include "Platform/WaterPathModelDigest.h"

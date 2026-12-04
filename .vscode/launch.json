@@ -31,7 +31,7 @@
           "ignoreFailures": true
         }
       ],
-      "preLaunchTask": "Linux: Build Release"
+      "preLaunchTask": "Zero Hour: Build Release"
     },
     {
       "name": "Zero Hour: AI skirmish (Linux)",
@@ -78,7 +78,7 @@
           "ignoreFailures": true
         }
       ],
-      "preLaunchTask": "Linux: Build Release"
+      "preLaunchTask": "Zero Hour: Build Release"
     },
     {
       "name": "Zero Hour: Publish thin executable (only)",
@@ -87,7 +87,13 @@
       "autoAttachChildProcesses": false,
       "command": "exec bash \"${workspaceFolder}/GeneralsMD/Code/Tools/publish-linux-executable.sh\" \"${workspaceFolder}/build-linux/generals\" \"${env:HOME}/Games/ZeroHourReforged/bin/generals\"",
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "Linux: Build Release executable only"
+      "linux": {
+        "preLaunchTask": "Linux: Build Release executable only"
+      },
+      "windows": {
+        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Publish",
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "name": "Zero Hour: Publish and Play (thin executable)",
@@ -96,7 +102,13 @@
       "autoAttachChildProcesses": false,
       "command": "exec \"${env:HOME}/Games/ZeroHourReforged/bin/generals\" -nosizzle -noshellmap -multiInstance",
       "cwd": "${env:HOME}/Games/ZeroHourReforged",
-      "preLaunchTask": "Linux: Publish thin executable"
+      "linux": {
+        "preLaunchTask": "Linux: Publish thin executable"
+      },
+      "windows": {
+        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" PublishAndPlay",
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "name": "Zero Hour: Play (no debugger)",
@@ -108,7 +120,13 @@
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "preLaunchTask": "Linux: Build Release"
+      "linux": {
+        "preLaunchTask": "Zero Hour: Build Release"
+      },
+      "windows": {
+        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Play",
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
       "name": "Zero Hour: AI skirmish (no debugger)",
@@ -120,7 +138,13 @@
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "preLaunchTask": "Linux: Build Release"
+      "linux": {
+        "preLaunchTask": "Zero Hour: Build Release"
+      },
+      "windows": {
+        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Skirmish",
+        "cwd": "${workspaceFolder}"
+      }
     }
   ]
 }

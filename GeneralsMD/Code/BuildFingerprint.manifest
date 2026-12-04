@@ -2745,6 +2745,7 @@ GameEngine/Source/Common/GameMain.cpp
 GameEngine/Source/Common/GlobalData.cpp
 GameEngine/Source/Common/HDAssetsManager.cpp
 GameEngine/Source/Common/HDAssetsTransport.cpp
+GameEngine/Source/Common/HDAssetsWindowsFiles.h
 GameEngine/Source/Common/INI/INI.cpp
 GameEngine/Source/Common/INI/INIAiData.cpp
 GameEngine/Source/Common/INI/INIAnimation.cpp
@@ -3818,6 +3819,7 @@ Libraries/Include/Platform/HazardCloudSharedModel.h
 Libraries/Include/Platform/IsWindows9x.h
 Libraries/Include/Platform/LoadTiming.h
 Libraries/Include/Platform/MSVCCompat.h
+Libraries/Include/Platform/MinGWSEH.h
 Libraries/Include/Platform/ModernWaterBuild.h
 Libraries/Include/Platform/ModernWaterConfig.h
 Libraries/Include/Platform/ModernWaterMaterial.h
@@ -3987,6 +3989,7 @@ Libraries/Source/EABrowserDispatch/BrowserDispatch.idl
 Libraries/Source/EABrowserDispatch/EABrowserDispatch.dsp
 Libraries/Source/FFmpeg/.gitignore
 Libraries/Source/GameSpy/.gitignore
+Libraries/Source/MinGWSEH.c
 Libraries/Source/SDL3/.gitignore
 Libraries/Source/SDL_gpu_vulkan_rayquery.h
 Libraries/Source/SDL_gpu_vulkan_rayquery.inc
@@ -4676,6 +4679,8 @@ Libraries/Source/WWVegas/WWLib/widestring.cpp
 Libraries/Source/WWVegas/WWLib/widestring.h
 Libraries/Source/WWVegas/WWLib/win.cpp
 Libraries/Source/WWVegas/WWLib/win.h
+Libraries/Source/WWVegas/WWLib/winsteam.cpp
+Libraries/Source/WWVegas/WWLib/winsteam.h
 Libraries/Source/WWVegas/WWLib/wwendian.h
 Libraries/Source/WWVegas/WWLib/wwfile.cpp
 Libraries/Source/WWVegas/WWLib/wwfile.h
@@ -4980,6 +4985,7 @@ Libraries/Source/sdl3-rayquery-NOTICE.txt
 Libraries/Source/sdl3-vulkan-ordered-draw.patch
 Libraries/Source/sdl3-vulkan-rayquery-optional-migration.patch
 Libraries/Source/sdl3-vulkan-rayquery.patch
+Libraries/Source/sdl3-win32-external-frame.patch
 Libraries/Source/template.cpp
 Libraries/Source/template.h
 Main/Generals.ico
@@ -5116,6 +5122,7 @@ Tests/test_dx11texture.cpp
 Tests/test_dx11twin.cpp
 Tests/test_early_command_line.cpp
 Tests/test_engineshader.cpp
+Tests/test_environment.h
 Tests/test_ffprogram.cpp
 Tests/test_ffref_capture.cpp
 Tests/test_ffref_gpu.cpp
@@ -5277,6 +5284,8 @@ Tests/test_widechar_crc_gate.cpp
 Tests/test_widechar_file.cpp
 Tests/test_widechar_format.cpp
 Tests/test_widechar_width.inc
+Tests/test_windows_overlay.py
+Tests/test_winsteam.cpp
 Tests/test_workfolder_guard.sh
 Tests/test_ww3d2.cpp
 Tests/test_wwdownload.cpp
@@ -6326,6 +6335,7 @@ Tools/signal_marks.py
 Tools/singleplayer_layout.py
 Tools/sprite_flipbook.py
 Tools/stage-overlay.sh
+Tools/stage_overlay.py
 Tools/sun-shadow-check.py
 Tools/syntax_sweep.py
 Tools/terrain_oracle_extract.py

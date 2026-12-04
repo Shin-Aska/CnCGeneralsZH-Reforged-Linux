@@ -2456,7 +2456,7 @@ void W3DTreeBuffer::stepTrees( void )
 	const UnsignedInt now = TheGameClient ? TheGameClient->getFrame() : 0;
 	const Bool step = !pause && now != m_lastTreeStepFrame;
 	Bool waterSway = TheTerrainLogic && m_dwTreeVertexShader && !TheGlobalData->m_classicGraphics;
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// D3D9 still runs the original Trees.vso, which has no fractional wind weight.
 	waterSway = waterSway && Direct3D11_Is_Active();
 #endif
@@ -2523,7 +2523,7 @@ void W3DTreeBuffer::stepTrees( void )
 void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pDynamicLightsIterator,
 	const CameraClass *sunCamera)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	const Bool mapped = SunShadow::OwnsSceneShadows(DX8Wrapper::_Get_D3D_Device());
 #else
 	const Bool mapped = FALSE;

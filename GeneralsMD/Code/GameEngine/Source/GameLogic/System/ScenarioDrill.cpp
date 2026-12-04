@@ -2794,7 +2794,7 @@ static Bool executeConstruct( const ScenarioAction &action, Player *player, cons
 	return TRUE;
 }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 // The campaign has stable internal player names but may have no skirmish seat.
 // This path can command only one explicitly installed disposable capture template.
 static Bool executeWaterCaptureFixture(const ScenarioAction& action)
@@ -3042,7 +3042,7 @@ Bool ScenarioDrill_execute( const ScenarioAction &action )
 	}
 	if (action.capturePlayerName.isNotEmpty())
 	{
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		return executeWaterCaptureFixture(action);
 #else
 		return FALSE;

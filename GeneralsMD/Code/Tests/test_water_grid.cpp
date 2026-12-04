@@ -7598,6 +7598,10 @@ TEST(water_tuning_live_file)
     {std::ofstream write(temporary);write<<"fetch=30000\n";}
     CHECK(std::rename(temporary.c_str(),file.c_str())==0);
     watcher.Poll(root,tick+std::chrono::milliseconds(2000));CHECK(Current()[Fetch]==30000);
+    const auto stamp=std::filesystem::last_write_time(file);
+    {std::ofstream write(file);write<<"fetch=40000\n";}
+    std::filesystem::last_write_time(file,stamp);
+    watcher.Poll(root,tick+std::chrono::milliseconds(2500));CHECK(Current()[Fetch]==40000);
     CHECK(std::remove(file.c_str())==0);
     // The engine's user-data path ends in a Windows separator; the default file must still land inside it.
     CHECK(unsetenv("ZH_WATER_TUNING_FILE")==0);

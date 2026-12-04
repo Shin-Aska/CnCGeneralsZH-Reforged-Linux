@@ -1,6 +1,7 @@
 // Native sampling of the three-cascade Phillips ocean described by codeagent/webgl-ocean.
 // The reference uses Y-up; the game uses Z-up. The field stays entirely on the GPU.
 #pragma once
+#include "Platform/ModernWaterBuild.h"
 #include <cstdint>
 #include <string>
 #include <cstdio>
@@ -39,7 +40,7 @@ inline bool Enabled() {
 // Linux direct output uses one array for all six mipmapped fields; 0 selects the legacy A/B path.
 // Shared shader callers retain their independent-map defaults.
 inline bool ArrayOutputEnabled() {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     const char *value=std::getenv("ZH_WATER_FFT_ARRAY_OUTPUT");
     return !value || std::strcmp(value,"0")!=0;
 #else
@@ -414,7 +415,7 @@ FftLocalWaves fftLocalWaves(float2 p,FftLocalFields fields,float lod) {
 }
 // A/B experiment only: snapshot once at shader generation, never per frame.
 inline bool SharedEnabled() {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     static const bool enabled=[] {const char *v=std::getenv("ZH_WATER_SHARED");return v && std::strcmp(v,"1")==0;}();
     return enabled && !WaterCleanSpectrum::Enabled(); // A/B experiment only: CLEAN wins over SHARED.
 #else
@@ -423,7 +424,7 @@ inline bool SharedEnabled() {
 }
 // A/B experiment only: read once for shader generation, never while rendering a frame.
 inline bool WindRequested() {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     static const bool enabled=[] { const char *value=std::getenv("ZH_WATER_MEDIUM");
         return value && std::strcmp(value,"wind")==0; }();
     return enabled;

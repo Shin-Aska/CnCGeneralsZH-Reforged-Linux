@@ -25,7 +25,7 @@
 
 #pragma once
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(ZH_RENDERER_SDL_GPU)
 #error "Platform/PosixD3D9 is the POSIX build's <d3d9caps.h>; a Windows build must reach the SDK's"
 #endif
 

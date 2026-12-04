@@ -397,8 +397,8 @@ An additional default capture/replay reference check reproduced the documented t
 NVIDIA mismatch in draw 1, worst pixel `(33, 20)`. Actual GPU replay still matches its captured
 picture, and all seven generated capture/program/texture files match retained baseline bytes.
 HEAD and current generators emit byte-identical vertex/pixel HLSL and SPIR-V for that exact
-ordinary draw. The numerical cause remains unresolved; neither source nor tolerance was changed
-to hide it.
+ordinary draw. The Windows follow-up identified the BC1 palette difference described
+[below](#remaining-nvidia-comparison-failure).
 
 The lighting checks cover headlights, blast/Firelight, hemisphere ambient and emissive draws,
 including legacy fallback and reflection/shadow isolation. Native post-processing has separate
@@ -725,8 +725,10 @@ fixed-function reference renderer. On the RTX 4060 with driver 595.91.07, `draw_
 the GPU gives RGBA `(2, 50, 65, 255)` and the nominal reference gives `(3, 53, 65, 255)`.
 
 The mismatch repeats on NVIDIA. The same self-check passes on the Intel UHD 770 with Mesa 26.0.8;
-its deliberate error control also fails as expected. The cause of the NVIDIA/reference difference
-has not been established. The tolerance and test expectations have not been changed.
+its deliberate error control also fails as expected. A subsequent Windows RTX 4060 run traced the
+same two pixels to native BC1 palette interpolation. With the measured NVIDIA palette in the
+reference, all 4,096 pixels matched in that draw on Windows. The original Linux test results above
+predate the reference correction.
 
 The NVIDIA test run reports this failure alongside successful menu and skirmish rendering. These
 checks cover the scenes and draws exercised, rather than every graphics feature.

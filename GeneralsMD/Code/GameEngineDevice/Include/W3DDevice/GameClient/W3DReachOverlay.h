@@ -49,7 +49,7 @@ void W3DReachOverlay_Release( void );
 Bool DX11ReachOverlay_Draw( CameraClass &camera, const std::vector< const ReachOverlayField * > &fields );
 void DX11ReachOverlay_Release( void );
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 /** Native SDL pass. False leaves the existing baked terrain sheet eligible.
  * Empty selections still enter the adapter to retire the versioned field cache. */
 Bool SdlReachOverlay_Draw( CameraClass &camera, const std::vector< const ReachOverlayField * > &fields );

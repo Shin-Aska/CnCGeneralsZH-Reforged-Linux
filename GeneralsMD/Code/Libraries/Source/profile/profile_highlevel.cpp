@@ -102,7 +102,7 @@ ProfileHighLevel::Block::Block(const char *name)
 
 ProfileHighLevel::Block::~Block()
 {
-  _int64 end;
+  long long end;
   ProfileGetTime(end);
   end-=m_start;
 

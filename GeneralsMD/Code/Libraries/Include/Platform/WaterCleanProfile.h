@@ -1,5 +1,6 @@
 /* Copyright 2026. SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
+#include "Platform/ModernWaterBuild.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -27,7 +28,7 @@ inline unsigned Key(const Flags &f) {
 }
 inline Flags Effective(const Flags &environment, bool shoreWaveTurning, bool waveFiltering, bool modern, bool clean) {
     Flags flags=environment;
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     if(modern && clean) {
         flags.nomips |= !waveFiltering;
         flags.noshore |= !shoreWaveTurning;

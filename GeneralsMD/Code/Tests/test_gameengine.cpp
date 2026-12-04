@@ -2610,7 +2610,7 @@ TEST(hotkeys_file_reads_the_launchers_rows_and_leaves_its_defaults_out)
 	// KEY_NONE is not a key the launcher shows, so the shipped hold comes back as its own bar-only row
 	CHECK( hold != NULL && hold->barOnly && hold->binding == HotkeyBinding( "", "CTRL" ) && hold->pair == "END_FORCEATTACK" );
 	CHECK( idle != NULL && idle->launcherDefault && idle->binding.key == "KEY_I" );
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	const HotkeyCommandRow *water = NULL;
 	for( size_t each = 0; each < rows.size(); each++ )
 		water = rows[ each ].id == "CYCLE_WATER_REFLECTION" ? &rows[ each ] : water;
@@ -6452,7 +6452,7 @@ TEST(hotkeys_fixed_order_keys_switch_off_gives_the_labels_letters)
 {
 	const std::map< std::string, WideChar > none;
 	CHECK_EQ( HotKeyManager::fixedOrderKeys(), HOTKEYS_FIXED_ORDER_KEYS_DEFAULT );
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 	// Linux has no launcher to give the buttons that lose a letter to a fixed key another one
 	CHECK( !HOTKEYS_FIXED_ORDER_KEYS_DEFAULT );
 #endif
@@ -23947,7 +23947,7 @@ TEST(water_style_defaults_to_classic_and_persists_each_choice)
     TheWritableGlobalData=saved;
 }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 TEST(retired_water_movement_preference_is_ignored_and_removed_on_save)
 {
     CHECK(findOptionDef("WaterMovementBehavior") == NULL);
@@ -24026,7 +24026,7 @@ TEST(water_reflections_default_to_hybrid_and_persist_each_mode)
     loadOptionsFromPreferences(pref);
     CHECK_EQ(reflection->get(), 3);
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     // Legacy hardware-water mode keeps the experiment without opting into global effects.
     const OptionDef *hardware = findOptionDef("UseHardwareRayTracing");
     CHECK(hardware != NULL);
@@ -31698,7 +31698,7 @@ TEST(aircraft_crash_material_uses_water_surface_in_both_reforged_styles)
 	globals.m_classicGraphics = FALSE;
 	globals.m_headless = FALSE;
 	Real surface = 0.0f;
-#ifdef __linux__
+#if ZH_VULKAN_WATER
 	for (Int style = 0; style < 2; ++style)
 	{
 		globals.m_waterStyle = style;

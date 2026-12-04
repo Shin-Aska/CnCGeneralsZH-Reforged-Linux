@@ -43,11 +43,16 @@
 
 #if defined(_WIN32)
 
+#if defined(ZH_RENDERER_SDL_GPU)
+#include <windef.h>
+#include <winerror.h>
+#endif
+
 // windows.h must already be in, and this header does not include it.  Its configuration
 // (WIN32_LEAN_AND_MEAN, and winsock2.h before winsock.h) is each includer's to choose; a header that
 // pulled it in first would choose for them without a word.  d3d9.h includes it, so after <d3d9.h> -
 // as dx8wrapper.h has it - is always right.
-#if !defined(_WINDOWS_) && !defined(_INC_WINDOWS)
+#if !defined(ZH_RENDERER_SDL_GPU) && !defined(_WINDOWS_) && !defined(_INC_WINDOWS)
 #error "Platform/RenderTypes.h needs windows.h (or d3d9.h) included first; it will not choose windows.h's configuration for you"
 #endif
 

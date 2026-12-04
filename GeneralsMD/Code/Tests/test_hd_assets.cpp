@@ -12,7 +12,13 @@
 #include <thread>
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <winioctl.h>
+#include "../GameEngine/Source/Common/HDAssetsWindowsFiles.h"
+#else
 #include <sys/inotify.h>
+#endif
 #include <unistd.h>
 using namespace HDAssets;
 namespace fs = std::filesystem;
@@ -24,12 +30,54 @@ std::vector<std::string> requestedArchives;
 std::atomic<int> mode{0}, offsets{0}; // 1 official failure, 2 corruption once, 3 slow transfer
 struct Temp {
     std::string path;
+#ifdef _WIN32
+    Temp() {
+        static unsigned serial=0;
+        do { path=(fs::temp_directory_path()/("zh-hd-test-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(++serial))).string(); }
+        while(!fs::create_directory(path));
+    }
+#else
     Temp() { char p[] = "/tmp/zh-hd-assets-test-XXXXXX"; char *made = mkdtemp(p); REQUIRE(made); path = made; }
-    ~Temp() { fs::remove_all(path); }
+#endif
+    ~Temp() {
+#ifdef _WIN32
+        for(const auto &candidate : {fs::path(art()),fs::path(art())/".hd-assets-v420"}) {
+            DWORD attrs=GetFileAttributesW(candidate.c_str());
+            if(attrs!=INVALID_FILE_ATTRIBUTES && (attrs&FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(candidate.c_str());
+        }
+#endif
+        std::error_code error;fs::remove_all(path,error);
+    }
     std::string art() const { return path + "/ReforgedArt"; }
 };
-void put(const std::string &path, const std::string &data) { std::ofstream f(path); f << data; REQUIRE(f.good()); }
-std::string get(const std::string &path) { std::ifstream f(path); return std::string(std::istreambuf_iterator<char>(f), {}); }
+// A junction exercises the directory-reparse checks on Windows without requiring
+// Developer Mode or the privilege needed to create a directory symlink.
+void linkDirectory(const fs::path &target,const fs::path &link) {
+#ifdef _WIN32
+    REQUIRE(fs::create_directory(link));
+    const std::wstring destination=L"\\??\\"+fs::absolute(target).make_preferred().wstring();
+    struct Junction {
+        DWORD tag; WORD length,reserved,offset,size,displayOffset,displaySize;
+        wchar_t text[8192];
+    } data{};
+    REQUIRE(destination.size()+2 < sizeof(data.text)/sizeof(wchar_t));
+    data.tag=IO_REPARSE_TAG_MOUNT_POINT;
+    data.size=static_cast<WORD>(destination.size()*sizeof(wchar_t));
+    data.displayOffset=data.size+sizeof(wchar_t);
+    data.length=8+data.displayOffset+sizeof(wchar_t);
+    memcpy(data.text,destination.c_str(),data.size);
+    HANDLE dir=CreateFileW(link.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+    REQUIRE(dir!=INVALID_HANDLE_VALUE);
+    DWORD returned=0;
+    BOOL ok=DeviceIoControl(dir,FSCTL_SET_REPARSE_POINT,&data,8+data.length,nullptr,0,&returned,nullptr);
+    CloseHandle(dir); REQUIRE(ok);
+#else
+    fs::create_directory_symlink(target,link);
+#endif
+}
+void put(const std::string &path, const std::string &data) { std::ofstream f(path,std::ios::binary); f << data; REQUIRE(f.good()); }
+std::string get(const std::string &path) { std::ifstream f(path,std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); }
 Snapshot idle(Manager &m) {
     m.inspectPacks(); // Every existing fixture deliberately enters asset management.
     for (unsigned i = 0; i < 500; ++i) { auto s = m.snapshot(); if (!s.busy) return s; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
@@ -77,8 +125,10 @@ static void startupDoesNotInspect() {
     fs::create_directory(t.art());
     const std::string skin = t.art() + "/ReforgedSkins.big";
     put(skin, "abc");
+#ifdef __linux__
     int events = inotify_init1(IN_NONBLOCK | IN_CLOEXEC); REQUIRE(events >= 0);
     REQUIRE(inotify_add_watch(events, skin.c_str(), IN_OPEN | IN_ACCESS) >= 0);
+#endif
     Manager m; m.initialize(t.path);
     auto before = m.snapshot();
     REQUIRE(!before.busy && !before.inspected);
@@ -87,15 +137,19 @@ static void startupDoesNotInspect() {
     // snapshot(), invitations and saving mirror settings also must not trigger verification.
     REQUIRE(m.invitationNeeded()); m.dismissInvitation();
     REQUIRE(m.setSources({"https://mirror.test/v4.2.0/"}, error));
+#ifdef __linux__
     char bytes[4096]; REQUIRE(read(events, bytes, sizeof(bytes)) < 0 && errno == EAGAIN);
+#endif
     { std::lock_guard<std::mutex> guard(callsMutex); REQUIRE(calls.empty()); }
     m.inspectPacks();
     auto after = idle(m);
     REQUIRE(after.inspected && !after.busy);
     REQUIRE(pack(m, PackId::Skins).state == PackState::InstalledManual);
-    REQUIRE(read(events, bytes, sizeof(bytes)) > 0); // Explicit management opens/verifies the archive.
-    m.inspectPacks(); REQUIRE(!m.snapshot().busy); // Idempotent after a completed inspection.
+#ifdef __linux__
+    REQUIRE(read(events, bytes, sizeof(bytes)) > 0);
     close(events);
+#endif // Explicit management opens/verifies the archive.
+    m.inspectPacks(); REQUIRE(!m.snapshot().busy); // Idempotent after a completed inspection.
 }
 static void ownershipAndRestart() {
     Temp t; std::string error; resetCalls(0);
@@ -147,16 +201,20 @@ static void fallbackAndSafety() {
     REQUIRE(get(t.art() + "/ReforgedTerrain.big") == "abc");
     m.shutdown();
     Temp symlink; Manager n; n.initialize(symlink.path); idle(n); put(symlink.path + "/outside", "keep");
+#ifdef _WIN32
+    fs::create_hard_link(symlink.path + "/outside", symlink.art() + "/.hd-assets-v420/ReforgedSkins.big.part");
+#else
     fs::create_symlink(symlink.path + "/outside", symlink.art() + "/.hd-assets-v420/ReforgedSkins.big.part");
+#endif
     resetCalls(0); REQUIRE(n.download({PackId::Skins}, error)); idle(n);
     REQUIRE(pack(n, PackId::Skins).state == PackState::Error); REQUIRE(get(symlink.path + "/outside") == "keep");
     REQUIRE(!fs::exists(symlink.art() + "/ReforgedSkins.big"));
-    Temp linked; fs::create_directory(linked.art()); fs::create_directory(linked.path + "/elsewhere"); fs::create_directory_symlink(linked.path + "/elsewhere", linked.art() + "/.hd-assets-v420");
+    Temp linked; fs::create_directory(linked.art()); fs::create_directory(linked.path + "/elsewhere"); linkDirectory(linked.path + "/elsewhere", linked.art() + "/.hd-assets-v420");
     Manager bad; bad.initialize(linked.path); REQUIRE(!bad.snapshot().error.empty()); REQUIRE(!bad.invitationNeeded());
     Temp artLink; fs::create_directory(artLink.path + "/manual-target"); put(artLink.path + "/manual-target/ReforgedSkins.big", "abc");
-    fs::create_directory_symlink(artLink.path + "/manual-target", artLink.art());
+    linkDirectory(artLink.path + "/manual-target", artLink.art());
     Manager ro; ro.initialize(artLink.path); idle(ro);
-    REQUIRE(ro.snapshot().artDirectory == artLink.path + "/manual-target");
+    REQUIRE(fs::equivalent(ro.snapshot().artDirectory,artLink.path + "/manual-target"));
     REQUIRE(pack(ro, PackId::Skins).state == PackState::InstalledManual);
     REQUIRE(!ro.download({PackId::Textures}, error)); REQUIRE(!ro.scheduleRemoval(PackId::Skins, error));
     REQUIRE(!fs::exists(artLink.path + "/manual-target/.hd-assets-v420"));
@@ -205,7 +263,12 @@ static void retiredUnitsAndLegacyOwnership() {
         const std::string retired = t.art() + "/ReforgedTurkiye.big";
         const std::string state = t.art() + "/.hd-assets-v420/state";
         put(retired, "existing retired art");
+#ifdef _WIN32
+        WindowsFiles::FileInfo info{}; int descriptor=_open(retired.c_str(),_O_RDONLY|_O_BINARY);
+        REQUIRE(descriptor>=0 && !WindowsFiles::fileInfo(descriptor,&info)); _close(descriptor);
+#else
         struct stat info{}; REQUIRE(!stat(retired.c_str(), &info));
+#endif
         put(state, get(state) + "owned ReforgedTurkiye.big " + std::to_string(info.st_dev) + " "
             + std::to_string(info.st_ino) + " " + std::to_string(pending) + "\n");
         Manager restored; restored.initialize(t.path);

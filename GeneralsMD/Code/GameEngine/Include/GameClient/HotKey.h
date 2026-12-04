@@ -214,11 +214,11 @@ struct HotkeyCommandRow
 
 /** Whether the bar's orders hold their fixed letters (FIXED_KEYS in HotKey.cpp) when Hotkeys.ini has no
 	* FixedOrderKeys block.  A button whose label letter is a fixed one loses it; the launcher's Hotkeys
-	* page wrote each such button a new letter into Hotkeys.ini.  Linux has no launcher, so those buttons
+	* page wrote each such button a new letter into Hotkeys.ini.  Modernized on Windows and Linux runs without that launcher, so those buttons
 	* had no key at all (on the USA War Factory: Crusader, Humvee, Ambulance, Sentry Drone, Avenger and
 	* Sentry Drone Gun).  There the default is off: every button keeps its label's letter, as Zero Hour
 	* shipped, and FixedOrderKeys with Enabled = Yes turns the fixed letters on. */
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 const Bool HOTKEYS_FIXED_ORDER_KEYS_DEFAULT = FALSE;
 #else
 const Bool HOTKEYS_FIXED_ORDER_KEYS_DEFAULT = TRUE;

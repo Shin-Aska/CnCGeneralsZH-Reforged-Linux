@@ -20,10 +20,12 @@
 // jkmcd
 #pragma once
 
+#include <stdint.h>
+
 struct BorderColor
 {
-	char *m_colorName;
-	long m_borderColor;
+	const char *m_colorName;
+	uint32_t m_borderColor;
 };
 
 const BorderColor BORDER_COLORS[] = 

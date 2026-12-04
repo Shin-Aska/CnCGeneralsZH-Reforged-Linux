@@ -300,10 +300,10 @@ D3DMATRIX multiply(const D3DMATRIX &a, const D3DMATRIX &b)
 
 D3DMATRIX projection(float aspect)
 {
-    const float near = 2.0f, far = 6000.0f, scale = 1.0f / std::tan(48.0f*Pi/360.0f);
+    const float nearPlane = 2.0f, farPlane = 6000.0f, scale = 1.0f / std::tan(48.0f*Pi/360.0f);
     D3DMATRIX m = {};
-    m._11=scale/aspect; m._22=scale; m._33=far/(near-far);
-    m._34=-1; m._43=near*far/(near-far);
+    m._11=scale/aspect; m._22=scale; m._33=farPlane/(nearPlane-farPlane);
+    m._34=-1; m._43=nearPlane*farPlane/(nearPlane-farPlane);
     return m;
 }
 
@@ -841,7 +841,15 @@ private:
         D3DPRESENT_PARAMETERS parameters = {};
         parameters.BackBufferWidth=options.width; parameters.BackBufferHeight=options.height;
         parameters.BackBufferFormat=D3DFMT_X8R8G8B8;
+#ifdef _WIN32
+        if (window) {
+            parameters.hDeviceWindow = static_cast<RenderWindow>(SDL_GetPointerProperty(
+                SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+            if (!parameters.hDeviceWindow) throw std::runtime_error("Water Preview has no Win32 presentation window");
+        }
+#else
         parameters.hDeviceWindow=reinterpret_cast<RenderWindow>(window);
+#endif
         parameters.Windowed=1; parameters.EnableAutoDepthStencil=1; parameters.AutoDepthStencilFormat=D3DFMT_D24S8;
         IDirect3DDevice9 *created = nullptr;
         require(adapter->CreateDevice(0,D3DDEVTYPE_HAL,parameters.hDeviceWindow,0,&parameters,&created),"create GPU device");

@@ -34,7 +34,7 @@
 
 #include <d3d9.h>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(ZH_RENDERER_SDL_GPU)
 
 // D3DX filter and default values, from the DirectX SDK's d3dx9tex.h.  They are plain
 // constants: the DLL reads them, it does not define them.

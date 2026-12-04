@@ -1,6 +1,6 @@
 // Static-building ray scene: CPU world triangles are copied under the live-model lock.
 // The renderer receives no W3D object, model, vertex or Drawable pointers.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "W3DHardwareSunScene.h"
 #include "Platform/HardwareRaySun.h"
 #include "Common/GlobalData.h"

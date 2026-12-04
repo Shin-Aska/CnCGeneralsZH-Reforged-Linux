@@ -56,6 +56,7 @@
 #include "Common/Registry.h"
 #if defined(_WIN32)
 #include <windows.h>
+#include "winsteam.h"
 #endif
 
 //----------------------------------------------------------------------------
@@ -274,6 +275,15 @@ void BinkVideoPlayer::setVolume( Real volume )
 // BinkVideoPlayer::open
 //============================================================================
 
+static HBINK openMovieFile(const char *path)
+{
+#if defined(_WIN32)
+	return BinkOpen(WinSteam::moviePath(path).c_str(), BINKPRELOADALL);
+#else
+	return BinkOpen(path, BINKPRELOADALL);
+#endif
+}
+
 VideoStreamInterface*	BinkVideoPlayer::open( AsciiString movieTitle )
 {
 	VideoStreamInterface*	stream = NULL;
@@ -293,13 +303,13 @@ VideoStreamInterface*	BinkVideoPlayer::open( AsciiString movieTitle )
 
 		char localizedFilePath[ _MAX_PATH ];
 		sprintf( localizedFilePath, VIDEO_LANG_PATH_FORMAT, GetRegistryLanguage().str(), pVideo->m_filename.str(), VIDEO_EXT );
-		HBINK handle = BinkOpen(localizedFilePath , BINKPRELOADALL );
+		HBINK handle = openMovieFile(localizedFilePath);
 		DEBUG_ASSERTLOG(!handle, ("opened localized bink file %s\n", localizedFilePath));
 		if (!handle)
 		{
 			char filePath[ _MAX_PATH ];
 			snprintf( filePath, ARRAY_SIZE(filePath), "%s\\%s.%s", VIDEO_PATH, pVideo->m_filename.str(), VIDEO_EXT );
-			handle = BinkOpen(filePath , BINKPRELOADALL );
+			handle = openMovieFile(filePath);
 			DEBUG_ASSERTLOG(!handle, ("opened bink file %s\n", localizedFilePath));
 		}
 
@@ -310,11 +320,11 @@ VideoStreamInterface*	BinkVideoPlayer::open( AsciiString movieTitle )
 		{
 			char filePath[ _MAX_PATH ];
 			snprintf( filePath, ARRAY_SIZE(filePath), "%s" VIDEO_LANG_PATH_FORMAT, baseDir.str(), GetRegistryLanguage().str(), pVideo->m_filename.str(), VIDEO_EXT );
-			handle = BinkOpen(filePath , BINKPRELOADALL );
+			handle = openMovieFile(filePath);
 			if (!handle)
 			{
 				snprintf( filePath, ARRAY_SIZE(filePath), "%s%s\\%s.%s", baseDir.str(), VIDEO_PATH, pVideo->m_filename.str(), VIDEO_EXT );
-				handle = BinkOpen(filePath , BINKPRELOADALL );
+				handle = openMovieFile(filePath);
 			}
 			DEBUG_ASSERTLOG(!handle, ("opened bink file %s\n", filePath));
 		}

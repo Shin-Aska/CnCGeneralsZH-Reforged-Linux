@@ -2574,7 +2574,7 @@ struct Composer
 		of 160 bytes in one cell; the distances are a 3-4 chamfer, round rather than diamond-cornered. */
 	void joinPlateaus( Field& h ) const
 	{
-		const Int SW = src.m.W, SH = src.m.H, FAR = 0x3fffffff;
+		const Int SW = src.m.W, SH = src.m.H, unreachableDistance = 0x3fffffff;
 		const Int inside = 3 * PAD_CORRIDOR, reachSum = 3 * ( PAD_CORRIDOR + JOIN_FADE );
 		std::vector< std::vector<Int> > steps( pads.size() );
 		std::vector<Real> tops( pads.size(), 0.0f );
@@ -2586,7 +2586,7 @@ struct Composer
 			const Real half = 0.5f * ( top + c.pivot );
 			tops[p] = c.pivot + c.lift + ( top - c.pivot ) * c.heightScale;
 			std::vector<Int>& d = steps[p];
-			d.assign( W * H, FAR );
+			d.assign( W * H, unreachableDistance );
 			Int area[4];
 			c.bounds( W, H, area );
 			for( Int y = area[0]; y <= area[2]; y++ )
@@ -2627,7 +2627,7 @@ struct Composer
 		}
 		// each pair's least summed distance, its real gap (rmgJoinShare)
 		const size_t n = pads.size();
-		std::vector<Int> pairLeast( n * n, FAR );
+		std::vector<Int> pairLeast( n * n, unreachableDistance );
 		for( Int i = 0; i < W * H; i++ )
 			for( size_t p = 0; p < n; p++ )
 			{
@@ -5619,7 +5619,7 @@ void baseRegions( const Exemplar& src, std::vector<Field>& regions, std::vector<
 				edgeBand[y * SW + x] = 1;
 		}
 	const Int out = (Int)( PAD_MARGIN + COPY_FADE );
-	const Int FAR = 0x3fffffff;
+	const Int unreachableDistance = 0x3fffffff;
 	std::vector<Int> chamfer( SW * SH );
 	std::vector<Int> queue, steps( SW * SH );
 	std::vector<Real> ring, below;
@@ -5659,7 +5659,7 @@ void baseRegions( const Exemplar& src, std::vector<Field>& regions, std::vector<
 					/* The margin and the fade past the level ground, out to `out` cells by a 3-4 chamfer
 						(joinPlateaus' distance): counted in eight-way steps it grew a square round every
 						corner, and the copy's fade drew it as a box with straight walls. */
-					for( Int i = 0; i < SW * SH; i++ ) chamfer[i] = steps[i] == 0 ? 0 : FAR;
+					for( Int i = 0; i < SW * SH; i++ ) chamfer[i] = steps[i] == 0 ? 0 : unreachableDistance;
 					for( Int sweep = 0; sweep < 2; sweep++ )
 					{
 						for( Int y = 0; y < SH; y++ )

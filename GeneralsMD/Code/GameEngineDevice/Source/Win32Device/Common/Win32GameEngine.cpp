@@ -31,6 +31,9 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include <windows.h>
+#if defined(ZH_RENDERER_SDL_GPU)
+#include <SDL3/SDL.h>
+#endif
 #include "Win32Device/Common/Win32GameEngine.h"	// MSS/MSS.h through MilesAudioManager.h
 #include "Common/PerfTimer.h"
 
@@ -172,6 +175,14 @@ void Win32GameEngine::serviceWindowsOS( void )
 		TheMessageTime = 0;
 			
 	}  // end while
+
+#if defined(ZH_RENDERER_SDL_GPU)
+	// The Win32 procedure above already delivered input, focus and close events.
+	if (SDL_WasInit(SDL_INIT_VIDEO)) {
+		SDL_PumpEvents();
+		SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	}
+#endif
 
 }  // end ServiceWindowsOS
 

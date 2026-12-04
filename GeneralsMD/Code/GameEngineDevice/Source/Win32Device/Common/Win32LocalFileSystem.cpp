@@ -34,6 +34,7 @@
 #include "Win32Device/Common/Win32LocalFileSystem.h"
 #include "Win32Device/Common/Win32LocalFile.h"
 #include <io.h>
+#include "winsteam.h"
 
 Win32LocalFileSystem::Win32LocalFileSystem() : LocalFileSystem() 
 {
@@ -70,7 +71,9 @@ File * Win32LocalFileSystem::openFile(const Char *filename, Int access /* = 0 */
 		}
 	}
 
-	if (file->open(filename, access) == FALSE) {
+	const bool reading = !(access & (File::WRITE | File::CREATE | File::TRUNCATE | File::APPEND));
+	const std::string path = reading ? WinSteam::readPath(filename) : filename;
+	if (file->open(path.c_str(), access) == FALSE) {
 		file->close();
 		file->deleteInstance();
 		file = NULL;
@@ -116,27 +119,25 @@ void Win32LocalFileSystem::reset()
 Bool Win32LocalFileSystem::doesFileExist(const Char *filename) const
 {
 	//USE_PERF_TIMER(Win32LocalFileSystem_doesFileExist)
-	if (access(filename, 0) == 0) {
+	if (access(WinSteam::readPath(filename).c_str(), 0) == 0) {
 		return TRUE;
 	}
 	return FALSE;
 }
 
-void Win32LocalFileSystem::getFileListInDirectory(const AsciiString& currentDirectory, const AsciiString& originalDirectory, const AsciiString& searchName, FilenameList & filenameList, Bool searchSubdirectories) const
+static void listFiles(const AsciiString& root, const AsciiString& currentDirectory, const AsciiString& originalDirectory, const AsciiString& searchName, FilenameList & filenameList, Bool searchSubdirectories)
 {
 	HANDLE fileHandle = NULL;
 	WIN32_FIND_DATA findData;
 
-	char search[_MAX_PATH];
-	AsciiString asciisearch;
-	asciisearch = originalDirectory;
+	AsciiString asciisearch = root;
+	asciisearch.concat(originalDirectory);
 	asciisearch.concat(currentDirectory);
 	asciisearch.concat(searchName);
-	strcpy(search, asciisearch.str());
 
 	Bool done = FALSE;
 
-	fileHandle = FindFirstFile(search, &findData);
+	fileHandle = FindFirstFile(asciisearch.str(), &findData);
 	done = (fileHandle == INVALID_HANDLE_VALUE);
 
 	while (!done)	{
@@ -159,7 +160,8 @@ void Win32LocalFileSystem::getFileListInDirectory(const AsciiString& currentDire
 
 	if (searchSubdirectories) {
 		AsciiString subdirsearch;
-		subdirsearch = originalDirectory;
+		subdirsearch = root;
+		subdirsearch.concat(originalDirectory);
 		subdirsearch.concat(currentDirectory);
 		subdirsearch.concat("*.");
 		fileHandle = FindFirstFile(subdirsearch.str(), &findData);
@@ -175,7 +177,7 @@ void Win32LocalFileSystem::getFileListInDirectory(const AsciiString& currentDire
 					tempsearchstr.concat('\\');
 					
 					// recursively add files in subdirectories if required.
-					getFileListInDirectory(tempsearchstr, originalDirectory, searchName, filenameList, searchSubdirectories);
+					listFiles(root, tempsearchstr, originalDirectory, searchName, filenameList, searchSubdirectories);
 			}
 
 			done = (FindNextFile(fileHandle, &findData) == 0);
@@ -186,11 +188,24 @@ void Win32LocalFileSystem::getFileListInDirectory(const AsciiString& currentDire
 
 }
 
+void Win32LocalFileSystem::getFileListInDirectory(const AsciiString& currentDirectory, const AsciiString& originalDirectory, const AsciiString& searchName, FilenameList &files, Bool recursive) const
+{
+	listFiles("", currentDirectory, originalDirectory, searchName, files, recursive);
+	AsciiString dir = originalDirectory;
+	dir.concat(currentDirectory);
+	const std::string &root = WinSteam::zeroHourRoot();
+	// Return logical names on both passes so the package wins duplicates and archive names
+	// used by the renderer, streaming reader and checksum code stay independent of the install.
+	if (!root.empty() && (WinSteam::assetDirectory(dir.str()) ||
+		(dir.isEmpty() && searchName.endsWithNoCase(".big"))))
+		listFiles(root.c_str(), currentDirectory, originalDirectory, searchName, files, recursive);
+}
+
 Bool Win32LocalFileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo) const 
 {
 	WIN32_FIND_DATA findData;
 	HANDLE findHandle = NULL;
-	findHandle = FindFirstFile(filename.str(), &findData);
+	findHandle = FindFirstFile(WinSteam::readPath(filename.str()).c_str(), &findData);
 
 	if (findHandle == INVALID_HANDLE_VALUE) {
 		return FALSE;

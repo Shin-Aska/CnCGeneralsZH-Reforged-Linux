@@ -31,7 +31,12 @@
 // Built off Windows too (C1 (f)): nothing below is Win32 but ntohl and one message box, so macOS and
 // Linux mount archives with this same code rather than a copy whose load order could drift.
 #if defined(_WIN32)
+#if defined(_WIN32) && defined(ZH_RENDERER_SDL_VULKAN)
+#include "Common/HDAssetsManager.h"
+#include <filesystem>
+#endif
 #include <winsock2.h>
+#include "winsteam.h"
 #include <windows.h>	// MessageBox, for the one thing a player has to be told before the menu
 #else
 #include "posixpath.h"
@@ -115,7 +120,7 @@ static void reportMissingBaseGame(void)
 	::MessageBox(NULL,
 		"Zero Hour shares most of its artwork, sound effects and music with Command & Conquer Generals, "
 		"and none of the base game's .big files could be found.\n\n"
-		"Install Generals, or copy its .big files into a folder named ZH_Generals next to generals.exe.",
+		"Install Command & Conquer Generals in Steam, or copy its .big files into ZH_Generals next to generals.exe.",
 		"Zero Hour Reforged",
 		MB_OK | MB_ICONWARNING | MB_TASKMODAL);
 #else
@@ -175,6 +180,10 @@ void Win32BIGFileSystem::init() {
 	// ZH_Generals\*.big, which the explicit pass below loads on purpose and in a particular order,
 	// was found and parsed by this pass as well: fifteen archives opened twice at every start.
 	//
+#if defined(_WIN32)
+	if (!WinSteam::zeroHourRoot().empty())
+		DEBUG_LOG(("Win32BIGFileSystem::init - reading Zero Hour data from Steam: %s\n", WinSteam::zeroHourRoot().c_str()));
+#endif
 	loadBigFilesFromDirectory("", "*.big", FALSE, FALSE);
 
 	// loadIntoDirectoryTree keeps the FIRST archive that claims a path and the plain
@@ -229,6 +238,9 @@ void Win32BIGFileSystem::init() {
           }
         }
       }
+#if defined(_WIN32)
+      if (installPath.isEmpty()) installPath = WinSteam::generalsRoot().c_str();
+#endif
       if (installPath.isEmpty())
       {
         reportMissingBaseGame();
@@ -255,10 +267,26 @@ void Win32BIGFileSystem::init() {
 	// Selected official packs mount after retail, textures and terrain before models.
 	// This order preserves rebuilt models' own textures. Shared mounting remembers the
 	// original provider of each model so optional artwork does not alter the INI CRC.
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Startup registered selected user packs as archive files, never as a loose-file overlay.
 	// Existing package/root providers win a duplicate basename; each pack archive opens once.
-	for (const std::string &path : PosixPath_Art_Archives()) {
+#if defined(_WIN32)
+    std::vector<std::string> userPacks;
+    const auto folder=HDAssets::manager().snapshot().artDirectory;
+    if (!folder.empty() && m_hdPackSelection != HDPacks::None) {
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(folder,error),end; !error && it!=end; it.increment(error)) {
+            const auto &file=it->path();
+            if (!(HDPacks::archivePack(file.filename().u8string().c_str()) & m_hdPackSelection)) continue;
+            const DWORD attributes=GetFileAttributesW(file.c_str());
+            if (attributes!=INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                userPacks.push_back(file.string());
+        }
+    }
+#else
+    const auto &userPacks = PosixPath_Art_Archives();
+#endif
+	for (const std::string &path : userPacks) {
 		if (!HDPacks::archivePack(path.c_str()) || !isArchiveAllowed(AsciiString(path.c_str()))) continue;
 		const bool present = std::any_of(m_reforgedArt.begin(), m_reforgedArt.end(), [&](const AsciiString &other) {
 			return strcasecmp(HDPacks::baseName(other.str()), HDPacks::baseName(path.c_str())) == 0;

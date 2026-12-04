@@ -75,6 +75,7 @@ public:
 	virtual void initCursorResources(void);	///< load windows resources needed for 2d cursors.
 
 	virtual void setCursor( MouseCursor cursor );		///< set mouse cursor
+	void refreshClientCursor() const;
 	virtual void capture( void );										///< capture the mouse
 	virtual void releaseCapture( void );						///< release mouse capture
 
@@ -108,7 +109,7 @@ protected:
 	UnsignedInt m_nextGetIndex;  /** events retrieved through getMouseEvent
 															 will come from this index, then it will be
 															 incremented to the next index */
-	MouseCursor m_currentWin32Cursor;	///< keep track of last cursor image sent to D3D.
+	HCURSOR m_nativeCursor;	///< Cursor selected by the game's last draw, including its direction.
 	Int m_directionFrame;	///< current frame of directional cursor (frome 0 points up).
 	Bool m_lostFocus;		///< flag if window has lost focues and mouse should stop being updated.
 	Bool m_cursorInWindow;	///< is the pointer over our client area right now, asked of Windows each frame

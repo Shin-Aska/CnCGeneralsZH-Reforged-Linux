@@ -82,7 +82,9 @@
 // only spelled differently get file-local POSIX definitions here, so the call sites below read as
 // they always did; the places where the two genuinely behave differently (startup, non-blocking,
 // SIGPIPE, EINTR, SO_REUSEADDR) are #if'd where they happen, each with its reason.
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <winsock.h>
+#else
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>

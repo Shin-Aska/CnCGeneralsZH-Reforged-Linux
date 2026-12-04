@@ -5,7 +5,7 @@
 #include <cstddef>
 class SceneClass;
 class RenderObjClass;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 // roots are the current enabled, non-invisible mapped caster list, before camera culling.
 // The caller holds the live-model lock from gathering this list through caster selection.
 void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std::size_t count);

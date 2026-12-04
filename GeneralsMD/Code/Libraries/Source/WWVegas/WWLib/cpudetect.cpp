@@ -891,7 +891,7 @@ void CPUDetectClass::Init_Processor_Features()
 */
 static unsigned clamp_to_signed_max(DWORDLONG bytes)
 {
-	const DWORDLONG limit = 0x7FFFFFFFui64;
+	const DWORDLONG limit = 0x7FFFFFFFULL;
 	return (unsigned)(bytes > limit ? limit : bytes);
 }
 #else

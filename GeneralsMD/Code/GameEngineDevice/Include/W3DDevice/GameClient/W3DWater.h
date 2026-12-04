@@ -69,7 +69,7 @@
 #include "Platform/WaterFoamHistory.h"
 #include "Platform/WaterShoreSource.h"
 #include "Platform/WaterCoastalRender.h"
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 #include "Platform/WaterProjectedMeshCache.h"
 #include "Platform/WaterMovementBehavior.h"
 #include "Platform/WaterOpenSeaSplit.h"
@@ -250,7 +250,7 @@ protected:
 	Vector2 m_reflectionAreaMax;	///<upper right of the same area
 	Matrix3D m_reflectionCameraTransform;	///<where the camera stood when the reflection texture was last rendered
 	Bool m_reflectionReused;	///<the frame before this one kept the previous reflection texture
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	WaterScreenReflection::Mode m_waterReflectionMode;	///<last resolved mode, so returning to the mirror refreshes it
 	W3DWaterPathScene *m_waterPathScene;
 	Bool m_waterPathReady;
@@ -321,13 +321,13 @@ protected:
 		double mesh = 0, fill = 0, submit = 0, refine = 0, cull = 0, shoreClip = 0, compact = 0;
 		size_t patches = 0, baseVertices = 0, baseTriangles = 0, refinedVertices = 0, refinedTriangles = 0,
 			preparedVertices = 0, preparedTriangles = 0, refinePlanHits=0,refinePlanMisses=0,collectionHits=0,collectionMisses=0;
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
         WaterTerrainCulling::CacheProfile cullCache;
         WaterWaveCageMesh::CacheProfile shoreCache;
 #endif
 	} m_modernMotionGeometry;
 
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	WaterProjectedMeshCache::Cache m_modernTopologyCache;
 	WaterProjectedMeshCache::Profile m_modernMotionTopology;
 	WaterPreparedMeshCache::Profile m_modernMotionPrepared;
@@ -478,7 +478,7 @@ protected:
 	struct ModernOpticalTexture {
 		Real level; TextureClass *texture;
 		TextureClass *waveCage=NULL;
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 		TextureClass *heading = NULL;
 		Real prevailingRotation = 0.0f, swellStep = 1.0f, localStep = 0.0f;
 		bool headingManual=false;
@@ -500,7 +500,7 @@ protected:
 	std::vector<ModernOpticalTexture> m_modernOpticalTextures;
 	std::vector<WaterOpticalContext::Polygon> m_modernOpticalPolygons;
 	Bool m_modernOpticalPolygonsValid = FALSE;
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	WaterMovementBehavior::MapSelection m_waterMovement;
 	// A/B experiment only: snapshotted at map load, never queried in a vertex/render loop.
 	Bool m_modernOneMediumWind = FALSE;
@@ -575,7 +575,7 @@ protected:
 	void synchronizeWaterStyle(void);
 	Int mapReflectionTargetSize() const;
 	void ensureMapReflectionTarget(void);
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	void invalidateWaterPathCapture(void);
 	Bool admitWaterPathCapture(CameraClass *cam, uint64_t nowMs);
 	Bool updatePathTracedReflection(CameraClass *cam, uint64_t nowMs, Bool paceCapture);
@@ -596,7 +596,7 @@ protected:
 	void clearModernWaterOpticalTextures(void);
 	void refreshModernWaterOpticalPolygons(void);
 	TextureClass *modernWaterOpticalTexture(Real level);
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	Bool prepareModernWaterMedium(const WaterOpticalContext::Field &field, Real level);
 	Bool modernWaterMediumApplies(Real level, Bool river=FALSE) const;
 #endif
@@ -612,7 +612,7 @@ protected:
 	RenderResult generateVertexBuffer( Int sizeX, Int sizeY, Int vertexSize, Bool doFill);///<Generate static vertex buffer
 
 private:
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	struct ModernWaterHeadingDiagnostics;
 	void prepareModernWaterCompatibilityHeading(ModernOpticalTexture &cached, Real level,
 		const ModernWaterHeadingDiagnostics &diagnostics);

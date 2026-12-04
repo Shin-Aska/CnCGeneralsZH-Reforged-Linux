@@ -30,6 +30,9 @@
 #include "Common/LocalFileSystem.h"
 #include "sha256.h"
 #include "zhio.h"
+#if defined(_WIN32)
+#include "winsteam.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -318,7 +321,13 @@ void InstallFiles_start()
 		job.path = sentPath( name, here, baseGame );
 		if (notGameData( job.path ))
 			continue;
-		job.full = isAbsolute( name ) ? name : cwd + separator + name;
+		// Hash the physical provider, but keep the same logical name on the wire.
+#if defined(_WIN32)
+		const std::string physical = WinSteam::readPath(name.c_str());
+#else
+		const std::string &physical = name;
+#endif
+		job.full = isAbsolute( physical ) ? physical : cwd + separator + physical;
 		if (!TheLocalFileSystem->getFileInfo( names[i], &job.info ))
 			continue;
 		jobs.push_back( job );

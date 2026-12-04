@@ -1,11 +1,19 @@
 #include "Common/HDAssetsTransport.h"
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winhttp.h>
+#include <io.h>
+#include <vector>
+#else
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -17,11 +25,13 @@
 #include <thread>
 #include <cerrno>
 #include <fcntl.h>
+#ifndef _WIN32
 #include <netdb.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace HDAssets { namespace Transport {
 using Clock = std::chrono::steady_clock;
@@ -120,7 +130,8 @@ bool validateResponse(const std::string &header, uint64_t total, uint64_t offset
     if (status.size() < 12 || (status.compare(0, 9, "HTTP/1.1 ") && status.compare(0, 9, "HTTP/1.0 "))) return false;
     const bool full = status.substr(9, 3) == "200";
     const bool range = status.substr(9, 3) == "206";
-    if ((!full && !range) || (status.size() > 12 && status[12] != ' ')) { error = "The HTTPS source refused the archive (redirects are not followed)."; return false; }
+    if (status.size() > 12 && status[12] != ' ') return false;
+    if (!full && !range) { error = "The HTTPS source returned HTTP " + status.substr(9, 3) + "."; return false; }
     std::map<std::string, std::string> fields;
     size_t pos = eol + 2;
     bool ended = false;
@@ -150,6 +161,7 @@ bool validateResponse(const std::string &header, uint64_t total, uint64_t offset
     error.clear();
     return true;
 }
+#ifndef _WIN32
 struct Resolve {
     std::mutex mutex; std::condition_variable ready; bool done = false; int code = EAI_FAIL; addrinfo *list = nullptr;
     ~Resolve() { if (list) freeaddrinfo(list); }
@@ -294,6 +306,70 @@ static bool fetchAt(const URL &url, uint64_t total, int output,
     error = "Transfer interrupted.";
     return false;
 }
+#else
+struct HttpHandle {
+    HINTERNET value;
+    explicit HttpHandle(HINTERNET handle) : value(handle) {}
+    ~HttpHandle() { if(value) WinHttpCloseHandle(value); }
+    HttpHandle(const HttpHandle &) = delete;
+};
+static bool fetchAt(URL url, uint64_t total, int output,
+    const std::function<bool()> &proceed, const std::function<void(uint64_t)> &progress,
+    std::string &error, unsigned redirects)
+{
+    error = "Cannot connect to the HTTPS archive source.";
+    const auto length = _lseeki64(output,0,SEEK_END);
+    if(length < 0 || uint64_t(length)>total) return false;
+    uint64_t received=uint64_t(length);
+    if(received==total) return true; // The manager still verifies the whole file.
+    HttpHandle session(WinHttpOpen(L"Generals Modernized HD Assets",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0));
+    if(!session.value || !WinHttpSetTimeouts(session.value,5000,5000,5000,5000)) return false;
+    while(proceed()) {
+        const std::wstring host(url.host.begin(),url.host.end()), path(url.path.begin(),url.path.end());
+        HttpHandle connection(WinHttpConnect(session.value,host.c_str(),static_cast<INTERNET_PORT>(std::stoi(url.port)),0));
+        if(!connection.value) return false;
+        HttpHandle request(WinHttpOpenRequest(connection.value,L"GET",path.c_str(),nullptr,
+            WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE));
+        DWORD disabled=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
+        if(!request.value || !WinHttpSetOption(request.value,WINHTTP_OPTION_DISABLE_FEATURE,&disabled,sizeof(disabled))) return false;
+        std::wstring headers=L"Accept-Encoding: identity\r\n";
+        if(received) headers+=L"Range: bytes="+std::to_wstring(received)+L"-\r\n";
+        if(!WinHttpSendRequest(request.value,headers.c_str(),DWORD(-1),nullptr,0,0,0) ||
+           !WinHttpReceiveResponse(request.value,nullptr)) return false;
+        DWORD size=0;
+        WinHttpQueryHeaders(request.value,WINHTTP_QUERY_RAW_HEADERS_CRLF,nullptr,nullptr,&size,nullptr);
+        if(!size || size>32770*sizeof(wchar_t)) return false;
+        std::vector<wchar_t> raw(size/sizeof(wchar_t)+1);
+        if(!WinHttpQueryHeaders(request.value,WINHTTP_QUERY_RAW_HEADERS_CRLF,nullptr,raw.data(),&size,nullptr)) return false;
+        std::wstring wide(raw.data());
+        std::string header(wide.begin(),wide.end());
+        URL target;bool follow=false,restart=false;
+        if(!redirected(header,url,target,follow,error)) return false;
+        if(follow) {
+            if(++redirects>3) {error="Too many HTTPS redirects.";return false;}
+            url=target;continue;
+        }
+        if(!validateResponse(header,total,received,restart,error)) return false;
+        if(restart) {
+            if(_chsize_s(output,0) || _lseeki64(output,0,SEEK_SET)<0) {error="Cannot reset the partial archive.";return false;}
+            received=0;
+        }
+        unsigned char bytes[65536];
+        while(received<total && proceed()) {
+            DWORD count=0;
+            if(!WinHttpReadData(request.value,bytes,sizeof(bytes),&count) || !count || count>total-received) {
+                error="Incomplete or oversized HTTPS archive response.";return false;
+            }
+            if(_write(output,bytes,count)!=int(count)) {error="Could not write the partial archive.";return false;}
+            received+=count;progress(received);
+        }
+        if(received==total) {error.clear();return true;}
+        break;
+    }
+    error="Transfer interrupted.";return false;
+}
+#endif
 bool fetch(const std::string &folder, const std::string &name, uint64_t total, int output,
     const std::function<bool()> &proceed, const std::function<void(uint64_t)> &progress, std::string &error)
 {

@@ -40,7 +40,12 @@
 // ***********************************
 // Set this to 0 to remove all embedded browser code.
 //
-#define ENABLE_EMBEDDED_BROWSER		1
+// BrowserEngine's COM type library requires MSVC's #import.
+#if defined(_MSC_VER)
+#define ENABLE_EMBEDDED_BROWSER 1
+#else
+#define ENABLE_EMBEDDED_BROWSER 0
+#endif
 //
 // ***********************************
 

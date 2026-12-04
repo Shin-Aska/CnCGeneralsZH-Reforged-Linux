@@ -2514,7 +2514,7 @@ void W3DModelDraw::adjustTransformMtx(Matrix3D& mtx) const
 			}
 		}
 	}
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Capture-only model presentation; the drawable/object transform and PT physics stay intact.
 	// Both ordinary draw and transform-change notifications use this same adjusted render matrix,
 	// which is also the pose consumed by water hull extraction and reflected rendering.
@@ -4088,7 +4088,7 @@ Int W3DModelDraw::pickNightLights(const CameraClass& camera, NightLights::Light*
 	// While this frame's rays trace the slots' lights (the Ray Traced shadow level), a building's light,
 	// which sits inside the building, would be stopped by its own walls on every ray: the buildings
 	// (the lights with no card) sit it out and the lamps keep theirs.
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	const Bool traced = Direct3D11_Ray_Shade_Waiting();
 #else
 	const Bool traced = FALSE;

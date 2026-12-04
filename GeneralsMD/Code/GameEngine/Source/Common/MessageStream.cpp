@@ -389,7 +389,7 @@ AsciiString GameMessage::getCommandTypeAsAsciiString(GameMessage::Type t)
 	CHECK_IF(MSG_META_TOGGLE_GUARD)
 	CHECK_IF(MSG_META_TOGGLE_MOVE)
 	CHECK_IF(MSG_META_TOGGLE_PAUSE)
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	CHECK_IF(MSG_META_CYCLE_WATER_REFLECTION)
 #endif
 	CHECK_IF(MSG_META_TOGGLE_RADAR_COLORS)

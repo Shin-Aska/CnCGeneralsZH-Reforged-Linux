@@ -63,7 +63,7 @@
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/TerrainSubdivide.h"
 #include "Platform/RenderTypes.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Common/Errors.h"
 #include "Platform/OptionalAllocation.h"
 #include "W3DDevice/GameClient/ProjectedShadowGpu.h"
@@ -154,7 +154,7 @@ int SHADOW_DECAL_INDEX_SIZE=SHADOW_DECAL_INDEX_COUNT;
 	 so what is drawn does not change. */
 static SHADOW_DECAL_VERTEX decalStageVertices[SHADOW_DECAL_VERTEX_COUNT];
 static UnsignedShort decalStageIndices[SHADOW_DECAL_INDEX_COUNT];
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 static ProjectedShadowGpu::Descriptor shadowGpuDescriptors[ProjectedShadowGpu::MaxDescriptors];
 static UnsignedInt shadowGpuDescriptorCount = 0;
 static bool shadowGpuBatch = true;
@@ -372,7 +372,7 @@ W3DProjectedShadowManager::~W3DProjectedShadowManager(void)
 
 void W3DProjectedShadowManager::reset( void )
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	shadowGpuDescriptorCount = 0;
 	shadowGpuBatch = true;
 	shadowGpuFailedTerrain = ProjectedShadowGpu::TerrainKey();
@@ -474,7 +474,7 @@ Bool W3DProjectedShadowManager::ReAcquireResources(void)
 
 void W3DProjectedShadowManager::ReleaseResources(void)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	shadowGpuDescriptorCount = 0;
 	shadowGpuBatch = true;
 	shadowGpuFailedTerrain = ProjectedShadowGpu::TerrainKey();
@@ -958,7 +958,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	return result;
 	};
 	bool deferredUpload=false;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	deferredUpload = shadowGpuBatch && shadowGpuDescriptorCount;
 #endif
 	Bool uploaded=deferredUpload?FALSE:uploadBatch();
@@ -1025,7 +1025,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 #endif
 	DX8Wrapper::Set_Vertex_Format(SHADOW_DECAL_FVF);
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (shadowGpuBatch && shadowGpuDescriptorCount && !LegacyNativeRendererPresents()
         && DX8Wrapper::_Is_Triangle_Draw_Enabled()) {
         if (ProjectedShadowGpu::Draw(m_pDev, shadowGpuDescriptors, shadowGpuDescriptorCount,
@@ -1090,7 +1090,7 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 */
 	nShadowDecalPolysInBatch=0;	//reset number of polys in texture batch
 	nShadowDecalVertsInBatch=0;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	shadowGpuDescriptorCount = 0;
 	shadowGpuBatch = true;
 #endif
@@ -1459,7 +1459,7 @@ void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow, Bool sunC
 		const Real lift=0.01f * MAP_XY_FACTOR
 			+ ((TheTerrainRenderObject->terrainSubdivided() && step == 2) ? TerrainSubdivide::CAP*MAP_HEIGHT_SCALE : 0.0f);
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
         if (shadowGpuBatch && shadowGpuDescriptorCount < ProjectedShadowGpu::MaxDescriptors
             && prepareShadowGpuTerrain()) {
             auto &d = shadowGpuDescriptors[shadowGpuDescriptorCount++];
@@ -1556,7 +1556,7 @@ TODO: Too much clipping.  Need to check terrain heights at all 4 corners and adj
 ///@todo: We should have a pre-made static filled index buffer since we always send down 2 triangles.
 void W3DProjectedShadowManager::queueSimpleDecal(W3DProjectedShadow *shadow)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     materializeShadowGpuBatch();
     shadowGpuDescriptorCount = 0;
     shadowGpuBatch = false;

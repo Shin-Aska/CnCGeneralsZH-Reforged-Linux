@@ -61,7 +61,7 @@
 // the declarations it reads do not change.  Everywhere else they have to become nothing, because
 // clang on arm64 does not have them at all.
 // ---------------------------------------------------------------------------
-#if !defined(_MSC_VER)
+#if !defined(_MSC_VER) && !defined(_WIN32)
 
 #ifndef __cdecl
 #define __cdecl
@@ -145,7 +145,14 @@ inline int access(const char* path, int mode) { return _access(path, mode); }
 // here, which is what the Windows build has always effectively done.
 inline int mkdir(const char* path, int /* mode */) { return _mkdir(path); }
 
-#else // !_MSC_VER
+#elif defined(__MINGW32__)
+#include <direct.h>
+#include <io.h>
+#include <strings.h>
+#include <tchar.h>
+inline int mkdir(const char* path, int /*mode*/) { return _mkdir(path); }
+
+#else // POSIX
 
 #include <strings.h>   // strcasecmp, strncasecmp
 #include <unistd.h>    // access, F_OK, R_OK, W_OK
@@ -260,7 +267,7 @@ typedef char TCHAR;
 // calls isnan and isfinite.  Nine files use them, and the shim is one line each against fifty-four
 // renames that would each have to be read for whether the int-versus-bool return matters.
 // ---------------------------------------------------------------------------
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 
 #include <stdlib.h>   // _MAX_PATH
 

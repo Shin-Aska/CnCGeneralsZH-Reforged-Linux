@@ -43,12 +43,12 @@
 //#define ENABLE_STRIPING
 
 #include "Platform/RenderLighting.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "../../../../GameEngine/Include/Common/Errors.h"
 #endif
 #include "Platform/RenderEffects.h"
 #include "Platform/SunShadow.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/SunRepeatGeometry.h"
 #include "SunRepeatMapper.h"
 #endif
@@ -1835,14 +1835,14 @@ unsigned DX8TextureCategoryClass::Add_Mesh(
 
 // ----------------------------------------------------------------------------
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "RigidOrderedEligibility.h"
 #include "RigidOrderedGather.inc"
 #endif
 
 void DX8TextureCategoryClass::Render(void)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     bool orderedRefused = !DX8Wrapper::Supports_Ordered_Ranges();
     std::unique_ptr<RigidOrderedGather::Run> orderedRun;
 #endif
@@ -2112,7 +2112,7 @@ void DX8TextureCategoryClass::Render(void)
 		/*
 		** Render mesh using either sorting or immediate pipeline
 		*/
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
         if (!orderedRefused && prt->Get_Next_Visible()
             && RigidOrderedEligibility::Classify(vmaterial, theShader,
                 container->Is_Sorting(), m_gForceMultiply) != RigidOrderedRanges::InvalidCategory) {
@@ -2186,7 +2186,7 @@ void DX8TextureCategoryClass::Render(void)
 		}
 		if (draw_effect != 0) {
 			SunShadow::SetCasterEffect(DX8Wrapper::_Get_D3D_Device(),draw_effect, draw_effect_parameters);
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 			RenderEffects::SetDrawEffect(draw_effect, draw_effect_parameters);
 #endif
 		}
@@ -2254,7 +2254,7 @@ void DX8TextureCategoryClass::Render(void)
 		if (draw_effect != 0) {
 			static const float no_effect[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 			SunShadow::SetCasterEffect(DX8Wrapper::_Get_D3D_Device(),0, no_effect);
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
             RenderEffects::SetDrawEffect(0, no_effect);
 #endif
 		}
@@ -2539,7 +2539,7 @@ const char * DX8MeshRendererClass::Shadow_Old_Reason_Name(int reason)
 	 out (Describe_Shadow_Caster_Piece, its base pass pieces as runs) and every instance after it
 	 only joins the model's group.  Each piece of each model is then one run over the group's
 	 instances, which a counting sort by group lays out one after another. */
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 using ShadowCasterVertexBuffer = IDirect3DVertexBuffer9;
 using ShadowCasterIndexBuffer = IDirect3DIndexBuffer9;
 #else
@@ -2591,7 +2591,7 @@ struct ShadowCasterRunEntry
 
 static unsigned _ShadowCasterPass = 1;
 static std::vector<ShadowCasterPiece> _ShadowCasterPieces;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 static std::vector<ShadowCasterPiece> _ShadowCasterSecondaryPieces;
 static bool Shadow_Repeat_Enabled() {
     static const bool enabled = [] { const char *v = std::getenv("ZH_SUN_REPEAT_GEOMETRY"); return !v || std::strcmp(v, "0") != 0; }();
@@ -2602,7 +2602,7 @@ static std::vector<ShadowCasterGroup> _ShadowCasterGroups;
 static std::vector<ShadowCasterInstance> _ShadowCasterInstances;
 static std::vector<const float *> _ShadowCasterWorlds;
 static std::vector<const float *> _ShadowCasterBones;
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 static std::vector<MeshClass *> _ShadowCasterOrdered;
 static std::vector<unsigned> _ShadowCasterFirstBones;
 static std::vector<DX11ShadowCasterRun> _ShadowCasterRuns;
@@ -2620,7 +2620,7 @@ static ShadowCasterVertexBuffer * Shadow_Caster_Vertex_Buffer(VertexBufferClass 
 		return NULL;
 	}
 	DX8VertexBufferClass * vertices = static_cast<DX8VertexBufferClass *>(buffer);
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	return vertices->Get_DX8_Vertex_Buffer();
 #else
 	return (vertices->Get_DX8_Vertex_Buffer() != NULL) ? vertices->Get_DX11_Twin() : NULL;
@@ -2633,7 +2633,7 @@ static ShadowCasterIndexBuffer * Shadow_Caster_Index_Buffer(IndexBufferClass * b
 		return NULL;
 	}
 	DX8IndexBufferClass * indices = static_cast<DX8IndexBufferClass *>(buffer);
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	return indices->Get_DX8_Index_Buffer();
 #else
 	return (indices->Get_DX8_Index_Buffer() != NULL) ? indices->Get_DX11_Twin() : NULL;
@@ -2687,7 +2687,7 @@ static int Describe_Shadow_Caster_Piece(DX8PolygonRendererClass * renderer, bool
 		return DX8MeshRendererClass::SHADOW_OLD_BLENDED;
 	}
 	const bool alpha_tested = !coverage_only && shader.Get_Alpha_Test() != ShaderClass::ALPHATEST_DISABLE;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// The SDL program writes opaque depth. Keep material coverage and order-dependent
 	// depth tests on the legacy path.
 	if (alpha_tested) return DX8MeshRendererClass::SHADOW_OLD_ALPHA_TEST;
@@ -2775,7 +2775,7 @@ static void Clear_Shadow_Casters()
 {
 	_ShadowCasterInstances.clear();
 	_ShadowCasterPieces.clear();
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	_ShadowCasterSecondaryPieces.clear();
 #endif
 	_ShadowCasterGroups.clear();
@@ -2808,7 +2808,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 	} else if (!skin && mesh->Get_Base_Vertex_Offset() != 0) {
 		// A rigid mesh's offset is nought (only a skin's fill sets one) unless it is waiting for room.
 		reason = SHADOW_OLD_STREAMING;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	} else if (skin || has_material_passes || (model->Get_Pass_Count() != 1 && !Shadow_Repeat_Enabled())) {
 		reason = SHADOW_OLD_FORMAT;
 #else
@@ -2832,14 +2832,14 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 			reason = SHADOW_OLD_CAMERA_FACING;
 		}
 		const size_t first = _ShadowCasterPieces.size();
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		const size_t secondary_first = _ShadowCasterSecondaryPieces.size();
 #endif
 		DX8PolygonRendererListIterator it(&(model->PolygonRendererList));
 		for (; reason < 0 && !it.Is_Done(); it.Next()) {
 			DX8PolygonRendererClass * renderer = it.Peek_Obj();
 			if (renderer->Get_Pass() != 0) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
                 ShadowCasterPiece secondary;
                 reason = Describe_Shadow_Caster_Piece(renderer, false, secondary, true);
                 if (reason < 0) {
@@ -2853,7 +2853,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
                 continue;
 #endif
             }
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
             // Only exact audited stateless texture-coordinate mappers are safe.
             // Custom subclasses, ID impersonation and time-varying mappers refuse.
             if (model->Get_Pass_Count() != 1) {
@@ -2875,7 +2875,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 		if (reason >= 0) {
 
 			_ShadowCasterPieces.resize(first);
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 			_ShadowCasterSecondaryPieces.resize(secondary_first);
 #endif
 			model->ShadowCasterGroup = -1 - reason;
@@ -2888,7 +2888,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 			group.InstanceCount = 0;
 			group.FirstInstance = 0;
 			group.BaseVertex = 0;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 			group.FirstSecondary = secondary_first;
 			group.SecondaryCount = _ShadowCasterSecondaryPieces.size() - secondary_first;
 #endif
@@ -2939,7 +2939,7 @@ bool DX8MeshRendererClass::Add_Shadow_Caster(MeshClass * mesh, bool has_material
 // Scan that whole pending interval, including categories of models refused by the
 // lean collector: a farther ALWAYS/GREATER write between equal passes invalidates
 // idempotence. Procedural passes and unrecognized mapper types are arbitrary stateful work, so refuse.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 bool DX8TextureCategoryClass::Shadow_Repeat_Interval_Monotone()
 {
     if (!render_task_head) return true;
@@ -2957,7 +2957,7 @@ bool DX8FVFCategoryContainer::Shadow_Repeat_Interval_Monotone()
 
 #endif
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 static SunShadow::InstancedCasterRun Shadow_Repeat_Run(const ShadowCasterPiece &piece, unsigned cull)
 {
     SunShadow::InstancedCasterRun run = {};
@@ -2990,7 +2990,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 	// The sun's view is set but waits in the wrapper for the next draw; the backend reads it here.
 	DX8Wrapper::Apply_Render_State_Changes();
 
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	/* The skins' bind poses into the skin source, a model the first time it is seen under the
 		 source's generation.  A model that does not fit starts a new source, which every model uploaded
 		 before it has to go into again, this pass's included, so the walk starts over. */
@@ -3037,7 +3037,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 		group.InstanceCount = 0;
 	}
 	_ShadowCasterWorlds.resize(count);
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	_ShadowCasterOrdered.resize(count);
 	_ShadowCasterFirstBones.resize(count);
 #endif
@@ -3046,14 +3046,14 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 		ShadowCasterGroup & group = _ShadowCasterGroups[instance.Group];
 		const unsigned slot = group.FirstInstance + group.InstanceCount++;
 		_ShadowCasterWorlds[slot] = instance.World;
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 		_ShadowCasterOrdered[slot] = instance.Mesh;
 		_ShadowCasterFirstBones[slot] = instance.FirstBone;
 #endif
 	}
 
 	const unsigned long cull = ShaderClass::Is_Backface_Culling_Inverted() ? D3DCULL_CCW : D3DCULL_CW;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	static std::vector<SunShadow::InstancedCasterRun> runs;
     runs.clear();
     bool enclosing_monotone = true;
@@ -3197,7 +3197,7 @@ void DX8MeshRendererClass::Flush_Shadow_Casters()
 		// without this.
 		for (size_t index = 0; index < _ShadowCasterInstances.size(); ++index) {
 			MeshClass * mesh = _ShadowCasterInstances[index].Mesh;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 			if (_ShadowCasterGroups[_ShadowCasterInstances[index].Group].FallbackQueued) continue;
 #endif
 			MeshModelClass * model = mesh->Peek_Model();

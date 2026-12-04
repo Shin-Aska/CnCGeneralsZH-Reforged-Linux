@@ -188,7 +188,7 @@ Int BaseHeightMapRenderObjClass::freeMapResources(void)
 	freeScorchBuffers();
 #endif
 	freeSkirt();
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	freeShoreLineChunks();
 #endif
 	REF_PTR_RELEASE(m_vertexMaterialClass);
@@ -371,7 +371,7 @@ BaseHeightMapRenderObjClass::~BaseHeightMapRenderObjClass(void)
 		delete [] m_shoreLineTilePositions;
 		m_shoreLineTilePositions = NULL;
 	}
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	if (m_shoreLineSortInfos)
 	{
 		delete [] m_shoreLineSortInfos;
@@ -400,7 +400,7 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass(void)
 	m_minHeight=0;
 	m_shoreLineTilePositions=NULL;
 	m_numShoreLineTiles=0;
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	m_shoreLineSortInfos=NULL;
 	m_shoreLineSortInfosSize=0;
 	m_shoreLineSortInfosXMajor=TRUE;
@@ -1246,7 +1246,7 @@ Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1
 		for (Int x = x0; x <= x1 + 1; x++) {
 			const size_t at = (size_t)y*width + x;
 			if (m_drawnHeights[at] != data[at]) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 				invalidateShoreLineChunks(x - 2, y - 2, x + 2, y + 2);
 #endif
 				m_drawnHeights[at] = data[at];
@@ -1263,7 +1263,7 @@ Bool BaseHeightMapRenderObjClass::takeDrawnInputs(Int x0, Int y0, Int x1, Int y1
 			const UnsignedByte value = flip ? 1 : 0;
 			UnsignedByte &kept = m_drawnFlip[(size_t)y*m_drawnFlipWidth + x];
 			if (kept != value) {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 				invalidateShoreLineChunks(x, y, x + 1, y + 1);
 #endif
 				kept = value;
@@ -1624,7 +1624,7 @@ void BaseHeightMapRenderObjClass::setShoreLineDetail(void)
 	updateShorelineTiles(0,0,m_mapDX-1,m_mapDY-1,m_map);
 }
 
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 /** This is an extra pre-process of shoreline data to make it more efficient for runtime culling.  It is not
 used by the world builder since it modifies the terrain too frequently.  The function also assumes that updateShoreLineTiles()
 was previously called and inserted the tiles in the correctly sorted order.
@@ -1787,7 +1787,7 @@ void BaseHeightMapRenderObjClass::updateShorelineTile(Int i, Int j, Int border, 
 water.*/
 void BaseHeightMapRenderObjClass::updateShorelineTiles(Int minX, Int minY, Int maxX, Int maxY, WorldHeightMap *pMap)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	invalidateShoreLineChunks(minX, minY, maxX, maxY);
 #endif
 	Int border = pMap->getBorderSizeInline();
@@ -1808,7 +1808,7 @@ void BaseHeightMapRenderObjClass::updateShorelineTiles(Int minX, Int minY, Int m
 		m_shoreLineTilePositionsSize = DEFAULT_MAX_MAP_SHORELINE_TILES;
 	}
 	
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Compact the old list in one pass. Chunk membership is rebuilt from the updated list.
 	m_numShoreLineTiles = std::remove_if(m_shoreLineTilePositions, m_shoreLineTilePositions + m_numShoreLineTiles,
 		[=](const shoreLineTileInfo &tile) {
@@ -1834,7 +1834,7 @@ void BaseHeightMapRenderObjClass::updateShorelineTiles(Int minX, Int minY, Int m
 	if (TheWaterTransparency->m_transparentWaterDepth == 0 || !TheGlobalData->m_showSoftWaterEdge)
 		return;
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	for (Int y = minY; y < maxY; ++y)
 		for (Int x = minX; x < maxX; ++x)
 			updateShorelineTile(x, y, border, pMap);
@@ -1941,7 +1941,7 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 {	
 
 	REF_PTR_SET(m_map, pMap);	//update our heightmap pointer in case it changed since last call.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	m_shoreLineChunksValid = FALSE;
 #endif
 	// a device reset re-inits the same map from inside the overlap window, beside a tick that may be
@@ -3188,7 +3188,7 @@ void BaseHeightMapRenderObjClass::addShoreLineTile(const shoreLineTileInfo *shor
 	indexCount += 24;
 }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 Bool BaseHeightMapRenderObjClass::terrainChunkInView(const FrustumClass &frustum, const Vector3 &low, const Vector3 &high)
 {
 	// A unit of slack covers rounding at the edges of the camera frustum.

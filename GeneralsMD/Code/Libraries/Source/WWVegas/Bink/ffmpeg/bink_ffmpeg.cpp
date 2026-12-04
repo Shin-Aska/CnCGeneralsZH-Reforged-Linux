@@ -10,6 +10,9 @@
  */
 
 #if defined(_WIN32)
+#if defined(__MINGW64__)
+#include "Platform/MinGWSEH.h"
+#endif
 #include <windows.h>
 #include "Lib/Clock.h"
 #include <xaudio2.h>
@@ -115,7 +118,7 @@ bool openEngineGuarded(Movie *movie)
 	if (AIL_ex_xaudio_faulted()) {
 		return false;
 	}
-	__try {
+	auto open = [&]() -> bool {
 		if (FAILED(XAudio2Create(&movie->xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR))) {
 			movie->xaudio = NULL;
 			return false;
@@ -127,8 +130,16 @@ bool openEngineGuarded(Movie *movie)
 			return false;
 		}
 		return true;
-	}
-	__except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+	};
+#if defined(__MINGW64__)
+	bool result = false;
+	if (ZhGuardWindowsCall([&]() { result = open(); }, ZhAccessViolationFilter))
+		return result;
+#else
+	__try { return open(); }
+	__except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+#endif
+	{
 		AIL_ex_set_xaudio_faulted();
 		movie->xaudio = NULL;
 		movie->master = NULL;

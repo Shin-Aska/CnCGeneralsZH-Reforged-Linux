@@ -52,7 +52,7 @@
 #endif
 
 #include "dx8wrapper.h"
-#if defined(_WIN32)
+#if defined(_MSC_VER) && !defined(ZH_RENDERER_SDL_GPU)
 #include "dx8webbrowser.h"	// the embedded browser: Windows only
 #endif
 #include "dx8fvf.h"
@@ -85,7 +85,7 @@
 #include <stdarg.h>
 #include "d3dx9runtime.h"
 #include "D3DXBytecodeCapability.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "../../../../GameEngine/Include/Common/Errors.h"
 #endif
 #include "Platform/RigidOrderedRanges.h"
@@ -123,7 +123,7 @@ bool PosixRenderer_Capture_Main_View(IDirect3DDevice9 *, SdlSceneCapturePhase, S
 #include "formconv.h"
 #include "dx8texman.h"
 #include "bound.h"
-#if defined(_WIN32)
+#if defined(_MSC_VER) && !defined(ZH_RENDERER_SDL_GPU)
 #include "dx8webbrowser.h"	// the embedded browser: Windows only
 #endif
 
@@ -2630,7 +2630,7 @@ void DX8Wrapper::Begin_Scene(void)
 	Direct3D11_Begin_Scene();
 #endif
 
-#if defined(_WIN32)
+#if defined(_MSC_VER) && !defined(ZH_RENDERER_SDL_GPU)
 	DX8WebBrowser::Update();
 #endif
 }
@@ -2646,7 +2646,7 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 	Direct3D11_End_Scene(flip_frames);
 #endif
 
-#if defined(_WIN32)
+#if defined(_MSC_VER) && !defined(ZH_RENDERER_SDL_GPU)
 	DX8WebBrowser::Render(0);
 #endif
 
@@ -3334,7 +3334,7 @@ void DX8Wrapper::Draw(
 
 bool DX8Wrapper::Supports_Ordered_Ranges()
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (!RigidOrderedRanges::Enabled() || !_Is_Triangle_Draw_Enabled()
         || LegacyNativeRendererPresents()
         || (CombinerShaders_Are_Enabled() && !D3DX9_Bytecode_Compiler_Known_Unavailable())
@@ -3365,7 +3365,7 @@ bool DX8Wrapper::Supports_Ordered_Ranges()
 bool DX8Wrapper::Draw_Ordered_Ranges(const RigidOrderedRanges::Range *ranges,
     const float *worlds, unsigned count)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (!ranges || !worlds || count < 2 || count > 256 || !Supports_Ordered_Ranges()) {
         return false;
     }

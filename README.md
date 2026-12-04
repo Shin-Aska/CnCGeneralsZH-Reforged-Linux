@@ -7,7 +7,7 @@ campaigns, Generals’ Challenge, skirmish and multiplayer. [Classic restoration
 The goal is to run *Generals* and *Zero Hour* from one standalone executable with a shared
 SDL3 GPU rendering pipeline for Windows, macOS and Linux. The project carries forward Reforged’s
 engine-level bug fixes and the Linux port’s graphical improvements, including modern water,
-improved shadows and weather effects. On Linux, players can use Original or Modern graphics
+improved shadows and weather effects. On Linux and Windows x64 GCC 16 builds, players can use Original or Modern graphics
 with the same match rules.
 
 ## Screenshots
@@ -77,8 +77,8 @@ spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects
 
 ## Build
 
-The Linux game uses SDL3 with Vulkan. The macOS port uses SDL3 with Metal, and the
-Windows game currently uses Direct3D. [Platform and renderer details](PORTING.md#standalone-sdl-gpu-renderer-and-future-windows-adoption)
+Windows x64 with MinGW-w64 GCC 16 and Linux use SDL3 GPU with Vulkan by default. macOS uses Metal,
+and the Windows Visual Studio build uses native Direct3D. [Windows GCC build commands and renderer details](PORTING.md#sdl-gpu-renderer-and-windows-x64-gcc-build)
 
 Install the build dependencies for your distribution before building the current Linux version.
 [Linux build prerequisites](PORTING.md#linux)

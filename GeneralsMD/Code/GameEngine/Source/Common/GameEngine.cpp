@@ -30,6 +30,9 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "zhio.h"
+#if defined(_WIN32)
+#include "winsteam.h"
+#endif
 #include "Common/MessageBoxFlags.h"	// MessageBoxWrapper and its flags
 #include "Platform/SleepMilliseconds.h"
 #include "Platform/WaterCaptureClock.h"
@@ -245,7 +248,7 @@ void initSubsystem(SUBSYSTEM*& sysref, AsciiString name, SUBSYSTEM* sys, Xfer *p
 }
 
 //-------------------------------------------------------------------------------------------------
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 extern HINSTANCE ApplicationHInstance;  ///< our application instance
 extern CComModule _Module;		// ATL's module, for the embedded browser's COM; nothing off Windows uses COM
 #endif
@@ -360,9 +363,14 @@ static AsciiString modelChecksumCacheHeader( void )
 	* install the file system mounted it under. */
 static AsciiString modelChecksumSourceKey( const AsciiString &source )
 {
+	#if defined(_WIN32)
+	const std::string physical = WinSteam::readPath(source.str());
+	const char *s = physical.c_str();
+#else
 	const char *s = source.str();
+#endif
 	if (s[0] == '\\' || s[0] == '/' || (s[0] != 0 && s[1] == ':'))
-		return source;
+		return s;
 	AsciiString full = TheLocalFileSystem->getCurrentDirectory();
 #if defined(_WIN32)
 	full.concat( '\\' );
@@ -644,7 +652,7 @@ GameEngine::GameEngine( void )
 	m_quitting = FALSE;
 	m_isActive = FALSE;
 
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 	_Module.Init(NULL, ApplicationHInstance);
 #endif
 }
@@ -708,7 +716,7 @@ GameEngine::~GameEngine()
 
 	Drawable::killStaticImages();
 
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 	_Module.Term();
 #endif
 
@@ -1264,7 +1272,7 @@ void GameEngine::init( int argc, char *argv[] )
 	#endif/////////////////////////////////////////////////////////////////////////////////////////////
 
 
-		// Every INI below comes out of INIZH.big beside the exe.  Started anywhere else, the unzipped
+		// Every INI below needs a mounted Zero Hour installation.  Started anywhere else, the unzipped
 		// package folder being the usual place, the first of them failed to open and the player got
 		// EA's "viruses, overheated hardware" box, which names nothing they can act on.
 		if (!TheFileSystem->doesFileExist("Data\\INI\\Default\\GameData.ini"))
@@ -1274,7 +1282,7 @@ void GameEngine::init( int argc, char *argv[] )
 			DEBUG_LOG(("GameEngine::init - Data\\INI\\Default\\GameData.ini is in no archive under %s\n", gameDirectory));
 
 			AsciiString message;
-			message.format("Zero Hour's game files are not in\n\n%s\n\nThis generals.exe has to be in the Zero Hour folder, the one with INIZH.big in it. Run install.bat from the zip instead of starting the game in the folder it was unzipped to.", gameDirectory);
+			message.format("Zero Hour's game files are not in\n\n%s\n\nInstall Zero Hour through Steam, or place the game package in the Zero Hour folder containing INIZH.big.", gameDirectory);
 			MessageBoxWrapper( message.str(), "Command & Conquer Generals Zero Hour", MSGBOX_OK | MSGBOX_TASKMODAL | MSGBOX_ICONERROR );
 			_exit(1);
 		}
@@ -1285,7 +1293,7 @@ void GameEngine::init( int argc, char *argv[] )
 		{
 			DEBUG_LOG(("GameEngine::init - Art\\Textures\\TWWater01.dds is in no archive, the base game's are missing\n"));
 
-			MessageBoxWrapper( "The original Generals game files are missing.\n\nZero Hour needs them next to it: a Steam install keeps them in the ZH_Generals folder beside generals.exe, with Textures.big and Terrain.big among them. Verify the game's files in Steam, or reinstall Command & Conquer Generals.", "Command & Conquer Generals Zero Hour", MSGBOX_OK | MSGBOX_TASKMODAL | MSGBOX_ICONERROR );
+			MessageBoxWrapper( "The original Generals game files are missing.\n\nInstall Command & Conquer Generals and verify its game files in Steam, or place its archives in ZH_Generals beside generals.exe.", "Command & Conquer Generals Zero Hour", MSGBOX_OK | MSGBOX_TASKMODAL | MSGBOX_ICONERROR );
 			_exit(1);
 		}
 
@@ -2115,7 +2123,7 @@ UnsignedInt GameEngine_pictureMilliseconds( void )
 
 Bool GameEngine_isShadowCaptureClock( void )
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Cache the request before the screenshot clears its pending frame. Never admit a replay
 	// or network session, and never enable this clock through ordinary graphics settings.
 	static const bool asked = TheGlobalData && TheGlobalData->m_screenShotFrame > 0
@@ -2137,7 +2145,7 @@ Real GameEngine_logicTickFraction( void )
 	const Real ordinary=GameEngine_tickFraction( Clock_Ticks(), s_lastTickDueTicks, s_msPerLogicTick, Clock_Ticks_Per_Second() );
 	// The same capture predicate as water: single-picture pre-roll must not capture a
 	// wall-time-dependent intermediate pose. Multi-picture fractions returned above are unchanged.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	const bool capture=TheGlobalData && TheGameLogic && WaterCaptureClock::Enabled(getenv("ZH_WATER_CAPTURE_CLOCK"),
 		TheGlobalData->m_controlPort,TheGlobalData->m_videoStartFrame,TheGlobalData->m_videoEndFrame,
 		TheGameLogic->isInGame() && !TheGameLogic->isInShellGame(),

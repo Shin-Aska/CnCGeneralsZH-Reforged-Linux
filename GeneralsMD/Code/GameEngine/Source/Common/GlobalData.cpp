@@ -713,7 +713,7 @@ GlobalData::GlobalData()
 	m_smoothMotion = LOGICFRAMES_PER_SECOND < 60;
 	m_smoothMotionAnyDisplay = FALSE;
 	m_waterStyle = 0;				// classic by default; modern water is an explicit option
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
 	m_useHardwareRayTracing = FALSE;
 #endif
 	m_waterReflection = 2;		// Hybrid once Modern is explicitly selected
@@ -741,7 +741,7 @@ GlobalData::GlobalData()
 	m_vertexTerrainSun = FALSE;
 	m_noTerrainSubdivide = FALSE;
 	// Remove this switch and its renderer checks when the 4.2.3 map edge is no longer needed.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	m_terrainSkirt = FALSE;
 #else
 	m_terrainSkirt = TRUE;

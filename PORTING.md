@@ -21,7 +21,8 @@ with its verification status, in [docs/porting/windows-impact.md](docs/porting/w
 | macOS x86_64 | AppleClang (Intel Macs, or Rosetta) | the same, on Metal | builds and runs; a universal2 app can be made at release time |
 | Linux x86_64, including the Steam Deck | GCC or Clang, glibc 2.31 or later for the portable package | the same device, Vulkan underneath | playable; engine-only AppImage, `.deb`, `.rpm`, Arch package and Flatpak, and a portable folder |
 | Linux arm64 | GCC or Clang | Vulkan | builds and passes ctest; no packaging yet |
-| Windows x64 | MSVC (Visual Studio 2022) | unchanged: Direct3D 9, or the Direct3D 11 twin | unchanged, plus the port's fixes |
+| Windows x64 | native MinGW-w64 GCC 16, Ninja | SDL3 GPU on Vulkan | menu and stock skirmish verified with Original Graphics enabled and disabled |
+| Windows x64 | MSVC (Visual Studio 2022) | native Direct3D 9 or Direct3D 11 | native renderer available for rollback |
 | Windows ARM64 | MSVC | as x64: the Direct3D 11 twin by default, `-d3d9` for Direct3D 9 (Windows' own Direct3D 9 on 12 there). There is no `d3dx9_43.dll` for ARM64, so it binds the port's own D3DX: the macOS and Linux texture code over the real device, and `d3dcompiler_47.dll` for shaders | builds; its D3DX has not yet run on an ARM64 machine. The same code, forced on x64 with `ZH_D3DX_PORTABLE=1`, draws what the DLL draws |
 
 Also added: sound through miniaudio, text through FreeType, video through FFmpeg on every platform, LAN
@@ -257,10 +258,10 @@ Unchanged: double-click `build.bat`, or see [README.md](README.md). An ARM64 mac
 tests in the desktop session, and E1's replay CRCs (`-DataDir`, `-ExpectCrc`), its runs side by side, each on its
 own farm with its own user data folder.
 
-### Standalone SDL GPU renderer and future Windows adoption
+### SDL GPU renderer and Windows x64 GCC build
 
-`ZH_GAME_RENDERER` selects the game backend. POSIX defaults to `SDL_GPU` and Windows to
-`NATIVE_D3D`. The `game_renderer_config` interface target passes the selection to the engine
+`ZH_GAME_RENDERER` selects the game backend. POSIX and Windows x64 MinGW-w64 GCC 16 default to
+`SDL_GPU`. Other Windows toolchains default to `NATIVE_D3D`. The `game_renderer_config` interface target passes the selection to the engine
 and its renderer callers. Original and Modern both use the selected backend.
 `ZH_BUILD_SDL_GPU` builds the reusable library and can also be enabled alongside the Windows game.
 `ZH_SDL_GPU_DRIVER` selects Vulkan by default on Linux and Windows, and Metal on macOS.
@@ -306,18 +307,79 @@ interfaces accept renderer-neutral requests. Their legacy device and resource ov
 `LegacyRenderDispatch.h`. The SDL game dispatches straight to its providers. The POSIX Direct3D 11
 stub (`dx11runtime_posix.cpp`) and its placeholder calls were removed.
 
-Today's native Windows renderer loads D3D9 through `DX8Wrapper`. Its D3D11 path uses
-`dx11runtime.cpp`, `dx11device` and `dx11backend`. The Windows GCC cutover needs a Windows-owned
-SDL window and the legacy resource and scene providers wired to the shared target. Select
-`SDL_GPU` for the Windows game once that integration exists. Verify window presentation in both
-graphics modes and seeded stock replays there before deleting the native Direct3D 9/11 backend.
+The native Windows renderer loads D3D9 through `DX8Wrapper`. Its D3D11 path uses
+`dx11runtime.cpp`, `dx11device` and `dx11backend`. The Windows SDL game attaches an SDL
+window to the HWND created by WinMain. Win32GameEngine dispatches the native messages and
+the shared legacy adapter presents to that window. Windows install discovery, DirectInput,
+XAudio2 and FFmpeg remain in the Windows device layer.
+
+To build the default Vulkan game with native MinGW-w64 GCC 16.1.0, run these commands in
+PowerShell from the repository root. Put the compiler bin directory on PATH for the runtime
+DLLs and use a fresh build directory. `ZH_GAME_DATA` is a local path containing the
+`generals` and `zerohour` installation directories or junctions to them.
+
+```powershell
+$gccBin = 'C:/gcc/mingw64-gcc-16-1-0/bin'
+$ninja = "$env:LOCALAPPDATA/Programs/CLion/bin/ninja/win/x64/ninja.exe"
+$env:PATH = "$gccBin;$env:PATH"
+& GeneralsMD/Code/Tools/vendor.ps1 -SdlGpu -NoAddons
+cmake -S GeneralsMD/Code -B build-win-gcc16 -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_C_COMPILER=$gccBin/gcc.exe" "-DCMAKE_CXX_COMPILER=$gccBin/g++.exe" `
+  "-DCMAKE_MAKE_PROGRAM=$ninja" "-DZH_GAME_DATA=$env:ZH_GAME_DATA"
+cmake --build build-win-gcc16 --target generals --parallel 4
+```
+
+For the Windows IDE commands, point `windows-game.local.json` in the repository root at your
+configured build, a private package folder, and a writable profile. Publishing can create the
+package folder on first use. On Windows, the executable finds the Steam client in the registry
+and reads its library list and the app manifests for Generals (2229870) and Zero Hour (2732960).
+The games can be installed in different Steam libraries. Stock archives and loose data are read
+from the installs. Package overlays take precedence, and writes stay in the package or profile.
+The Windows engine uses ANSI filenames. When a library path contains characters outside the
+active code page, discovery uses its Windows short path if one exists.
+Existing packages with local Zero Hour archives and retail Generals installations still work.
+The local configuration file is gitignored. Relative paths resolve from
+the repository root. For example:
+
+```json
+{
+  "buildDir": "build-win-gcc16",
+  "runDir": "D:/Games/ZeroHourReforged",
+  "profileDir": "D:/Games/ZeroHourProfiles/development"
+}
+```
+
+Select **Zero Hour: Publish and Play (thin executable)** in VS Code's Run and Debug menu, or
+**Windows: Publish and Play (thin executable)** in CLion's run configurations. Both run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows-game.ps1 PublishAndPlay`.
+This incrementally builds the game with one Ninja job, refreshes the staged Windows overlays,
+strips a copy of the executable, and launches it. Windows and Linux share the same release
+overlay filter. Stock menus, gameplay rooms, and cursors come from the installed games. **Publish thin executable (only)** stops after
+publishing. **Play (no debugger)** and **AI skirmish (no debugger)** launch the staged executable
+with the same profile. **Build Release** builds the full executable in the configured tree.
+
+The Windows Vulkan build uses the Linux Modernized hotkey defaults. In the Classic scheme,
+stock command buttons take their letters from the game labels. The in-game hotkey editor
+saves overrides in the player profile. Ctrl+Shift+W cycles water reflections during play
+and can be rebound there. These controls work with the stock Steam data alone.
+
+The optional HD Assets menu uses the profile's `ReforgedArt` folder. The manager verifies
+packs against the same sizes and SHA-256 hashes as Linux. Existing packs can be installed
+manually, and the Sources page accepts HTTPS mirrors. An explicit `-overlay` selects
+that overlay for the session and disables the HD manager. To build the standalone water
+preview, run `cmake --build <build-dir> --target water_preview` in a Vulkan build.
+
+Configure a separate build directory with `-DZH_GAME_RENDERER=NATIVE_D3D` for rollback.
+The GCC 16.1.0 rollback build also ran the main menu on Direct3D 11. Visual Studio continues
+to select native Direct3D by default. The legacy embedded web browser
+uses an MSVC COM type-library import and is available only in the native Visual Studio build.
 
 ### Build options
 
 | Option | Default | What it does |
 |:--|:--|:--|
-| `ZH_GAME_RENDERER` | SDL_GPU POSIX, NATIVE_D3D Windows | select the full-game backend; missing platform integration fails clearly |
-| `ZH_BUILD_SDL_GPU` | ON POSIX, OFF Windows | build the standalone SDL GPU renderer; currently required by the POSIX game |
+| `ZH_GAME_RENDERER` | SDL_GPU on POSIX and Windows x64 MinGW-w64 GCC 16, NATIVE_D3D on other Windows builds | select the full-game backend |
+| `ZH_BUILD_SDL_GPU` | ON for an SDL game or standalone SDL build | build the reusable renderer |
 | `ZH_SDL_GPU_DRIVER` | Vulkan, or Metal on macOS | select the SDL GPU implementation independently of the host platform |
 | `ZH_SDL_GPU_ONLY` | OFF | configure renderer targets without the game and its platform dependencies |
 | `ZH_GAME_DATA` | empty | a folder holding a Zero Hour install's `zerohour/` (and `generals/`), for the tests that read game data; without it they skip |
@@ -492,10 +554,11 @@ MSVC's own casts on Windows), `license-headers.py --check`, `fingerprint-manifes
 
 ## Known issues and limitations
 
-- **NVIDIA RTX 4060 reference comparison.** On Ubuntu 26.04.1 with NVIDIA driver 595.91.07,
-  `ffref_capture_selfcheck` reports two pixels outside tolerance in one draw. The same check passes
-  on Intel UHD 770 with Mesa 26.0.8. The menu and a skirmish render on NVIDIA; the comparison
-  difference remains unresolved. See [docs/linux.md](docs/linux.md#remaining-nvidia-comparison-failure).
+- **NVIDIA RTX 4060 capture comparison.** The two pixels previously reported outside tolerance
+  on Ubuntu also reproduced on Windows. Point-sampling the captured BC1 texture isolated the
+  difference to NVIDIA's four-colour palette interpolation. The reference now models that palette
+  when a native BC1 texture is bound on NVIDIA. The affected draw matched at all 4,096 pixels on
+  Windows. The earlier Linux run is recorded in [docs/linux.md](docs/linux.md#remaining-nvidia-comparison-failure).
 - **Metal's 27 pixel differences.** Metal on Apple silicon forms its 2x2 derivative quads across an edge that
   two triangles of one indexed draw share, so a pixel beside that edge can take its neighbour's mip level.
   All 27 of Metal's disagreements with FFReference on the captured draw sets (243 pixels, worst 51/255) are

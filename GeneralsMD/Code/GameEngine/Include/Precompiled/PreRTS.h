@@ -50,7 +50,9 @@ class STLSpecialAlloc;
 // the API on the way in - the game never calls it - instead of renaming a class
 // that GameMemory.ini looks up by name.
 #define AnimateWindow AnimateWindow_Win32Unused
+#if defined(_MSC_VER)
 #include <atlbase.h>
+#endif
 #include <windows.h>
 #undef AnimateWindow
 

@@ -34,7 +34,7 @@
 #include "camera.h"
 #include "simplevec.h"
 #include "dx8wrapper.h"
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/RenderPost.h"
 #endif
 #include "Common/MapObject.h"

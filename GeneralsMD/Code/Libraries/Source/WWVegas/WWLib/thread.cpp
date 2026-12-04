@@ -20,6 +20,9 @@
 #define _WIN32_WINNT 0x0400
 
 #include "thread.h"
+#if defined(__MINGW64__)
+#include "Platform/MinGWSEH.h"
+#endif
 #include "Except.h"
 #include "wwdebug.h"
 
@@ -75,9 +78,13 @@ void ThreadClass::Internal_Thread_Function()
 	Register_Thread_ID(ThreadID, ThreadName);
 
 	if (ExceptionHandler != NULL) {
+#if defined(__MINGW64__)
+		ZhGuardWindowsCall([this]() { Thread_Function(); }, ExceptionHandler);
+#else
 		__try {
 			Thread_Function();
 		} __except(ExceptionHandler(GetExceptionCode(), GetExceptionInformation())) {};
+#endif
 	} else {
 		Thread_Function();
 	}

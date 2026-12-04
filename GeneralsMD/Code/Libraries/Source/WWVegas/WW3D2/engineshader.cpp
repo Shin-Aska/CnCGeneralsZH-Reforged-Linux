@@ -17,6 +17,7 @@
 */
 // Modified 2026 by İlyas Akın for the macOS/Linux port; see NOTICE.md and the git history.
 
+#include "Platform/ModernWaterBuild.h"
 #include "engineshader.h"
 #include "ffvertex.h"
 #include "sdl3target.h"
@@ -703,7 +704,7 @@ static void write_modern_water(std::string & hlsl, bool river,
     bool physicalRotor = false)
 {
 	const char *coastalSurfOption=getenv("ZH_WATER_SURF_GPU");
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	const bool coastalSurf=!river && coastalSurfOption && strcmp(coastalSurfOption,"1")==0;
 #else
 	const bool coastalSurf=false;
@@ -717,7 +718,7 @@ static void write_modern_water(std::string & hlsl, bool river,
 	hlsl.clear();
 	hlsl += std::string("#define WATER_SCENE_REFLECTIONS ") + (quality.sceneReflections ? "1\n" : "0\n");
 	hlsl += "#define WATER_REFRACTION_QUALITY " + std::to_string(int(quality.refraction)) + "\n";
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 	hlsl += "#define WATER_ANALYTIC_ELISION 1\n";
 	{
 		// A/B experiment only: ZH_WATER_MEDIUM=wind prototypes one medium (docs/modern-water-single-medium.md step 3).
@@ -2896,7 +2897,7 @@ bool EngineShader_Pixel_Program(EngineShaderProgram program,
 	}
 	const bool modern_water = EngineShader_Is_Modern_Water(program);
 	if (target == COMBINER_SHADER_TARGET_SDL3_GPU) {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
 		if (program == ENGINE_SHADER_WATER_TRAPEZOID || program == ENGINE_SHADER_WATER_RIVER) {
 			write_modern_water(hlsl, program == ENGINE_SHADER_WATER_RIVER, WaterPerformanceSettings::Applied(),
 				WaterFftSampling::Enabled(), waterOpenSea && program == ENGINE_SHADER_WATER_TRAPEZOID,true,
@@ -2939,7 +2940,7 @@ bool EngineShader_Pixel_Program(EngineShaderProgram program,
                 && !specialize_clean_material(hlsl))return false;
 			return SDL3_Shader_Retarget(hlsl, false);
 		}
-#endif // __linux__
+#endif // ZH_VULKAN_WATER
 		return write_engine_pixel_program(program, pipeline, hlsl, EngineShader_Uses_Extended_Pixel_Constants(program))
 			&& SDL3_Shader_Retarget(hlsl, false);
 	}

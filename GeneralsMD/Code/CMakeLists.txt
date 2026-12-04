@@ -35,17 +35,30 @@ else()
   endif()
 endif()
 
-# Backend availability and GPU driver are independent of the host platform. Windows keeps
-# its native D3D renderer by default; enabling this also makes the standalone SDL backend available.
-option(ZH_BUILD_SDL_GPU "Build the reusable SDL3 GPU renderer" ${ZH_PLATFORM_POSIX})
-option(ZH_SDL_GPU_ONLY "Configure the standalone SDL GPU renderer without the game" OFF)
+# Query the compiler target because a Windows host can also build an ARM64 executable.
 if(ZH_PLATFORM_WINDOWS)
   set(_zh_game_renderer_default NATIVE_D3D)
+  if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+     CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION MATCHES "^16[.]" AND
+     CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION MATCHES "^16[.]")
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine
+      OUTPUT_VARIABLE _zh_mingw_target OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(_zh_mingw_target STREQUAL "x86_64-w64-mingw32")
+      set(_zh_game_renderer_default SDL_GPU)
+    endif()
+  endif()
 else()
   set(_zh_game_renderer_default SDL_GPU)
 endif()
 set(ZH_GAME_RENDERER "${_zh_game_renderer_default}" CACHE STRING "Full-game renderer (SDL_GPU or NATIVE_D3D)")
 set_property(CACHE ZH_GAME_RENDERER PROPERTY STRINGS SDL_GPU NATIVE_D3D)
+option(ZH_SDL_GPU_ONLY "Configure the standalone SDL GPU renderer without the game" OFF)
+if(ZH_SDL_GPU_ONLY OR ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  set(_zh_build_sdl_gpu_default ON)
+else()
+  set(_zh_build_sdl_gpu_default OFF)
+endif()
+option(ZH_BUILD_SDL_GPU "Build the reusable SDL3 GPU renderer" ${_zh_build_sdl_gpu_default})
 if(NOT ZH_GAME_RENDERER MATCHES "^(SDL_GPU|NATIVE_D3D)$")
   message(FATAL_ERROR "ZH_GAME_RENDERER must be SDL_GPU or NATIVE_D3D")
 endif()
@@ -53,11 +66,6 @@ if(NOT ZH_SDL_GPU_ONLY)
   if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
     if(NOT ZH_BUILD_SDL_GPU)
       message(FATAL_ERROR "ZH_GAME_RENDERER=SDL_GPU requires ZH_BUILD_SDL_GPU=ON")
-    endif()
-    if(ZH_PLATFORM_WINDOWS)
-      message(FATAL_ERROR
-        "The Windows full-game SDL renderer still needs SDL window ownership and legacy resource/scene provider integration. "
-        "Keep ZH_GAME_RENDERER=NATIVE_D3D for the Windows game, or use ZH_SDL_GPU_ONLY=ON with ZH_BUILD_SDL_GPU=ON for the standalone renderer.")
     endif()
   elseif(NOT ZH_PLATFORM_WINDOWS)
     message(FATAL_ERROR "ZH_GAME_RENDERER=NATIVE_D3D requires a Windows target")
@@ -98,7 +106,7 @@ endif()
 # Release build's out-of-line deleteInstance and destroyWindows both begin with a null test, `cbz x0`)
 # but warns that it may assume otherwise, so every POSIX compiler gets the switch.  This is what MSVC
 # does already: it never made the assumption.
-if(ZH_PLATFORM_POSIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if((ZH_PLATFORM_POSIX OR MINGW) AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-fno-delete-null-pointer-checks)
 endif()
 
@@ -209,6 +217,9 @@ else()
   set(VENDOR_HINT "Run Tools/vendor.sh (build-macos.sh and build-linux.sh do it for you).")
 endif()
 if(ZH_BUILD_SDL_GPU)
+  if(ZH_PLATFORM_WINDOWS)
+    set(VENDOR_HINT "Run Tools/vendor.ps1 -SdlGpu.")
+  endif()
   list(APPEND VENDORED
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/SDL3/CMakeLists.txt
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Source/glslang/CMakeLists.txt
@@ -585,6 +596,10 @@ target_include_directories(wwlib PUBLIC ${WW}/WWLib
   PRIVATE ${WW}/WWMath ${WW}/Wwutil ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include
           ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include)
 target_link_libraries(wwlib PRIVATE wwdebug)
+if(MINGW AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|amd64|x86_64")
+  add_library(mingw_seh STATIC ${LIBSRC}/MinGWSEH.c)
+  target_link_libraries(wwlib PRIVATE mingw_seh)
+endif()
 # wwmemlog uses FastAllocatorGeneral from wwlib, which itself uses wwdebug. Declare
 # both directions so CMake repeats the static libraries for one-pass linkers.
 target_link_libraries(wwdebug PRIVATE wwlib)
@@ -592,7 +607,11 @@ if(ZH_PLATFORM_WINDOWS)
   # winmm: timeGetTime/timeBeginPeriod.  version: verchk.cpp's GetFileVersionInfo,
   # which Wwutil drags in for Get_File_Id_String.  Both are Windows import libraries; B2 replaces
   # the first with a platform clock and B3 the second.
-  target_link_libraries(wwlib PUBLIC winmm version)
+  add_library(winsteam STATIC ${WW}/WWLib/winsteam.cpp)
+  target_include_directories(winsteam PUBLIC ${WW}/WWLib)
+  target_compile_features(winsteam PRIVATE cxx_std_17)
+  target_link_libraries(winsteam PRIVATE advapi32)
+  target_link_libraries(wwlib PUBLIC winmm version winsteam)
 else()
   # thread.cpp and mutex.cpp call pthreads, which before glibc 2.34 (the Steam Runtime's 2.31 among
   # them) live in libpthread rather than libc: without this, a program that links wwlib and nothing
@@ -693,6 +712,9 @@ add_library(dx11device STATIC ${WW}/WW3D2/dx11device.cpp)
 set_target_properties(dx11device PROPERTIES CXX_STANDARD 17)
 target_include_directories(dx11device PUBLIC ${WW}/WW3D2)
 target_link_libraries(dx11device PUBLIC d3d11 dxgi)
+if(TARGET mingw_seh)
+  target_link_libraries(dx11device PRIVATE mingw_seh)
+endif()
 
 # ---- dx11state ------------------------------------------------------------
 # D3D9's render states turned into D3D11's three state objects.  Pure translation,
@@ -784,7 +806,9 @@ target_link_libraries(ww3d2
 # multi-process compilation (C2813) and finds the directive by a lexical scan, so
 # even though ENABLE_EMBEDDED_BROWSER's block is what holds it, disabling the block
 # would not help.  /MP1 puts just this file back on a single process.
-set_source_files_properties(${WW}/WW3D2/dx8webbrowser.cpp PROPERTIES COMPILE_OPTIONS /MP1)
+if(MSVC)
+  set_source_files_properties(${WW}/WW3D2/dx8webbrowser.cpp PROPERTIES COMPILE_OPTIONS /MP1)
+endif()
 
 # Phase 8: 1 kHz EIP sampler that symbolizes against the linker map - the
 # machine has no debugger, so this is how hotspots get names.
@@ -878,7 +902,7 @@ target_include_directories(benchmark PUBLIC ${LIBSRC}/Benchmark)
 # ---- eabrowserdispatch ----------------------------------------------------
 # MIDL is a Windows SDK tool and this whole library is its output, so there is nothing to generate
 # on a Mac.  B6 puts a null WebBrowser in Stubs/ for the macOS side.
-if(ZH_PLATFORM_WINDOWS)
+if(MSVC)
 # Only BrowserDispatch.idl shipped; the .h/_i.c that GameEngine's WebBrowser.h
 # expects are MIDL output.  Generate them at build time (MSBuild puts cl.exe,
 # MIDL's preprocessor, on PATH) into a dir laid out so the shipped
@@ -903,7 +927,7 @@ add_library(eabrowserdispatch STATIC
   ${EABD_GEN}/BrowserDispatch_i.c ${EABD_GEN}/BrowserDispatch.h)
 target_include_directories(eabrowserdispatch
   PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/generated)
-endif()  # ZH_PLATFORM_WINDOWS - MIDL-generated browser dispatch
+endif()  # MSVC - MIDL-generated browser dispatch
 
 # ---- gamespy --------------------------------------------------------------
 # Every platform (B6): the SDK is CMake-based and portable, and gameengine's online code - PeerThread,
@@ -1092,10 +1116,14 @@ if(ZH_PLATFORM_WINDOWS)
   list(REMOVE_ITEM GAMEENGINE_SOURCES
     ${GE}/Source/Common/System/StackDumpPosix.cpp
     ${GE}/Source/Common/System/CrashHandlerPosix.cpp
-    ${GE}/Source/GameNetwork/WOLBrowser/WebBrowserPosix.cpp
     ${GE}/Source/GameNetwork/DownloadManagerPosix.cpp
     ${GE}/Source/GameClient/GUI/IMEManagerPosix.cpp
     ${GE}/Source/Common/System/WWDownloadRegistryPosix.cpp)
+  if(MSVC)
+    list(REMOVE_ITEM GAMEENGINE_SOURCES ${GE}/Source/GameNetwork/WOLBrowser/WebBrowserPosix.cpp)
+  else()
+    list(REMOVE_ITEM GAMEENGINE_SOURCES ${GE}/Source/GameNetwork/WOLBrowser/WebBrowser.cpp)
+  endif()
 else()
   list(REMOVE_ITEM GAMEENGINE_SOURCES
     ${GE}/Source/Common/System/StackDump.cpp
@@ -1114,9 +1142,17 @@ list(REMOVE_ITEM GAMEENGINE_SOURCES ${ZH_ONLINE_SOURCES})
 
 add_library(gameengine STATIC ${ZH_NOT_YET_PORTABLE} ${GAMEENGINE_SOURCES})
 target_link_libraries(gameengine PUBLIC game_renderer_config)
+if(MINGW)
+  # GameMemory replaces global new/delete. Keep STL allocations and destruction
+  # in the same module for every executable that links the engine, including tests.
+  target_link_options(gameengine INTERFACE -static-libstdc++)
+endif()
 # Linux's native HD archive downloader uses the already vendored TLS/SHA-256 implementation.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (WIN32 AND ZH_GAME_RENDERER STREQUAL "SDL_GPU" AND ZH_SDL_GPU_DRIVER STREQUAL "vulkan"))
   target_link_libraries(gameengine PRIVATE mbedtls Threads::Threads)
+  if(WIN32)
+    target_link_libraries(gameengine PRIVATE ntdll winhttp SDL3::SDL3-static)
+  endif()
 endif()
 # GameMemory.cpp asks MSVC for the engine library by the build's name (#pragma comment(lib, "GameEngineDebug")
 # under _DEBUG), so a Debug build names it that way.  Release keeps gameengine.lib, which "GameEngine" finds.
@@ -1255,10 +1291,12 @@ endif()
 # A link of gameengine with PosixDevice and the libraries below leaves no symbol any of them defines.
 if(ZH_PLATFORM_WINDOWS)
   set(ZH_GAMEENGINE_DEBUGLIB debuglib)
-  set(ZH_GAMEENGINE_DINPUT8 dinput8)
+  set(ZH_GAMEENGINE_DINPUT8 dinput8 dxguid)
   set(ZH_GAMEENGINE_WW3D2 ww3d2)
   set(ZH_GAMEENGINE_WWDOWNLOAD wwdownload)
-  set(ZH_GAMEENGINE_EABROWSERDISPATCH eabrowserdispatch)
+  if(MSVC)
+    set(ZH_GAMEENGINE_EABROWSERDISPATCH eabrowserdispatch)
+  endif()
   set(ZH_GAMEENGINE_PROFILE profile)
   set(ZH_GAMEENGINE_WIN32_SDK_LIBS wininet imagehlp imm32)
 endif()
@@ -1338,11 +1376,14 @@ foreach(name test_premain_strings test_premain_unicode)
 endforeach()
 target_compile_definitions(test_premain_unicode PRIVATE ZH_PREMAIN_UNICODE_FIRST)
 # GCC's eager vtables name ~AudioEventRTS from these three; they link the real memory manager and strings,
-# so only the audio event is stubbed (Tests/gcc_eager_vtable_stubs.cpp).  POSIX only: MSVC names none of it.
-if(ZH_PLATFORM_POSIX)
+# so only the audio event is stubbed (Tests/gcc_eager_vtable_stubs.cpp).
+if(ZH_PLATFORM_POSIX OR MINGW)
   foreach(name gametext_csf test_premain_strings test_premain_unicode)
     target_sources(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Tests/gcc_eager_vtable_stubs.cpp)
     target_compile_definitions(${name} PRIVATE ZH_EAGER_VTABLE_STUB_NO_POOL)
+    if(MINGW)
+      target_link_options(${name} PRIVATE -static-libstdc++)
+    endif()
   endforeach()
 endif()
 # GameMemory.cpp asks MSVC for the game's own library by name (#pragma comment(lib, "GameEngine"), EA's
@@ -1436,7 +1477,7 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
     # The texture helpers are CPU work over the device's own images (PosixImageOps), so they see
     # the device's headers - privately: nothing else outside the device does.
     PRIVATE ${ZH_LEGACY_RENDER_DIR})
-  target_link_libraries(d3dx9runtime PRIVATE posixd3d9)
+  target_link_libraries(d3dx9runtime PUBLIC game_renderer_config PRIVATE posixd3d9)
 
   # The matrix functions and the FVF size against independent answers, and the binding's contract;
   # the header says what it does not prove.
@@ -1472,7 +1513,7 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
             ${CMAKE_CURRENT_SOURCE_DIR}/GameEngine/Include
             ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/Renderer/SDL3 ${CMAKE_CURRENT_BINARY_DIR}/sdlgpu-sidecar)
-  target_link_libraries(posixd3d9 PUBLIC sdlgpu
+  target_link_libraries(posixd3d9 PUBLIC ZH::SdlGpu
     PRIVATE sdl3shadercompile engineshader ffshader ffvertex postprocess)
 
   if(ZH_PLATFORM_LINUX)
@@ -1601,7 +1642,10 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   set_target_properties(test_renderer_lighting PROPERTIES CXX_STANDARD 17)
   target_include_directories(test_renderer_lighting PRIVATE
     ${ZH_LEGACY_RENDER_DIR})
-  target_link_libraries(test_renderer_lighting PRIVATE w3ddevice ww3d2 posixdevice gameengine SDL3::SDL3-static)
+  target_link_libraries(test_renderer_lighting PRIVATE w3ddevice ww3d2 $<$<BOOL:${ZH_PLATFORM_POSIX}>:posixdevice> gameengine SDL3::SDL3-static)
+  if(MINGW)
+    target_link_options(test_renderer_lighting PRIVATE -static-libstdc++)
+  endif()
   add_test(NAME test_renderer_lighting COMMAND test_renderer_lighting)
   add_test(NAME test_renderer_lighting_gpu COMMAND test_renderer_lighting --gpu)
   set_tests_properties(test_renderer_lighting_gpu PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -1710,6 +1754,9 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
     if(ZH_PLATFORM_LINUX)
       target_compile_options(${name} PRIVATE -ffunction-sections -fdata-sections)
       target_link_options(${name} PRIVATE -Wl,--gc-sections)
+    elseif(MINGW)
+      target_sources(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Tests/gcc_eager_vtable_stubs.cpp)
+      target_compile_definitions(${name} PRIVATE ZH_EAGER_VTABLE_STUB_STRINGS)
     elseif(ZH_PLATFORM_MACOS)
       target_link_options(${name} PRIVATE -Wl,-dead_strip)
     endif()
@@ -1797,7 +1844,7 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
     set_tests_properties(posix_reset_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 
-  if(ZH_PLATFORM_LINUX)
+  if(ZH_PLATFORM_LINUX OR (WIN32 AND ZH_GAME_RENDERER STREQUAL "SDL_GPU" AND ZH_SDL_GPU_DRIVER STREQUAL "vulkan"))
     # Dedicated water material editor: the same device, FFT and shader as the game.
     add_executable(water_preview EXCLUDE_FROM_ALL
       ${CMAKE_CURRENT_SOURCE_DIR}/Tools/water_preview.cpp)
@@ -1812,6 +1859,13 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
 
   # A3b's harness: the device's draws on this machine's GPU against FFReference, scenario by scenario,
   # with two armed controls that must fail (77 without a GPU).
+  # A3b: FFReference, D3D9's fixed-function pipeline in double precision from Microsoft's documentation
+  # alone - the oracle A3's harness compares the GPU's fixed-function draws against.  Independent of
+  # ffshader/ffvertex by construction: it shares no code or headers with them (see ffreference.h).
+  add_library(ffreference STATIC ${CMAKE_CURRENT_SOURCE_DIR}/Tests/ffreference/ffreference.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Tests/ffreference/ffprogram.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/ffreference/ffcapture.cpp)
+  target_include_directories(ffreference PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Tests)
+
   add_executable(ffref_gpu_selfcheck ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_ffref_gpu.cpp)
   set_target_properties(ffref_gpu_selfcheck PROPERTIES CXX_STANDARD 17)
   target_include_directories(ffref_gpu_selfcheck PRIVATE ${ZH_LEGACY_RENDER_DIR})
@@ -1827,6 +1881,10 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   target_link_libraries(ffref_capture_selfcheck PRIVATE posixd3d9 ffreference SDL3::SDL3-static)
   add_test(NAME ffref_capture_selfcheck COMMAND ffref_capture_selfcheck)
   set_tests_properties(ffref_capture_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
+  if(ZH_PLATFORM_WINDOWS)
+    set_property(TEST ffref_capture_selfcheck APPEND PROPERTY ENVIRONMENT
+      "ZH_USER_DATA_DIR=${CMAKE_BINARY_DIR}/test-user-data/ffref_capture_selfcheck")
+  endif()
   set_tests_properties(sdl_gpu_frame_selfcheck PROPERTIES SKIP_RETURN_CODE 77)
 
   # A2's half of the device: the resources, the pixel codec, the image operations, the device's
@@ -1842,7 +1900,15 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   target_link_libraries(ww3d2 PUBLIC game_renderer_config)
   set_target_properties(ww3d2 PROPERTIES CXX_STANDARD 17)
   # FontCharsClass draws its glyphs with FreeType through it (D6b)
-  target_link_libraries(ww3d2 PRIVATE glyphrasteriser)
+  if(ZH_PLATFORM_POSIX)
+    target_link_libraries(ww3d2 PRIVATE glyphrasteriser)
+  else()
+    target_sources(ww3d2 PRIVATE ${WW}/WW3D2/FramGrab.cpp)
+    target_link_libraries(ww3d2 PRIVATE vfw32 gdi32)
+    if(MSVC)
+      target_sources(ww3d2 PRIVATE ${WW}/WW3D2/dx8webbrowser.cpp)
+    endif()
+  endif()
   target_include_directories(ww3d2
     PUBLIC ${WW}/WW3D2 ${ZH_POSIX_D3D9_INCLUDE}
     PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug ${WW}/WWSaveLoad ${WW}/Wwutil
@@ -1858,6 +1924,9 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   # W3DWebBrowser is the embedded browser as a COM object, which only Win32GameEngine makes; GameEngine
   # has its own WebBrowser off Windows (B5).
   list(FILTER W3DDEVICE_SOURCES EXCLUDE REGEX "/W3DDevice/GameClient/W3DWebBrowser\\.cpp$")
+  if(ZH_PLATFORM_WINDOWS AND MSVC)
+    list(APPEND W3DDEVICE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/W3DWebBrowser.cpp)
+  endif()
   # The neutral cloud core is in W3DDevice on every platform. SDL supplies the
   # POSIX factory below; the no-backend factory is compiled only without it, and
   # the Direct3D 11 backend only on Windows.
@@ -1869,6 +1938,7 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   # fixed-function sheet without it.
   list(FILTER W3DDEVICE_SOURCES EXCLUDE REGEX "/DX11ReachOverlay\\.cpp$")
 
+  if(ZH_PLATFORM_POSIX)
   # ---- the movies (V1): Windows' Bink player and its Bink API on FFmpeg, the same two files -------------
   # FFmpeg is built from the tarball Tools/vendor.sh keeps, into the build tree, with the Bink demuxer
   # and decoders only; the script deletes its 110MB of unpacked source afterwards (it says why).  It
@@ -1930,12 +2000,13 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
 
   # BinkVideoPlayer.cpp, unchanged: W3DGameClient makes it on every platform, so it lives with w3ddevice
   list(APPEND W3DDEVICE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/VideoDevice/Bink/BinkVideoPlayer.cpp)
+  endif()
   # Keep the experimental Linux collector explicit so adding it also regenerates existing builds.
   list(REMOVE_ITEM W3DDEVICE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/W3DHardwareSunScene.cpp)
   add_library(w3ddevice STATIC ${W3DDEVICE_SOURCES})
   target_link_libraries(w3ddevice PUBLIC game_renderer_config)
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(ZH_SDL_GPU_DRIVER STREQUAL "vulkan")
     target_sources(w3ddevice PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Source/W3DDevice/GameClient/W3DHardwareSunScene.cpp)
   endif()
@@ -1957,55 +2028,57 @@ if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   target_include_directories(w3ddevice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Stubs ${CMAKE_CURRENT_SOURCE_DIR}/Main
             ${WW}/Miles6/include ${WW}/Bink/include)
-  target_link_libraries(w3ddevice PUBLIC gameengine ww3d2 sdlinput binkvideo)
-  # The engine calls the platform's CD factory and the renderer's hooks. Record
-  # those reverse links without inheriting the device layer's compile settings.
-  target_link_libraries(gameengine INTERFACE "$<LINK_ONLY:posixdevice>" "$<LINK_ONLY:w3ddevice>")
+  target_link_libraries(w3ddevice PUBLIC gameengine ww3d2 binkvideo)
+  if(ZH_PLATFORM_POSIX)
+    target_link_libraries(w3ddevice PUBLIC sdlinput)
+    # The engine calls the platform's CD factory and the renderer's hooks. Record
+    # those reverse links without inheriting the device layer's compile settings.
+    target_link_libraries(gameengine INTERFACE "$<LINK_ONLY:posixdevice>" "$<LINK_ONLY:w3ddevice>")
 
-  # A1's link checkpoint: all renderer and platform objects, including the CD
-  # factory GameEngine reaches after loading the renderer, against the engine.
-  add_executable(w3d_link_probe ${CMAKE_CURRENT_SOURCE_DIR}/Tests/w3d_link_probe.cpp)
-  set_target_properties(w3d_link_probe PROPERTIES CXX_STANDARD 17)
-  target_link_libraries(w3d_link_probe PRIVATE
-    "$<LINK_LIBRARY:WHOLE_ARCHIVE,w3ddevice,ww3d2,posixdevice>" gameengine)
+    # A1's link checkpoint: all renderer and platform objects, including the CD
+    # factory GameEngine reaches after loading the renderer, against the engine.
+    add_executable(w3d_link_probe ${CMAKE_CURRENT_SOURCE_DIR}/Tests/w3d_link_probe.cpp)
+    set_target_properties(w3d_link_probe PROPERTIES CXX_STANDARD 17)
+    target_link_libraries(w3d_link_probe PRIVATE
+      "$<LINK_LIBRARY:WHOLE_ARCHIVE,w3ddevice,ww3d2,posixdevice>" gameengine)
 
-  # A2's checkpoint: every texture of the install through WW3D2's loader into the POSIX device on a
-  # null-window (-headless) WW3D, read back and checked against the file.  Needs ZH_GAME_DATA, else Skipped.
-  # The .wak loader's rules: a wave type from the wave table, and no more tracks than the file holds.
-  add_executable(test_water_tracks ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_water_tracks.cpp)
-  set_target_properties(test_water_tracks PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_water_tracks PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
-  target_link_libraries(test_water_tracks PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
-  add_test(NAME test_water_tracks COMMAND test_water_tracks)
+    # A2's checkpoint: every texture of the install through WW3D2's loader into the POSIX device on a
+    # null-window (-headless) WW3D, read back and checked against the file.  Needs ZH_GAME_DATA, else Skipped.
+    # The .wak loader's rules: a wave type from the wave table, and no more tracks than the file holds.
+    add_executable(test_water_tracks ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_water_tracks.cpp)
+    set_target_properties(test_water_tracks PROPERTIES CXX_STANDARD 17)
+    target_include_directories(test_water_tracks PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
+    target_link_libraries(test_water_tracks PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
+    add_test(NAME test_water_tracks COMMAND test_water_tracks)
 
-  # W3DRoadBuffer's column count: at least two, never longer than the map.  See Tests/test_road_buffer.cpp.
-  add_executable(test_road_buffer ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_road_buffer.cpp)
-  set_target_properties(test_road_buffer PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_road_buffer PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
-  target_link_libraries(test_road_buffer PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
-  add_test(NAME test_road_buffer COMMAND test_road_buffer)
+    # W3DRoadBuffer's column count: at least two, never longer than the map.  See Tests/test_road_buffer.cpp.
+    add_executable(test_road_buffer ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_road_buffer.cpp)
+    set_target_properties(test_road_buffer PROPERTIES CXX_STANDARD 17)
+    target_include_directories(test_road_buffer PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
+    target_link_libraries(test_road_buffer PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
+    add_test(NAME test_road_buffer COMMAND test_road_buffer)
 
-  add_executable(test_install_textures ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_install_textures.cpp)
-  set_target_properties(test_install_textures PROPERTIES CXX_STANDARD 17)
-  target_include_directories(test_install_textures PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
-  target_link_libraries(test_install_textures PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
-  add_test(NAME test_install_textures COMMAND test_install_textures)
-  set_tests_properties(test_install_textures PROPERTIES SKIP_RETURN_CODE 77)
-  if(ZH_GAME_DATA)
-    set_tests_properties(test_install_textures PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
+    add_executable(test_install_textures ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_install_textures.cpp)
+    set_target_properties(test_install_textures PROPERTIES CXX_STANDARD 17)
+    target_include_directories(test_install_textures PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWDebug)
+    target_link_libraries(test_install_textures PRIVATE w3ddevice ww3d2 posixdevice gameengine test_harness)
+    add_test(NAME test_install_textures COMMAND test_install_textures)
+    set_tests_properties(test_install_textures PROPERTIES SKIP_RETURN_CODE 77)
+    if(ZH_GAME_DATA)
+      set_tests_properties(test_install_textures PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
+    endif()
+
+    # The renderer's hooks gameengine calls, W3DDevice's own off Windows as on it, and decision 2 (B19 (c))
+    # in W3DShaderManager's testMinimumRequirements, checked against the shipped GameLODPresets.ini when
+    # ZH_GAME_DATA is set.  See Tests/test_render_hooks.cpp.
+    add_executable(test_render_hooks ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_render_hooks.cpp)
+    set_target_properties(test_render_hooks PROPERTIES CXX_STANDARD 17)
+    target_link_libraries(test_render_hooks PRIVATE w3ddevice ww3d2 posixdevice gameengine)
+    add_test(NAME test_render_hooks COMMAND test_render_hooks)
+    if(ZH_GAME_DATA)
+      set_tests_properties(test_render_hooks PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
+    endif()
   endif()
-
-  # The renderer's hooks gameengine calls, W3DDevice's own off Windows as on it, and decision 2 (B19 (c))
-  # in W3DShaderManager's testMinimumRequirements, checked against the shipped GameLODPresets.ini when
-  # ZH_GAME_DATA is set.  See Tests/test_render_hooks.cpp.
-  add_executable(test_render_hooks ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_render_hooks.cpp)
-  set_target_properties(test_render_hooks PROPERTIES CXX_STANDARD 17)
-  target_link_libraries(test_render_hooks PRIVATE w3ddevice ww3d2 posixdevice gameengine)
-  add_test(NAME test_render_hooks COMMAND test_render_hooks)
-  if(ZH_GAME_DATA)
-    set_tests_properties(test_render_hooks PROPERTIES ENVIRONMENT "ZH_DATA_DIR=${ZH_GAME_DATA}")
-  endif()
-
   if(ZH_PLATFORM_LINUX)
     add_executable(test_sun_shadow_sorting ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_sun_shadow_sorting.cpp)
     set_target_properties(test_sun_shadow_sorting PROPERTIES CXX_STANDARD 17)
@@ -2059,6 +2132,12 @@ list(REMOVE_ITEM GAMEENGINEDEVICE_SOURCES
 list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/PosixDevice/")
 # The standalone SDL backend and legacy adapter have their own targets.
 list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/Renderer/")
+if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/W3DDevice/")
+elseif(NOT MSVC)
+  # Win32GameEngine creates the ATL browser only under MSVC.
+  list(REMOVE_ITEM GAMEENGINEDEVICE_SOURCES ${GED}/Source/W3DDevice/GameClient/W3DWebBrowser.cpp)
+endif()
 # SdlDevice is the same for SDL3 (C2, C3), built below as sdldevice, never on Windows either; the glob
 # above took it in, and W2's first MSVC build found no SDL3 to compile it against.
 list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/Source/SdlDevice/")
@@ -2093,7 +2172,7 @@ set(FFMPEG_CORE
 add_library(binkvideo STATIC ${WW}/Bink/ffmpeg/bink_ffmpeg.cpp)
 # milesaudio for AIL_ex_xaudio_faulted: one flag for every XAudio2 engine in the process (MSS.h)
 target_include_directories(binkvideo PRIVATE ${WW}/Bink/include ${FFMPEG_DIR}/include ${WW}/Miles6/include)
-target_link_libraries(binkvideo PRIVATE ${FFMPEG_CORE} ${FFMPEG_DIR}/lib/swscale.lib xaudio2 milesaudio)
+target_link_libraries(binkvideo PRIVATE ${FFMPEG_CORE} ${FFMPEG_DIR}/lib/swscale.lib milesaudio)
 
 # Two Miles backends in one library: XAudio2 for what a player hears, and miniaudio's mix, the one
 # off Windows, for -wav, where the logic clock has to move the mix and XAudio2 cannot be stepped.
@@ -2106,10 +2185,26 @@ add_library(milesaudio STATIC ${WW}/Miles6/xaudio2/miles_xaudio2.cpp ${WW}/Miles
 set_source_files_properties(${WW}/Miles6/xaudio2/miles_xaudio2.cpp PROPERTIES COMPILE_DEFINITIONS MSS_BACKEND_PREFIX=XA_)
 set_source_files_properties(${WW}/Miles6/miniaudio/miles_miniaudio.cpp PROPERTIES COMPILE_DEFINITIONS MSS_BACKEND_PREFIX=MA_)
 target_include_directories(milesaudio PRIVATE ${WW}/Miles6/include ${FFMPEG_DIR}/include ${WW}/WWLib)
-target_link_libraries(milesaudio PRIVATE ${FFMPEG_CORE} xaudio2 miniaudio)
+if(MINGW)
+  target_link_libraries(milesaudio PUBLIC xaudio2_9 mingw_seh)
+else()
+  target_link_libraries(milesaudio PUBLIC xaudio2)
+endif()
+target_link_libraries(milesaudio PRIVATE ${FFMPEG_CORE} miniaudio)
 
 add_library(gameenginedevice STATIC ${GAMEENGINEDEVICE_SOURCES})
 target_link_libraries(gameenginedevice PUBLIC game_renderer_config)
+if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  target_link_libraries(gameenginedevice PUBLIC w3ddevice)
+  target_link_libraries(w3ddevice PRIVATE gameenginedevice)
+  if(RELEASE_DEBUG_LOGGING)
+    target_compile_definitions(w3ddevice PRIVATE $<$<NOT:$<CONFIG:Debug>>:RELEASE_DEBUG_LOGGING>)
+  endif()
+endif()
+if(MINGW OR ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  # The engine calls back into platform factories and W3D providers in this archive.
+  target_link_libraries(gameengine INTERFACE "$<LINK_ONLY:gameenginedevice>")
+endif()
 
 target_include_directories(gameenginedevice PUBLIC
   ${GED}/Include ${STUBS} ${CMAKE_CURRENT_SOURCE_DIR}/Main
@@ -2123,101 +2218,39 @@ add_executable(generals WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/Main/WinMain.cpp
 target_include_directories(generals PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Main ${GENERATED})
 # A .map turns the "fault offset" in the Windows Application Error event into a
 # function name without a debugger: find the last entry whose RVA is <= the offset.
-target_link_options(generals PRIVATE /MAP)
+if(MSVC)
+  target_link_options(generals PRIVATE /MAP)
+elseif(MINGW)
+  # libstdc++ containers must allocate and release through the game's global
+  # new/delete. A shared Windows DLL binds its own copy of those operators.
+  target_link_options(generals PRIVATE -static-libstdc++ -Wl,-Map,generals.map)
+endif()
 # /LARGEADDRESSAWARE used to be here, asking 64-bit Windows for the whole 4GB a 32-bit process can
 # address.  An eight-player Merciless match on Twilight Flame was already at 978MB of it.  The
 # ceiling it was working against does not exist in this build.
 set_target_properties(generals PROPERTIES CXX_STANDARD 17)
 target_link_libraries(generals PRIVATE gameenginedevice
   winmm dsound wsock32 ole32 oleaut32 uuid)
-# The game reads its data relative to the working directory, so it has to sit
-# beside Run/'s .big files to find anything (Phase 5).
-add_custom_command(TARGET generals POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          $<TARGET_FILE:generals> ${CMAKE_CURRENT_SOURCE_DIR}/../Run/
+if(MSVC)
+  add_custom_command(TARGET generals POST_BUILD
   # The PDB has to sit next to the exe: SymInitialize searches the exe's directory,
   # and without it the crash log's stack is addresses with no names.
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           $<TARGET_PDB_FILE:generals> ${CMAKE_CURRENT_SOURCE_DIR}/../Run/
-  # The fork's INI files: the key bindings and their labels, and the detonation
-  # light loaded after EA's FXList.ini.  Run/ is gitignored, so these used to be
-  # hand-made files that silently went stale - the tracked copies under Code/Data
-  # are the masters and this puts them where the game reads them.  A loose file
-  # beats every .big and the game never writes one back, so overwriting them on
-  # each build is safe.  The whole directory, so a new master is copied without a
-  # line here: anything in it lands in the multiplayer INI CRC, and package.bat
-  # ships the same directory and refuses a Run/ that disagrees with it.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/INI
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/INI
+  )
+endif()
+# Both the Windows Run directory and a thin publication use the release overlay.
+# Refresh data-only edits on an incremental build without relinking the game.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(ZH_OVERLAY_PYTHON "${Python3_EXECUTABLE}" CACHE INTERNAL "Interpreter for Windows overlay publishing")
+add_custom_target(zh_windows_overlay
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage_overlay.py"
+          "${CMAKE_CURRENT_SOURCE_DIR}/Data" "${CMAKE_CURRENT_SOURCE_DIR}/../Run" --update-package
+  VERBATIM)
+add_dependencies(generals zh_windows_overlay)
+add_custom_command(TARGET generals POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Patch.str
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/
-  # The Reforged cursors (Tools/cursors.py), the .ani files the Mouse.ini master above names.
-  # Win32Mouse and SdlMouse open them loose from Data/Cursors; they are in no checksum.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Cursors
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Cursors
-  # The skirmish AI's scripts with the USA Hard opening rewritten by Tools/ScbTool/opening.py.  The
-  # file is in the multiplayer checksum (GlobalData.cpp), so it ships with the exe like the INIs.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Scripts
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Scripts
-  # The translations the Language option lays over the English strings, one directory per
-  # language.  Strings are not in the multiplayer INI checksum: two players can read one match in
-  # two languages.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Turkish
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Turkish
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/German
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/German
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Ukrainian
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Ukrainian
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Russian
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/Russian
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/French
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Data/French
-  # The startup splash.  WinMain loads it from a loose file next to the exe, so
-  # the fork's own artwork is a tracked master here rather than a hand-made file
-  # in gitignored Run/.
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Install_Final.bmp
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/
-  # The three command bar plates per side, the smoke signals' ground marks and the
-  # SupW uplink's pink laser strip (Tools/pink_laser.py).  A loose texture beats every .big,
-  # so these land in Run/Art/Textures where the W3D file system looks first.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Art/Textures
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Art/Textures
-  # The fork's own models (Mehmetcik's TRMEHM_SKN).  A model's name and bytes are in the
-  # multiplayer INI checksum, so the launcher payload ships this folder from the same masters.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Art/W3D
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Art/W3D
-  # The fork's window layouts, generated from the shipped ones by Tools/*.py and
-  # tracked here.  They live outside Data/ in the archive (Window/Menus/...), and
-  # a loose file wins over WindowZH.big.  Layouts are not in the multiplayer INI
-  # checksum, so an out of date copy costs a wrong looking screen, not a refused
-  # join.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Window
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Window
-  # -scenario reads these. They are a measuring tool rather than game data: outside Data/ so they
-  # cannot collide with an archive path, and outside the multiplayer INI checksum because nothing
-  # loads them with &xferCRC. They are not in package.bat for the same reason - a player has no use
-  # for one, and a scenario run cannot be replayed anyway.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Scenarios
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Scenarios
-  # -cinema reads these shot lists. Client-side only, never checksummed, and a tool for making
-  # footage rather than anything a player needs, so they stay out of package.bat too.
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-          ${CMAKE_CURRENT_SOURCE_DIR}/Data/Cinema
-          ${CMAKE_CURRENT_SOURCE_DIR}/../Run/Cinema)
+          $<TARGET_FILE:generals> ${CMAKE_CURRENT_SOURCE_DIR}/../Run/)
 
 # The audio and video backends decode with FFmpeg, so its DLLs have to sit next to the exe.  These
 # are the five the two backends link against; avdevice and avfilter are not used.
@@ -2426,6 +2459,7 @@ if(ZH_PLATFORM_POSIX)
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh ${CMAKE_CURRENT_SOURCE_DIR}/Data
             ${CMAKE_CURRENT_SOURCE_DIR}/../Run ${CMAKE_BINARY_DIR}/overlay
     DEPENDS ${ZH_OVERLAY_INPUTS} ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh
+            ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage_overlay.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/optionsmenu_layout.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/wndlayout.py
     COMMENT "Staging the fork's overlay (P1)" VERBATIM)
@@ -2491,6 +2525,7 @@ if(ZH_PLATFORM_POSIX)
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh ${CMAKE_CURRENT_SOURCE_DIR}/Data ""
             ${CMAKE_BINARY_DIR}/overlay-dev --dev
     DEPENDS ${ZH_OVERLAY_INPUTS} ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh
+            ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage_overlay.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/optionsmenu_layout.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/wndlayout.py
     COMMENT "Staging the development-only overlay (P1)" VERBATIM)
@@ -2667,6 +2702,12 @@ function(add_lib_test name)
   endif()
 endfunction()
 
+if(ZH_PLATFORM_WINDOWS)
+  add_lib_test(test_winsteam winsteam)
+  add_test(NAME test_windows_overlay COMMAND "${ZH_OVERLAY_PYTHON}" "${TESTS}/test_windows_overlay.py")
+  target_compile_features(test_winsteam PRIVATE cxx_std_17)
+endif()
+
 add_lib_test(test_postprocess postprocess)
 add_lib_test(test_postshader postprocess)
 
@@ -2813,7 +2854,7 @@ add_lib_test(test_clock)
 add_lib_test(test_diagnostic_camera_route)
 set_target_properties(test_diagnostic_camera_route PROPERTIES CXX_STANDARD 17)
 target_include_directories(test_diagnostic_camera_route PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/Include)
-if(ZH_PLATFORM_LINUX)
+if(TARGET water_preview)
   add_lib_test(test_water_scene_bank)
   set_target_properties(test_water_scene_bank PROPERTIES CXX_STANDARD 17)
   add_lib_test(test_render_timing)
@@ -2883,7 +2924,7 @@ endif()
 
 # Every test from here to test_pixelcentre links the renderer or a Direct3D backend, so they exist
 # only where those targets do.  D2 through D5 bring the Metal side back with tests of its own.
-if(ZH_PLATFORM_WINDOWS)
+if(ZH_GAME_RENDERER STREQUAL "NATIVE_D3D")
 add_lib_test(test_ww3d2 ww3d2 wwsaveload wwlib wwmath wwdebug)
 target_sources(test_ww3d2 PRIVATE ${TESTS}/test_sorting_billboards.cpp)
 target_include_directories(test_ww3d2 PRIVATE
@@ -2925,7 +2966,9 @@ target_sources(test_wwdownload PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_ww
 
 add_lib_test(test_debug debuglib)
 
-add_lib_test(test_support benchmark eabrowserdispatch)
+if(TARGET eabrowserdispatch)
+  add_lib_test(test_support benchmark eabrowserdispatch)
+endif()
 endif()  # ZH_PLATFORM_WINDOWS - Windows-only support library tests
 
 # W3: in a Debug build WWVegas and GameMemory.cpp call the engine's debug entry points (DebugCrash, the
@@ -3063,7 +3106,7 @@ endif()
 # does not link (B6).
 if(ZH_PLATFORM_POSIX)
   target_link_libraries(test_gameengine PRIVATE posixdevice w3ddevice)
-else()
+elseif(NOT (ZH_GAME_RENDERER STREQUAL "SDL_GPU" AND ZH_SDL_GPU_DRIVER STREQUAL "vulkan"))
   # FunctionLexicon pulls in OptionsMenu, which queries the cloud capability.
   # These tests omit gameenginedevice, so use its real no-backend entry points.
   foreach(name test_gameengine test_terrain_golden test_water_grid)
@@ -3108,7 +3151,7 @@ add_test(NAME d3dxportable_selfcheck COMMAND d3dxportable_selfcheck)
 add_test(NAME wwmath_selfcheck COMMAND wwmath_selfcheck)
 add_test(NAME compression_selfcheck COMMAND compression_selfcheck)
 # The device and codec smoke tests below belong to targets only a Windows configuration defines.
-if(ZH_PLATFORM_WINDOWS)
+if(TARGET dx9_smoke)
 # dx9_smoke creates a device the way the renderer does, with nothing next to it to
 # translate anything, and puts the D3D8 calls that have no D3D9 counterpart through their
 # replacements.  "-msaa 4" adds the multisampled back buffer and the plain render target
@@ -3119,6 +3162,9 @@ add_test(NAME dx9_smoke_msaa COMMAND dx9_smoke -msaa 4)
 # 77 is ARM64's: no d3dx9_43.dll exists for it, and dx9_smoke says so rather than failing.
 set_tests_properties(dx9_smoke dx9_smoke_msaa PROPERTIES SKIP_RETURN_CODE 77)
 
+endif()
+
+if(ZH_PLATFORM_WINDOWS)
 # bink_smoke decodes a real .bik with the player this build links and compares what comes out
 # against the values read straight from the file's own header, so a wrong field offset or a wrong
 # surface constant shows up as a mismatch.  It runs from Run/, where the movies and the FFmpeg DLLs
@@ -3155,6 +3201,22 @@ add_test(NAME lane_roster_check
          COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${TESTS}/run_lane_roster_check.ps1 -Exe $<TARGET_FILE:generals>)
 set_tests_properties(lane_roster_check PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900)
 endif()  # ZH_PLATFORM_WINDOWS - device and codec smoke tests
+
+# Native HD Assets storage/ownership and strict HTTP range fixtures, in a temporary profile.
+if(ZH_PLATFORM_LINUX OR (WIN32 AND ZH_GAME_RENDERER STREQUAL "SDL_GPU" AND ZH_SDL_GPU_DRIVER STREQUAL "vulkan"))
+  add_executable(test_hd_assets ${TESTS}/test_hd_assets.cpp
+    ${GE}/Source/Common/HDAssetsManager.cpp ${GE}/Source/Common/HDAssetsTransport.cpp)
+  target_include_directories(test_hd_assets PRIVATE ${GE}/Include)
+  target_compile_definitions(test_hd_assets PRIVATE HD_ASSETS_TESTING)
+  set_target_properties(test_hd_assets PROPERTIES CXX_STANDARD 17)
+  target_link_libraries(test_hd_assets PRIVATE mbedtls Threads::Threads)
+  if(WIN32)
+    target_compile_definitions(test_hd_assets PRIVATE ZH_RENDERER_SDL_VULKAN=1)
+    target_link_libraries(test_hd_assets PRIVATE winhttp ntdll)
+  endif()
+  add_test(NAME test_hd_assets COMMAND test_hd_assets)
+  set_tests_properties(test_hd_assets PROPERTIES TIMEOUT 30)
+endif()
 
 if(ZH_PLATFORM_POSIX)
 # The audio backend's checks off Windows, on miniaudio's null backend so they run with no audio
@@ -3263,18 +3325,6 @@ if(ZH_PLATFORM_POSIX)
   set_target_properties(test_wwdownload_registry PROPERTIES CXX_STANDARD 17)
   target_link_libraries(test_wwdownload_registry PRIVATE test_harness wwlib wwdebug)
   add_test(NAME test_wwdownload_registry COMMAND test_wwdownload_registry)
-endif()
-
-# Native HD Assets storage/ownership and strict HTTP range fixtures, isolated under /tmp.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_executable(test_hd_assets ${TESTS}/test_hd_assets.cpp
-    ${GE}/Source/Common/HDAssetsManager.cpp ${GE}/Source/Common/HDAssetsTransport.cpp)
-  target_include_directories(test_hd_assets PRIVATE ${GE}/Include)
-  target_compile_definitions(test_hd_assets PRIVATE HD_ASSETS_TESTING)
-  set_target_properties(test_hd_assets PROPERTIES CXX_STANDARD 17)
-  target_link_libraries(test_hd_assets PRIVATE mbedtls Threads::Threads)
-  add_test(NAME test_hd_assets COMMAND test_hd_assets)
-  set_tests_properties(test_hd_assets PROPERTIES TIMEOUT 30)
 endif()
 
 # The user's folders off Windows (C1 (e)): the user data directory and the Desktop, EarlyOptions.h's
@@ -3432,12 +3482,6 @@ add_executable(ffshader_dump ${TESTS}/ffshader_dump.cpp)
 target_include_directories(ffshader_dump PRIVATE ${TESTS})
 target_link_libraries(ffshader_dump PRIVATE ffvertex engineshader)
 
-# A3b: FFReference, D3D9's fixed-function pipeline in double precision from Microsoft's documentation
-# alone - the oracle A3's harness compares the GPU's fixed-function draws against.  Independent of
-# ffshader/ffvertex by construction: it shares no code or headers with them (see ffreference.h).
-add_library(ffreference STATIC ${TESTS}/ffreference/ffreference.cpp ${TESTS}/ffreference/ffprogram.cpp
-  ${TESTS}/ffreference/ffcapture.cpp)
-target_include_directories(ffreference PUBLIC ${TESTS})
 add_lib_test(test_ffreference ffreference)
 add_lib_test(test_ffprogram ffreference)
 # its assembler test reads the water's ps.1.1 text from the game's own source, so it cannot drift

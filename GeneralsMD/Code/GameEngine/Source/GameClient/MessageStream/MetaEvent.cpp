@@ -200,7 +200,7 @@ static const LookupListRec GameMessageMetaTypeNames[] =
 	{ "TOGGLE_GUARD",														GameMessage::MSG_META_TOGGLE_GUARD },
 	{ "TOGGLE_MOVE",														GameMessage::MSG_META_TOGGLE_MOVE },
 	{ "TOGGLE_PAUSE",														GameMessage::MSG_META_TOGGLE_PAUSE },
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	{ "CYCLE_WATER_REFLECTION",									GameMessage::MSG_META_CYCLE_WATER_REFLECTION },
 #endif
 	{ "TOGGLE_RADAR_COLORS",										GameMessage::MSG_META_TOGGLE_RADAR_COLORS },
@@ -764,7 +764,7 @@ GameMessageDisposition MetaEventTranslator::translateGameMessage(const GameMessa
 			disp = DESTROY_MESSAGE;
 		}
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		// Ctrl+Shift+W cycles Modern water's reflections. The shipped CommandMap.ini leaves
 		// the combination free; a binding of the player's own gets the first say above.
 		if( disp == KEEP_MESSAGE && key == MK_W && newModState == SHIFT_CTRL &&

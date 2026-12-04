@@ -223,7 +223,7 @@ namespace
 		return std::chrono::duration<Real, std::milli>( b - a ).count();
 	}
 
-#if defined(_WIN32)
+#if defined(_MSC_VER)
 	/* WinMain's _set_se_translator covers only the thread that set it.  Without it here a fault in the
 		 tick reached the catch below as a bare structured exception and the dump showed the main thread's
 		 stack after the rethrow, not the fault's. */
@@ -232,7 +232,7 @@ namespace
 
 	void threadMain( void )
 	{
-#if defined(_WIN32)
+#if defined(_MSC_VER)
 		_set_se_translator( s_seTranslator );
 #endif
 		LogicThread::t_isLogicThread = TRUE;
@@ -541,9 +541,11 @@ void LogicThread::takeOverlapTimes( Real &tickMS, Real &waitMS )
 void LogicThread::init( void )
 {
 #if defined(_WIN32)
+	#if defined(_MSC_VER)
 	// there is no getter: setting returns the one before, which goes straight back
 	s_seTranslator = _set_se_translator( NULL );
 	_set_se_translator( s_seTranslator );
+#endif
 	s_thread = new std::thread( threadMain );
 #else
 	/* A macOS std::thread gets 512 KB of stack and a tick needs more; Windows gives every thread the

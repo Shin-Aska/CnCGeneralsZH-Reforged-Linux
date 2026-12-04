@@ -1,7 +1,8 @@
 // Scene export for the optional water path tracer. It does not change scene visibility.
 #pragma once
 
-#if defined(__linux__)
+#include "Platform/ModernWaterBuild.h"
+#if ZH_VULKAN_WATER
 #include "Platform/WaterPathTracingScene.h"
 #include "Platform/WaterPathTracingMaterials.h"
 #include <memory>

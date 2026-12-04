@@ -18,6 +18,7 @@
 #include "GameClient/AircraftWaterImpact.h"
 #include "GameClient/AircraftWaterSurface.h"
 #include "GameClient/AircraftSurfacePolicy.h"
+#include "Platform/ModernWaterBuild.h"
 
 #include <map>
 #include <cstdio>
@@ -106,7 +107,7 @@ namespace
 
 	Bool modernWaterEnabled()
 	{
-#ifdef __linux__
+#if ZH_VULKAN_WATER
 		return AircraftEffects_surfaceEffectsEnabled() && !TheGlobalData->m_classicGraphics
 			&& TheGlobalData->m_waterStyle == 1;
 #else
@@ -473,7 +474,7 @@ namespace
             }
             if(s_traceAirborne) ++s_rotorAirborneSystems;
         }
-#if !defined(__linux__)
+#if !ZH_VULKAN_WATER
         if(water && TheGameLogic->getFrame()%4==0) {
             Coord3D rotor=*pos;
             rotor.z+=.8f*obj->getGeometryInfo().getMaxHeightAbovePosition();
@@ -547,7 +548,7 @@ bool AircraftEffects_surfaceEffectsEnabled()
 
 bool AircraftEffects_waterCrashEnabled()
 {
-#ifdef __linux__
+#if ZH_VULKAN_WATER
 	return AircraftEffects_surfaceEffectsEnabled() && !TheGlobalData->m_classicGraphics
 		&& (TheGlobalData->m_waterStyle == 0 || TheGlobalData->m_waterStyle == 1);
 #else

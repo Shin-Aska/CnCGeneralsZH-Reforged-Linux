@@ -65,7 +65,7 @@ class W3DPropDrawModuleData;
 class W3DPropBuffer;
 class W3DTreeDrawModuleData;
 class GeometryInfo;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 class FrustumClass;
 #endif
 
@@ -264,7 +264,7 @@ public:
 	void setCloudStrength(Real strength);	///< the cloud shadow's darkness, 1 as baked (CloudMapTerrainTextureClass::setStrength)
 	void updateShorelineTiles(Int minX, Int minY, Int maxX, Int maxY, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
 	void updateShorelineTile(Int X, Int Y, Int Border, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	void recordShoreLineSortInfos(void);
 #endif
 	void updateViewImpassableAreas(Bool partial = FALSE, Int minX = 0, Int maxX = 0, Int minY = 0, Int maxY = 0);
@@ -542,7 +542,7 @@ protected:
 		Real t0,t1,t2,t3;	//index into water depth alpha LUT.
 	};
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Shoreline tiles grouped on the terrain chunk grid. The buffers are filled when a camera
 	// first sees the chunk and reused across frames and views.
 	struct ShoreLineChunk
@@ -571,7 +571,7 @@ protected:
 	Int m_numVisibleShoreLineTiles;	///<number of visible tiles.
 	Int m_shoreLineTilePositionsSize;	///<total size of array including unused memory.
 	Real m_currentMinWaterOpacity;		///<current value inside the gradient lookup texture.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	std::vector<ShoreLineChunk> m_shoreLineChunks;
 	IRegion2D m_shoreLineChunkRegion = {};
 	Real m_shoreLineChunkDepth = 0.0f;
@@ -644,7 +644,7 @@ protected:
 	void drawSkirt(RenderInfoClass &rinfo);
 	void initDestAlphaLUT(void);	///<initialize water depth LUT stored in m_destAlphaTexture
 	void renderShoreLines(CameraClass *pCamera);	///<re-render parts of terrain that need custom blending into water edge
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	static Bool terrainChunkInView(const FrustumClass &frustum, const Vector3 &low, const Vector3 &high);
 	void freeShoreLineChunks(void);
 	void invalidateShoreLineChunks(Int minX, Int minY, Int maxX, Int maxY);

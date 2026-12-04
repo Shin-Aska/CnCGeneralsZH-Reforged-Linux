@@ -65,7 +65,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(ZH_SDL_GPU_VULKAN_SIDECAR)
+#if defined(ZH_SDL_GPU_VULKAN_SIDECAR) && !defined(_WIN32)
 #include <execinfo.h> // bounded opt-in CPU attribution; no GPU queries/readbacks
 #endif
 
@@ -1826,7 +1826,7 @@ RenderResult PosixDevice9::Gpu_Draw(const DrawCall &call, bool allowTerrainRelie
 						(unsigned)states[D3DRS_ZENABLE],(unsigned)states[D3DRS_ZWRITEENABLE],(unsigned)states[D3DRS_ALPHABLENDENABLE],
 						(unsigned)states[D3DRS_SRCBLEND],(unsigned)states[D3DRS_DESTBLEND],(unsigned)states[D3DRS_COLORWRITEENABLE],
 						(int)combiner.ShadowReceiving,(int)combiner.SoftParticle,(int)combiner.DrawEffect,(int)combiner.SmokeGlow);
-#if defined(ZH_SDL_GPU_VULKAN_SIDECAR)
+#if defined(ZH_SDL_GPU_VULKAN_SIDECAR) && !defined(_WIN32)
 					void *stack[16];const int count=backtrace(stack,16);
 					fprintf(stderr,"target-alias-stack: begin event=%u frames=%d\n",aliasTraceCount,count);fflush(stderr);
 					backtrace_symbols_fd(stack,count,2);

@@ -313,7 +313,7 @@ TEST(posix_buffers_lock_ranges_as_d3d9_does)
 
 namespace {
 
-bool near(float a, float b) { return a > b - 0.002f && a < b + 0.002f; }
+bool almostEqual(float a, float b) { return a > b - 0.002f && a < b + 0.002f; }
 
 PosixColor decode1(D3DFORMAT format, const uint8_t *bytes)
 {
@@ -328,32 +328,32 @@ TEST(posix_codec_reads_packed_formats_as_d3d9_lays_them_out)
 {
 	const uint8_t argb[4] = { 0x00, 0x40, 0xff, 0x80 };		// 0x80FF4000, little-endian
 	PosixColor c = decode1(D3DFMT_A8R8G8B8, argb);
-	CHECK(near(c.a, 128 / 255.0f) && near(c.r, 1) && near(c.g, 64 / 255.0f) && near(c.b, 0));
+	CHECK(almostEqual(c.a, 128 / 255.0f) && almostEqual(c.r, 1) && almostEqual(c.g, 64 / 255.0f) && almostEqual(c.b, 0));
 	c = decode1(D3DFMT_X8R8G8B8, argb);
-	CHECK(near(c.a, 1));
+	CHECK(almostEqual(c.a, 1));
 	const uint8_t rgb[3] = { 0x10, 0x20, 0x30 };					// R8G8B8 is B, G, R in memory
 	c = decode1(D3DFMT_R8G8B8, rgb);
-	CHECK(near(c.b, 0x10 / 255.0f) && near(c.g, 0x20 / 255.0f) && near(c.r, 0x30 / 255.0f));
+	CHECK(almostEqual(c.b, 0x10 / 255.0f) && almostEqual(c.g, 0x20 / 255.0f) && almostEqual(c.r, 0x30 / 255.0f));
 	const uint8_t red565[2] = { 0x00, 0xf8 }, green565[2] = { 0xe0, 0x07 };
 	c = decode1(D3DFMT_R5G6B5, red565);
-	CHECK(near(c.r, 1) && near(c.g, 0) && near(c.b, 0) && near(c.a, 1));
+	CHECK(almostEqual(c.r, 1) && almostEqual(c.g, 0) && almostEqual(c.b, 0) && almostEqual(c.a, 1));
 	c = decode1(D3DFMT_R5G6B5, green565);
-	CHECK(near(c.r, 0) && near(c.g, 1) && near(c.b, 0));
+	CHECK(almostEqual(c.r, 0) && almostEqual(c.g, 1) && almostEqual(c.b, 0));
 	const uint8_t blueOpaque1555[2] = { 0x1f, 0x80 };
 	c = decode1(D3DFMT_A1R5G5B5, blueOpaque1555);
-	CHECK(near(c.a, 1) && near(c.b, 1) && near(c.r, 0));
+	CHECK(almostEqual(c.a, 1) && almostEqual(c.b, 1) && almostEqual(c.r, 0));
 	const uint8_t argb4444[2] = { 0x3c, 0xa5 };						// A=a R=5 G=3 B=c
 	c = decode1(D3DFMT_A4R4G4B4, argb4444);
-	CHECK(near(c.a, 10 / 15.0f) && near(c.r, 5 / 15.0f) && near(c.g, 3 / 15.0f) && near(c.b, 12 / 15.0f));
+	CHECK(almostEqual(c.a, 10 / 15.0f) && almostEqual(c.r, 5 / 15.0f) && almostEqual(c.g, 3 / 15.0f) && almostEqual(c.b, 12 / 15.0f));
 	const uint8_t l8 = 0x80;
 	c = decode1(D3DFMT_L8, &l8);
-	CHECK(near(c.r, 128 / 255.0f) && near(c.g, c.r) && near(c.b, c.r) && near(c.a, 1));
+	CHECK(almostEqual(c.r, 128 / 255.0f) && almostEqual(c.g, c.r) && almostEqual(c.b, c.r) && almostEqual(c.a, 1));
 	const uint8_t a8l8[2] = { 0xc0, 0x40 };								// low byte L, high byte A
 	c = decode1(D3DFMT_A8L8, a8l8);
-	CHECK(near(c.r, 0xc0 / 255.0f) && near(c.a, 0x40 / 255.0f));
+	CHECK(almostEqual(c.r, 0xc0 / 255.0f) && almostEqual(c.a, 0x40 / 255.0f));
 	const uint8_t a8 = 0x33;
 	c = decode1(D3DFMT_A8, &a8);
-	CHECK(near(c.a, 0x33 / 255.0f) && near(c.r, 0));
+	CHECK(almostEqual(c.a, 0x33 / 255.0f) && almostEqual(c.r, 0));
 }
 
 TEST(posix_codec_writes_what_it_reads)
@@ -389,29 +389,29 @@ TEST(posix_codec_decodes_dxt_blocks)
 	uint8_t dxt1[8] = { 0x00, 0xf8, 0x1f, 0x00, 0xe4, 0x00, 0x00, 0x00 };	// indices row 0: 0,1,2,3
 	PosixColor px[16];
 	CHECK(posixDecodeBlock(D3DFMT_DXT1, dxt1, px));
-	CHECK(near(px[0].r, 1) && near(px[0].b, 0) && near(px[0].a, 1));
-	CHECK(near(px[1].r, 0) && near(px[1].b, 1));
-	CHECK(near(px[2].r, 2 / 3.0f) && near(px[2].b, 1 / 3.0f));
-	CHECK(near(px[3].r, 1 / 3.0f) && near(px[3].b, 2 / 3.0f));
-	CHECK(near(px[4].r, 1));																		// row 1 is all index 0
+	CHECK(almostEqual(px[0].r, 1) && almostEqual(px[0].b, 0) && almostEqual(px[0].a, 1));
+	CHECK(almostEqual(px[1].r, 0) && almostEqual(px[1].b, 1));
+	CHECK(almostEqual(px[2].r, 2 / 3.0f) && almostEqual(px[2].b, 1 / 3.0f));
+	CHECK(almostEqual(px[3].r, 1 / 3.0f) && almostEqual(px[3].b, 2 / 3.0f));
+	CHECK(almostEqual(px[4].r, 1));																		// row 1 is all index 0
 	// DXT1, three-colour mode (c0 <= c1): index 2 the midpoint, index 3 transparent black.
 	uint8_t dxt1t[8] = { 0x1f, 0x00, 0x00, 0xf8, 0xe4, 0x00, 0x00, 0x00 };
 	CHECK(posixDecodeBlock(D3DFMT_DXT1, dxt1t, px));
-	CHECK(near(px[2].r, 0.5f) && near(px[2].b, 0.5f) && near(px[2].a, 1));
-	CHECK(near(px[3].r, 0) && near(px[3].a, 0));
+	CHECK(almostEqual(px[2].r, 0.5f) && almostEqual(px[2].b, 0.5f) && almostEqual(px[2].a, 1));
+	CHECK(almostEqual(px[3].r, 0) && almostEqual(px[3].a, 0));
 	// DXT3: explicit 4-bit alpha, low nibble first; the colour block is always four-colour.
 	uint8_t dxt3[16] = { 0xf0, 0x00, 0, 0, 0, 0, 0, 0,   0x1f, 0x00, 0x00, 0xf8, 0x00, 0x00, 0x00, 0x00 };
 	CHECK(posixDecodeBlock(D3DFMT_DXT3, dxt3, px));
-	CHECK(near(px[0].a, 0) && near(px[1].a, 1) && near(px[2].a, 0));
-	CHECK(near(px[0].b, 1) && near(px[0].r, 0));		// four-colour even though c0 < c1
+	CHECK(almostEqual(px[0].a, 0) && almostEqual(px[1].a, 1) && almostEqual(px[2].a, 0));
+	CHECK(almostEqual(px[0].b, 1) && almostEqual(px[0].r, 0));		// four-colour even though c0 < c1
 	// DXT5: a0 = 255, a1 = 0 (eight-alpha mode); pixel 0 index 0, pixel 1 index 1, pixel 2 index 2.
 	uint8_t dxt5[16] = { 0xff, 0x00, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00,   0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0 };
 	CHECK(posixDecodeBlock(D3DFMT_DXT5, dxt5, px));
-	CHECK(near(px[0].a, 1) && near(px[1].a, 0) && near(px[2].a, 6 / 7.0f));
+	CHECK(almostEqual(px[0].a, 1) && almostEqual(px[1].a, 0) && almostEqual(px[2].a, 6 / 7.0f));
 	// DXT5 six-alpha mode (a0 <= a1): index 6 is 0, index 7 is 1.
 	uint8_t dxt5b[16] = { 0x00, 0xff, 0xbe, 0x00, 0x00, 0x00, 0x00, 0x00,   0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0 };
 	CHECK(posixDecodeBlock(D3DFMT_DXT5, dxt5b, px));
-	CHECK(near(px[0].a, 0) && near(px[1].a, 1));
+	CHECK(almostEqual(px[0].a, 0) && almostEqual(px[1].a, 1));
 }
 
 TEST(posix_codec_writes_depth_and_stencil)
@@ -425,7 +425,7 @@ TEST(posix_codec_writes_depth_and_stencil)
 	CHECK(out[0] == 0xff && out[1] == 0xff);
 	CHECK(!posixEncodeDepth(D3DFMT_A8R8G8B8, 1.0f, 0, out));
 	const PosixColor c = posixColorFromD3DColor(0x80ff4000u);
-	CHECK(near(c.a, 128 / 255.0f) && near(c.r, 1) && near(c.g, 64 / 255.0f) && near(c.b, 0));
+	CHECK(almostEqual(c.a, 128 / 255.0f) && almostEqual(c.r, 1) && almostEqual(c.g, 64 / 255.0f) && almostEqual(c.b, 0));
 }
 
 namespace {

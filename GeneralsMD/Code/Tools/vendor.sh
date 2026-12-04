@@ -28,6 +28,7 @@
 #
 #   --force   re-fetch even what is already there
 #   --no-art    fetch code dependencies only (the default); retained for older callers
+#   --sdl-gpu-only  prepare only the shared renderer dependencies (also works in Git Bash)
 #   --with-art  explicitly prepare optional official HD archives for development
 #
 # What it cannot get is the game itself: the .big files from a Zero Hour install go next to the
@@ -38,11 +39,13 @@ set -euo pipefail
 
 force=
 art=0
+sdl_gpu_only=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --force|-f) force=1 ;;
     --no-art) art=0 ;;
+    --sdl-gpu-only) sdl_gpu_only=1 ;;
     --with-art) art=1 ;;
     -h|--help) sed -n '3,$p' "$0" | sed -n '/^[^#]/q; s/^#\{1\} \{0,1\}//p'; exit 0 ;;
     *) echo "[vendor] ERROR: unknown argument '$1' (try --force)" >&2; exit 1 ;;
@@ -478,6 +481,16 @@ install_sdl3_patch() {
   step "sdl3-metal-windowless.patch -> Libraries/Source/SDL3"
 }
 
+# The game owns the native HWND and can change its style after SDL wraps it.
+install_sdl3_win32_frame_patch() {
+  local destination="$libraries/Source/SDL3"
+  local patch="$libraries/Source/sdl3-win32-external-frame.patch"
+  if GIT_CEILING_DIRECTORIES="$libraries/Source" git -C "$destination" -c core.autocrlf=false apply --reverse --check "$patch" 2>/dev/null; then
+    return 0
+  fi
+  GIT_CEILING_DIRECTORIES="$libraries/Source" git -C "$destination" -c core.autocrlf=false apply "$patch"
+}
+
 # Private Vulkan ray-query extension; the tracked patch is deliberately separate
 # from upstream SDL, whose source directory is ignored. Sidecars stay reviewable.
 install_sdl3_rayquery_patch() {
@@ -788,6 +801,19 @@ mkdir -p "$work"
 # $work/<name> and delete each other's files halfway.
 run=$(mktemp -d "$work/run.XXXXXX")
 trap 'rm -rf "$run"' EXIT
+install_renderer() {
+  install_sdl3
+  install_sdl3_patch
+  install_sdl3_win32_frame_patch
+  install_sdl3_rayquery_patch
+  install_glslang
+  install_spirv_cross
+  install_shadercross
+}
+if [ "$sdl_gpu_only" -eq 1 ]; then
+  install_renderer
+  exit 0
+fi
 install_zlib
 install_lzhl
 install_lzhl_patch
@@ -795,13 +821,8 @@ report_directx
 install_gamespy
 install_gamespy_patch
 install_gamespy_unix_patch
-install_sdl3
-install_sdl3_patch
-install_sdl3_rayquery_patch
+install_renderer
 install_miniaudio
-install_glslang
-install_spirv_cross
-install_shadercross
 install_freetype
 install_ffmpeg
 install_mbedtls

@@ -118,7 +118,7 @@ public:
 	/// W3DDisplay::draw before the views render, whatever screen filter is running.
 	static void pushProtoHaze(void);
 	static void beginMainPostScene(void);
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
 	/// Invalidates native map packets on client/map and renderer resource reset.
 	static void invalidateNativePostEnvironment(void);
 #endif
@@ -279,7 +279,7 @@ protected:
 	static TextureClass *m_fadePatternTexture;	///<shape/pattern of the fade
 };
 
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
 #include <cstdint>
 // Producer policy is independent of transient post-scene readiness. These pure
 // helpers also let fixtures exercise the decisions without a running game.

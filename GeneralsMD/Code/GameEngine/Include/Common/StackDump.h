@@ -92,9 +92,9 @@ __inline void SetCrashRecordHandle( void *handle ) {}
 #endif
 inline void InstallThreadExceptionTranslator( void )
 {
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 	_set_se_translator( DumpExceptionInfo );
-#else
+#elif !defined(_WIN32)
 	installThreadCrashStack();
 #endif
 }

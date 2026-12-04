@@ -48,12 +48,12 @@
 #define __WEBBROWSER_H__
 
 #include "Common/SubsystemInterface.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 #include <atlbase.h>
 #include <windows.h>
 #endif
 #include <Common/GameMemory.h>
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 #include "EABrowserDispatch/BrowserDispatch.h"
 #include "FEBDispatch.h"
 #endif
@@ -82,7 +82,7 @@ public:
 
 
 
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 class WebBrowser :
 		public FEBDispatch<WebBrowser, IBrowserDispatch, &IID_IBrowserDispatch>,
 		public SubsystemInterface

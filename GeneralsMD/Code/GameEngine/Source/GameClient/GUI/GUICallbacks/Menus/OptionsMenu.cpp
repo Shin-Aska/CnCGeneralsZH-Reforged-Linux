@@ -87,7 +87,7 @@
 #include "Platform/ModernWaterBuild.h"
 #include "Platform/RendererCapabilities.h"
 #include "Platform/WaterScreenReflection.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/HardwareRaySun.h"
 #endif
 //added by saad
@@ -1263,7 +1263,7 @@ static GameWindow *findOptionWidget( const OptionDef& def )
 		NULL, TheNameKeyGenerator->nameToKey( AsciiString( def.widgetName ) ) );
 }
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 // Probe only a pending enable. Success remains cached on the actual device; Cancel
 // leaves the saved/live opt-in unchanged. Unsupported adapters remain clickable.
 static Bool validateHardwareRayTracingChoice(GameWindow *widget, Bool immediate)
@@ -1281,7 +1281,7 @@ static Bool validateHardwareRayTracingChoice(GameWindow *widget, Bool immediate)
 }
 #endif
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
 // Query individual implemented providers through Display. This does not change
 // the saved option or infer support from the user's DX11 preference.
 static Bool nativeRendererOptionAvailable(const OptionDef &def, Bool &supported)
@@ -1347,7 +1347,7 @@ static void fillCatalogWidgets( void )
 		if (strcmp(def.iniKey, "UseOriginalMainMenu") == 0)
 			widget->winEnable(OriginalMainMenuAvailable());
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
         Bool nativeSupported = FALSE;
         if (nativeRendererOptionAvailable(def, nativeSupported))
             widget->winEnable(nativeSupported); // match/preset locks are applied after this fill
@@ -1468,7 +1468,7 @@ static void readCatalogWidgets( OptionPreferences &out )
 			continue;
 		if (isModernWaterOption(def) && !modernWaterSettingsSupported())
 			continue;
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
         Bool nativeSupported = FALSE;
         if (nativeRendererOptionAvailable(def, nativeSupported) && !nativeSupported)
             continue; // disabled native rows must not overwrite saved preferences
@@ -1500,7 +1500,7 @@ static void readCatalogWidgets( OptionPreferences &out )
 				break;
 		}
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
         if (strcmp(def.iniKey,"UseHardwareRayTracing")==0 && value &&
             !validateHardwareRayTracingChoice(widget,FALSE)) value=0;
 #endif
@@ -3901,7 +3901,7 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 				setDefaults();
 				showClassicDefaults();
 			}
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
             else if (controlID == NAMEKEY("OptionsMenu.wnd:CheckUseHardwareRayTracing"))
             {
                 validateHardwareRayTracingChoice(control,TRUE);

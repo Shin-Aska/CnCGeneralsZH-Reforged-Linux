@@ -90,7 +90,7 @@ public:
 	*/
 	void					Reset(const Vector3 & object_center,const Vector3 & scene_ambient);
 	void					Add_Light(const LightClass & light);
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 	// Captured before dynamic lights; copied with sorted environments. Pre_Render_Update resolves
 	// its own fill/ambient independently, so a later per-draw receiver can select either result.
 	// SDL only: Direct3D 11 lights per pixel without a static copy, so Windows keeps the old size.
@@ -106,7 +106,7 @@ public:
 	** Accessors 
 	*/
 	const Vector3 &	Get_Equivalent_Ambient(void) const			{ return OutputAmbient; }
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 	void Set_Output_Ambient(Vector3& oa) { OutputAmbient = oa; HasStaticLighting = false; }
 #else
 	void Set_Output_Ambient(Vector3& oa) { OutputAmbient = oa; }
@@ -134,7 +134,7 @@ public:
 
 	inline bool operator== (const LightEnvironmentClass& that) const
 	{
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 		if (HasStaticLighting != that.HasStaticLighting) return false;
 		if (HasStaticLighting) {
 			if (StaticLightCount != that.StaticLightCount || StaticAmbient != that.StaticAmbient) return false;
@@ -198,7 +198,7 @@ protected:
 	Vector3				OutputAmbient;					// scene ambient + lights' ambients
 	OutputLightStruct	OutputLights[MAX_LIGHTS];	// ouput lights
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_GPU)
 	bool HasStaticLighting = false;
 	int StaticLightCount = 0, StaticInputCount = 0;
 	Vector3 StaticAmbient, StaticInputAmbient;

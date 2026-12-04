@@ -13,7 +13,7 @@ inline bool Startup_Flag(const char *name)
 }
 inline bool Startup_Default(const char *name)
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     const char *value = std::getenv(name);
     return !value || std::strcmp(value, "0") != 0;
 #else
@@ -23,7 +23,7 @@ inline bool Startup_Default(const char *name)
 }
 inline bool Batch()
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     static const bool enabled = Startup_Default("ZH_RIGID_ORDERED_BATCH");
     return enabled;
 #else

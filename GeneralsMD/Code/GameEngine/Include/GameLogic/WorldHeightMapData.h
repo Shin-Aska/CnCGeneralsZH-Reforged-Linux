@@ -139,7 +139,7 @@ public:  // height map info.
 
 public:  // cell bits
 	Bool getFlipState(Int xIndex, Int yIndex) const;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_GPU)
 	const UnsignedByte *getFlipStateData() const { return m_cellFlipState; }
 	Int getFlipStateRowBytes() const { return m_flipStateWidth; }
 #endif

@@ -1,5 +1,6 @@
 /* Copyright 2026. SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
+#include "Platform/ModernWaterBuild.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,7 +20,7 @@ struct Parameters {
         sea2Spread=WaterTuning::Keys[WaterTuning::Sea2Spread].initial, spread=WaterTuning::Keys[WaterTuning::Spread].initial;
 };
 inline bool Enabled() {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     static const bool enabled=[] {const char *v=std::getenv("ZH_WATER_CLEAN");const bool clean=!(v && std::strcmp(v,"0")==0); // default on; ZH_WATER_CLEAN=0 restores the previous Modern water
        if(clean)WaterCleanOpt::Get();return clean;}();
     return enabled;

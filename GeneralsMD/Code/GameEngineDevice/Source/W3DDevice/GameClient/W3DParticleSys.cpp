@@ -3223,7 +3223,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		if (TheGlobalData->m_firelight && RenderLighting::LightsPerPixel())
 			gatherFirelights( bbox, m_lastLogicFrameUpdate, m_frameFires, m_frameFireFades );
 		if (TheGlobalData->m_heatHaze && !TheGlobalData->m_classicGraphics &&
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
             DX8Wrapper::Supports_Renderer_Feature(RendererFeature::HeatBlastDistortion))
 #else
             LegacyNativeRendererPresents())
@@ -3272,7 +3272,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		fillJob.lightCount = gatherSmokeLights( fillJob.lights, bbox );
 	}
 	fillJob.glowAfterShade = LegacyNativeRendererPresents();
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	fillJob.glowAfterShade = fillJob.glowAfterShade
 		// The native ordinary-particle shader carries smoke glow even with the user post chain off.
 		|| (!TheGlobalData->m_classicGraphics && DX8Wrapper::Supports_Renderer_Feature(RendererFeature::PerPixelLights))

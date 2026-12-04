@@ -64,7 +64,7 @@ static void resetSmoothMotionLiveRate(void);
 #include "Common/GlobalData.h"
 #include "Common/Monitors.h"
 #include "Common/OptionsCatalog.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Common/UserPreferences.h"
 #include "Platform/HardwareRaySun.h"
 #include "GameClient/MessageBox.h"
@@ -104,7 +104,7 @@ static void resetSmoothMotionLiveRate(void);
 #include "Platform/WaterScreenReflection.h"
 #include "WW3D2/postprocess.h"
 #endif
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/RenderTiming.h"
 #endif
 #if defined(ZH_RENDERER_SDL_GPU)
@@ -157,7 +157,7 @@ static void resetSmoothMotionLiveRate(void);
 #include "WW3D2/render2dsentence.h"
 #include "WW3D2/sortingrenderer.h"
 #include "WW3D2/textureloader.h"
-#if defined(_WIN32)
+#if defined(_WIN32) && defined(_MSC_VER)
 #include "WW3D2/dx8webbrowser.h"
 #endif
 #include "WW3D2/mesh.h"
@@ -711,7 +711,7 @@ W3DDisplay::~W3DDisplay()
 	delete m_assetManager;
 	WW3D::Shutdown();
 	WWMath::Shutdown();
-#if defined(_WIN32)	// the embedded browser: Windows only
+#if defined(_WIN32) && defined(_MSC_VER)	// the embedded ATL browser
 	if( hadDevice )
 		DX8WebBrowser::Shutdown();
 #endif
@@ -1152,7 +1152,12 @@ void W3DDisplay::init( void )
 	{
 		SortingRendererClass::SetMinVertexBufferSize(1);
 	}
-	if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
+	RenderWindow renderWindow = ApplicationHWnd;
+#if defined(_WIN32) && defined(ZH_RENDERER_SDL_GPU)
+	// The Win32 pump still owns a hidden HWND on headless runs.
+	if (TheGlobalData->m_headless) renderWindow = nullptr;
+#endif
+	if (WW3D::Init( renderWindow ) != WW3D_ERROR_OK)
 	{
 		DEBUG_LOG(("W3DDisplay::init - renderer did not start: %s\n", DX8Wrapper::Get_Device_Failures()));
 		throw ERROR_INVALID_D3D;
@@ -1322,7 +1327,7 @@ void W3DDisplay::init( void )
 		WWMath::Shutdown();
 		throw ERROR_INVALID_D3D;	// GameEngine::init shows ERROR:D3DFailureMessage, what the player can try
 	}
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (TheWritableGlobalData->m_useHardwareRayTracing) {
         std::string error;
         if (!HardwareRayTracing::Probe(error)) {
@@ -1444,7 +1449,7 @@ void W3DDisplay::init( void )
 		m_nativeDebugDisplay->setFontWidth( 9 );
 	}
 
-#if defined(_WIN32)	// the embedded browser: Windows only
+#if defined(_WIN32) && defined(_MSC_VER)	// the embedded ATL browser
 	DX8WebBrowser::Initialize();
 #endif
 
@@ -2666,7 +2671,7 @@ static void takeReadsForRender( Bool renders )
 {
 	TheDisplay->freeDeferred();
 	TheGameLogic->takeFrameForDraw();
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	PosixGpuTimingStampLogicFrame(TheGameLogic->getFrame(), renders
 		&& !TheGlobalData->m_breakTheMovie && !TheGlobalData->m_disableRender
 		&& TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
@@ -2728,7 +2733,7 @@ CinematicAnimationClockMode CinematicCameraModeForClientUpdate()
 
 void W3DDisplay::draw( void )
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (TheWindowManager && TheGameText && TheInGameUI && TheGlobalData &&
         !TheGlobalData->m_loadScreenRender && !std::getenv("ZH_UNATTENDED") &&
         HardwareRayTracing::TakeUnavailableNotice())
@@ -2739,7 +2744,7 @@ void W3DDisplay::draw( void )
 #if defined(ZH_RENDERER_SDL_GPU)
     if (TheGlobalData) RenderLighting::AllowTeamGlow(TheGlobalData->m_teamGlow != FALSE);
 #endif
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if(WaterTuning::Enabled() && TheGlobalData)WaterTuning::Poll(TheGlobalData->getPath_UserData().str());
 #endif
 	USE_PERF_TIMER(W3DDisplay_draw)

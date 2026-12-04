@@ -33,6 +33,8 @@
 #ifndef DEBUG_STACK_H // Include guard
 #define DEBUG_STACK_H
 
+#include <stddef.h>
+
 /// \brief stack walker class (singleton)
 class DebugStackwalk
 {

@@ -24,7 +24,7 @@
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "Platform/RenderPost.h"
 #if defined(ZH_RENDERER_SDL_GPU)
@@ -88,7 +88,7 @@ W3DSnowManager::W3DSnowManager(void)
 	m_weatherMap=NULL;
 	m_weatherMapData=NULL;
 	m_weatherMapWidth=0;
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     m_weatherMapHeight=0;
 #endif
 	m_weatherSandCells=0;
@@ -119,7 +119,7 @@ static Bool snowWantsPointSprites(void)
 
 static Bool snowUsesPointSprites(void)
 {
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
 	return FALSE;
 #else
 	return !Direct3D11_Present_Is_Enabled() && snowWantsPointSprites();
@@ -234,7 +234,7 @@ void W3DSnowManager::reset( void )
 {
 	SnowManager::reset();
 	clearWeatherMotion();
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     // Client/map reset is authoritative even when an allocator reuses every map
     // and sample address. Ordinary snow and the Windows weather lifecycle stay unchanged.
     W3DShaderManager::invalidateNativePostEnvironment();
@@ -253,7 +253,7 @@ void W3DSnowManager::update(void)
 	//find current time offset, adjusting for overflow
 	m_time=fmod(m_time,m_fullTimePeriod);
 
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     m_weatherOn = TheGlobalData->m_weatherEffects && !TheGlobalData->m_classicGraphics && RenderPost::EnvironmentAvailable();
 #else
 	m_weatherOn = TheGlobalData->m_weatherEffects && !TheGlobalData->m_classicGraphics && Direct3D11_Present_Is_Enabled();
@@ -344,7 +344,7 @@ void W3DSnowManager::updateWeather(void)
 
 	WorldHeightMap *map = TheTerrainRenderObject != NULL ? TheTerrainRenderObject->getMap() : NULL;
     const UnsignedInt matchSeed=GetGameLogicRandomSeed();
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     const Bool mapChanged = map != NULL && (map != m_weatherMap || map->getDataPtr() != m_weatherMapData
         || map->getXExtent() != m_weatherMapWidth || map->getYExtent() != m_weatherMapHeight
         || matchSeed != m_weatherRainMatchSeed);
@@ -358,7 +358,7 @@ void W3DSnowManager::updateWeather(void)
 		m_weatherMap = map;
 		m_weatherMapData = map->getDataPtr();
 		m_weatherMapWidth = map->getXExtent();
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
         m_weatherMapHeight = map->getYExtent();
 #endif
         map->countSandCells(&m_weatherSandCells, &m_weatherCells);
@@ -442,7 +442,7 @@ void W3DSnowManager::renderWeather(RenderInfoClass &rinfo)
 
 	// No sun's shadow on what falls: with it every pixel of every quad pays the blocker search, for a
 	// shade nobody could see on a streak.
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     SunShadow::ReceiverExclusion precipitation(DX8Wrapper::_Get_D3D_Device());
     RenderLighting::SetEmissive(true);
 #else
@@ -451,7 +451,7 @@ void W3DSnowManager::renderWeather(RenderInfoClass &rinfo)
 	for (Int i=0;i<WEATHER_LAYER_COUNT;++i)
 		if (WEATHER_LAYERS[m_weatherKind][i].texture) drawWeatherLayer(rinfo,i,light);
 	if (m_weatherKind==WEATHER_KIND_RAIN) drawWeatherContacts(rinfo,light);
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(__linux__)
     RenderLighting::SetEmissive(false);
 #else
 	Direct3D11_Set_Emissive(false);

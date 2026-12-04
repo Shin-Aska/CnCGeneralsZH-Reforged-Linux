@@ -35,6 +35,7 @@
 // comparison (A3b, FFReference), which checks the pixels against D3D9's formulas, not these numbers
 // against this file's reading of them.
 
+#include "test_environment.h"
 #include "PosixDevice9.h"
 #include "SdlConstants.h"
 #include "ffshader.h"

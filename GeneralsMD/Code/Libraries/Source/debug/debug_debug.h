@@ -211,7 +211,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   class Hex {};
   
   /// \internal Performs actual switch to hexadecimal format. 
-  Debug& operator<<(Hex &)
+  Debug& operator<<(const Hex &)
   {
     SetPrefixAndRadix("0x",16);
     return *this;
@@ -223,7 +223,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   class Dec {};
 
   /// \internal Performs actuals switch to decimal format
-  Debug& operator<<(Dec &)
+  Debug& operator<<(const Dec &)
   {
     SetPrefixAndRadix("",10);
     return *this;
@@ -235,7 +235,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   class Bin {};
 
   /// \internal Performs actuals switch to binary format
-  Debug& operator<<(Bin &)
+  Debug& operator<<(const Bin &)
   {
     SetPrefixAndRadix("%",2);
     return *this;
@@ -257,7 +257,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   };
 
   /// \internal Performs actuals width switch
-  Debug& operator<<(Width &w)
+  Debug& operator<<(const Width &w)
   {
     // the padding loop compares an unsigned length against this, so a negative
     // width used to wrap round and append four billion fill characters
@@ -281,7 +281,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   };
 
   /// \internal Performs actuals setting of fill char
-  Debug& operator<<(FillChar &c)
+  Debug& operator<<(const FillChar &c)
   {
     m_fillChar=c.m_fill;
     return *this;
@@ -304,7 +304,7 @@ DLOG( "My HResult is: " << Debug::HResult(SomeHRESULTValue) << "\n" );
   };
 
   /// \internal Performs actuals repeating of char
-  Debug& operator<<(RepeatChar &c);
+  Debug& operator<<(const RepeatChar &c);
 
   /**
     \brief Old printf style formatting.
@@ -793,14 +793,14 @@ private:
     Helper variable for putting PreStaticInit() into the MSVC
     startup list.
   */
-  static void *PreStatic;    
+  static void (*PreStatic)();
 
   /** \internal 
     
     Helper variable for putting PostStaticInit() into the MSVC
     startup list.
   */
-  static void *PostStatic;    
+  static void (*PostStatic)();
 
   /// \internal HResult translator vector entry
   struct HResultTranslatorEntry

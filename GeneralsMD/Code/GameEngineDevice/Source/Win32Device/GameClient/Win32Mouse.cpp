@@ -29,6 +29,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #define WIN32_LEAN_AND_MEAN
+#include "winsteam.h"
 #include <windows.h>
 
 #include "Common/Debug.h"
@@ -325,7 +326,7 @@ Win32Mouse::Win32Mouse( void )
 
 	m_nextFreeIndex = 0;
 	m_nextGetIndex = 0;
-	m_currentWin32Cursor = NONE;
+	m_nativeCursor = NULL;
 	for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
 		for (Int j=0; j<MAX_2D_CURSOR_DIRECTIONS; j++)
 			cursorResources[i][j]=NULL;
@@ -529,7 +530,10 @@ void Win32Mouse::initCursorResources(void)
 				// DPI, more only where Windows asks for it.  The Reforged files hold a 48 and a 32, each with
 				// its own hotspot; without the flag LoadImage kept the first, 48, and every cursor drew half
 				// again too big.  EA's are 32 only and load as before.
-				cursorResources[cursor][direction]=(HCURSOR)LoadImageA(NULL, resourcePath, IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+				const std::string file = WinSteam::readPath(resourcePath);
+				cursorResources[cursor][direction]=(HCURSOR)LoadImageA(NULL, file.c_str(), IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+				if (cursor == NORMAL && direction == 0 && cursorResources[cursor][direction])
+					DEBUG_LOG(("Win32Mouse: loaded normal cursor from %s\n", file.c_str()));
 				DEBUG_ASSERTCRASH(cursorResources[cursor][direction], ("MissingCursor %s\n",resourcePath));
 			}
 		}
@@ -545,20 +549,21 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 	// extend
 	Mouse::setCursor( cursor );
 
-	if (m_lostFocus)
-		return;	//stop messing with mouse cursor if we don't have focus.
-
-	if (cursor == NONE || !m_visible)
-		SetCursor( NULL );
-	else
-	{
-		SetCursor(cursorResources[cursor][m_directionFrame]);
-	}  // end switch
-
-	// save current cursor
-	m_currentWin32Cursor=m_currentCursor = cursor;
+	m_nativeCursor = cursor != NONE && m_visible ? cursorResources[cursor][m_directionFrame] : NULL;
+	if (m_cursorInWindow && !m_lostFocus)
+		refreshClientCursor();
 	
 }  // end setCursor
+
+void Win32Mouse::refreshClientCursor() const
+{
+	// A software cursor draws into the frame and needs the native pointer hidden.
+	HCURSOR selected = m_currentRedrawMode == RM_WINDOWS ? m_nativeCursor : NULL;
+	if (m_lostFocus)
+		selected = LoadCursor(NULL, IDC_ARROW);
+	if (GetCursor() != selected)
+		SetCursor(selected);
+}
 
 //-------------------------------------------------------------------------------------------------
 /** Capture the mouse to our application */

@@ -16,11 +16,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include <SDL3/SDL.h>
 #endif
 
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 
 namespace {
 using HDAssets::PackId;
@@ -284,7 +284,17 @@ std::string fileUri(const std::string &path)
 {
     const char digits[] = "0123456789ABCDEF";
     std::string result = "file://";
-    for (unsigned char c : path) {
+    size_t start = 0;
+#ifdef _WIN32
+    if (path.compare(0,2,"\\\\")==0 || path.compare(0,2,"//")==0) start = 2;
+    else result += '/';
+#endif
+    for (; start < path.size(); ++start) {
+        unsigned char c = static_cast<unsigned char>(path[start]);
+#ifdef _WIN32
+        if (c == '\\') c = '/';
+        if (c == ':') { result += ':'; continue; }
+#endif
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
             (c >= '0' && c <= '9') || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') result += c;
         else { result += '%'; result += digits[c >> 4]; result += digits[c & 15]; }
@@ -295,7 +305,7 @@ std::string fileUri(const std::string &path)
 
 bool HDAssetsMenuAvailable()
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     // An explicit overlay replaces implicit ReforgedArt discovery. Downloading here
     // would produce packs that this launch mode deliberately never mounts.
     if (explicitOverlayByCommandLine()) return false;
@@ -321,7 +331,7 @@ void HDAssetsMenuOpen(bool invitation)
 }
 void HDAssetsMenuOfferInvitation(WindowLayout *layout)
 {
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (menu || !layout || layout->isHidden() || !TheGlobalData ||
         TheGlobalData->m_headless || !TheGlobalData->m_initialFile.isEmpty() ||
         TheGlobalData->m_autoSkirmishPlayers > 0 || TheGlobalData->m_maxGameFrames > 0 ||
@@ -428,7 +438,7 @@ WindowMsgHandledType HDAssetsMenuSystem(GameWindow *, UnsignedInt msg, WindowMsg
                 label("RemovalText", message);
                 show(REMOVAL);
             } else if (pack.state == PackState::InstalledManual) {
-#ifdef __linux__
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
                 if (!SDL_OpenURL(fileUri(view.artDirectory).c_str())) details(SDL_GetError());
 #endif
             } else start({pack.id});

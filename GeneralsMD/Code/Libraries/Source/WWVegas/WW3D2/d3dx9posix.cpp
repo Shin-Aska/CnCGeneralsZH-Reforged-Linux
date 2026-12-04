@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(ZH_RENDERER_SDL_GPU)
 #error "d3dx9posix.cpp is the POSIX D3DX; Windows binds d3dx9_43.dll in d3dx9runtime.cpp"
 #endif
 
@@ -85,7 +85,7 @@ static void say_once(bool & said, const char * what)
 {
 	if (!said) {
 		said = true;
-		fprintf(stderr, "D3DX: %s is not available off Windows yet; the call fails\n", what);
+		fprintf(stderr, "D3DX: the SDL GPU adapter does not implement %s\n", what);
 	}
 }
 
@@ -250,7 +250,7 @@ D3DXCreateTextureFromFileExFunction	D3DXCreateTextureFromFileExA = NULL;
 D3DXFilterTextureFunction			D3DXFilterTexture = NULL;
 D3DXLoadSurfaceFromSurfaceFunction	D3DXLoadSurfaceFromSurface = NULL;
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 bool D3DX9_Bytecode_Compiler_Known_Unavailable()
 {
 	return D3DXCompileShader == posix_compile_shader;

@@ -41,6 +41,7 @@
 // checked against the clear, and it may draw nothing.  Those draws are counted as "drew nothing".
 
 #include "DrawCapture.h"
+#include "test_environment.h"
 #include "Platform/EngineShaderName.h"
 #include "PosixDevice9.h"
 #include "PosixResources9.h"
@@ -256,6 +257,52 @@ static void read_vertices(const uint8_t *bytes, const DrawCaptureHeader &header,
 	}
 }
 
+// BC1 permits implementation-dependent interpolation before texture filtering (D3D11.3, 19.5.2).
+// Model NVIDIA's four-colour palette in the reference only when the device samples native blocks.
+// See https://fgiesen.wordpress.com/2021/10/04/gpu-bcn-decoding/ for measured interpolation weights.
+static bool uses_nvidia_bc1(PosixDevice9 *device, const DrawCaptureTexture &description)
+{
+	if (description.Format != D3DFMT_DXT1 || !device->Get_Gpu()) return false;
+	SDL_GPUDevice *gpu = device->Get_Gpu()->Device();
+	const char *name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(gpu), SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+	if (!strstr(name, "NVIDIA")) return false;
+	for (auto format : {SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM, SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM,
+			SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM}) {
+		if (!SDL_GPUTextureSupportsFormat(gpu, format, SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER)) return false;
+	}
+	unsigned int format;
+	bool native;
+	return Sdl_Texture_Format(D3DFMT_DXT1, description.Width, description.Height, true, format, native) && native;
+}
+
+static void nvidia_bc1_four_colour(const uint8_t *blocks, unsigned width, unsigned height, uint8_t *bgra)
+{
+	for (unsigned y = 0; y < height; y += 4) {
+		for (unsigned x = 0; x < width; x += 4, blocks += 8) {
+			const unsigned first = blocks[0] | (blocks[1] << 8);
+			const unsigned second = blocks[2] | (blocks[3] << 8);
+			if (first <= second) continue;
+			int green0 = (first >> 5) & 63, green1 = (second >> 5) & 63;
+			green0 = (green0 << 2) | (green0 >> 4);
+			green1 = (green1 << 2) | (green1 >> 4);
+			const int delta = green1 - green0;
+			const int scaled = 80 * delta + (delta >> 2);
+			for (unsigned row = 0; row < 4 && y + row < height; ++row) {
+				for (unsigned col = 0; col < 4 && x + col < width; ++col) {
+					const unsigned index = (blocks[4 + row] >> (2 * col)) & 3;
+					if (index < 2) continue;
+					const unsigned nearer_endpoint = index == 2 ? first : second;
+					const unsigned farther_endpoint = index == 2 ? second : first;
+					uint8_t *pixel = bgra + 4 * ((y + row) * width + x + col);
+					pixel[0] = ((2 * (nearer_endpoint & 31) + (farther_endpoint & 31)) * 11) / 4;
+					pixel[2] = ((2 * (nearer_endpoint >> 11) + (farther_endpoint >> 11)) * 11) / 4;
+					pixel[1] = index == 2 ? green0 + ((128 + scaled) >> 8) : green1 + ((128 - scaled) >> 8);
+				}
+			}
+		}
+	}
+}
+
 /// A captured texture on the device and decoded for the reference.  False, with the reason, when it
 /// cannot be replayed.
 static bool load_texture(PosixDevice9 *device, const std::string &path, IDirect3DTexture9 *&texture,
@@ -284,6 +331,7 @@ static bool load_texture(PosixDevice9 *device, const std::string &path, IDirect3
 	PosixTexture9 *posix = static_cast<PosixTexture9 *>(texture);
 	reference.type = FFRef::TEXTURE_2D;
 	reference.levels.clear();
+	const bool native_nvidia_bc1 = uses_nvidia_bc1(device, description);
 	size_t at = sizeof(description);
 	for (uint32_t level = 0; level < description.Levels; ++level) {
 		uint32_t size = 0;
@@ -311,6 +359,7 @@ static bool load_texture(PosixDevice9 *device, const std::string &path, IDirect3
 			reason = "a texture format the codec does not read";
 			return false;
 		}
+		if (native_nvidia_bc1) nvidia_bc1_four_colour(&bytes[at - size], image.width(), image.height(), bgra.data());
 		FFRef::TextureLevel decoded;
 		decoded.width = (int)image.width();
 		decoded.height = (int)image.height();

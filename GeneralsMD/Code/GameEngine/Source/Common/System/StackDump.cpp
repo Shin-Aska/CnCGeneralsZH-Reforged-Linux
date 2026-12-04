@@ -576,8 +576,7 @@ void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info )
 	{
 		DOUBLE_DEBUG (("Exception code is %x\n", e_info->ExceptionRecord->ExceptionCode));
 	}
-	Int *winMainAddr = (Int *)WinMain;
-	DOUBLE_DEBUG(("WinMain at %x\n", winMainAddr));
+	DOUBLE_DEBUG(("Executable base at %p\n", (void *)GetModuleHandleW(NULL)));
 	/*
 	** Match the exception type with the error string and print it out
 	*/

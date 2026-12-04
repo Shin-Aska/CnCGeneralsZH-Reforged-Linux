@@ -4,15 +4,16 @@
 # has to get them once. build.bat runs this before it configures; running it again when everything
 # is in place costs one directory check per library and nothing else.
 #
+#   -SdlGpu     also fetch and patch the pinned SDL GPU dependencies using Git for Windows
 #   -Force      re-fetch even what is already there
-#   -NoAddons   leave the art add-ons (rebuilt models, HD textures) out; ZHR_NO_ADDONS=1 does the
-#               same for build.bat, which passes no switch
+#   -WithArt    explicitly download the optional supported HD archives for development
+#   -NoAddons   skip all optional art (the default); ZHR_NO_ADDONS=1 also disables it
 #
 # What it cannot get is the game itself: the .big files from a Zero Hour install go next to
 # generals.exe in GeneralsMD\Run, and the base game's in Run\ZH_Generals. The game says so on
 # startup when they are missing.
 [CmdletBinding()]
-param([switch] $Force, [switch] $NoAddons)
+param([switch] $Force, [switch] $NoAddons, [switch] $SdlGpu, [switch] $WithArt)
 if ($env:ZHR_NO_ADDONS -eq '1') { $NoAddons = $true }
 
 $ErrorActionPreference = 'Stop'
@@ -204,9 +205,8 @@ function Install-Mbedtls {
 # With neither, the step is skipped: the game plays at the textures it shipped with, and
 # experiments/doku-upscale is where the art is made.
 #
-# ReforgedNormals.big, the generated normal maps, is left out: the game stopped reading them on
-# 2026-10-06, and a channel release from before that still lists the archive.
-$artPattern = 'Reforged(?!Normals).*\.big$'
+# The same opt-in packs as vendor.sh and the portable package.
+$artPattern = '^Reforged(?:Textures|Terrain|USA|China|GLA|Skins|Neutral[A-G])\.big$'
 $artRelease = 'https://github.com/olcayseygan/CnCGeneralsZH-Reforged/releases/download/art-latest'
 
 function Get-ChannelUrl {
@@ -230,16 +230,10 @@ function Get-ArtFromChannel {
     return @()
   }
   $release = $versions.game | Select-Object -First 1
-  # Every art archive is an add-on a player picks in the launcher (addons[].files; optional.models in
-  # the first release that split them out), none of them in the mandatory files any more. A developer
-  # gets them all unless -NoAddons, so a clone draws what the release draws. The game plays without
-  # any of them and they are out of the multiplayer checksum.
   $files = @($release.files)
-  if (-not $NoAddons) {
-    $files += @($release.addons | Where-Object { $_ } | ForEach-Object { $_.files })
-    if ($release.optional) { $files += @($release.optional.PSObject.Properties | ForEach-Object { $_.Value }) }
-  }
-  @($files | Where-Object { $_ -and $_.path -match $artPattern } | ForEach-Object {
+  $files += @($release.addons | Where-Object { $_ } | ForEach-Object { $_.files })
+  if ($release.optional) { $files += @($release.optional.PSObject.Properties | ForEach-Object { $_.Value }) }
+  @($files | Where-Object { $_ -and $_.path -and (Split-Path -Leaf $_.path) -match $artPattern } | ForEach-Object {
     [pscustomobject]@{
       name   = Split-Path -Leaf $_.path
       url    = "$channelUrl$($release.folder)/$($_.path -replace '\\', '/')"
@@ -267,9 +261,12 @@ function Get-ArtFromRelease {
 }
 
 function Install-Art {
-  if ($NoAddons) { Step 'skipping the art add-ons (-NoAddons or ZHR_NO_ADDONS): the game draws what it shipped with' }
+  if (!$WithArt -or $NoAddons) {
+    Step 'skipping optional art (use -WithArt to prepare supported HD archives)'
+    return
+  }
   $wanted = @(Get-ArtFromChannel)
-  if ($wanted.Count -eq 0 -and -not $NoAddons) { $wanted = @(Get-ArtFromRelease) }
+  if ($wanted.Count -eq 0) { $wanted = @(Get-ArtFromRelease) }
   if ($wanted.Count -eq 0) {
     Step 'no upscaled art is published yet, so the game will use the textures it shipped with'
     return
@@ -312,14 +309,17 @@ Install-DirectX
 Install-GameSpy
 Install-Miniaudio
 Install-Mbedtls
-# SDL3 is the platform layer for everything that is not Windows (decision 3 in PORTING.md). Windows
-# keeps Win32Device, so it is not fetched here; vendor.sh fetches it, and says it skips DirectX the
-# same way. The same holds for SDL3's Metal patch, Libraries\Source\sdl3-metal-windowless.patch:
-# vendor.sh applies it, and there is nothing here to apply.
-Step 'skipping SDL3: not Windows, and vendor.sh is what fetches it'
-# glslang, SPIRV-Cross and SDL_shadercross compile the shader generators' SDL3 GPU target (decision 4).
-# Windows compiles the D3D11 target with d3dcompiler_47.dll, so they are not fetched here.
-Step 'skipping glslang, SPIRV-Cross and SDL_shadercross: the SDL3 GPU shader path, vendor.sh fetches them'
+if ($SdlGpu) {
+  $gitBin = Split-Path -Parent (Get-Command git.exe -ErrorAction Stop).Source
+  $bash = Join-Path (Split-Path -Parent $gitBin) 'bin\bash.exe'
+  if (-not (Test-Path -LiteralPath $bash)) {
+    throw "Git Bash was not found beside git.exe. Run Tools/vendor.sh --sdl-gpu-only from Git Bash."
+  }
+  $rendererArgs = @('--sdl-gpu-only')
+  if ($Force) { $rendererArgs += '--force' }
+  & $bash (Join-Path $PSScriptRoot 'vendor.sh') @rendererArgs
+  if ($LASTEXITCODE -ne 0) { throw "Preparing SDL GPU dependencies failed ($LASTEXITCODE)" }
+}
 # FreeType rasterises text off Windows (decision 6); Windows draws it with GDI, so it is not fetched here.
 Step 'skipping FreeType: text off Windows, vendor.sh fetches it'
 # FFmpeg's source is built only off Windows (V1); Windows links the committed dist/ that

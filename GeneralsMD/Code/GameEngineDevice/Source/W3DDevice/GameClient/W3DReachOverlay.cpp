@@ -334,7 +334,7 @@ void W3DReachOverlay_Release( void )
 	for( size_t i = 0; i < s_baked.size(); ++i )
 		REF_PTR_RELEASE( s_baked[ i ].texture );
 	s_baked.clear();
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11ReachOverlay_Release();
 #else
 	SdlReachOverlay_Release(); // refusal retains the native owner until readers can submit
@@ -359,7 +359,7 @@ void W3DReachOverlay_Draw( CameraClass &camera )
 		s_baked[ i ].used = FALSE;
 	// Native passes are asked with no fields too, so they let go of their textures
 	Bool drawn = fields.empty();
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	drawn = DX11ReachOverlay_Draw( camera, fields ) || drawn;
 #else
 	if( DX8Wrapper::Supports_Renderer_Feature( RendererFeature::DistanceFieldReachOverlay ) )

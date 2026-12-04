@@ -17,6 +17,7 @@ __pycache__/
 # Per-machine overrides for build.bat and build-posix.sh, read after their defaults
 build.local.bat
 build.local.sh
+/windows-game.local.json
 
 CLAUDE.md
 AGENTS.md

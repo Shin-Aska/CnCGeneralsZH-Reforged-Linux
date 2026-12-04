@@ -23,6 +23,7 @@
 #include "dx11resource.h"
 
 #include <d3dcommon.h>
+#include <math.h>
 #include <condition_variable>
 #include <deque>
 #include <mutex>

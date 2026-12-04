@@ -5,6 +5,9 @@
 #include <fstream>
 #include <sstream>
 #include <cstdlib>
+#ifdef _WIN32
+#include <process.h>
+#endif
 
 TEST(water_preview_presets_reject_partial_and_trailing_edits_atomically)
 {
@@ -57,11 +60,19 @@ TEST(water_preview_presets_reject_partial_and_trailing_edits_atomically)
 TEST(water_preview_default_export_preserves_loaded_rules_and_aliases)
 {
     namespace fs = std::filesystem;
+#ifdef _WIN32
+    fs::path root;
+    unsigned attempt = 0;
+    do {
+        root = fs::temp_directory_path() / ("water-preview-preset-" + std::to_string(_getpid()) + "-" + std::to_string(++attempt));
+    } while (!fs::create_directory(root));
+#else
     char pattern[] = "water-preview-preset-XXXXXX";
     const char *directory = mkdtemp(pattern);
     CHECK(directory != nullptr);
     if (!directory) return;
     const fs::path root(directory);
+#endif
     const fs::path input = root / "water-preview-rule.ini";
     std::ofstream(input) << "; authored rules\n";
     const fs::path alias = root / "alias.ini";

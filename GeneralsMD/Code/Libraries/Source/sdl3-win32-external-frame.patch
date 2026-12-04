@@ -1,0 +1,25 @@
+Let the host Win32 window procedure size its own client area and track limits.
+An external popup can change its frame or grow after SDL wraps it.
+
+--- a/src/video/windows/SDL_windowsevents.c
++++ b/src/video/windows/SDL_windowsevents.c
+@@ -1707,8 +1707,8 @@
+         int max_w, max_h;
+         BOOL constrain_max_size;
+
+-        // If this is an expected size change, allow it
+-        if (data->expected_resize) {
++        // The owner of an external HWND handles its frame and tracking limits.
++        if ((data->window->flags & SDL_WINDOW_EXTERNAL) || data->expected_resize) {
+             break;
+         }
+
+@@ -2265,7 +2265,7 @@
+     case WM_NCCALCSIZE:
+     {
+         SDL_WindowFlags window_flags = data->window->flags;
+-        if (wParam == TRUE && (window_flags & SDL_WINDOW_BORDERLESS) && !(window_flags & SDL_WINDOW_FULLSCREEN)) {
++        if (!(window_flags & SDL_WINDOW_EXTERNAL) && wParam == TRUE && (window_flags & SDL_WINDOW_BORDERLESS) && !(window_flags & SDL_WINDOW_FULLSCREEN)) {
+             // When borderless, need to tell windows that the size of the non-client area is 0
+             NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS *)lParam;
+             WINDOWPLACEMENT placement;

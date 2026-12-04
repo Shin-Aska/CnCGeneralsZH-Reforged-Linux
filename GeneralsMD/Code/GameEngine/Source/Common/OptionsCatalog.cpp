@@ -24,7 +24,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/OptionsCatalog.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/HardwareRaySun.h"
 #endif
 #include "Common/AudioAffect.h"
@@ -139,7 +139,7 @@ OPTION_INT_ACCESSORS( m_msaaLevel )
 OPTION_BOOL_ACCESSORS( m_vsync )
 OPTION_INT_ACCESSORS( m_frameRateLimit )
 OPTION_INT_ACCESSORS( m_waterStyle )
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 static Int get_m_waterReflection() { return TheGlobalData->m_waterReflection==4 ? 3 : TheGlobalData->m_waterReflection; }
 static void set_m_waterReflection(Int value) { TheWritableGlobalData->m_waterReflection=value==4 ? 3 : value; }
 static Int get_m_useHardwareRayTracing() { return TheGlobalData->m_useHardwareRayTracing; }
@@ -618,7 +618,7 @@ const OptionDef TheOptionCatalog[] =
 		OPTION_ENUM, APPLY_LIVE, 0, FRAME_RATE_LIMIT_COUNT - 1,
 		get_m_frameRateLimit, set_m_frameRateLimit },
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     // The options menu validates a pending enable on the active graphics device.
     { "UseHardwareRayTracing", OPT_WND( "CheckUseHardwareRayTracing" ), "GUI:UseHardwareRayTracing",
         OPTION_BOOL, APPLY_LIVE, 0, 1,
@@ -1298,7 +1298,7 @@ AsciiString formatOptionValue( const OptionDef& def, Int value )
 //-----------------------------------------------------------------------------
 void saveAcceptedWaterPreference( UserPreferences& pref, const OptionDef& def, Int value )
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     if (strcmp(def.iniKey,"WaterReflection")==0) {
         pref[AsciiString(def.iniKey)]=formatOptionValue(def,value);
         return;
@@ -1375,7 +1375,7 @@ void loadOptionsFromPreferences( UserPreferences& pref )
 			set_m_waterWaveFiltering( quality >= 2 );
 	}
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     // Legacy mode4 selected hardware water only. Keep its experimental mode without
     // silently opting the player into the new global ray-tracing effects.
     const auto oldReflection=pref.find(AsciiString("WaterReflection"));
@@ -1399,7 +1399,7 @@ void loadOptionsFromPreferences( UserPreferences& pref )
         && (pref.find(AsciiString("HudLayout")) != pref.end()
             || pref.find(AsciiString("GridKeys")) != pref.end()))
         set_m_hotkeyScheme(hotkeySchemeFor(TheGlobalData->m_hudLayout, TheGlobalData->m_gridKeys));
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     HardwareRayTracing::SetRequested(TheWritableGlobalData->m_useHardwareRayTracing!=FALSE);
 #endif
 }

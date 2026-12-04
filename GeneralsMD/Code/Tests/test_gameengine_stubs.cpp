@@ -34,7 +34,7 @@
 // MapObject's render half, Windows only (see the top of this file)
 //////////////////////////////////////////////////////////////////////////////
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(ZH_RENDERER_SDL_VULKAN)
 void MapObject::setRenderObj( RenderObjClass *pObj ) { m_renderObj = pObj; }
 void MapObject::setBridgeRenderObject( BridgeTowerType type, RenderObjClass *renderObj )
 {
@@ -53,6 +53,9 @@ RenderObjClass *MapObject::getBridgeRenderObject( BridgeTowerType type )
 
 #if defined(_WIN32)
 HWND ApplicationHWnd = NULL;
+#if defined(ZH_RENDERER_SDL_VULKAN)
+Bool ApplicationIsBorderless = FALSE;
+#endif
 #else
 /* Main/PosixMain.cpp's, which W3DDevice names off Windows: the window (null, as under -headless) and
    whether it is borderless. */
@@ -71,7 +74,9 @@ const Char *g_csfFile = "data\\%s\\Generals.csf";
    Windows it links W3DDevice, which defines the renderer's, and PosixDevice, whose PosixCDManager.cpp
    defines the rest (and the GameSpy SDK getQR2HostingStatus), so they would be defined twice (B6). */
 #if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_VULKAN)
 ProjectedShadowManager *TheProjectedShadowManager = NULL;
+#endif
 
 CDManagerInterface *CreateCDManager( void ) { return NULL; }
 
@@ -80,6 +85,8 @@ OSDisplayButtonType OSDisplayWarningBox( AsciiString, AsciiString, UnsignedInt, 
 	return OSDBT_ERROR;
 }
 
+// The Windows Vulkan engine target links the real W3D providers.
+#if !defined(ZH_RENDERER_SDL_VULKAN)
 WindowMsgHandledType MOTDSystem( GameWindow *, UnsignedInt, WindowMsgData, WindowMsgData )
 {
 	return MSG_IGNORED;
@@ -102,6 +109,7 @@ Bool testMinimumRequirements( ChipsetType *videoChipType, CpuType *cpuType, Int 
 void ReloadAllTextures( void ) {}
 void oversizeTheTerrain( Int ) {}
 void doSkyBoxSet( Bool ) {}
+#endif
 
 int getQR2HostingStatus( void ) { return 0; }
 

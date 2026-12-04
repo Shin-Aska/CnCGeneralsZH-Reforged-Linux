@@ -110,11 +110,11 @@
 #include "WW3D2/predlod.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/dx11runtime.h"
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 #include "WW3D2/dx8wrapper.h"
 #include "Platform/RendererName.h"
 #endif
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 #include "dx11post.h"	//DX11Post_Set_Warps; the library is not built off Windows
 #endif
 
@@ -5029,7 +5029,7 @@ void W3DView::shake( const Coord3D *epicenter, CameraShakeType shakeType )
 	// at 150 units a nuke in plain view moved nothing at all, a third harder at the epicentre, up to
 	// MaxShakeIntensity, and no rumble after it. Classic and Windows Direct3D 9 keep the old shake.
 	const Bool kick = shakeType == SHAKE_SEVERE && !TheGlobalData->m_classicGraphics
-#if defined(__linux__)
+#if defined(ZH_RENDERER_SDL_VULKAN)
 		&& Renderer_Has_Gpu();
 #else
 		&& LegacyNativeRendererPresents();
@@ -5111,8 +5111,8 @@ static Real distortionEase( Real x )
 //-------------------------------------------------------------------------------------------------
 void W3DView::updateScreenDistortions( void )
 {
-#if defined(_WIN32) || defined(__linux__)
-#if defined(__linux__)
+#if defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
+#if defined(ZH_RENDERER_SDL_VULKAN)
     using DX11PostWarp = RenderPost::Warp;
 #endif
 	DX11PostWarp warps[MAX_SCREEN_DISTORTIONS];
@@ -5207,7 +5207,7 @@ void W3DView::updateScreenDistortions( void )
 		warp.RingSquash = squash;
 	}
 	m_distortionCount = kept;
-#if defined(_WIN32)
+#if !defined(ZH_RENDERER_SDL_GPU)
 	DX11Post_Set_Warps(warps, (unsigned)warpCount);
 #else
     RenderPost::SetWarps(warps, (unsigned)warpCount);

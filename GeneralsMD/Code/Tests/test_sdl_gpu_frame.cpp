@@ -62,6 +62,7 @@
 #include "Platform/WaterBowRefinement.h"
 #include <complex>
 
+#include "test_environment.h"
 #include <SDL3/SDL.h>
 
 #include <stdio.h>
@@ -5231,7 +5232,7 @@ static void check_gpu_vessel_wave_model(SdlGpuFrame *frame)
 	auto add=[&](float x,float y,unsigned h,float time=4,float level=7) {
 		Fixture f={{x,y,level,time},{float(h),0,0,0}};fixtures.push_back(f);return unsigned(fixtures.size()-1);
 	};
-	const unsigned edge=add(0,8,0),corner=add(23,10,0),inside=add(0,0,0),far=add(90,70,0);
+	const unsigned edge=add(0,8,0),corner=add(23,10,0),inside=add(0,0,0),farPoint=add(90,70,0);
 	const unsigned wrong=add(0,8,0,4,8),fade=add(0,34,0),leftCorner=add(19.999f,10,0),rightCorner=add(20.001f,10,0);
 	const unsigned wake=add(-40,9,1),bow=add(28,0,1),stationary=add(-40,9,0),reverse=add(40,-9,2);
 	const unsigned rotated=add(137-40*cosine-9*sine,-83-40*sine+9*cosine,3);
@@ -5470,7 +5471,7 @@ float4 main(float4 pixel:SV_Position):SV_Target0 {
 		CHECK(value(pressureRows[3][4],0,1)>value(pressureRows[0][4],0,1)*8 && value(pressureRows[3][4],6,0)>value(pressureRows[0][4],6,0));
 		CHECK(std::abs(value(edge,3,0))<.00001 && std::abs(value(edge,3,1)-4)<.00001 && value(edge,3,3)==0);
 		CHECK(std::abs(value(corner,3,0)-17)<.00001 && std::abs(value(corner,3,1)-2)<.00001 && value(corner,3,3)==1);
-		for(unsigned row:{inside,far,wrong,fade}) CHECK(value(row,3,2)==0);
+		for(unsigned row:{inside,farPoint,wrong,fade}) CHECK(value(row,3,2)==0);
 		for(unsigned c=0;c<3;++c) CHECK(std::abs(value(leftCorner,0,c)-value(rightCorner,0,c))<.001);
 		CHECK(value(wake,5,0)>.05 && value(bow,5,0)>.5);
 		for(unsigned row:{stationary,slow,bad,wakeEnd,bowFar}) CHECK(std::abs(value(row,5,0))<.00001);

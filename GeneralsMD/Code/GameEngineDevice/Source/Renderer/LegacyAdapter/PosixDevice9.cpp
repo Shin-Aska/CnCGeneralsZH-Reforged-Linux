@@ -245,7 +245,27 @@ RenderResult PosixDevice9::Create_Gpu_Frame(bool offscreen)
 #else
     const bool optionalRayQuery = false;
 #endif
-	Gpu = SdlGpuFrame::Create(reinterpret_cast<SDL_Window *>(Window), Parameters.BackBufferWidth, Parameters.BackBufferHeight, error, optionalRayQuery);
+#if defined(_WIN32)
+	SDL_Window *presentationWindow = nullptr;
+	if (Window) {
+		int count = 0;
+		SDL_Window **windows = SDL_GetWindows(&count);
+		for (int i = 0; windows && i < count; ++i) {
+			if (SDL_GetPointerProperty(SDL_GetWindowProperties(windows[i]), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr) == Window) {
+				presentationWindow = windows[i];
+				break;
+			}
+		}
+		SDL_free(windows);
+		if (!presentationWindow) {
+			fprintf(stderr, "PosixDevice9: the Win32 presentation window has no SDL wrapper\n");
+			return D3DERR_NOTAVAILABLE;
+		}
+	}
+#else
+	SDL_Window *presentationWindow = reinterpret_cast<SDL_Window *>(Window);
+#endif
+	Gpu = SdlGpuFrame::Create(presentationWindow, Parameters.BackBufferWidth, Parameters.BackBufferHeight, error, optionalRayQuery);
 	if (Gpu == NULL) {
 		fprintf(stderr, "PosixDevice9: a window, and no SDL3 GPU device for it: %s\n", error.c_str());
 		return D3DERR_NOTAVAILABLE;
@@ -941,7 +961,7 @@ RenderResult PosixDevice9::SetFVF(RenderUInt32 fvf)
 	return D3D_OK;
 }
 
-void PosixDevice_Keep_D3D8_Declaration(void *declaration, const unsigned int *d3d8_tokens)
+void PosixDevice_Keep_D3D8_Declaration(void *declaration, const RenderUInt32 *d3d8_tokens)
 {
 	if (declaration == NULL || d3d8_tokens == NULL) {
 		return;

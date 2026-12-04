@@ -23,16 +23,24 @@
  *                           no endpoint, where every sound plays in silence for its length.
  */
 
+#if defined(__MINGW64__)
+#include "Platform/MinGWSEH.h"
+#endif
 #include <windows.h>
 #include <mmreg.h>
 #include <mmdeviceapi.h>
 #include <xaudio2.h>
+#if defined(__MINGW64__)
+// XAudio2 2.9 exposes this filter on Windows. MinGW's enum ends at NotchFilter.
+constexpr auto LowPassOnePoleFilter = static_cast<XAUDIO2_FILTER_TYPE>(4);
+#endif
 #include <xapo.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <atomic>
+#include <algorithm>
 #include <deque>
 #include <vector>
 
@@ -1366,7 +1374,7 @@ public:
 
 		short converted[CAPTURE_CONVERSION_SAMPLES];
 		for (UINT32 read = 0; read < samples; ) {
-			const UINT32 batch = min(samples - read, (UINT32)CAPTURE_CONVERSION_SAMPLES);
+			const UINT32 batch = (std::min)(samples - read, (UINT32)CAPTURE_CONVERSION_SAMPLES);
 			for (UINT32 index = 0; index < batch; ++index) {
 				const float value = mix[read + index];
 				const float clamped = value > 1.0f ? 1.0f : (value < -1.0f ? -1.0f : value);
@@ -1558,7 +1566,7 @@ bool openMasterGuarded(UINT32 channels)
 	if (g_engineFaulted.load()) {
 		return false;	// a fault may have left xaudio2_9's own lock held: the next create could hang
 	}
-	__try {
+	auto open = [&]() -> bool {
 		if (g_engine.xaudio == NULL) {
 			if (FAILED(XAudio2Create(&g_engine.xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR))) {
 				g_engine.xaudio = NULL;
@@ -1578,8 +1586,16 @@ bool openMasterGuarded(UINT32 channels)
 			return false;
 		}
 		return true;
-	}
-	__except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+	};
+#if defined(__MINGW64__)
+	bool result = false;
+	if (ZhGuardWindowsCall([&]() { result = open(); }, ZhAccessViolationFilter))
+		return result;
+#else
+	__try { return open(); }
+	__except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+#endif
+	{
 		g_engineFaulted.store(true);
 		g_engine.xaudio = NULL;
 		g_engine.master = NULL;

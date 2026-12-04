@@ -20,7 +20,7 @@ inline Mode ParseMode(const char *text, Mode defaultMode)
 inline Mode RequestedMode()
 {
     const Mode defaultMode = Mode::Mapped;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
     return ParseMode(std::getenv("ZH_SUN_SHADOW_MODE"), defaultMode);
 #else
     return defaultMode;

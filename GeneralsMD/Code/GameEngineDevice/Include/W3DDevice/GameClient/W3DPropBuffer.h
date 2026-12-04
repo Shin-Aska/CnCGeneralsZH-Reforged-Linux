@@ -139,7 +139,7 @@ public:
 	void drawProps(RenderInfoClass &rinfo);
 	/// Called when the view changes, and sort key needs to be recalculated.
 	void doFullUpdate(void) {m_doCull = true;};
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_GPU)
 	/// The reflection exporter needs offscreen props without changing camera culling.
 	Int getPropCount(void) const { return m_numProps; }
 	const TProp *getProp(Int index) const {

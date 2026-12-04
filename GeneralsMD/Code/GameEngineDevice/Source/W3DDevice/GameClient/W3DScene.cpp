@@ -1238,7 +1238,7 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 #endif
       )
     {
-#if !defined(_WIN32)
+#if defined(ZH_RENDERER_SDL_GPU)
 		if (DX8Wrapper::Supports_Renderer_Feature(RendererFeature::PerPixelLights))
 			lightEnv.Capture_Static_Lighting();
 #endif
@@ -1780,7 +1780,7 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 		!ShaderClass::Is_Backface_Culling_Inverted() &&
 		Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 	{
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		// The manager holds the live-model snapshot through current-depth commit and
 		// caster selection; terrain-only and nested views cannot replace any roots.
 		TheW3DVolumetricShadowManager->renderShadowMap(rinfo.Camera, m_drawTerrainOnly ? NULL : this);

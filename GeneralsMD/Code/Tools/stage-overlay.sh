@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#	Copyright 2026 İlyas Akın
+#	Copyright 2026 Ä°lyas AkÄ±n
 #	Additional terms under GNU GPL section 7 apply: see LICENSE.md.
 #
 #	This program is free software: you can redistribute it and/or modify
@@ -49,112 +49,11 @@ dev="${4:-}"
 rm -rf -- "$out"
 mkdir -p "$out"
 
-# Stage Reforged's in-match ReplayControl.wnd over the original gameplay HUD. The replay browser
-# and Save Replay dialog use their installed archive layouts along with the other original menus.
-include_overlay_file() {
-	case "$1" in
-		INI/AIDataReforged.ini|INI/AnnouncerReforged.ini|INI/AodReforged.ini|\
-		INI/ApocalypseReforged.ini|INI/BalanceReforged.ini|INI/CommandSetReforged.ini|\
-		INI/EvaReforged.ini|INI/FixesReforged.ini|INI/MultiplayerReforged.ini|\
-		INI/ObjectCreationListReforged.ini|INI/PlayerTemplateReforged.ini|\
-		INI/RankReforged.ini|INI/ScienceReforged.ini|INI/SpecialPowerReforged.ini|\
-		INI/TalentsReforged.ini|INI/TurkiyeReforged.ini|INI/TurkiyeWeaponReforged.ini|\
-		INI/UpgradeReforged.ini|INI/VoiceReforged.ini|INI/WeaponReforged.ini) return 1 ;;
-		INI/Mouse.ini|INI/ControlBarSchemeReforged.ini|INI/ControlBarProReforged.ini|\
-		Window/ControlBar.wnd|Window/GeneralsExpPoints.wnd|\
-		Window/GenPowersShortcutBarGLA.wnd|Window/GenPowersShortcutBarChina.wnd|\
-		Window/GenPowersShortcutBarUS.wnd|Window/ControlBarPopupDescription.wnd|\
-		Window/Menus/MainMenu.wnd|Window/Menus/GameModeBox.wnd|INI/WindowTransitionsReforged.ini) return 1 ;;
-		Window/InGameChat.wnd|Window/Menus/Victorious.wnd|\
-		Window/Menus/RCBuddyRequestMenu.wnd|Window/Menus/QuitMenu.wnd|Window/Menus/RCGameDetailsMenu.wnd|\
-		Window/Menus/QuitMessageBox.wnd|Window/Menus/PopupSaveLoad.wnd|Window/Menus/EstablishConnectionsScreen.wnd|\
-		Window/Menus/MessageBox.wnd|Window/Menus/RCNonBuddiesMenu.wnd|Window/Menus/DownloadMenu.wnd|\
-		Window/Menus/RCLocalPlayerMenu.wnd|Window/Menus/QuitNoSave.wnd|Window/Menus/LocalDefeat.wnd|\
-		Window/Menus/ObserverQuit.wnd|Window/Menus/ReplayMenu.wnd|Window/Menus/ChallengeMenu.wnd|\
-		Window/Menus/RCNoProfileMenu.wnd|Window/Menus/Defeat.wnd|Window/Menus/WOLBuddyOverlay.wnd|\
-		Window/Menus/SaveLoad.wnd|Window/Menus/RCBuddiesMenu.wnd|Window/Menus/PopupReplay.wnd) return 1 ;;
-		Window/Menus/LanMapSelectMenu.wnd|Window/Menus/WOLMapSelectMenu.wnd|\
-		Window/Menus/SkirmishMapSelectMenu.wnd) return 1 ;;
-		Window/Menus/SkirmishGameOptionsMenu.wnd|Window/Menus/LanGameOptionsMenu.wnd|\
-		Window/Menus/GameSpyGameOptionsMenu.wnd) return 1 ;;
-		Window/Diplomacy.wnd|Window/Menus/LanLobbyMenu.wnd|Window/Menus/PopupHostGame.wnd|\
-		Window/Menus/PopupJoinGame.wnd|Window/Menus/DisconnectScreen.wnd|Window/Menus/CreditsMenu.wnd|\
-		Window/Menus/WOLWelcomeMenu.wnd|Window/Menus/WOLCustomLobby.wnd|Window/Menus/WOLQuickMatchMenu.wnd|\
-		Window/Menus/GameSpyLoginProfile.wnd|Window/Menus/WOLLadderScreen.wnd|Window/Menus/PopupPlayerInfo.wnd) return 1 ;;
-		Cursors/Reforged*.ani) return 1 ;;
-		INI/MappedImages/*/ReforgedHud*.ini|INI/MappedImages/*/ReforgedBar*.ini|\
-		INI/MappedImages/*/ReforgedFactionPortraits.ini|\
-		INI/MappedImages/*/TRCameos.ini|INI/MappedImages/*/TRPowers.ini|INI/MappedImages/*/TRUpgrades.ini|\
-		INI/MappedImages/*/*Turkiye*|INI/MappedImages/*/*Talents*|\
-		INI/MappedImages/*/ReforgedHud*DirectStrike.ini|INI/MappedImages/*/ReforgedModeArt.ini) return 1 ;;
-		Art/W3D/[Tt][Rr]*|Art/W3D/[Zz][Bb]*|Art/W3D/LWFORT*|Art/W3D/LWTOWER*|\
-		Art/Textures/[Tt][Rr]*|Art/Textures/[Zz][Bb]*|Art/Textures/ZHCA_TR*|Art/Textures/LWFort_*|\
-		Art/Textures/ReforgedHud*|Art/Textures/ReforgedBar*|Art/Textures/ReforgedFactionPortraits.*|\
-		Art/Textures/ReforgedHud*DirectStrike*|Art/Textures/ReforgedModeArt*) return 1 ;;
-	esac
-	return 0
-}
-
-copy() {	# copy <file or folder under Code/Data> <where under out>
-	local src="$data/$1" dst="$out/$2"
-	if [ -d "$src" ]; then
-		mkdir -p "$dst"
-		( cd "$src" && find . -type f ! -name '._*' ) | while IFS= read -r f; do
-			include_overlay_file "$1/${f#./}" || continue
-			mkdir -p "$(dirname "$dst/$f")"
-			cp -- "$src/$f" "$dst/$f"
-		done
-	elif [ -f "$src" ]; then
-		mkdir -p "$(dirname "$dst")"
-		cp -- "$src" "$dst"
-	fi
-}
-
+tools="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "$dev" = "--dev" ]; then
-	copy Scenarios Scenarios
-	copy Cinema Cinema
+    python3 "$tools/stage_overlay.py" "$data" "$out" --dev-only
 else
-	copy INI Data/INI
-	# CRLF, as a Windows build ships them: the multiplayer INI CRC reads each line with its carriage return,
-	# so LF masters would give another CRC and no join with a Windows player (.gitattributes). A checkout
-	# made before that attribute keeps its LF files, so they are converted here, as git converts: each LF
-	# not already after a CR, and a last line without one left as it is. A CRLF checkout is unchanged.
-	command -v perl > /dev/null || { echo "stage-overlay: perl is needed to write the INI files with CRLF" >&2; exit 1; }
-	find "$out/Data/INI" -type f -exec perl -pi -e 's/(?<!\r)\n/\r\n/' {} +
-	copy Patch.str Data/Patch.str
-	copy Cursors Data/Cursors
-	# Every current loose Audio file belongs to VoiceReforged or AnnouncerReforged. Original
-	# voices and language audio resolve from the installed archives instead.
-	copy Scripts Data/Scripts
-	copy Turkish Data/Turkish
-	copy German Data/German
-	copy Ukrainian Data/Ukrainian
-	copy Russian Data/Russian
-	copy French Data/French
-	# Only the fork's own staged string overlays are filtered. Original archive strings and user map
-	# strings are untouched. Remove complete retired-family label blocks, preserving all other bytes.
-	python3 - "$out/Data" <<'PYSTR'
-from pathlib import Path
-import re, sys
-labels = re.compile(rb'(?mi)^[^\s"/]+:[^\s"]*(?:Turkiye|Apocalypse|DirectStrike|LaneWar|Aod|Talent)[^\s"]*[ \t]*\r?\n')
-end = re.compile(rb'(?mi)^END[ \t]*(?:\r?\n|$)')
-for path in Path(sys.argv[1]).rglob('*.str'):
-    data = path.read_bytes()
-    cuts = []
-    for label in labels.finditer(data):
-        close = end.search(data, label.end())
-        if close is None:
-            raise SystemExit(f"stage-overlay: unterminated string block in {path}")
-        cuts.append((label.start(), close.end()))
-    for first, last in reversed(cuts):
-        data = data[:first] + data[last:]
-    path.write_bytes(data)
-PYSTR
-	copy Install_Final.bmp Install_Final.bmp
-	copy Art/Textures Art/Textures
-	# the fork's own models: their names and bytes are in the multiplayer INI CRC
-	copy Art/W3D Art/W3D
-	copy Window Window
+    python3 "$tools/stage_overlay.py" "$data" "$out"
 	# The Windows master stays unchanged. Derive Linux's device option while staging,
 	# so development and every Linux package ship the same catalog-matched screen.
 	if [ "$(uname -s)" = Linux ] && [ -f "$data/Window/Menus/OptionsMenuClassic.wnd" ]; then

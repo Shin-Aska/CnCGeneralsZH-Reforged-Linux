@@ -37,10 +37,21 @@
 #include <windows.h>
 #include <stdlib.h>
 #include <crtdbg.h>
+#if defined(_MSC_VER)
 #include <eh.h>
+#elif defined(__MINGW64__)
+extern "C" int _set_FMA3_enable(int);
+#endif
 #include <ole2.h>
 #include <dbt.h>
 #include <vector>
+#if defined(__MINGW64__)
+#include "Platform/MinGWSEH.h"
+#endif
+#if defined(ZH_RENDERER_SDL_GPU)
+#include <commctrl.h>
+#include <SDL3/SDL.h>
+#endif
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "WinMain.h"
@@ -54,6 +65,10 @@
 #include "Common/Debug.h"
 #include "Common/EarlyCommandLine.h"
 #include "Common/EarlyOptions.h"
+#if defined(ZH_RENDERER_SDL_VULKAN)
+#include "Common/HDAssetsManager.h"
+#endif
+#include "winsteam.h"
 #include "Common/Errors.h"
 #include "Common/Monitors.h"
 #include "Common/GameMemory.h"
@@ -120,6 +135,60 @@ static HANDLE GeneralsMutex = NULL;
 extern void Reset_D3D_Device(bool active);
 
 static Bool gInitializing = false;
+
+static LRESULT selectWindowCursor(HWND hwnd, WPARAM target, LPARAM hit)
+{
+	if ((HWND)target != hwnd || LOWORD(hit) != HTCLIENT || !TheWin32Mouse)
+		return DefWindowProc(hwnd, WM_SETCURSOR, target, hit);
+	TheWin32Mouse->refreshClientCursor();
+	return TRUE;
+}
+
+#if defined(ZH_RENDERER_SDL_GPU)
+// Win32 owns the HWND and the game's message pump. SDL subclasses that window
+// for presentation and restores its original procedure when the wrapper dies.
+class Win32SdlWindow
+{
+public:
+	bool attach(HWND hwnd)
+	{
+		SDL_SetHint(SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP, "0");
+		if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+			return false;
+		video = true;
+		SDL_PropertiesID props = SDL_CreateProperties();
+		if (props && SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, hwnd))
+			window = SDL_CreateWindowWithProperties(props);
+		SDL_DestroyProperties(props);
+		if (!window || !SetWindowSubclass(hwnd, cursorProc, 0, 0))
+			return false;
+		host = hwnd;
+		return true;
+	}
+
+	~Win32SdlWindow()
+	{
+		if (host) RemoveWindowSubclass(host, cursorProc, 0);
+		if (window) SDL_DestroyWindow(window);
+		if (video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	}
+
+private:
+	// SDL's window procedure sets its own cursor before forwarding WM_SETCURSOR.
+	// Route that message directly to the owner of the native animated game cursors.
+	static LRESULT CALLBACK cursorProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+	                                   UINT_PTR, DWORD_PTR)
+	{
+		if (msg == WM_SETCURSOR)
+			return selectWindowCursor(hwnd, wParam, lParam);
+		return DefSubclassProc(hwnd, msg, wParam, lParam);
+	}
+
+	HWND host = nullptr;
+	SDL_Window *window = nullptr;
+	bool video = false;
+};
+#endif
 static Bool gDoPaint = true;
 static Bool isWinMainActive = false;
 
@@ -745,19 +814,21 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 				}
 
 				if( TheWin32Mouse )
+				{
+#if defined(ZH_RENDERER_SDL_GPU)
+					// SDL also redraws its pointer when mouse focus enters the window.
+					if (!GetCapture())
+						TheWin32Mouse->refreshClientCursor();
+#endif
 					TheWin32Mouse->addWin32Event( message, wParam, lParam, TheMessageTime );
-
+				}
 				return 0;
 
 			}  // end WM_MOUSEMOVE
 
 			//-------------------------------------------------------------------------
 			case WM_SETCURSOR:
-			{
-				if (TheWin32Mouse && (HWND)wParam == ApplicationHWnd)
-					TheWin32Mouse->setCursor(TheWin32Mouse->getMouseCursor());
-				return TRUE;	//tell Windows not to reset mouse cursor image to default.
-			}
+				return selectWindowCursor(hWnd, wParam, lParam);
 
 			case WM_PAINT:
 			{
@@ -990,7 +1061,7 @@ void checkProtection(void)
 // strtrim ====================================================================
 /** Trim leading and trailing whitespace from a character string (in place). */
 //=============================================================================
-static char* strtrim(char* buffer)
+static char* trimCommandLineToken(char* buffer)
 {
 	if (buffer != NULL) {
 		//	Strip leading white space from the string.
@@ -1147,11 +1218,16 @@ static void pinToLargestL3( void )
 static LONG WINAPI dumpUnhandledException( EXCEPTION_POINTERS *e_info )
 {
 	DEBUG_LOG(("Unhandled exception on thread %d\n", GetCurrentThreadId()));
+#if defined(__MINGW64__)
+	if (!ZhGuardWindowsCall([&]() { DumpExceptionInfo(e_info->ExceptionRecord->ExceptionCode, e_info); },
+	                        ZhHandleStructuredException))
+#else
 	__try
 	{
 		DumpExceptionInfo( e_info->ExceptionRecord->ExceptionCode, e_info );
 	}
 	__except( EXCEPTION_EXECUTE_HANDLER )
+#endif
 	{
 		DEBUG_LOG(("The exception dump faulted part way through\n"));
 	}
@@ -1377,7 +1453,7 @@ static void runDirectorReplays( int argc, char **argv )
 // from the launcher's appId, com.zhreforged.launcher>, and a one-click per-user install always lands in
 // %LOCALAPPDATA%\Programs\<its package name>, which is the fallback for a registry that lost the key.
 // Started detached with its own folder as working directory; the game then quits.  False when neither
-// place holds the exe or it would not start, and the caller shows its box.
+// place holds the exe or it would not start. A standalone Steam-backed package can then start directly.
 static Bool startLauncher( void )
 {
 	static const wchar_t LAUNCHER_EXE[] = L"ZHReforged.exe";
@@ -1455,8 +1531,11 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	{
 		if( startLauncher() )
 			return 0;
-		::MessageBoxA( NULL, "Please start Generals Modernized from its launcher.", "Generals Modernized", MB_OK | MB_ICONINFORMATION );
-		return 1;
+		if( !WinSteam::hasBothGames() )
+		{
+			::MessageBoxA( NULL, "Start Generals Modernized from its launcher, or install Generals and Zero Hour through Steam.", "Generals Modernized", MB_OK | MB_ICONINFORMATION );
+			return 1;
+		}
 	}
 
 #ifdef _PROFILE
@@ -1465,7 +1544,9 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	try {
 
-		_set_se_translator( DumpExceptionInfo ); // Hook that allows stack trace.
+#if defined(_MSC_VER)
+		_set_se_translator( DumpExceptionInfo );
+#endif // Hook that allows stack trace.
 		SetUnhandledExceptionFilter( dumpUnhandledException ); // ...on every other thread too.
 		//
 		// there is something about checkin in and out the .dsp and .dsw files 
@@ -1525,7 +1606,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		char *token;
 		token = nextParam(lpCmdLine, "\" ");
 		while (argc < MAXIMUM_ARGUMENTS && token != NULL) {
-			argv[argc++] = strtrim(token);
+			argv[argc++] = trimCommandLineToken(token);
 			//added a preparse step for this flag because it affects window creation style
 			if (strcasecmp(token,"-win")==0)
 			{
@@ -1610,24 +1691,36 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		static const char *localizedPathFormat = "Data/%s/";
 		snprintf(filePath, ARRAY_SIZE(filePath), localizedPathFormat, GetRegistryLanguage().str());
 		strlcat( filePath, fileName, ARRAY_SIZE(filePath) );
-		FILE *fileImage = fopen(filePath, "r");
+		const std::string localizedSplash = WinSteam::readPath(filePath);
+		FILE *fileImage = fopen(localizedSplash.c_str(), "r");
 		if (fileImage) {
 			fclose(fileImage);
-			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, filePath, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
+			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, localizedSplash.c_str(), IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
 		}
 		else {
-			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, fileName, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
+			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, WinSteam::readPath(fileName).c_str(), IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
 		}
 #else
 		
 		// in release, the file only ever lives in the root dir
-		gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, "Install_Final.bmp", IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
+		gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, WinSteam::readPath("Install_Final.bmp").c_str(), IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
 #endif
 
 
 		// register windows class and create application window
 		if( initializeAppWindows( hInstance, nCmdShow, ApplicationIsWindowed) == false )
 			return 0;
+
+#if defined(ZH_RENDERER_SDL_GPU)
+		Win32SdlWindow renderWindow;
+		if (!ApplicationIsHeadless && !renderWindow.attach(ApplicationHWnd))
+		{
+			fprintf(stderr, "SDL window initialization failed: %s\n", SDL_GetError());
+			if (!isUnattendedProcess())
+				MessageBoxA(ApplicationHWnd, SDL_GetError(), "SDL window initialization failed", MB_ICONERROR);
+			return 1;
+		}
+#endif
 
 		if (gLoadScreenBitmap!=NULL) {
 			::DeleteObject(gLoadScreenBitmap);
@@ -1719,7 +1812,15 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		AIL_ex_set_output_device( savedAudioDevice );
 
 		// run the game main loop
+#if defined(ZH_RENDERER_SDL_VULKAN)
+        char hdProfile[MAX_PATH * 2];
+        if (!explicitOverlayByCommandLine() && findUserDataDirectory(hdProfile,sizeof(hdProfile)))
+            HDAssets::manager().initialize(hdProfile);
+#endif
 		GameMain(argc, argv);
+#if defined(ZH_RENDERER_SDL_VULKAN)
+        HDAssets::manager().shutdown();
+#endif
 
 		// -directorrecord's instant replays, once the film is done
 		runDirectorReplays( argc, argv );

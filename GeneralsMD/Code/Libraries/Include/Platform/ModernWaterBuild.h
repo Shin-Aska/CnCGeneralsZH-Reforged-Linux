@@ -1,5 +1,4 @@
-// Where the Modern water is compiled in: the SDL GPU device on Linux and the Direct3D 11 backend on
-// Windows.  macOS, -d3d9 and -headless stay on the Classic water.
+// Modern water is available on SDL Vulkan and native Direct3D 11.
 // Distributed under the repository's GPL-3.0 terms; see LICENSE.md.
 #pragma once
 
@@ -7,6 +6,12 @@
 #define ZH_MODERN_WATER 1
 #else
 #define ZH_MODERN_WATER 0
+#endif
+
+#if defined(ZH_RENDERER_SDL_VULKAN) || defined(ZH_SDL_GPU_VULKAN) || defined(__linux__)
+#define ZH_VULKAN_WATER 1
+#else
+#define ZH_VULKAN_WATER 0
 #endif
 
 namespace ModernWater {

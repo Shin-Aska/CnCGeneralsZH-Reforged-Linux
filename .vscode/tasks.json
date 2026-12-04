@@ -2,10 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Linux: Build Release",
+      "label": "Zero Hour: Build Release",
       "type": "process",
       "command": "${workspaceFolder}/build-linux.sh",
-      "args": ["Release"],
+      "args": [
+        "Release"
+      ],
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {
@@ -13,10 +15,24 @@
           "CXX": "g++-16"
         }
       },
-      "problemMatcher": ["$gcc"],
+      "problemMatcher": [
+        "$gcc"
+      ],
       "group": {
         "kind": "build",
         "isDefault": true
+      },
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoLogo",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/windows-game.ps1",
+          "Build"
+        ]
       }
     },
     {
@@ -89,7 +105,7 @@
       }
     },
     {
-      "label": "Zero Hour: Play (no debugger)",
+      "label": "Linux: Play (no debugger)",
       "type": "process",
       "command": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
       "args": [
@@ -105,7 +121,7 @@
           "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
         }
       },
-      "dependsOn": "Linux: Build Release",
+      "dependsOn": "Zero Hour: Build Release",
       "problemMatcher": [],
       "presentation": {
         "reveal": "always",
@@ -114,7 +130,7 @@
       }
     },
     {
-      "label": "Zero Hour: AI skirmish (no debugger)",
+      "label": "Linux: AI skirmish (no debugger)",
       "type": "process",
       "command": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
       "args": [
@@ -145,13 +161,73 @@
           "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
         }
       },
-      "dependsOn": "Linux: Build Release",
+      "dependsOn": "Zero Hour: Build Release",
       "problemMatcher": [],
       "presentation": {
         "reveal": "always",
         "focus": true,
         "panel": "dedicated"
       }
+    },
+    {
+      "label": "Windows: Publish thin executable (only)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/windows-game.ps1",
+        "Publish"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Windows: Publish and Play (thin executable)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/windows-game.ps1",
+        "PublishAndPlay"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Windows: Play (no debugger)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/windows-game.ps1",
+        "Play"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Windows: AI skirmish (no debugger)",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/windows-game.ps1",
+        "Skirmish"
+      ],
+      "problemMatcher": []
     }
   ]
 }

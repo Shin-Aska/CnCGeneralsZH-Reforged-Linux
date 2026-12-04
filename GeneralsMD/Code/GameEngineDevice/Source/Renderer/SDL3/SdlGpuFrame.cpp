@@ -256,8 +256,10 @@ SdlGpuFrame * SdlGpuFrame::Create(SDL_Window *window, unsigned int width, unsign
 		delete frame;
 		return NULL;
 	}
-	fprintf(stderr, "SDL GPU driver: %s (%s)\n", actualDriver,
-		window ? "window" : "offscreen");
+	const SDL_PropertiesID deviceProperties = SDL_GetGPUDeviceProperties(frame->GpuDevice);
+	fprintf(stderr, "SDL GPU driver: %s (%s), device: %s\n", actualDriver,
+		window ? "window" : "offscreen",
+		SDL_GetStringProperty(deviceProperties, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown"));
     // Use the selected backend/adapter's advertised type, not a vendor/name guess.
     // Unknown/shared/software devices and lower-memory hosts keep the original bound.
 #if defined(__linux__)
@@ -265,7 +267,7 @@ SdlGpuFrame * SdlGpuFrame::Create(SDL_Window *window, unsigned int width, unsign
 #else
     const bool linuxHost = false;
 #endif
-    const bool discrete = SDL_GetBooleanProperty(SDL_GetGPUDeviceProperties(frame->GpuDevice),
+    const bool discrete = SDL_GetBooleanProperty(deviceProperties,
         "zhr.vulkan.device.discrete", false);
     frame->FlushLimit = SdlGpuFlushPolicy::Select(linuxHost, SDL_GetGPUDeviceDriver(frame->GpuDevice),
         discrete, SDL_GetSystemRAM(), getenv("ZH_GPU_FLUSH_LIMIT"));

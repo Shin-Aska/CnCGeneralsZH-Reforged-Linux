@@ -3940,7 +3940,7 @@ ChipsetType W3DShaderManager::getChipset( void )
 		D3DADAPTER_IDENTIFIER9 did;
 		memset(&did,0, sizeof(D3DADAPTER_IDENTIFIER9));
 	/*	HRESULT res = */ d3d8Interface->GetAdapterIdentifier(0,NO_ADAPTER_IDENTIFIER_FLAGS,&did);
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(ZH_RENDERER_SDL_GPU)
 		*((LARGE_INTEGER*)&m_driverVersion) = did.DriverVersion;
 #else
 		m_driverVersion = did.DriverVersion;	// D3D9Posix.h's DriverVersion is an int64_t: the same eight bytes

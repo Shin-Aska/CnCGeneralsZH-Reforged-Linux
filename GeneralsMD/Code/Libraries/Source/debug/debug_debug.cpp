@@ -54,8 +54,13 @@ bool __DebugIncludeInLink1;
 // by.  Declaring the section read only puts them back in the list.
 #pragma section(".CRT$XCB", long, read)
 #pragma section(".CRT$XCY", long, read)
-__declspec(allocate(".CRT$XCB")) void *Debug::PreStatic=&Debug::PreStaticInit;
-__declspec(allocate(".CRT$XCY")) void *Debug::PostStatic=&Debug::PostStaticInit;
+#if defined(__MINGW32__)
+#define DEBUG_CRT_SECTION(name) __attribute__((section(name), used))
+#else
+#define DEBUG_CRT_SECTION(name) __declspec(allocate(name))
+#endif
+DEBUG_CRT_SECTION(".CRT$XCB") void (*Debug::PreStatic)() = &Debug::PreStaticInit;
+DEBUG_CRT_SECTION(".CRT$XCY") void (*Debug::PostStatic)() = &Debug::PostStaticInit;
 
 Debug::LogDescription::LogDescription(const char *fileOrGroup, const char *description)
 {
@@ -230,22 +235,23 @@ void Debug::StaticExit(void)
     }
 }
 
-Debug& Debug::operator<<(RepeatChar &c)
+Debug& Debug::operator<<(const RepeatChar &c)
 {
   // the old loop decremented before testing, so it always overshot into
   // negative territory and the single char tail below never ran: any count >=10
   // that was not a multiple of 10 lost its remainder (79 came out as 70)
-  if (c.m_count>=10)
+  int remaining = c.m_count;
+  if (remaining>=10)
   {
     char help[10];
     memset(help,c.m_char,10);
-    while (c.m_count>=10)
+    while (remaining>=10)
     {
       AddOutput(help,10);
-      c.m_count-=10;
+      remaining-=10;
     }
   }
-  while (c.m_count-->0)
+  while (remaining-->0)
     AddOutput(&c.m_char,1);
   return *this;
 }
@@ -274,7 +280,9 @@ static void LocalSETranslator(unsigned, struct _EXCEPTION_POINTERS *pExPtrs)
 
 void Debug::InstallExceptionHandler(void)
 {
+#if defined(_MSC_VER)
   _set_se_translator(LocalSETranslator);
+#endif
 }
 
 bool Debug::SkipNext(void)

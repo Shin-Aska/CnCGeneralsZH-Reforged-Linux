@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// Linux's optional, pinned v4.2.0 artwork. No engine objects are touched by the worker.
+// Optional, pinned v4.2.0 artwork. The background worker operates on files and snapshots.
 namespace HDAssets {
 enum class PackId { Textures, Units, Maps, Skins };
 enum class PackState { Unchecked, Missing, Checking, Queued, Downloading, Paused, Verifying,

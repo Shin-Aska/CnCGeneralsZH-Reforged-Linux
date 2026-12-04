@@ -29,6 +29,7 @@
 //
 // WHAT THIS DOES NOT PROVE: that the programs compute the right thing.  That is the reference's (A3b).
 
+#include "Platform/ModernWaterBuild.h"
 #include "PosixDevice9.h"
 #include "SdlGpuFrame.h"
 #include "SdlProgramCache.h"
@@ -78,7 +79,7 @@ static void check_slot_lines()
 
 static void check_terrain_relief_programs(SdlProgramCache &cache)
 {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     PixelPipelineDescription plain={};plain.TerrainRelight=true;
     PixelPipelineDescription relief=plain;relief.TerrainRelief=true;
     const auto checkBinding=[](const SdlProgram &program) {
@@ -143,7 +144,7 @@ static void check_live_water_style_programs(PosixDevice9 *device,SdlProgramCache
         CHECK(program.Shader!=NULL);
         if (!pass) programs[style]=&program;
         CHECK(&program==programs[style]);
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
         if (style&1) CHECK(program.SamplerSlots==6 && program.UniformBuffers==1);
         else CHECK(program.SamplerSlots>6);
 #else
@@ -158,7 +159,7 @@ static void check_live_water_style_programs(PosixDevice9 *device,SdlProgramCache
 
 static void check_clean_water_quality_programs(PosixDevice9 *device,SdlProgramCache &cache)
 {
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     if(!WaterCleanSpectrum::Enabled())return;
     struct Restore {WaterCleanProfile::Flags flags=WaterCleanProfile::Get();
         ~Restore(){WaterCleanProfile::Applied()=flags;}} restore;
@@ -411,7 +412,7 @@ int main()
     }
     CHECK(cache.Programs_Built()==builtTiers);WaterPerformanceSettings::Applied()=savedWater;
     printf("sdl_program_cache_selfcheck: all 18 water detail byte-cache variants distinct; revisits reuse shaders\n");
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
     const auto savedProfile=WaterMaterialProfile::Applied();
     const SdlProgram *profiles[WaterMaterialProfile::Count]={};
     const auto *terrain=&cache.Engine_Pixel_Program(ENGINE_SHADER_TERRAIN,waterPipeline);
@@ -465,7 +466,7 @@ int main()
         const auto &full = cache.Engine_Pixel_Program(ENGINE_SHADER_WATER_TRAPEZOID, pipeline);
         const auto &settings = WaterPerformanceSettings::Applied();
         unsigned profile = 0;
-#if defined(__linux__)
+#if ZH_VULKAN_WATER
         profile = unsigned(WaterMaterialProfile::Applied());
 #endif
         const std::string expected = std::string("engine:") + EngineShader_Name(ENGINE_SHADER_WATER_TRAPEZOID)

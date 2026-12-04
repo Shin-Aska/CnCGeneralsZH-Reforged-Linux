@@ -2,13 +2,13 @@
 // Sun capture is independent of per-pixel lighting and of the renderer's API identity.
 #include <string>
 struct IDirect3DDevice9;
-#if defined(__linux__)
+#if (defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN))
 struct IDirect3DVertexBuffer9;
 struct IDirect3DIndexBuffer9;
 #endif
 namespace SunShadow {
 bool Begin(IDirect3DDevice9 *device, unsigned size);
-#if defined(__linux__)
+#if (defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN))
 struct InstancedCasterRun {
     IDirect3DVertexBuffer9 *Vertices;
     IDirect3DIndexBuffer9 *Indices;

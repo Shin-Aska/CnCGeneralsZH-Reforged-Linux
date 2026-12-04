@@ -79,7 +79,7 @@
 #include "Platform/RenderTypes.h"
 #include "Platform/SunShadowMode.h"
 #include "Platform/SunShadow.h"
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include "Platform/HardwareRaySun.h"
 #include "../W3DHardwareSunScene.h"
 #endif
@@ -92,7 +92,7 @@
 #include "Common/LogicThread.h"
 #include <algorithm>
 #include <cstddef>
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 #include <cstring>
 #endif
 #include <vector>
@@ -4195,7 +4195,7 @@ static void endSmokeMap( const Vector3 &focus )
 		view.  Translucent water mirrors only through its water areas; the grid mesh never does. */
 static Bool waterMirrorReadsTheMap()
 {
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// SDL gives reflections a separate, excluded scene scope and never samples this
 	// capture through their camera. Keep culling against the actual receiving view.
 	return FALSE;
@@ -4257,7 +4257,7 @@ enum CasterVerdict
 };
 static std::vector<RenderObjClass *> s_casters;
 static std::vector<UnsignedByte> s_casterVerdicts;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 static std::vector<UnsignedByte> s_hardwareSunCasters;
 #endif
 
@@ -4557,7 +4557,7 @@ static void wholeMapSunBox( const Vector3 &toSun, Vector3 *focus, Real *halfWidt
 		still what it was.  The box is square and goes round what the tactical camera can see,
 		which is the ground the player can see; a cascade is only worth it once the box has to cover
 		more than one view.  SHADOW-MAP-PLAN.md phase 1. */
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera, SceneClass *hardwareScene )
 #else
 void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
@@ -4565,26 +4565,26 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 {
 	// A failed, disabled or empty pass must not expose the previous view's shadow.
 	SunShadow::Clear(DX8Wrapper::_Get_D3D_Device());
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	DX8Wrapper::Flush_Deferred_D3D9_State();
 #endif
 	const SunShadow::Mode mode = SunShadow::RequestedMode();
 	// Trees historically cast under either shadow option. Smoke has its own option;
 	// it may keep an otherwise empty depth capture alive without enabling geometry.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	const Bool geometryShadows = TheGlobalData->m_useShadowVolumes || TheGlobalData->m_useShadowDecals;
 	const Bool captureShadows = geometryShadows || TheGlobalData->m_volumetricSmokeShadows;
 #else
 	const Bool geometryShadows = TRUE;
 	const Bool captureShadows = m_shadowList != NULL;
 #endif
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	std::unique_lock<std::recursive_mutex> liveModels(LogicThread::g_liveModelLock, std::defer_lock);
 	size_t registeredCasters = 0;
 	const auto collectEnabledCasters = [&] {
 		s_casters.clear();
 		registeredCasters = 0;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		W3DVolumetricShadow *first = TheGlobalData->m_useShadowVolumes ? m_shadowList : NULL;
 #else
 		W3DVolumetricShadow *first = m_shadowList;
@@ -4635,7 +4635,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		 the body by its opacity and casts in full.  The SDL GPU device draws the glass too, so it asks
 		 the same question. */
 	const Bool cloakBodiesDrawn = RenderEffects::TakesDrawEffect( DRAW_EFFECT_CLOAK );
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// Ray Traced, or -rtShadows: the pass below also streams its casters out to be traced.  A backend
 	// that cannot make the rays' buffers draws the map alone.
 	Direct3D11_Set_Ray_Traced_Shadows( rayTraced != FALSE );
@@ -4741,7 +4741,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	Matrix3D::Inverse_Transform_Vector( sunAtOrigin, boxMiddle, &focusInSun );
 	focusInSun.X = WWMath::Floor( focusInSun.X / texelWidth + 0.5f ) * texelWidth;
 	focusInSun.Y = WWMath::Floor( focusInSun.Y / texelWidth + 0.5f ) * texelWidth;
-#ifndef _WIN32
+#if defined(ZH_RENDERER_SDL_GPU)
 	/* The map's corner texel in the sun's frame, x right and y up from the top left texel down:
 		 effect_cloak_shadow adds it to the texel it draws, so the cloak's thinned shadow keeps the same
 		 texels as the box steps with the camera. */
@@ -4779,7 +4779,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	MeshClass::Shadow_Pass_Light_Meshes = 0;
 	/* Eligible meshes skip the texture categories for an instanced depth-only draw per model
 		 piece. The SDL path takes opaque rigid casters. -shadowmapoldcasters retains per-mesh draws. */
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	MeshClass::Shadow_Lean_Casters = !TheGlobalData->m_shadowMapOldCasters;
 #else
 	MeshClass::Shadow_Lean_Casters = Direct3D11_Shadow_Map_Bound() && !TheGlobalData->m_shadowMapOldCasters;
@@ -4836,14 +4836,14 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	const SunShadowCasterCull casterCull={seen,toSun,lowestReceiver,SHADOW_MAP_CASTER_PAD,filterReach,SHADOW_MAP_OVERLAY_REACH,cullToFrame,
 		mirrorReads ? &mirrorSeen : NULL};
 
-#if !defined(__linux__)
+#if !defined(__linux__) && !defined(ZH_RENDERER_SDL_VULKAN)
 	W3DVolumetricShadow *firstCaster = m_shadowList;
 #endif
 	beginSmokeMap( transform, halfWidth, farClip );
 	/* A tick running beside the render can reach a live model through
 		 getDrawModulesFlushed and set its state or read its bones, so it waits here from the casters'
 		 gathering to the end of their poses (LogicThread::g_liveModelLock). */
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (!liveModels.owns_lock()) liveModels.lock();
 	collectEnabledCasters();
 #else
@@ -4857,7 +4857,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	}
 #endif
 	s_casterVerdicts.resize( s_casters.size() );
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	s_hardwareSunCasters.assign(s_casters.size(), 0);
 #endif
 
@@ -4880,7 +4880,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		if (s_casterVerdicts[ c ] == CASTER_OUT_OF_VIEW)
 			++castersOutOfView;
 	}
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (hardwareCandidate) {
 		hardwareLockStart = Clock_Ticks();
 		static std::vector<RenderObjClass *> visibleCasters;
@@ -4942,7 +4942,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	{
 		if (s_casterVerdicts[ c ] != CASTER_DRAWN)
 			continue;
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 		if (s_hardwareSunCasters[c]) continue; // current attachment already owns this exact complete root
 #endif
 		RenderObjClass *robj = s_casters[ c ];
@@ -4970,7 +4970,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 			&& !caster->isKindOf( KINDOF_MINE )
 			&& caster->getStealthFade() > 0.001f)
 		{
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 			/* Whole or nothing, turning at the middle of the fade.  A share of the texels kept through
 				 the fade stood as lit bricks in the shadow at close zoom, where the filter reads a texel
 				 or two. */
@@ -4989,7 +4989,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		robj->Render( sunInfo );
 		++castersCounted;
 	}
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (hardwareSnapshot) {
 		static unsigned reports = 0;
 		if (++reports == 1 || reports % 120 == 0)
@@ -5005,7 +5005,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	sunInfo.drawEffect = DRAW_EFFECT_NONE;
 	// Use the trees actually present. The loader can override ShowTrees for multiplayer,
 	// and changing that preference does not remove trees from an already loaded map.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (geometryShadows)
 		castersCounted += TheTerrainRenderObject->renderTreeShadowCasters(sunInfo, &sceneCamera, casterCull);
 #endif
@@ -5052,16 +5052,16 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 
 	// Invalidate the engine caches before restoring the device snapshot: invalidation itself
 	// unbinds textures and flushes deferred states. The restored scene must be the last writer.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	DX8Wrapper::Invalidate_Cached_Render_States();
 #endif
-	const bool captured = SunShadow::End(DX8Wrapper::_Get_D3D_Device());
+	[[maybe_unused]] const bool captured = SunShadow::End(DX8Wrapper::_Get_D3D_Device());
 
 	// The smoke goes into a map of its own through the sun the casters were just drawn with.
 	// past the map's limit the smoke nearest the camera wins: the freecam's box is centred on the
 	// map's middle, which is not where it is looking from
 	// The cull ran beside the casters' poses (beginSmokeMap, cullSmokeChunk).
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (mode == SunShadow::Mode::Mapped && captured)
 		endSmokeMap( wholeMap ? sceneCamera.Get_Position() : focus );
 	else {
@@ -5120,7 +5120,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	if (TheGlobalData->m_lightingStyle == LIGHTING_STYLE_REFORGED && TheGlobalData->m_shadowMapStrength <= 0.0f)
 		strength = SHADOW_MAP_REFORGED_STRENGTH;
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	DX8Wrapper::Flush_Deferred_D3D9_State();
 	const bool receiving = captured && mode == SunShadow::Mode::Mapped
 		&& SunShadow::Parameters(DX8Wrapper::_Get_D3D_Device(), depthBias, strength, widest,
@@ -5136,7 +5136,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		 ground - handed the frame back to the volumes for that one frame, so the whole scene's
 		 shadows changed style and back again as the camera moved. */
 	(void)receiving; // backend scene ownership is installed only after successful parameters
-#ifdef _WIN32
+#if !defined(ZH_RENDERER_SDL_GPU)
 	// The report is the dev switch's; a player on the Ray Traced level gets no line a second.
 	if (TheGlobalData->m_rtShadows)
 	{
@@ -5176,7 +5176,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	// The report costs a full stall of the pipeline, so it is one line a second rather than one a
 	// frame: what it answers is whether the pass draws the world at all, and that does not change
 	// thirty times a second.
-#if defined(__linux__)
+#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	// Foliage, bridges and smoke do not increment the volume-caster count.
 	// Report any completed capture so those settings remain diagnosable.
 	const bool hasReportableCapture = captured;
