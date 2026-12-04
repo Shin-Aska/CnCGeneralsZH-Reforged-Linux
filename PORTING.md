@@ -141,15 +141,15 @@ checks use `ubuntu-24.04` runners with the target distributions in containers. I
 
 | Trigger | Result |
 |:--|:--|
-| A push to `main` | Build and check the current baseline; download packages from the run's artifacts. |
+| A push to `feat/classic-mode` | Build and check the current baseline; download packages from the run's artifacts. |
 | `pull_request` | Validate the proposed source, build packages and run the checks; no release publication. |
 | `workflow_dispatch` | Build the selected ref on demand; download the packages from the run's artifacts. |
-| A pushed version tag matching `v*` | Validate the version, build and check packages, then publish them to the existing tag's GitHub Release. |
+| A pushed Classic tag such as `v1.0.0-classic` | Validate the version, build and check packages, then publish them to the existing tag's GitHub Release. |
 
-Release tags must use a numeric `vMAJOR.MINOR.PATCH` base matching the engine's generated version;
-a suffix such as `v3.2.0-linux.1` can identify a Linux release of engine 3.2.0. Other `v*` tags fail
-validation. A manual run against a tag still does not publish. The release job verifies that the tag
-exists; it does not create a missing tag.
+Classic release tags use `vMAJOR.MINOR.PATCH-classic`. The numeric version comes from
+`CLASSIC_VERSION`; the Linux portable package also records the underlying engine version.
+Main releases use tags such as `v4.5.2`. This branch's workflow only publishes Classic tags
+and preserves GitHub's Latest designation for the main release. A manual run builds artifacts.
 
 The workflow has read-only repository permissions by default. Only the final release job receives
 `contents: write`; it runs after the required build, packaging and distribution-check jobs have passed.
@@ -182,7 +182,7 @@ Native packaging produces AppImage, DEB, RPM and Arch packages alongside the por
 packaging uses the declared Freedesktop 25.08 runtime/SDK and runs its existing privileged Docker
 container on a separate fresh hosted runner, because Flatpak's nested sandbox needs it. The final job
 checks the expected file inventory, combines the package checksums into `SHA256SUMS`, and verifies them
-before upload. The completed download artifact is **`linux-x86_64-packages`**. Release files are the
+before upload. The completed download artifact is **`classic-x86_64-packages`**, including the Linux portable ZIP, Windows standalone EXE and Windows portable ZIP. Release files are the
 same checked package set; the workflow does not submit them to Flathub, AUR, a PPA or COPR.
 
 **Resource limits and caching.** Dependency-download archives and pinned external tools are cached;
@@ -367,7 +367,10 @@ Publishing requires NSIS 3. Install it in its default location, add it to PATH, 
 Copy that file anywhere and double-click it on a Windows x64 machine with both Steam games installed
 and a Vulkan-capable driver. It carries the Windows runtime DLLs and the Modernized overlay.
 
-The first launch extracts the runtime to `%LOCALAPPDATA%\GeneralsModernized\packages\<payload hash>`.
+Add `-PortableZip` to the publishing command to also create `GeneralsModernized-windows-x64.zip`.
+Extract the complete ZIP and open `Play.cmd` to start from that folder.
+
+The first launch of the standalone EXE extracts the runtime to `%LOCALAPPDATA%\GeneralsModernized\packages\<payload hash>`.
 Later launches reuse it. The game discovers Steam libraries and uses its normal Windows player
 profile. An explicit `ZH_USER_DATA_DIR` still overrides the profile. The launcher forwards game arguments and the game’s exit code. Players need only the EXE,
 the installed games and the graphics driver. With the game closed, you can delete an old

@@ -1,0 +1,78 @@
+name: Windows x64 standalone
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare native GCC 16.1.0 and NSIS
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'gcc.7z'
+          $url = 'https://github.com/niXman/mingw-builds-binaries/releases/download/16.1.0-rt_v14-rev1/x86_64-16.1.0-release-mcf-seh-ucrt-rt_v14-rev1.7z'
+          curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash $archive).Hash -ne 'c2293e7997bf8844a6dfa071e67fc27b703fc74d1793d12a230370725301ecaa') {
+              throw 'Unexpected GCC archive checksum'
+          }
+          7z x $archive "-o$env:RUNNER_TEMP" -bso0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item -LiteralPath $archive
+          "$env:RUNNER_TEMP\mingw64\bin" >> $env:GITHUB_PATH
+          choco install nsis --version=3.11 --yes --no-progress
+
+      - name: Configure the default Windows x64 renderer
+        run: |
+          & ./GeneralsMD/Code/Tools/vendor.ps1 -SdlGpu -NoAddons
+          $bin = "$env:RUNNER_TEMP/mingw64/bin"
+          foreach ($compiler in 'gcc.exe','g++.exe') {
+              if ((& "$bin/$compiler" -dumpfullversion) -ne '16.1.0' -or
+                  (& "$bin/$compiler" -dumpmachine) -ne 'x86_64-w64-mingw32') {
+                  throw "Unexpected compiler version or target for $compiler"
+              }
+          }
+          $build = "$env:RUNNER_TEMP/build"
+          cmake -S GeneralsMD/Code -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+              "-DCMAKE_C_COMPILER=$bin/gcc.exe" "-DCMAKE_CXX_COMPILER=$bin/g++.exe" -DZH_GAME_DATA=
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Select-String -LiteralPath "$build/CMakeCache.txt" -Quiet -Pattern '^ZH_GAME_RENDERER:STRING=SDL_GPU$')) {
+              throw 'Expected SDL_GPU as the default renderer'
+          }
+          @{buildDir=$build; runDir="$env:RUNNER_TEMP/publish"; profileDir="$env:RUNNER_TEMP/profile"} |
+              ConvertTo-Json | Set-Content windows-game.local.json
+
+      - name: Build and run checks without Steam data
+        run: |
+          $build = "$env:RUNNER_TEMP/build"
+          cmake --build $build --parallel 2 --target generals test_winsteam sdlgpu_standalone_smoke
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir $build --no-tests=error --output-on-failure -R '^(test_winsteam|test_windows_overlay|sdlgpu_standalone_smoke)$'
+
+      - name: Package and check the standalone executable
+        run: |
+          & ./windows-game.ps1 PublishStandalone -PortableZip
+          7z t "$env:RUNNER_TEMP/publish/Standalone/GeneralsModernized-windows-x64.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          7z t "$env:RUNNER_TEMP/publish/Standalone/GeneralsModernized.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-standalone
+          path: |
+            ${{ runner.temp }}/publish/Standalone/GeneralsModernized.exe
+            ${{ runner.temp }}/publish/Standalone/GeneralsModernized-windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

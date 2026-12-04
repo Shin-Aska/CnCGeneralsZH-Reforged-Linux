@@ -252,9 +252,11 @@ else
 	image_id="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null || echo "$IMAGE")"
 fi
 compiler="$(in_sdk "$CXX --version | head -1")"
-version="$(awk '/#define VERSION_MAJOR/ {a=$3} /#define VERSION_MINOR/ {b=$3} /#define VERSION_BUILDNUM/ {c=$3} END {print a"."b"."c}' "$BUILD/generated/BuildVersion.h")"
+engine_version="$(awk '/#define VERSION_MAJOR/ {a=$3} /#define VERSION_MINOR/ {b=$3} /#define VERSION_BUILDNUM/ {c=$3} END {print a"."b"."c}' "$BUILD/generated/BuildVersion.h")"
+version="$(cat "$REPO/CLASSIC_VERSION")"
 cat > "$OUT/VERSION" <<VERSION_EOF
 Generals Modernized $version for Linux ($ARCH)
+upstream engine $engine_version
 commit $commit
 built $built
 built in $image_id

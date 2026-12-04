@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory, Position=0)]
     [ValidateSet('Build', 'Publish', 'PublishAndPlay', 'PublishStandalone', 'Play', 'Skirmish')]
-    [string]$Action
+    [string]$Action,
+    [switch]$PortableZip
 )
 
 $ErrorActionPreference = 'Stop'
@@ -116,6 +117,11 @@ if ($Action -in 'Build','Publish','PublishAndPlay','PublishStandalone') {
             if ($config.nsisCompiler) { $nsisArgs += $config.nsisCompiler }
             & $python (Join-Path $PSScriptRoot 'Tools/WindowsPackage/package.py') $stage $output $compilerBin @nsisArgs
             if ($LASTEXITCODE) { throw "Creating the standalone executable failed ($LASTEXITCODE)." }
+            if ($PortableZip) {
+                $zip = Join-Path (Split-Path -Parent $output) 'GeneralsModernized-windows-x64.zip'
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Tools/WindowsPackage/Play.cmd') -Destination $stage
+                Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+            }
         } finally {
             if ((Split-Path -Parent ([IO.Path]::GetFullPath($stage))) -eq $tempRoot -and (Test-Path -LiteralPath $stage)) {
                 Remove-Item -LiteralPath $stage -Recurse -Force

@@ -318,11 +318,11 @@ class LinuxReleaseTests(unittest.TestCase):
 
     def metadata_sources(self):
         source = self.work / "repository"
-        notes = source / "docs/releases/v3.2.0.md"
-        image = source / ".github/media/releases/v3.2.0-launch.png"
+        notes = source / "docs/releases/v3.2.0-classic.md"
+        image = source / ".github/media/releases/v3.2.0-classic-launch.png"
         notes.parent.mkdir(parents=True, exist_ok=True)
         image.parent.mkdir(parents=True, exist_ok=True)
-        notes.write_text("# Release 3.2.0\n\n![Launch](https://example.test/v3.2.0-launch.png)\n")
+        notes.write_text("# Release 3.2.0\n\n![Launch](https://example.test/v3.2.0-classic-launch.png)\n")
         image.write_bytes(b"\x89PNG\r\n\x1a\nsynthetic image fixture")
         return source, notes, image
 
@@ -338,7 +338,7 @@ class LinuxReleaseTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             release.preflight_metadata(source, "owner/repository", version, output)
         self.assertEqual((output / "release-notes.md").read_bytes(), saved)
-        self.assertEqual((output / "release-context.txt").read_text(), "owner/repository\nv3.2.0\n-\n")
+        self.assertEqual((output / "release-context.txt").read_text(), "owner/repository\nv3.2.0-classic\n-\n")
 
     def test_candidate_preflight_preserves_tag_suffix_and_development_fallback(self):
         source, notes, image = self.metadata_sources()
@@ -359,7 +359,7 @@ class LinuxReleaseTests(unittest.TestCase):
         release_job = workflow.split("\n  release:\n", 1)[1]
         self.assertIn("if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}", release_job)
 
-    def stage_metadata(self, source, output=None, repository="owner/repository", tag="v3.2.0"):
+    def stage_metadata(self, source, output=None, repository="owner/repository", tag="v3.2.0-classic"):
         output = output or self.work / "release-metadata"
         with contextlib.redirect_stdout(io.StringIO()):
             release.release_metadata(source, repository, tag, output)
@@ -368,8 +368,15 @@ class LinuxReleaseTests(unittest.TestCase):
     def publish_fixture(self, custom=True, with_artwork=True):
         native, flatpak = self.package_jobs()
         packages = self.work / "release"
+        windows = self.work / "windows"
+        linux_zip = self.work / "linux-zip"
+        windows.mkdir()
+        linux_zip.mkdir()
+        (windows / "GeneralsModernized.exe").write_bytes(b"MZ fixture")
+        (windows / "GeneralsModernized-windows-x64.zip").write_bytes(b"windows zip fixture")
+        (linux_zip / (release.ROOT + ".zip")).write_bytes(b"linux zip fixture")
         with contextlib.redirect_stdout(io.StringIO()):
-            release.assemble(native, flatpak, packages)
+            release.assemble(native, flatpak, packages, windows, linux_zip)
         source, notes, image = self.metadata_sources()
         if not custom:
             notes.unlink()
@@ -415,7 +422,7 @@ class LinuxReleaseTests(unittest.TestCase):
         self.assertIn("needs: assemble", release_job)
         return textwrap.dedent(release_job.split("        run: |\n", 1)[1])
 
-    def publish(self, state="missing", tag="v3.2.0", repository="owner/repository"):
+    def publish(self, state="missing", tag="v3.2.0-classic", repository="owner/repository"):
         env = dict(os.environ, RUNNER_TEMP=str(self.work), RELEASE_TAG=tag,
                    GH_REPO=repository, FAKE_RELEASE_STATE=state,
                    PATH=str(self.work / "bin") + os.pathsep + os.environ["PATH"])
@@ -429,16 +436,16 @@ class LinuxReleaseTests(unittest.TestCase):
     def test_release_metadata_preserves_exact_notes_and_image_separately_from_packages(self):
         packages, metadata = self.publish_fixture()
         source = self.work / "repository"
-        self.assertEqual((metadata / "release-notes.md").read_bytes(), (source / "docs/releases/v3.2.0.md").read_bytes())
-        self.assertEqual((metadata / "v3.2.0-launch.png").read_bytes(), (source / ".github/media/releases/v3.2.0-launch.png").read_bytes())
+        self.assertEqual((metadata / "release-notes.md").read_bytes(), (source / "docs/releases/v3.2.0-classic.md").read_bytes())
+        self.assertEqual((metadata / "v3.2.0-classic-launch.png").read_bytes(), (source / ".github/media/releases/v3.2.0-classic-launch.png").read_bytes())
         self.assertEqual(len(release.verify_checksums(metadata)), 3)
-        self.assertEqual(len(release.verify_checksums(packages)), 6)
+        self.assertEqual(len(release.verify_checksums(packages)), 9)
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         upload = next(call for call in self.gh_calls() if call[:2] == ["release", "upload"])
-        self.assertIn("v3.2.0-launch.png", upload)
+        self.assertIn("v3.2.0-classic-launch.png", upload)
         self.assertEqual((self.work / "sent-notes.md").read_bytes(), (metadata / "release-notes.md").read_bytes())
-        self.assertEqual(len((packages / "SHA256SUMS").read_text().splitlines()), 6)
+        self.assertEqual(len((packages / "SHA256SUMS").read_text().splitlines()), 9)
 
     def test_release_metadata_absent_pair_uses_generic_notes_for_resumed_draft(self):
         packages, metadata = self.publish_fixture(custom=False)
@@ -451,13 +458,14 @@ class LinuxReleaseTests(unittest.TestCase):
         edit = next(call for call in calls if call[:2] == ["release", "edit"])
         self.assertIn("--notes-file", edit)
         self.assertIn("--draft=false", edit)
-        self.assertEqual(len(list(packages.iterdir())), 7)
+        self.assertIn("--latest=false", edit)
+        self.assertEqual(len(list(packages.iterdir())), 10)
 
     def test_release_publishes_custom_notes_with_only_package_assets(self):
         packages, metadata = self.publish_fixture(with_artwork=False)
-        source_notes = self.work / "repository/docs/releases/v3.2.0.md"
+        source_notes = self.work / "repository/docs/releases/v3.2.0-classic.md"
         self.assertEqual((metadata / "release-notes.md").read_bytes(), source_notes.read_bytes())
-        self.assertEqual((metadata / "release-context.txt").read_text(), "owner/repository\nv3.2.0\n-\n")
+        self.assertEqual((metadata / "release-context.txt").read_text(), "owner/repository\nv3.2.0-classic\n-\n")
         self.assertEqual(set(release.verify_checksums(metadata)), {"release-context.txt", "release-notes.md"})
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -509,24 +517,24 @@ class LinuxReleaseTests(unittest.TestCase):
                 for name, data in original.items():
                     (metadata / name).write_bytes(data)
                 if mutation == "corrupt":
-                    (metadata / "v3.2.0-launch.png").write_bytes(b"\x89PNG\r\n\x1a\nchanged")
+                    (metadata / "v3.2.0-classic-launch.png").write_bytes(b"\x89PNG\r\n\x1a\nchanged")
                 elif mutation == "incomplete":
                     (metadata / "release-notes.md").unlink()
                 elif mutation == "missing-image":
-                    (metadata / "v3.2.0-launch.png").unlink()
+                    (metadata / "v3.2.0-classic-launch.png").unlink()
                     self.manifest(metadata)
                 elif mutation == "context":
-                    (metadata / "release-context.txt").write_text("other/repository\nv3.2.0\n")
+                    (metadata / "release-context.txt").write_text("other/repository\nv3.2.0-classic\n")
                     self.manifest(metadata)
                 elif mutation == "unlisted":
                     (metadata / "run-me.sh").write_text("exit 0")
                 else:
-                    (metadata / "v3.2.0-launch.png").unlink()
-                    (metadata / "v3.2.0-launch.png").symlink_to(self.work / "repository/.github/media/releases/v3.2.0-launch.png")
+                    (metadata / "v3.2.0-classic-launch.png").unlink()
+                    (metadata / "v3.2.0-classic-launch.png").symlink_to(self.work / "repository/.github/media/releases/v3.2.0-classic-launch.png")
                 result = self.publish()
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(self.gh_calls(), [])
-        for tag, repository in (("../v3.2.0", "owner/repository"), ("v3.2.0", "--repo=other/repo")):
+        for tag, repository in (("v3.2.0", "owner/repository"), ("v.3.2.0-classic", "owner/repository"), ("../v3.2.0", "owner/repository"), ("v3.2.0", "--repo=other/repo")):
             result = self.publish(tag=tag, repository=repository)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(self.gh_calls(), [])
@@ -545,19 +553,19 @@ class LinuxReleaseTests(unittest.TestCase):
         packages, metadata = self.publish_fixture()
         remote = self.work / "remote"
         shutil.copytree(packages, remote)
-        shutil.copyfile(metadata / "v3.2.0-launch.png", remote / "v3.2.0-launch.png")
+        shutil.copyfile(metadata / "v3.2.0-classic-launch.png", remote / "v3.2.0-classic-launch.png")
         result = self.publish(state="published")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("leaving the release unchanged", result.stdout)
         self.assertFalse(any(call[1] in {"create", "upload", "edit"} for call in self.gh_calls()))
         # Restore the pre-publication package inventory before exercising another run.
-        (packages / "v3.2.0-launch.png").unlink()
-        (remote / "v3.2.0-launch.png").write_bytes(b"different published image")
+        (packages / "v3.2.0-classic-launch.png").unlink()
+        (remote / "v3.2.0-classic-launch.png").write_bytes(b"different published image")
         result = self.publish(state="published")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("different artwork", result.stdout)
         self.assertFalse(any(call[1] in {"create", "upload", "edit"} for call in self.gh_calls()))
-        (packages / "v3.2.0-launch.png").unlink()
+        (packages / "v3.2.0-classic-launch.png").unlink()
         (remote / "SHA256SUMS").write_text("different published package manifest\n")
         result = self.publish(state="published")
         self.assertNotEqual(result.returncode, 0)

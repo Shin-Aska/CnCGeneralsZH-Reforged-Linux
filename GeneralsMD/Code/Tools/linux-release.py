@@ -43,9 +43,11 @@ GPU_TESTS = {
     "ffref_gpu_selfcheck", "ffref_capture_selfcheck",
     "test_water_path_gpu", "test_sun_shadow_sorting", "sdl_water_compute_fft", "sdl_water_raster_fft",
 }
-GENERIC_RELEASE_NOTES = """Engine-only Linux x86_64 packages for Generals Modernized.
+GENERIC_RELEASE_NOTES = """Generals Modernized Classic for Windows and Linux x64.
 
-Built in Valve's Steam Runtime Sniper SDK with a glibc 2.31 ABI ceiling and static C++ runtime.
+On Windows, download GeneralsModernized.exe and launch it with both Steam games installed.
+
+The Linux packages are built in Valve's Steam Runtime Sniper SDK with a glibc 2.31 ABI ceiling and static C++ runtime.
 Supply your own legally owned Command & Conquer Generals and Zero Hour installation. Original game data and Reforged art are not included.
 
 Download a package for your distribution, or the AppImage/portable tarball. Check downloads with `sha256sum -c SHA256SUMS` (download every listed package for a complete check).
@@ -158,7 +160,7 @@ def verify_tag(version_file, tag):
 def preflight_metadata(source, repository, version_file, output, tag=""):
     """Stage the built version's notes on branches, preserving a pushed tag's suffix."""
     if not tag:
-        tag = "v" + version_from_text(Path(version_file).read_text())
+        tag = "v" + version_from_text(Path(version_file).read_text()) + "-classic"
     verify_tag(version_file, tag)
     release_metadata(source, repository, tag, output)
 
@@ -230,7 +232,7 @@ def verify_checksums(folder):
     return entries
 
 
-def assemble(native, flatpak, output):
+def assemble(native, flatpak, output, windows=None, linux_zip=None):
     native, flatpak, output = Path(native), Path(flatpak), Path(output)
     native_entries = verify_checksums(native)
     flatpak_entries = verify_checksums(flatpak)
@@ -252,9 +254,21 @@ def assemble(native, flatpak, output):
         shutil.copyfile(native / name, output / name)
     shutil.copyfile(flatpak / FLATPAK, output / FLATPAK)
     names = sorted(expected_native | {FLATPAK})
+    for directory, required in ((windows, {"GeneralsModernized.exe", "GeneralsModernized-windows-x64.zip"}),
+                                (linux_zip, {ROOT + ".zip"})):
+        if directory is None:
+            continue
+        directory = Path(directory)
+        require(not directory.is_symlink() and {p.name for p in directory.iterdir()} == required,
+                f"unexpected package inventory in {directory}")
+        for name in sorted(required):
+            path = directory / name
+            require(path.is_file() and not path.is_symlink() and path.stat().st_size, f"invalid package: {path}")
+            shutil.copyfile(path, output / name)
+            names.append(name)
     (output / "SHA256SUMS").write_text("".join(f"{digest(output / name)}  {name}\n" for name in names))
     verify_checksums(output)
-    print(f"Verified six engine-only Linux package formats for {version} and SHA256SUMS")
+    print(f"Verified {len(names)} packages for {version} and SHA256SUMS")
 
 
 def ctest_summary(report):
@@ -305,6 +319,9 @@ def main():
         command_parser = sub.add_parser(command)
         for argument in arguments:
             command_parser.add_argument(argument)
+        if command == "assemble":
+            command_parser.add_argument("--windows")
+            command_parser.add_argument("--linux-zip")
         if command == "preflight-metadata":
             command_parser.add_argument("tag", nargs="?", default="")
     options = vars(parser.parse_args())
