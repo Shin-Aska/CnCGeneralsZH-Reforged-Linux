@@ -26,6 +26,7 @@ posixdevice           game
 postprocess           game
 sdl3shadercompile     game
 sdldevice             game
+sdlgpu                game
 sdlinput              game
 w3ddevice             game
 ww3d2                 game
