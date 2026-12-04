@@ -434,7 +434,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Reflections & Clarity"
+"Water Optics"
 END
 
 GUI:OptionsGroupReflections
@@ -2135,7 +2135,7 @@ TOOLTIP:WaterReflection
 END
 
 GUI:CloudStyle
-"Toxin & Radiation Clouds"
+"Hazard Clouds"
 END
 
 GUI:CloudStyle0
@@ -2279,7 +2279,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Original Water Foam"
+"Classic Foam"
 END
 
 TOOLTIP:WaterFoam

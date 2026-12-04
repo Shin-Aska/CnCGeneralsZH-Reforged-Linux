@@ -1,5 +1,7 @@
 #pragma once
 
+#ifdef _WIN32
+
 #include <string>
 
 namespace WinSteam {
@@ -20,3 +22,4 @@ std::string readPath(const char *path);
 std::string moviePath(const char *path);
 bool assetDirectory(const std::string &directory);
 }
+#endif // _WIN32

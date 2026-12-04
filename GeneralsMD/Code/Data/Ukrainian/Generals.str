@@ -16882,7 +16882,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Токсичні й радіоактивні хмари"
+"Шкідливі хмари"
 END
 
 GUI:CloudStyle0
@@ -17018,7 +17018,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Піна на оригінальній воді"
+"Піна (класика)"
 END
 
 TOOLTIP:WaterFoam
@@ -18830,7 +18830,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Відбиття та прозорість"
+"Оптика води"
 END
 
 GUI:OptionsGroupReflections

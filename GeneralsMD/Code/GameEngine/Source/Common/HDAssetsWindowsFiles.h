@@ -134,3 +134,4 @@ inline int downgrade(int fd) {
     return lockFile(fd,false,true);
 }
 }}
+#endif // _WIN32

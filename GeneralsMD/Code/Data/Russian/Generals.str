@@ -16946,7 +16946,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Облака токсинов и радиации"
+"Опасные облака"
 END
 
 GUI:CloudStyle0
@@ -17082,7 +17082,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Пена на оригинальной воде"
+"Пена (классика)"
 END
 
 TOOLTIP:WaterFoam
@@ -18894,7 +18894,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Отражения и прозрачность"
+"Оптика воды"
 END
 
 GUI:OptionsGroupReflections

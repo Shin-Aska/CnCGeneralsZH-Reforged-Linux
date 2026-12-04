@@ -15158,7 +15158,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Toxin- und Strahlungswolken"
+"Gefahrenwolken"
 END
 
 GUI:CloudStyle0
@@ -15198,7 +15198,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Schaum im Originalwasser"
+"Klassik-Schaum"
 END
 
 TOOLTIP:WaterFoam
@@ -15750,7 +15750,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Reflexionen und Klarheit"
+"Wasseroptik"
 END
 
 GUI:OptionsGroupReflections

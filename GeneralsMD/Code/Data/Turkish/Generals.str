@@ -16777,7 +16777,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Zehir ve Radyasyon Bulutları"
+"Tehlike bulutu"
 END
 
 GUI:CloudStyle0
@@ -16817,7 +16817,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Orijinal Su Köpüğü"
+"Klasik köpük"
 END
 
 TOOLTIP:WaterFoam
@@ -19424,7 +19424,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Yansımalar ve Berraklık"
+"Su optiği"
 END
 
 GUI:OptionsGroupReflections

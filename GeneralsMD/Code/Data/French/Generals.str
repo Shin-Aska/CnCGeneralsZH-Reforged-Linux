@@ -16934,7 +16934,7 @@ TOOLTIP:WaterStyle
 END
 
 GUI:CloudStyle
-"Nuages toxiques et radioactifs"
+"Nuages nocifs"
 END
 
 GUI:CloudStyle0
@@ -17078,7 +17078,7 @@ TOOLTIP:TeamGlow
 END
 
 GUI:WaterFoam
-"Écume de l’eau d’origine"
+"Écume classique"
 END
 
 TOOLTIP:WaterFoam
@@ -19006,7 +19006,7 @@ GUI:OptionsGroupWaves
 END
 
 GUI:OptionsGroupReflectionsClarity
-"Reflets et clarté"
+"Rendu de l’eau"
 END
 
 GUI:OptionsGroupReflections
