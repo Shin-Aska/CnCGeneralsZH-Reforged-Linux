@@ -3,12 +3,15 @@
 #define W3D_HARDWARE_SUN_SCENE_H
 #include <cstdint>
 #include <cstddef>
+#include <vector>
 class SceneClass;
 class RenderObjClass;
 #if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 // roots are the current enabled, non-invisible mapped caster list, before camera culling.
+// visibleRoots are the subset the mapped pass would draw in this view.
 // The caller holds the live-model lock from gathering this list through caster selection.
-void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std::size_t count);
+void W3DHardwareSunPrepare(SceneClass *scene, const std::vector<RenderObjClass *> &roots,
+    const std::vector<RenderObjClass *> &visibleRoots);
 // Render-thread snapshot membership, not live-root revalidation. Raster ownership also
 // requires a backend depth commit into the current sun attachment and a live-model lock
 // spanning preparation through caster selection (or exact live revalidation by the caller).

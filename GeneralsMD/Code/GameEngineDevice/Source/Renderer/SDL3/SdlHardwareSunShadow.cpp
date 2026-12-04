@@ -3,6 +3,7 @@
 #include "sdl3shadercompile.h"
 #if defined(ZH_SDL_GPU_VULKAN_SIDECAR)
 #include "SDL_gpu_vulkan_rayquery.h"
+#include "Platform/HardwareRaySun.h"
 #include <SDL3/SDL.h>
 #include <cstring>
 #include <algorithm>
@@ -725,7 +726,7 @@ bool SdlHardwareSunShadow::RenderSunDepth(const SdlTarget &target, const float *
     }
     if(targetCoverage().empty()) { DepthOutput=true; ++SunReplays; error.clear(); return true; }
     ++SunRejects[reason];
-    if(reason!=SunLastReject) {
+    if(HardwareRaySun::DiagnosticsEnabled() && reason!=SunLastReject) {
         double lo[3],hi[3]; current.Project(SceneBounds,lo,hi);
         std::fprintf(stderr,"HardwareRaySun: cache miss reason=%s pitch-current=%.9g,%.9g pitch-cache=%.9g,%.9g map-offset=%.9g,%.9g map-stride=%.9g,%.9g map-cross=%.9g,%.9g static-z=%.9g..%.9g cache-z-contained=%u\n",
             sun_reject_name(reason),2*std::sqrt(current.squared[0])/target.Width,
@@ -786,7 +787,7 @@ bool SdlHardwareSunShadow::RenderSunDepth(const SdlTarget &target, const float *
 
 void SdlHardwareSunShadow::ReportSunCache() const
 {
-    if(SunTraces+SunReplays!=1 && (SunTraces+SunReplays)%60) return;
+    if(!HardwareRaySun::DiagnosticsEnabled() || (SunTraces+SunReplays!=1 && (SunTraces+SunReplays)%60)) return;
     if(SunFills) std::fprintf(stderr,"HardwareRaySun: lazy fills=%llu fill-texels=%llu initialized-texels=%llu\n",
         (unsigned long long)SunFills,(unsigned long long)SunFillTexels,
         (unsigned long long)sun_texels(SunCacheRectangles));

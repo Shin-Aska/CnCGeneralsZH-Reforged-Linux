@@ -636,9 +636,10 @@ bool PosixDevice9::Prepare_Hardware_Sun(const float *positions, uint32_t vertexC
         s.HardwareRevision = revision;
         ++s.HardwareBuilds;
         s.HardwareLogged = s.HardwareDumped = false;
-        std::fprintf(stderr, "HardwareRaySun: %s revision=%llu vertices=%u triangles=%u scene-builds=%llu pipeline=%s\n",
-            s.HardwareSun->Diagnostics().c_str(), (unsigned long long)revision, vertexCount, vertexCount / 3,
-            (unsigned long long)s.HardwareBuilds, existing ? "reused" : "created");
+        if (HardwareRaySun::DiagnosticsEnabled())
+            std::fprintf(stderr, "HardwareRaySun: %s revision=%llu vertices=%u triangles=%u scene-builds=%llu pipeline=%s\n",
+                s.HardwareSun->Diagnostics().c_str(), (unsigned long long)revision, vertexCount, vertexCount / 3,
+                (unsigned long long)s.HardwareBuilds, existing ? "reused" : "created");
     }
     s.HardwareView = view;
     s.HardwareViewport = SunActive ? s.SunPreflightViewport : Viewport;
@@ -706,7 +707,7 @@ bool PosixDevice9::Merge_Hardware_Sun_Depth(const SdlTarget &target,const float 
         }
         return false;
     }
-    if (!s.HardwareLogged) {
+    if (HardwareRaySun::DiagnosticsEnabled() && !s.HardwareLogged) {
         std::fprintf(stderr,"HardwareRaySun: %s closest static depth revision=%llu scene=%llu size=%ux%u\n",
             submit ? "submitted" : "queued",
             (unsigned long long)s.HardwareRevision,(unsigned long long)s.HardwareScene,target.Width,target.Height);

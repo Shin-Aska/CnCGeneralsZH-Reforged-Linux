@@ -28,6 +28,9 @@
 
 namespace {
 constexpr size_t MaximumTriangles = 131072;
+// Bound the world snapshot to the native per-building instance pool. Additional
+// roots keep their mapped shadows, even on maps with many small buildings.
+constexpr size_t MaximumRoots = 128;
 constexpr unsigned MaximumDepth = 32;
 // A model pointer is not a content revision: several W3D callers mutate its arrays
 // in place. Keep exact inputs and recheck them under g_liveModelLock. A camera-only
@@ -58,7 +61,7 @@ struct CachedMesh {
     uint64_t geometry = 0;
     Matrix3D transform;
     std::vector<float> positions;
-    uint64_t seen = 0;
+    uint64_t seen = 0, changedAt = 0;
     bool complete = false;
 };
 std::unordered_map<MeshKey, CachedMesh, MeshKeyHash> meshCache;
@@ -154,7 +157,6 @@ struct BuildingMeshSnapshot {
     size_t triangles = 0;
     size_t reusedMeshes = 0;
     bool rebuilt = false;
-    bool overflow = false;
 };
 struct Previous {
     std::vector<float> positions;
@@ -165,6 +167,7 @@ struct Previous {
     uintptr_t map = 0;
     SceneClass *scene = nullptr;
     uint64_t revision = 0;
+    uint64_t geometryCollection = 0;
     uint64_t snapshotId = 0;
     bool valid = false;
     bool published = false;
@@ -209,6 +212,9 @@ bool collectMesh(MeshClass *mesh, Drawable *owner, BuildingMeshSnapshot &out)
     const Matrix3D transform = mesh->Get_Transform();
     const size_t vertexCount = size_t(model->Get_Vertex_Count());
     const size_t polygonCount = size_t(model->Get_Polygon_Count());
+    // Only complete meshes can replace raster draws. Leave the whole root mapped
+    // if it would exceed the budget, allowing smaller roots later in the list.
+    if (polygonCount > MaximumTriangles - out.triangles) return false;
     // Uniform material/shader descriptions are common for building meshes. Checking
     // their one live value is exact and avoids per-face/per-vertex function calls.
     const bool uniformVertices = model->Get_Material_Array(0, false) == nullptr;
@@ -266,20 +272,15 @@ bool collectMesh(MeshClass *mesh, Drawable *owner, BuildingMeshSnapshot &out)
             if (!std::isfinite(area.Length2()) || area.Length2() <= 1.0e-12f) {
                 cached.complete = false; continue;
             }
-            if (out.triangles + cached.positions.size() / 9 >= MaximumTriangles) {
-                out.overflow = true; return false;
-            }
             for (const Vector3 &v : world) {
                 cached.positions.push_back(v.X); cached.positions.push_back(v.Y); cached.positions.push_back(v.Z);
             }
         }
-        out.rebuilt = true;
+        cached.changedAt = collection;
     } else {
         ++out.reusedMeshes;
     }
-    if (out.triangles + cached.positions.size() / 9 > MaximumTriangles) {
-        out.overflow = true; return false;
-    }
+    out.rebuilt |= cached.changedAt > previous.geometryCollection;
     if (!cached.positions.empty()) {
         out.meshes.push_back(key);
         out.triangles += cached.positions.size() / 9;
@@ -288,13 +289,12 @@ bool collectMesh(MeshClass *mesh, Drawable *owner, BuildingMeshSnapshot &out)
     return cached.complete && !cached.positions.empty();
 }
 
-// The mapped pass poses each root before collection, holding the live-model
-// lock across the depth capture. Only a complete, exactly selected hierarchy
+// The caller holds the live-model lock across capture. Only a complete, static hierarchy
 // can replace its mapped draw. An uncertain subtree rejects the whole root.
 bool collect(RenderObjClass *object, Drawable *owner, const Owners &owners,
     BuildingMeshSnapshot &out, unsigned depth)
 {
-    if (!object || out.overflow || depth > MaximumDepth) return false;
+    if (!object || depth > MaximumDepth) return false;
     if (depth) {
         // Child data can be a material override. Recognize a different owner
         // only by membership in the live DrawableInfo table.
@@ -311,7 +311,7 @@ bool collect(RenderObjClass *object, Drawable *owner, const Owners &owners,
         || !lod->Get_Lod_Model_Count(level)
         || (lod->Is_Sub_Objects_Match_LOD_Enabled() && lod->Get_Additional_Model_Count() > 0))
         return false;
-    if (depth) lod->Pose_For_Render();
+    lod->Pose_For_Render();
     const size_t before = out.triangles;
     for (int i = 0; i < lod->Get_Lod_Model_Count(level); ++i) {
         RenderObjClass *child = lod->Peek_Lod_Model(level, i);
@@ -331,8 +331,10 @@ void invalidate(IDirect3DDevice9 *device, const char *reason)
     clearIdentityCaches();
     HardwareRaySun::Invalidate(device);
     if (previous.valid) {
-        std::fprintf(stderr, "HardwareRaySun: static buildings invalidated (%s), revision=%llu\n",
-            reason, static_cast<unsigned long long>(++previous.revision));
+        ++previous.revision;
+        if (HardwareRaySun::DiagnosticsEnabled())
+            std::fprintf(stderr, "HardwareRaySun: static buildings invalidated (%s), revision=%llu\n",
+                reason, static_cast<unsigned long long>(previous.revision));
         previous.valid = false;
         previous.positions.clear(); previous.meshes.clear();
         previous.meshTriangleEnds.clear();
@@ -342,7 +344,8 @@ void invalidate(IDirect3DDevice9 *device, const char *reason)
 }
 }
 
-void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std::size_t count)
+void W3DHardwareSunPrepare(SceneClass *scene, const std::vector<RenderObjClass *> &roots,
+    const std::vector<RenderObjClass *> &visibleRoots)
 {
     previous.published = false;
     if (!HardwareRayTracing::Requested() && !HardwareRaySun::Requested()) return;
@@ -350,7 +353,7 @@ void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std:
     // Unsupported or nested views do not disturb the last eligible main-view snapshot.
     // Available includes the global same-device activation proof (or explicit CLI override).
     if (!HardwareRaySun::Available(device)) return;
-    if (!scene || (count && !roots) || !TheGlobalData || !TheGameClient || !TheTerrainRenderObject
+    if (!scene || !TheGlobalData || !TheGameClient || !TheTerrainRenderObject
         || !TheTerrainRenderObject->getMap() || !TheW3DShadowManager || !TheGlobalData->m_shadowMap
         || !TheGlobalData->m_useShadowVolumes || TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT) {
         invalidate(device, "no eligible main sun view"); return;
@@ -367,17 +370,18 @@ void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std:
     {
         std::unique_lock<std::recursive_mutex> liveModels(LogicThread::g_liveModelLock);
         const auto &owners = currentOwners();
-        // The mapped pass supplies the roots it has culled and posed for this view.
+        // Inspect registered, enabled roots before view culling, including offscreen buildings.
         // Only a complete opaque building may replace its mapped draw.
-        for (size_t i = 0; i < count && !current.overflow; ++i) {
-            RenderObjClass *root = roots[i];
+        for (RenderObjClass *root : roots) {
+            if (current.completeRoots.size() == MaximumRoots) break;
             if (!root || root->Get_Container()) continue;
             const auto found = owners.find(root->Get_User_Data());
             if (found == owners.end()) continue;
             Drawable *owner = found->second.drawable;
             if (!owner->isKindOf(KINDOF_STRUCTURE) || !owner->getShadowsEnabled()
                 || owner->isDrawableEffectivelyHidden() || owner->getFullyObscuredByShroud()
-                || owner->isNoSaveForDraw() || owner->getStealthLook() != STEALTHLOOK_NONE)
+                || owner->getDissolveForDraw() >= 0.5f || owner->isNoSaveForDraw()
+                || owner->getStealthLook() != STEALTHLOOK_NONE)
                 continue;
             const float opacity = owner->getEffectiveOpacity();
             if (!std::isfinite(opacity) || opacity < 0.999f) continue;
@@ -415,9 +419,13 @@ void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std:
     // The native dispatch and depth merge have fixed cost. A small set
     // stays mapped when there are too few complete draws to replace.
     const size_t requiredCasters = HardwareRaySun::Requested() ? 1 : 4;
-    if (!current.overflow && current.completeRoots.size() < requiredCasters) return;
-    if (current.overflow || current.triangles == 0 || !finite(toSun) || toSun.Length2() <= 1.0e-12f) {
-        invalidate(device, current.overflow ? "triangle limit" : "empty geometry or invalid sunlight"); return;
+    size_t visibleCasters = 0;
+    for (const auto *root : visibleRoots) {
+        if (current.completeRoots.count(root) && ++visibleCasters == requiredCasters) break;
+    }
+    if (visibleCasters < requiredCasters) return;
+    if (current.triangles == 0 || !finite(toSun) || toSun.Length2() <= 1.0e-12f) {
+        invalidate(device, "empty geometry or invalid sunlight"); return;
     }
     toSun.Normalize();
     if (toSun.Z <= 0.0f) { invalidate(device, "sun below horizon"); return; }
@@ -436,7 +444,7 @@ void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std:
         previous.buildingTriangleEnds.reserve(current.completeRoots.size());
         Drawable *owner = nullptr;
         for (const MeshKey &key : current.meshes) {
-            buildings.insert(key.second);
+            if (HardwareRaySun::DiagnosticsEnabled()) buildings.insert(key.second);
             if (owner && owner != key.second)
                 previous.buildingTriangleEnds.push_back(uint32_t(previous.positions.size() / 9));
             owner = key.second;
@@ -446,11 +454,13 @@ void W3DHardwareSunPrepare(SceneClass *scene, RenderObjClass *const *roots, std:
         }
         previous.buildingTriangleEnds.push_back(uint32_t(previous.positions.size() / 9));
         previous.meshes.swap(current.meshes);
+        previous.geometryCollection = collection;
         previous.map = map; previous.scene = scene; previous.valid = true; ++previous.revision;
-        std::fprintf(stderr, "HardwareRaySun: accepted %zu static buildings, %zu triangles, revision=%llu firstMesh=%s completeRoots=%zu reusedMeshes=%zu enabledRoots=%zu\n",
-            buildings.size(), previous.positions.size() / 9,
-            static_cast<unsigned long long>(previous.revision), current.firstMesh.c_str(),
-            current.completeRoots.size(), current.reusedMeshes, count);
+        if (HardwareRaySun::DiagnosticsEnabled())
+            std::fprintf(stderr, "HardwareRaySun: accepted %zu static buildings, %zu triangles, revision=%llu firstMesh=%s completeRoots=%zu reusedMeshes=%zu enabledRoots=%zu\n",
+                buildings.size(), previous.positions.size() / 9,
+                static_cast<unsigned long long>(previous.revision), current.firstMesh.c_str(),
+                current.completeRoots.size(), current.reusedMeshes, roots.size());
     }
     if (provenanceChanged) {
         previous.completeRoots.swap(current.completeRoots);

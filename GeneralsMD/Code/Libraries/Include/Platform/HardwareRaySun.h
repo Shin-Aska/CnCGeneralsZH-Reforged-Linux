@@ -1,10 +1,20 @@
 #pragma once
 // Experimental static-building sun shadows. CPU geometry is copied during PrepareScene.
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 struct IDirect3DDevice9;
 namespace HardwareRaySun {
+// Detailed shadow telemetry writes synchronously, sometimes while holding the live-model lock.
+inline bool DiagnosticsEnabled()
+{
+    static const bool enabled = [] {
+        const char *value = std::getenv("ZH_HARDWARE_SUN_DIAGNOSTICS");
+        return value && value[0] == '1' && value[1] == '\0';
+    }();
+    return enabled;
+}
 bool Requested();
 bool Available(IDirect3DDevice9 *device);
 // Main world view only, before opaque rendering. False retains mapped/legacy ownership.

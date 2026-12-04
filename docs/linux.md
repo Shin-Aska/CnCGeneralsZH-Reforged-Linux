@@ -277,7 +277,10 @@ game checks saved enables again when it starts.
 
 - **Sun shadows** use hardware ray queries for eligible static buildings when
   mapped shadows are active. Other casters use the shadow map. With hardware ray
-  tracing off or unavailable, the full pass uses mapped shadows.
+  tracing off or unavailable, the full pass uses mapped shadows. The renderer reuses static building
+  geometry as the camera moves. To diagnose a hitch, set `ZH_HARDWARE_SUN_DIAGNOSTICS=1`
+  before launch to log scene builds, depth-cache reuse and shadow timings to stderr.
+  Capturing this verbose output can affect frame times.
 - **Modern water** uses hardware queries to speed up the screen-space search
   in SSR and Hybrid. Hybrid also draws its planar reflection. **Path Tracing**
   uses hardware ray queries when available and otherwise traces with software

@@ -4605,7 +4605,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	const bool hardwareCandidate = hardwareScene && mode == SunShadow::Mode::Mapped
 		&& TheGlobalData->m_shadowMap && TheGlobalData->m_useShadowVolumes
 		&& HardwareRaySun::Available(DX8Wrapper::_Get_D3D_Device());
-	if (!hardwareCandidate) W3DHardwareSunPrepare(NULL, NULL, 0);
+	if (!hardwareCandidate) W3DHardwareSunPrepare(nullptr, {}, {});
 #endif
 	static bool modeReported = false;
 	static SunShadow::Mode lastMode = SunShadow::Mode::Legacy;
@@ -4891,12 +4891,12 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 		for (size_t c = 0; c < s_casters.size(); ++c)
 			if (s_casterVerdicts[c] == CASTER_DRAWN) visibleCasters.push_back(s_casters[c]);
 
-		// Revisit rejected caster sets when the view exposes a new set or after
-		// a short interval, so model edits and animations can re-enter hardware.
+		// The acceleration structure belongs to the world. Camera culling determines
+		// which raster draws it replaces below, not which buildings have geometry.
 		if (refusedScene == hardwareScene && previousRefusal == visibleCasters && deferredFrames < 7) {
 			++deferredFrames;
 		} else {
-			W3DHardwareSunPrepare(hardwareScene, visibleCasters.data(), visibleCasters.size());
+			W3DHardwareSunPrepare(hardwareScene, s_casters, visibleCasters);
 			hardwareSnapshot = W3DHardwareSunSnapshotId();
 			deferredFrames = 0;
 			refusedScene = hardwareSnapshot ? nullptr : hardwareScene;
@@ -4992,7 +4992,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 #if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
 	if (hardwareSnapshot) {
 		static unsigned reports = 0;
-		if (++reports == 1 || reports % 120 == 0)
+		if (HardwareRaySun::DiagnosticsEnabled() && (++reports == 1 || reports % 120 == 0))
 			fprintf(stderr, "HardwareRaySun: current-depth commit=%u snapshot=%llu skipped=%u/%zu live-lock-ms=%.3f registered=%zu complete=%zu gather-drawn=%u complete-drawn=%u mapped-drawn=%d\n",
 				unsigned(hardwareDepthCommitted), (unsigned long long)hardwareSnapshot,
 				hardwareCastersSkipped, s_casters.size(), hardwareLockMS, registeredCasters,
