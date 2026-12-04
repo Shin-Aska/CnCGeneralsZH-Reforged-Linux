@@ -77,8 +77,9 @@ spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects
 
 ## Build
 
-Windows x64 with MinGW-w64 GCC 16 and Linux use SDL3 GPU with Vulkan by default. macOS uses Metal,
-and the Windows Visual Studio build uses native Direct3D. [Windows GCC build commands and renderer details](PORTING.md#sdl-gpu-renderer-and-windows-x64-gcc-build)
+Windows x64 and Linux use SDL3 GPU with Vulkan. The Windows x64 build uses MinGW-w64 GCC 16
+and Ninja. macOS uses Metal, and Windows ARM64 still defaults to native Direct3D.
+[Windows GCC build commands and renderer details](PORTING.md#sdl-gpu-renderer-and-windows-x64-gcc-build)
 
 Install the build dependencies for your distribution before building the current Linux version.
 [Linux build prerequisites](PORTING.md#linux)

@@ -81,8 +81,6 @@ if ($Action -in 'Build','Publish','PublishAndPlay') {
         if (!$python) { throw "CMake did not configure the overlay interpreter in $cacheFile." }
         & $python (Join-Path $codeDir 'Tools/stage_overlay.py') (Join-Path $codeDir 'Data') $runDir --update-package
         if ($LASTEXITCODE) { throw "Staging the release overlay failed ($LASTEXITCODE)." }
-        $nativeShaders = Join-Path $codeDir 'Data/dx11shaders.shipped'
-        if (Test-Path -LiteralPath $nativeShaders) { Copy-Item -LiteralPath $nativeShaders -Destination $runDir -Force }
         $builtRuntime = Join-Path $codeDir '..\Run'
         foreach ($name in 'avcodec-62.dll','avformat-62.dll','avutil-60.dll','swresample-6.dll','swscale-9.dll') {
             & robocopy.exe $builtRuntime $runDir $name /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null

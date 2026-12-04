@@ -1984,6 +1984,7 @@ Int parseMSAA(char *args[], int num)
 	return 1;
 }
 
+#if !defined(_WIN32) || !defined(ZH_RENDERER_SDL_GPU)
 /* -d3d9: draw and present with Direct3D 9 alone, the way the game did before the Direct3D 11
 	 * backend became the renderer.
 	 *
@@ -1998,6 +1999,7 @@ Int parseDirect3D9(char *args[], int num)
 	}
 	return 1;
 }
+#endif
 
 /* -language <english|turkish|german|ukrainian|russian|french>: the language the game's words are in for this run, over whatever
 	 * the Options menu saved.  The string table is built once, while the game starts and after this
@@ -3260,7 +3262,9 @@ static CommandLineParam params[] =
 	{ "-wav", parseWav },
 	{ "-turbo", parseTurbo },
 	{ "-msaa", parseMSAA },
+#if !defined(_WIN32) || !defined(ZH_RENDERER_SDL_GPU)
 	{ "-d3d9", parseDirect3D9 },
+#endif
 	{ "-language", parseTextLanguage },
 	{ "-mouse", parseMouseStyle },
 	{ "-dx11dump", parseDirect3D11Dump },

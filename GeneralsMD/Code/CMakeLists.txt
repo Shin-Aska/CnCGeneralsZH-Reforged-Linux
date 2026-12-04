@@ -35,23 +35,17 @@ else()
   endif()
 endif()
 
-# Query the compiler target because a Windows host can also build an ARM64 executable.
-if(ZH_PLATFORM_WINDOWS)
+set(_zh_game_renderer_default SDL_GPU)
+set(_zh_game_renderers SDL_GPU)
+# Use the compiler's target architecture even when the build host has another CPU.
+set(ZH_TARGET_WINDOWS_ARM64 FALSE)
+if(ZH_PLATFORM_WINDOWS AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^(ARM64|arm64|aarch64)$")
+  set(ZH_TARGET_WINDOWS_ARM64 TRUE)
   set(_zh_game_renderer_default NATIVE_D3D)
-  if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND
-     CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION MATCHES "^16[.]" AND
-     CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION MATCHES "^16[.]")
-    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine
-      OUTPUT_VARIABLE _zh_mingw_target OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(_zh_mingw_target STREQUAL "x86_64-w64-mingw32")
-      set(_zh_game_renderer_default SDL_GPU)
-    endif()
-  endif()
-else()
-  set(_zh_game_renderer_default SDL_GPU)
+  list(APPEND _zh_game_renderers NATIVE_D3D)
 endif()
-set(ZH_GAME_RENDERER "${_zh_game_renderer_default}" CACHE STRING "Full-game renderer (SDL_GPU or NATIVE_D3D)")
-set_property(CACHE ZH_GAME_RENDERER PROPERTY STRINGS SDL_GPU NATIVE_D3D)
+set(ZH_GAME_RENDERER "${_zh_game_renderer_default}" CACHE STRING "Full-game renderer")
+set_property(CACHE ZH_GAME_RENDERER PROPERTY STRINGS ${_zh_game_renderers})
 option(ZH_SDL_GPU_ONLY "Configure the standalone SDL GPU renderer without the game" OFF)
 if(ZH_SDL_GPU_ONLY OR ZH_GAME_RENDERER STREQUAL "SDL_GPU")
   set(_zh_build_sdl_gpu_default ON)
@@ -67,8 +61,8 @@ if(NOT ZH_SDL_GPU_ONLY)
     if(NOT ZH_BUILD_SDL_GPU)
       message(FATAL_ERROR "ZH_GAME_RENDERER=SDL_GPU requires ZH_BUILD_SDL_GPU=ON")
     endif()
-  elseif(NOT ZH_PLATFORM_WINDOWS)
-    message(FATAL_ERROR "ZH_GAME_RENDERER=NATIVE_D3D requires a Windows target")
+  elseif(NOT ZH_GAME_RENDERER IN_LIST _zh_game_renderers)
+    message(FATAL_ERROR "NATIVE_D3D is available only on Windows ARM64. Reconfigure with -DZH_GAME_RENDERER=SDL_GPU -DZH_BUILD_SDL_GPU=ON.")
   endif()
 endif()
 if(ZH_PLATFORM_MACOS)
@@ -77,7 +71,11 @@ else()
   set(_zh_sdl_driver_default vulkan)
 endif()
 set(ZH_SDL_GPU_DRIVER "${_zh_sdl_driver_default}" CACHE STRING "SDL GPU backend driver (vulkan or metal)")
-set_property(CACHE ZH_SDL_GPU_DRIVER PROPERTY STRINGS vulkan metal)
+if(APPLE)
+  set_property(CACHE ZH_SDL_GPU_DRIVER PROPERTY STRINGS vulkan metal)
+else()
+  set_property(CACHE ZH_SDL_GPU_DRIVER PROPERTY STRINGS vulkan)
+endif()
 if(ZH_BUILD_SDL_GPU AND NOT ZH_SDL_GPU_DRIVER MATCHES "^(vulkan|metal)$")
   message(FATAL_ERROR "ZH_SDL_GPU_DRIVER must be vulkan or metal")
 endif()
@@ -538,7 +536,7 @@ set(WWLIB_SOURCES
   ${WW}/WWLib/xpipe.cpp      ${WW}/WWLib/xstraw.cpp     ${WW}/WWLib/xsurface.cpp)
 # Windows on Arm leaves mpu.cpp out, as the build off Windows does (the POSIX list below says why nothing
 # needs it): its four functions read the x86 time-stamp counter, which ARM64 does not have.
-if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+if(ZH_TARGET_WINDOWS_ARM64)
   list(REMOVE_ITEM WWLIB_SOURCES ${WW}/WWLib/mpu.cpp)
 endif()
 # Win32 subsystem code, left out of wwlib everywhere but Windows.  Each of these is a whole file of
@@ -2155,7 +2153,7 @@ list(FILTER GAMEENGINEDEVICE_SOURCES EXCLUDE REGEX "/(SdlGpuParticlesAdapter|Par
 # still call AIL_* and Bink*; the reconstructed headers in Miles6/include and Bink/include are still
 # the declarations.  miles_smoke and bink_smoke are the checks.
 # Windows on ARM64 links its own build, dist-arm64: Tools/ffmpeg-build.bat arm64 makes it.
-if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+if(ZH_TARGET_WINDOWS_ARM64)
   set(FFMPEG_DIR ${LIBSRC}/FFmpeg/dist-arm64)
 else()
   set(FFMPEG_DIR ${LIBSRC}/FFmpeg/dist)
@@ -2243,9 +2241,13 @@ endif()
 # Refresh data-only edits on an incremental build without relinking the game.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(ZH_OVERLAY_PYTHON "${Python3_EXECUTABLE}" CACHE INTERNAL "Interpreter for Windows overlay publishing")
+set(_zh_overlay_args --update-package)
+if(ZH_GAME_RENDERER STREQUAL "NATIVE_D3D")
+  list(APPEND _zh_overlay_args --native-d3d)
+endif()
 add_custom_target(zh_windows_overlay
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage_overlay.py"
-          "${CMAKE_CURRENT_SOURCE_DIR}/Data" "${CMAKE_CURRENT_SOURCE_DIR}/../Run" --update-package
+          "${CMAKE_CURRENT_SOURCE_DIR}/Data" "${CMAKE_CURRENT_SOURCE_DIR}/../Run" ${_zh_overlay_args}
   VERBATIM)
 add_dependencies(generals zh_windows_overlay)
 add_custom_command(TARGET generals POST_BUILD
@@ -2260,14 +2262,6 @@ set(FFMPEG_RUNTIME
 add_custom_command(TARGET generals POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${FFMPEG_RUNTIME} ${CMAKE_CURRENT_SOURCE_DIR}/../Run/)
-# The Direct3D 11 programs that ship with the game, compiled by Microsoft's d3dcompiler_47 when they were
-# recorded (Tools/record-dx11-shaders.ps1): next to the exe, where the backend reads them before compiling
-# anything.  Without them a first start compiles every program, and under Wine that took minutes (X2).
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/Data/dx11shaders.shipped)
-  add_custom_command(TARGET generals POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${CMAKE_CURRENT_SOURCE_DIR}/Data/dx11shaders.shipped ${CMAKE_CURRENT_SOURCE_DIR}/../Run/)
-endif()
 endif()  # ZH_PLATFORM_WINDOWS - GameEngineDevice, the backends and generals.exe
 
 # ===========================================================================

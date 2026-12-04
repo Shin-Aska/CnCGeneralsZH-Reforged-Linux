@@ -159,7 +159,7 @@ def copy_asset(source, dest, entry):
             os.unlink(name)
 
 
-def stage(data, out, update_package=False, dev_only=False):
+def stage(data, out, update_package=False, dev_only=False, native_d3d=False):
     data = data.resolve(strict=True)
     out = out.resolve()
     if out == data or data in out.parents or out in data.parents:
@@ -173,6 +173,10 @@ def stage(data, out, update_package=False, dev_only=False):
     # Earlier Windows builds published unfiltered masters. Remove only known managed
     # paths. Preserve differing copies outside the package, including edited layouts.
     obsolete = ("Audio",) + DEV_ENTRIES if update_package else ()
+    if native_d3d:
+        entries += ("dx11shaders.shipped",)
+    elif update_package:
+        obsolete += ("dx11shaders.shipped",)
     backup = None
 
     def retire(dest, source):
@@ -229,5 +233,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update-package", action="store_true")
     mode.add_argument("--dev-only", action="store_true")
+    parser.add_argument("--native-d3d", action="store_true", help="stage the native renderer's shader archive")
     args = parser.parse_args()
-    stage(args.data, args.out, args.update_package, args.dev_only)
+    stage(args.data, args.out, args.update_package, args.dev_only, args.native_d3d)

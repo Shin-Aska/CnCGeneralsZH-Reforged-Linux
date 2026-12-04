@@ -25,6 +25,7 @@ class WindowsOverlayTest(unittest.TestCase):
                 ("Cursors/ReforgedNormal.ani", "Data/Cursors/ReforgedNormal.ani"),
                 ("Audio/Speech/retired.wav", "Data/Audio/Speech/retired.wav"),
                 ("Scenarios/preview.ini", "Scenarios/preview.ini"),
+                ("dx11shaders.shipped", "dx11shaders.shipped"),
             )
             for source, old in retired:
                 put(masters / source, b"retired")
@@ -50,6 +51,9 @@ class WindowsOverlayTest(unittest.TestCase):
             backup, = root.glob("private game-old-overlay-*")
             self.assertEqual((backup / "Window/Menus/MainMenu.wnd").read_bytes(), b"edited retired menu")
             self.assertEqual((backup / "Data/Cursors/ReforgedObsolete.ani").read_bytes(), b"older release")
+
+            subprocess.run([sys.executable, STAGER, masters, package, "--update-package", "--native-d3d"], check=True)
+            self.assertEqual((package / "dx11shaders.shipped").read_bytes(), b"retired")
 
 
 if __name__ == "__main__":

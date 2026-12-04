@@ -133,6 +133,12 @@ remain **OPEN**. macOS's SDL runtime is also unverified. Linux validation is rec
 
 ## Ledger
 
+### Windows x64 renderer (2026-12-04)
+
+| Change | Risk | How to verify |
+|:--|:--|:--|
+| Windows x64 uses SDL3 GPU with Vulkan. Windows ARM64 selects native Direct3D by default. | Selecting from the host architecture could give a cross-build the wrong renderer and FFmpeg libraries. An old x64 package could retain native shaders. | GCC 16.1.0 and MSVC x64 both rejected `NATIVE_D3D`. The Vulkan clear/readback test passed even with `SDL_GPU_DRIVER=direct3d12`. The package upgrade test covers both shader layouts. The ARM64 selection was checked separately. A full ARM64 build requires the MSVC ARM64 tools. |
+
 ### Linux rendering extraction audit (2026-10-18)
 
 The Linux shadow, water and hazard paths are now admitted at Linux integration

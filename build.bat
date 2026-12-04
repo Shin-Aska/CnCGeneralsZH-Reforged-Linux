@@ -20,7 +20,7 @@ rem git-ignored and read right after these defaults, rather than editing a track
 
 set "CMAKE="
 set "VS_EDITIONS=Community Professional Enterprise BuildTools"
-set "GENERATOR=Visual Studio 17 2022"
+set "GENERATOR="
 set "DEFAULT_CONFIG=Release"
 set "BUILD="
 rem x64, or ARM64 for Windows on Arm.  An ARM64 machine builds ARM64, into build-arm64 unless BUILD says
@@ -35,6 +35,12 @@ if exist "%~dp0build.local.bat" (
 rem A caller that names the platform wins over both: windows-ci.ps1 -Platform sets ZH_PLATFORM (x64 or
 rem ARM64), so an ARM64 machine can build and test the x64 game as a second CI lane.
 if defined ZH_PLATFORM set "PLATFORM=%ZH_PLATFORM%"
+if /i "%PLATFORM%"=="ARM64" (
+    if not defined GENERATOR set "GENERATOR=Visual Studio 17 2022"
+) else (
+    if not defined GENERATOR set "GENERATOR=Ninja"
+    if not defined CMAKE_BUILD_PARALLEL_LEVEL set "CMAKE_BUILD_PARALLEL_LEVEL=2"
+)
 
 rem Double-clicked from Explorer, the window closes on the last line and nobody reads it.
 rem A double-click passes no arguments and puts this file's own name in the parent command line.
@@ -74,7 +80,7 @@ if not defined CMAKE (
 )
 if not defined CMAKE (
     echo [build] ERROR: cmake.exe not found on PATH or under Visual Studio 2022.
-    echo [build] Install Visual Studio 2022 with the C++ desktop workload and run this again.
+    echo [build] Put CMake on PATH and run this again.
     goto :fail
 )
 echo [build] cmake:  %CMAKE%
@@ -83,14 +89,22 @@ echo [build] config: %CONFIG%
 rem --- third-party sources the repository does not carry (zlib, LZH-Light, the DirectX 8 headers,
 rem the GameSpy SDK) and the upscaled art. Fetches whatever is missing and is a no-op once it is
 rem there, so one build.bat on a fresh clone is enough. ---
-powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\Tools\vendor.ps1"
+set "VENDOR_ARGS="
+if /i "%PLATFORM%"=="x64" set "VENDOR_ARGS=-SdlGpu"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SRC%\Tools\vendor.ps1" %VENDOR_ARGS%
 if !errorlevel! neq 0 (
     echo [build] ERROR: fetching the third-party sources failed.
     goto :fail
 )
 
-rem --- configure (only when the cache is missing) ---
-if not exist "%BUILD%\CMakeCache.txt" (
+rem Ninja is single-config, so also apply CONFIG to a reused GCC tree.
+if /i "%GENERATOR%"=="Ninja" (
+    where ninja.exe >nul 2>nul || set "PATH=%LOCALAPPDATA%\Programs\CLion\bin\ninja\win\x64;!PATH!"
+    set "CC=gcc.exe"
+    set "CXX=g++.exe"
+    "%CMAKE%" -S "%SRC%" -B "%BUILD%" -G Ninja -DCMAKE_BUILD_TYPE=%CONFIG%
+    if !errorlevel! neq 0 goto :fail
+) else if not exist "%BUILD%\CMakeCache.txt" (
     echo [build] configuring %SRC% -^> %BUILD%
     "%CMAKE%" -S "%SRC%" -B "%BUILD%" -G "%GENERATOR%" -A %PLATFORM%
     if !errorlevel! neq 0 (

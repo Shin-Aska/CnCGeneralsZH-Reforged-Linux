@@ -20,13 +20,13 @@
 .DESCRIPTION
   The Windows counterpart of the port's post-merge checks on macOS and Linux (W2). In order:
     1. build.bat -Config (skip with -SkipBuild), then ZH_GAME_DATA set on the build tree when -DataDir is given;
-    2. ctest, minus the audio and video tests (no sound on a CI machine) and, in session 0, minus the GPU tests;
+    2. ctest, excluding audio and video tests on CI and reserving GPU tests for the desktop phase;
     3. the desktop part: the GPU tests, then replay-check.ps1 for every E1 run at once, each on its own farm of
        the data with its own user data folder (ZH_USER_DATA_DIR, which Windows honours too). The runs
        are -Seeds at -MaxFrames, or -Runs "seed@frames" pairs when the seeds need different lengths.
 
-  Session 0 (an ssh or service session) has no display, so no Direct3D device, and Windows -headless still
-  makes one. Started there, the script runs its desktop part again in the logged-on user's interactive
+  Session 0 (an ssh or service session) has no interactive display. Started there, the script runs
+  its device and replay checks in the logged-on user's interactive
   session through a one-off scheduled task (schtasks /it), waits for it, reads its result and deletes the
   task. Started on the desktop, it runs that part itself. Either way it needs a user logged on to a desktop.
   The task runs its wrapper in the classic console (conhost.exe), never the default terminal: Windows 11
@@ -120,7 +120,11 @@ $arm64 = if ($Platform -ne "") { $Platform -eq "ARM64" } else { $env:PROCESSOR_A
 $Build = Join-Path $Root $(if ($arm64) { "build-arm64" } else { "build64" })
 $RunDir = Join-Path $Root "GeneralsMD\Run"
 $NoSound = "test_milesaudiomanager|miles_smoke|test_miles_miniaudio|test_binkvideo|bink_smoke"
-$GpuTests = "^(dx9_smoke|dx9_smoke_msaa|test_dx11device)$"
+$GpuTests = if ($arm64) {
+	'^(dx9_smoke|dx9_smoke_msaa|test_dx11device)$'
+} else {
+	'_gpu$|^(sdlgpu_vulkan_device_smoke|sdl_gpu_frame_selfcheck|sdl_program_cache_selfcheck|sdl_pipeline_state_selfcheck|posix_gpu_draw_selfcheck|ffref_gpu_selfcheck|ffref_capture_selfcheck|test_sdl_gpu_particles_context)$'
+}
 
 function Get-CtestExe {
 	$cache = Join-Path $Build "CMakeCache.txt"
@@ -205,7 +209,7 @@ function Invoke-DesktopPart {
 	if ($DllProbe -ne "") { $r.Dll = Get-DllProbe }
 	$tools = Get-CtestExe
 	Push-Location $Build
-	$gpu = & $tools.CTest -C $Config -R $GpuTests --output-on-failure 2>&1
+	$gpu = & $tools.CTest -C $Config -R $GpuTests --no-tests=error --output-on-failure 2>&1
 	Pop-Location
 	$r.Log += $gpu
 	$r.Gpu = if ($LASTEXITCODE -eq 0) { "passed" } else { "FAILED" }
@@ -332,7 +336,7 @@ if ($DataDir -ne "") { & $tools.CMake -S (Join-Path $Root "GeneralsMD\Code") -B 
 
 $session0 = (Get-Process -Id $PID).SessionId -eq 0
 Push-Location $Build
-$exclude = if ($session0) { "$NoSound|dx9_smoke|dx9_smoke_msaa|test_dx11device" } else { $NoSound }
+$exclude = "$NoSound|$GpuTests"
 $phaseClock = [Diagnostics.Stopwatch]::StartNew()
 $ctestOut = & $tools.CTest -C $Config -j4 --timeout 900 --output-on-failure -E $exclude 2>&1
 $ctestTook = "$([int]$phaseClock.Elapsed.TotalSeconds) s"
