@@ -185,7 +185,8 @@ enum WeaponLockType : Int
 {
 	NOT_LOCKED,							///< Weapon is not locked
 	LOCKED_TEMPORARILY,			///< Weapon is locked until clip is empty, or current "attack" state exits
-	LOCKED_PERMANENTLY			///< Weapon is locked until explicitly unlocked or lock is changed to another weapon
+	LOCKED_PERMANENTLY,			///< Weapon is locked until explicitly unlocked or lock is changed to another weapon
+	LOCKED_FOR_SPECIAL_POWER	///< Temporary lock granted by a special-power attack creation list
 };
 
 //-------------------------------------------------------------------------------------------------

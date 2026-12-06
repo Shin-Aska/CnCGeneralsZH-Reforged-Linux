@@ -7020,6 +7020,8 @@ void AIAttackState::onExit( StateExitType status )
 	}
 
 	Object *obj = getMachineOwner();
+	if (obj->getCurWeaponLockStatus() == LOCKED_FOR_SPECIAL_POWER)
+		obj->releaseWeaponLock(LOCKED_TEMPORARILY);
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK4( OBJECT_STATUS_IS_FIRING_WEAPON, 
 																							OBJECT_STATUS_IS_AIMING_WEAPON, 
 																							OBJECT_STATUS_IS_ATTACKING, 

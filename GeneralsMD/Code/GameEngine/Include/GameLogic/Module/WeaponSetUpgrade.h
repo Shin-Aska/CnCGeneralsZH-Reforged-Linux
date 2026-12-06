@@ -47,10 +47,11 @@ class Thing;
 class WeaponSetUpgradeModuleData : public UpgradeModuleData
 {
 public:
-	WeaponSetUpgradeModuleData( void ) : m_weaponSetFlag( WEAPONSET_PLAYER_UPGRADE ) { }
+	WeaponSetUpgradeModuleData( void ) : m_weaponSetFlag( WEAPONSET_PLAYER_UPGRADE ), m_reconcileOnLoad( FALSE ) { }
 	static void buildFieldParse( MultiIniFieldParse& p );
 
 	WeaponSetType m_weaponSetFlag;
+	Bool m_reconcileOnLoad;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -63,12 +64,15 @@ class WeaponSetUpgrade : public UpgradeModule
 public:
 
 	WeaponSetUpgrade( Thing *thing, const ModuleData* moduleData );
+	void reconcileAfterLoad( const UpgradeMaskType& completedUpgrades );
 	// virtual destructor prototype defined by MemoryPoolObject
 
 protected:
 	virtual void upgradeImplementation( ); ///< Here's the actual work of Upgrading
 	virtual Bool isSubObjectsUpgrade() { return false; }
 
+private:
+	Bool m_loadedFromSave;
 };
 
 

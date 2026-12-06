@@ -29,6 +29,16 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- Armed Sentry Drones can acquire targets while parked and stealthed. The King Raptor
+  gains its upgraded armor when Countermeasures finishes.
+- Nuke Cannons unlock neutron shells after research. Inferno Cannon shells detonate
+  on impact, including shells with the Black Napalm upgrade.
+- Scud Storms fire through their timed special power.
+- The Stealth General's Saboteur can disable Chinese Internet Centers and destroy GLA
+  fake buildings.
+- On Medium, the Superweapon AI can build its first Barracks, the Air Force AI can
+  build its first Strategy Center, and the Infantry AI can use its Minigunner Paradrop.
+
 - The desktop and taskbar now show the gold Modernized eagle with a battle from Tournament Desert.
   The Original menu uses a gold **Generals Modernized** title, and the Zero Hour menu uses steel blue.
   The new title also appears at startup and on loading screens.

@@ -105,6 +105,7 @@
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/UpgradeModule.h"
+#include "GameLogic/Module/WeaponSetUpgrade.h"
 
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -5202,6 +5203,31 @@ void Object::loadPostProcess()
 	else
 		m_containedBy = NULL;
 
+	// Older saves only identify a Scud salvo by its temporary weapon lock and bounded AI ground attack.
+	if( getCurWeaponLockStatus() == LOCKED_FOR_SPECIAL_POWER )
+	{
+		const AIUpdateInterface *ai = getAI();
+		const Weapon *weapon = getCurrentWeapon();
+		if( !ai || ai->getCurrentStateID() != AI_ATTACK_POSITION || ai->getLastCommandSource() != CMD_FROM_AI ||
+			!weapon || weapon->getMaxShotCount() <= 0 || weapon->getMaxShotCount() == NO_MAX_SHOTS_LIMIT )
+			releaseWeaponLock( LOCKED_TEMPORARILY );
+	}
+
+	// All snapshots have loaded, including the object's owner, completed research and weapon state.
+	Player *player = getControllingPlayer();
+	if( !player || testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || testStatus( OBJECT_STATUS_DESTROYED ) )
+		return;
+
+	static const NameKeyType weaponSetUpgradeKey = NAMEKEY("WeaponSetUpgrade");
+	for( BehaviorModule **module = m_behaviors; *module; ++module )
+	{
+		if( (*module)->getModuleNameKey() == weaponSetUpgradeKey )
+		{
+			UpgradeMaskType completedUpgrades = player->getCompletedUpgradeMask();
+			completedUpgrades.set( getObjectCompletedUpgradeMask() );
+			static_cast<WeaponSetUpgrade*>( *module )->reconcileAfterLoad( completedUpgrades );
+		}
+	}
 }  // end loadPostProcess
 
 //-------------------------------------------------------------------------------------------------

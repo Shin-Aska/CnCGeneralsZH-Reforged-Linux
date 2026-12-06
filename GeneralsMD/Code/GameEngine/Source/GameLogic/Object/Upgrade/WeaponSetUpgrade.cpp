@@ -43,6 +43,7 @@ void WeaponSetUpgradeModuleData::buildFieldParse( MultiIniFieldParse& p )
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "WeaponSetFlag", INI::parseIndexList, WeaponSetFlags::getBitNames(), offsetof( WeaponSetUpgradeModuleData, m_weaponSetFlag ) },
+		{ "ReconcileOnLoad", INI::parseBool, NULL, offsetof( WeaponSetUpgradeModuleData, m_reconcileOnLoad ) },
 		{ 0, 0, 0, 0 }
 	};
 	p.add( dataFieldParse );
@@ -50,7 +51,9 @@ void WeaponSetUpgradeModuleData::buildFieldParse( MultiIniFieldParse& p )
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-WeaponSetUpgrade::WeaponSetUpgrade( Thing *thing, const ModuleData* moduleData ) : UpgradeModule( thing, moduleData )
+WeaponSetUpgrade::WeaponSetUpgrade( Thing *thing, const ModuleData* moduleData ) :
+	UpgradeModule( thing, moduleData ),
+	m_loadedFromSave( FALSE )
 {
 }
 
@@ -58,6 +61,13 @@ WeaponSetUpgrade::WeaponSetUpgrade( Thing *thing, const ModuleData* moduleData )
 //-------------------------------------------------------------------------------------------------
 WeaponSetUpgrade::~WeaponSetUpgrade( void )
 {
+}
+
+void WeaponSetUpgrade::reconcileAfterLoad( const UpgradeMaskType& completedUpgrades )
+{
+	// Older saves can already have the research, but no snapshot for this newly added module.
+	if( !m_loadedFromSave && getWeaponSetUpgradeModuleData()->m_reconcileOnLoad )
+		attemptUpgrade( completedUpgrades );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -96,6 +106,8 @@ void WeaponSetUpgrade::xfer( Xfer *xfer )
 
 	// extend base class
 	UpgradeModule::xfer( xfer );
+	if( xfer->getXferMode() == XFER_LOAD )
+		m_loadedFromSave = TRUE;
 
 }  // end xfer
 

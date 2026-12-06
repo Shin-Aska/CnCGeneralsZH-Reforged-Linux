@@ -14,13 +14,16 @@ Two asks are missing from the retail file:
   only, at the end of its Easy group. The Tank General and the GLA have no airfield script and get
   none.
 
-usage: plan_asks.py <in.scb> <out.scb>
+usage: plan_asks.py [--normal-only] <in.scb> <out.scb>
+
+For Classic, start with SkirmishScriptsRetail.scb, apply this with --normal-only,
+then run infantry_drop.py on the result to generate SkirmishScripts.scb.
 
 The master is the retail file through opening.py H 1 4 5 6, then infantry_drop.py, then
 ai_bonus.py, then sell_off.py, then this.
 """
+import argparse
 import copy
-import sys
 
 import scbtool
 
@@ -77,8 +80,12 @@ def add_easy_airfield(index, script_list):
 
 
 def main():
-    source, target = sys.argv[1], sys.argv[2]
-    table, chunks = scbtool.load(source)
+    parser = argparse.ArgumentParser(description="Fix missing skirmish building orders.")
+    parser.add_argument("--normal-only", action="store_true", help="Skip the Easy airfield additions.")
+    parser.add_argument("source")
+    parser.add_argument("target")
+    args = parser.parse_args()
+    table, chunks = scbtool.load(args.source)
     players = next(chunk for chunk in chunks if chunk.name == "ScriptsPlayers").fields[1]
     list_chunk = next(chunk for chunk in chunks if chunk.name == "PlayerScriptsList")
     added = []
@@ -87,15 +94,17 @@ def main():
         for name, wrong, right in SELF_GATES.get(players[index][0], ()):
             print(f"[{index}] {fix_self_gate(script_list, name, wrong, right)}")
             fixed += 1
-        line = add_easy_airfield(index, script_list)
-        if line:
-            added.append(line)
+        if not args.normal_only:
+            line = add_easy_airfield(index, script_list)
+            if line:
+                added.append(line)
     if fixed != sum(len(gates) for gates in SELF_GATES.values()):
         raise SystemExit(f"fixed {fixed} self-gated scripts; a player list is missing")
-    if len(added) != EXPECTED_AIRFIELDS:
+    if not args.normal_only and len(added) != EXPECTED_AIRFIELDS:
         raise SystemExit(f"added {len(added)} Easy airfield scripts, expected {EXPECTED_AIRFIELDS}")
-    print("\n".join(added))
-    scbtool.save(target, table, chunks)
+    if added:
+        print("\n".join(added))
+    scbtool.save(args.target, table, chunks)
 
 
 if __name__ == "__main__":

@@ -1481,12 +1481,10 @@ void GameEngine::init( int argc, char *argv[] )
 
 
 		initSubsystem(TheThingFactory,"TheThingFactory", createThingFactory(), &xferCRC, "Data\\INI\\Default\\Object.ini", NULL, "Data\\INI\\Object");
-		/* Original combat values come from the patched archives. These separate overlays retain
-			 visual upgrade parts/fractures and cosmetic corrections without the former balance,
-			 faction, talent or mode definitions. Neither load depends on the graphics preference. */
+		// Apply Classic fixes to the installed data independently of the graphics preference.
 		ini.load( AsciiString( "Data\\INI\\ClassicVisuals.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
-		// Portraits, voices, sounds and upgrade icons only. Combat modules remain archive-native.
 		ini.load( AsciiString( "Data\\INI\\ClassicDataFixes.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
+		ini.load( AsciiString( "Data\\INI\\ClassicGameplayFixes.ini" ), INI_LOAD_MULTIFILE, &xferCRC );
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////

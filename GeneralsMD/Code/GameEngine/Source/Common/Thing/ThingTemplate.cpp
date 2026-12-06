@@ -132,6 +132,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "IsBridge",							INI::parseBool,												NULL,		offsetof( ThingTemplate, m_isBridge ) },
 	{ "ArmorSet",							ThingTemplate::parseArmorTemplateSet, NULL, 0},
 	{ "WeaponSet",						ThingTemplate::parseWeaponTemplateSet,NULL, 0},
+	{ "WeaponsRequireSpecialPower", INI::parseBool, NULL, offsetof(ThingTemplate, m_weaponsRequireSpecialPower) },
 	{ "VisionRange",					INI::parseReal,												NULL,		offsetof( ThingTemplate, m_visionRange ) },
 	{ "ShroudClearingRange",	INI::parseReal,												NULL,		offsetof( ThingTemplate, m_shroudClearingRange ) },
 	{ "AcquiresBeyondVision",	INI::parseBool,												NULL,		offsetof( ThingTemplate, m_acquiresBeyondVision ) },
@@ -1193,6 +1194,7 @@ ThingTemplate::ThingTemplate() :
 	m_replaceModuleSkipped = FALSE;
 	m_reskinnedFrom = NULL;
 	m_radarPriority = RADAR_PRIORITY_INVALID;
+	m_weaponsRequireSpecialPower = FALSE;
 
 	m_nextThingTemplate = NULL;
 	m_transportSlotCount = 0;

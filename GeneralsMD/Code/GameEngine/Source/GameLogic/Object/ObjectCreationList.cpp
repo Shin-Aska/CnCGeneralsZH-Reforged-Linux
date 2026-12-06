@@ -208,8 +208,15 @@ public:
 		if( ai )
 		{
 			// lock merely fires till the weapon is empty or the attack is "done"
-			primaryObject->setWeaponLock( m_weaponSlot, LOCKED_TEMPORARILY );
+			const Bool requiresSpecialPower = primaryObject->getTemplate()->weaponsRequireSpecialPower();
+			const WeaponLockType lockType = requiresSpecialPower ? LOCKED_FOR_SPECIAL_POWER : LOCKED_TEMPORARILY;
+			// End any previous attack before authorizing the next one. Its exit revokes its own lock.
+			if( requiresSpecialPower )
+				ai->aiIdle( CMD_FROM_AI );
+			primaryObject->setWeaponLock( m_weaponSlot, lockType );
 			ai->aiAttackPosition( secondary, m_numberOfShots, CMD_FROM_AI );
+			if( requiresSpecialPower && ai->getCurrentStateID() != AI_ATTACK_POSITION )
+				primaryObject->releaseWeaponLock( LOCKED_TEMPORARILY );
 		}
 
 		static NameKeyType key_RadiusDecalUpdate = NAMEKEY("RadiusDecalUpdate");

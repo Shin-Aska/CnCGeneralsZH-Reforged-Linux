@@ -222,7 +222,7 @@ void WeaponSet::crc( Xfer *xfer )
 void WeaponSet::xfer( Xfer *xfer )
 {
 	// version
-	const XferVersion currentVersion = 2;
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -317,6 +317,10 @@ void WeaponSet::xfer( Xfer *xfer )
 	}
 	xfer->xferUser(&m_curWeapon, sizeof(m_curWeapon));
 	xfer->xferUser(&m_curWeaponLockedStatus, sizeof(m_curWeaponLockedStatus));
+	// Stock saves used the ordinary temporary lock for Scud salvos already in progress.
+	if (xfer->getXferMode() == XFER_LOAD && version < 3 && m_curWeaponLockedStatus == LOCKED_TEMPORARILY &&
+		m_curWeaponTemplateSet && m_curWeaponTemplateSet->friend_getThingTemplate()->weaponsRequireSpecialPower())
+		m_curWeaponLockedStatus = LOCKED_FOR_SPECIAL_POWER;
 	xfer->xferUnsignedInt(&m_filledWeaponSlotMask);
 	xfer->xferInt(&m_totalAntiMask);
 	xfer->xferBool(version >= 2 ? &m_hasPitchLimit : &m_hasDamageWeapon);
@@ -711,6 +715,8 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 //supports both victim or position.
 CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
+	if (source->getTemplate()->weaponsRequireSpecialPower() && m_curWeaponLockedStatus != LOCKED_FOR_SPECIAL_POWER)
+		return ATTACKRESULT_NOT_POSSIBLE;
 
 	//First determine if we are attacking an object or the ground and get the 
 	//appropriate weapon anti mask.
@@ -882,6 +888,9 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource)
 {
+	if (obj->getTemplate()->weaponsRequireSpecialPower() && m_curWeaponLockedStatus != LOCKED_FOR_SPECIAL_POWER)
+		return FALSE;
+
 	/*
 		1) The first criteria is weapon fitness.  If the object has two weapons that can fire concurrently, 
 			find the set of weapons that can hit the given target.  If two weapons can hit the given target,
@@ -1183,7 +1192,7 @@ Bool WeaponSet::setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockTyp
 	// the old code was just plain wrong. (look at it in perforce and you'll see...)
 	if (m_weapons[weaponSlot] != NULL)
 	{
-		if( lockType == LOCKED_PERMANENTLY )
+		if( lockType == LOCKED_PERMANENTLY || lockType == LOCKED_FOR_SPECIAL_POWER )
 		{
 			m_curWeapon = weaponSlot;
 			m_curWeaponLockedStatus = lockType;
@@ -1219,7 +1228,7 @@ void WeaponSet::releaseWeaponLock(WeaponLockType lockType)
 	else if (lockType == LOCKED_TEMPORARILY)
 	{
 		// only unlocked if the current lock is temporary.
-		if (m_curWeaponLockedStatus == LOCKED_TEMPORARILY)
+		if (m_curWeaponLockedStatus == LOCKED_TEMPORARILY || m_curWeaponLockedStatus == LOCKED_FOR_SPECIAL_POWER)
 			m_curWeaponLockedStatus = NOT_LOCKED;
 	}
 	else

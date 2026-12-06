@@ -596,8 +596,8 @@ void SidesList::prepareForMP_or_Skirmish(void)
 	m_standInSkirmishTeamrec.clear();
 	if (!gotScripts) {
 		AsciiString path = "data\\Scripts\\SkirmishScripts.scb";
-		// The standard name contains the stock archive's bytes. Enhancement is an explicit
-		// host rule and never replaces authored map scripts. Both files enter the EXE CRC.
+		// The standard scripts include focused corrections to the original build and paradrop orders.
+		// Enhanced AI is an explicit host rule. Authored map scripts take precedence over both files.
 		if (m_forkAIMap)
 			path = "data\\Scripts\\SkirmishScriptsEnhanced.scb";
 		if (!TheFileSystem->doesFileExist(path.str()))

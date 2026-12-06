@@ -3003,6 +3003,12 @@ Bool Weapon::privateFireWeapon(
 	if (!m_template)
 		return false;
 
+	// OCL and behavior effects can fire temporary weapons independently of an equipped weapon.
+	if (sourceObj && sourceObj->getTemplate()->weaponsRequireSpecialPower() &&
+		sourceObj->getWeaponInWeaponSlot(m_wslot) == this &&
+		(sourceObj->getCurWeaponLockStatus() != LOCKED_FOR_SPECIAL_POWER || sourceObj->getCurrentWeapon() != this))
+		return false;
+
 	// If we are a networked weapon, tell everyone nearby they might want to get in on this shot
 	if( m_template->getRequestAssistRange()  &&  victimObj )
 		processRequestAssistance( sourceObj, victimObj );
