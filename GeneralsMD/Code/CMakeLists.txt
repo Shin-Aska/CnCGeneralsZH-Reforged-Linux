@@ -3525,6 +3525,10 @@ if(Python3_Interpreter_FOUND)
   endif()
   add_test(NAME test_water_tuner_python
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../Tools/water-tuner/test_water_tuner.py)
+  add_test(NAME test_skirmish_reactor_cycle
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/../../Tools/ScbTool/test_reactor_cycle.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/Data/Scripts/SkirmishScripts.scb
+            ${CMAKE_CURRENT_SOURCE_DIR}/Data/Scripts/SkirmishScriptsEnhanced.scb)
   # Every #include in the POSIX build must name its file in the file's own case.  Windows and a
   # default macOS volume fold case and Linux does not, so a miscased include builds on the first two
   # and is a missing header on the third; the first Linux build found 298.  This catches them on a

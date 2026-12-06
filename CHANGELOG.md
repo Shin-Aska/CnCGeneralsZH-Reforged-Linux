@@ -29,6 +29,9 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- On Hard, China and its three generals keep requesting reactors at the front and flanks of
+  their base while power runs low. Their late-game reactor orders used to stall.
+
 - Armed Sentry Drones can acquire targets while parked and stealthed. The King Raptor
   gains its upgraded armor when Countermeasures finishes.
 - Nuke Cannons unlock neutron shells after research. Inferno Cannon shells detonate

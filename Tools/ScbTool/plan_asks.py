@@ -17,10 +17,10 @@ Two asks are missing from the retail file:
 usage: plan_asks.py [--normal-only] <in.scb> <out.scb>
 
 For Classic, start with SkirmishScriptsRetail.scb, apply this with --normal-only,
-then run infantry_drop.py on the result to generate SkirmishScripts.scb.
+then run infantry_drop.py and reactor_cycle.py to generate SkirmishScripts.scb.
 
 The master is the retail file through opening.py H 1 4 5 6, then infantry_drop.py, then
-ai_bonus.py, then sell_off.py, then this.
+ai_bonus.py, then sell_off.py, then this, then reactor_cycle.py.
 """
 import argparse
 import copy
