@@ -1856,7 +1856,7 @@ void menuTab( const IRegion2D &box, DisplayString *label, Bool open, Bool hovere
 	drawCentred( label, menuFont( MENU_TEXT_LABEL + 2, TRUE ), box, words );
 }
 
-void menuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool primary )
+static void drawMenuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool primary, GameFont *font )
 {
 	fill( box, black( 170 ) );
 	Color words = originalMenu() ? GameMakeColor( 226, 76, 23, 255 ) : INK;
@@ -1899,7 +1899,12 @@ void menuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool p
 	}
 	else
 		outline( box, menuColor( EDGE ) );
-	drawCentred( label, menuFont( MENU_TEXT_KEY, TRUE ), box, words );
+	drawCentred( label, font, box, words );
+}
+
+void menuKey( const IRegion2D &box, DisplayString *label, KeyState state, Bool primary )
+{
+	drawMenuKey( box, label, state, primary, menuFont( MENU_TEXT_KEY, TRUE ) );
 }
 
 static KeyState keyStateOf( GameWindow *window, WinInstanceData *instData )
@@ -1915,7 +1920,7 @@ static KeyState keyStateOf( GameWindow *window, WinInstanceData *instData )
 
 static void menuKeyDraw( GameWindow *window, WinInstanceData *instData )
 {
-	menuKey( windowRegion( window ), instData->getTextDisplayString(), keyStateOf( window, instData ), FALSE );
+	drawMenuKey( windowRegion( window ), instData->getTextDisplayString(), keyStateOf( window, instData ), FALSE, window->winGetFont() );
 }
 
 static void menuPrimaryKeyDraw( GameWindow *window, WinInstanceData *instData )
@@ -1935,7 +1940,7 @@ static void menuPrimaryKeyDraw( GameWindow *window, WinInstanceData *instData )
 	s_root = root;
 	s_key = window;
 #endif
-	menuKey( windowRegion( window ), instData->getTextDisplayString(), keyStateOf( window, instData ), TRUE );
+	drawMenuKey( windowRegion( window ), instData->getTextDisplayString(), keyStateOf( window, instData ), TRUE, window->winGetFont() );
 }
 
 void setMenuKey( GameWindow *button, Bool primary )
@@ -1950,7 +1955,8 @@ static void menuCheckBoxDraw( GameWindow *window, WinInstanceData *instData )
 {
 	const IRegion2D r = windowRegion( window );
 	const KeyState state = keyStateOf( window, instData );
-	const Int side = min( r.hi.y - r.lo.y, menuPx( 22.0f ) );
+	GameFont *font = window->winGetFont();
+	const Int side = min( r.hi.y - r.lo.y, max( menuPx( 22.0f ), font->height - 2 ) );
 	IRegion2D box;
 	box.lo.x = r.lo.x;
 	box.lo.y = ( r.lo.y + r.hi.y - side ) / 2;
@@ -1972,7 +1978,6 @@ static void menuCheckBoxDraw( GameWindow *window, WinInstanceData *instData )
 	DisplayString *label = instData->getTextDisplayString();
 	if( label && label->getTextLength() )
 	{
-		GameFont *font = menuFont( MENU_TEXT_BODY );
 		if( label->getFont() != font )
 			label->setFont( font );
 		Int w, h;
@@ -1984,7 +1989,10 @@ static void menuCheckBoxDraw( GameWindow *window, WinInstanceData *instData )
 void setMenuCheckBox( GameWindow *checkBox )
 {
 	if( checkBox )
+	{
 		checkBox->winSetDrawFunc( menuCheckBoxDraw );
+		checkBox->winSetFont( menuFont( MENU_TEXT_BODY ) );
+	}
 }
 
 void caretBlock( const IRegion2D &box, Bool hovered )

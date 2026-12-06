@@ -946,6 +946,7 @@ static void handleSuperweaponSelection()
   if (myGame && comboBoxSuperweapons)
   {
     myGame->setSuperweaponRestriction( SuperweaponRestrictionFromComboBox( comboBoxSuperweapons ) );
+    UpdateSuperweaponComboBox( comboBoxSuperweapons, myGame, TheLAN->AmIHost() );
     myGame->resetAccepted();
 
     if (myGame->amIHost())

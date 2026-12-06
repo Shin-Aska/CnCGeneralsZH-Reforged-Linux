@@ -22918,3 +22918,39 @@ END
 TOOLTIP:ReplaySeek
 "Клацніть або перетягніть, щоб перейти до %s."
 END
+
+GUI:AdvancedMatchRules
+"Додатково"
+END
+
+TOOLTIP:AdvancedMatchRules
+"Додаткові правила матчу. Їх обирає організатор для всіх гравців."
+END
+
+GUI:AdvancedLobbyTitle
+"Розширені налаштування матчу"
+END
+
+GUI:AdvancedMatchTab
+"Правила матчу"
+END
+
+GUI:AdvancedGameplayTab
+"Ігрова механіка"
+END
+
+GUI:AdvancedLogistics
+"Економіка та логістика"
+END
+
+GUI:AdvancedMovement
+"Пересування та бій"
+END
+
+GUI:AdvancedSupport
+"Економіка та підтримка"
+END
+
+GUI:AdvancedPersonalityHelp
+"Коли стратегічний ШІ увімкнено, можна вибрати характер кожного комп’ютерного гравця."
+END

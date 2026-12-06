@@ -10988,6 +10988,34 @@ GUI:AdvancedMatchRules
 "Advanced"
 END
 
+GUI:AdvancedLobbyTitle
+"Advanced match settings"
+END
+
+GUI:AdvancedMatchTab
+"Match rules"
+END
+
+GUI:AdvancedGameplayTab
+"Gameplay"
+END
+
+GUI:AdvancedLogistics
+"Economy & logistics"
+END
+
+GUI:AdvancedMovement
+"Movement & combat"
+END
+
+GUI:AdvancedSupport
+"Economy & support"
+END
+
+GUI:AdvancedPersonalityHelp
+"With Strategic AI enabled, you can choose each computer player's personality."
+END
+
 TOOLTIP:AdvancedMatchRules
 "Independent optional match rules. The host chooses them for every player."
 END

@@ -21422,3 +21422,39 @@ END
 TOOLTIP:ReplaySeek
 "Klicken oder ziehen, um zu %s zu springen."
 END
+
+GUI:AdvancedMatchRules
+"Erweitert"
+END
+
+TOOLTIP:AdvancedMatchRules
+"Optionale Spielregeln. Der Gastgeber legt sie für alle Spieler fest."
+END
+
+GUI:AdvancedLobbyTitle
+"Erweiterte Spieleinstellungen"
+END
+
+GUI:AdvancedMatchTab
+"Spielregeln"
+END
+
+GUI:AdvancedGameplayTab
+"Spielmechanik"
+END
+
+GUI:AdvancedLogistics
+"Wirtschaft und Logistik"
+END
+
+GUI:AdvancedMovement
+"Bewegung und Kampf"
+END
+
+GUI:AdvancedSupport
+"Wirtschaft und Unterstützung"
+END
+
+GUI:AdvancedPersonalityHelp
+"Mit strategischer KI lässt sich die Persönlichkeit jedes Computerspielers wählen."
+END

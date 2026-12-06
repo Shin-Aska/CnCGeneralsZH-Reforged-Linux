@@ -4,11 +4,12 @@ The Linux restoration loads `SkirmishGameOptionsMenu.wnd`, `LanGameOptionsMenu.w
 `GameSpyGameOptionsMenu.wnd` from the installed archives. Release staging excludes the three fork
 layouts. No extracted EA layout is added to this repository.
 
-`CreateClassicLobbyControls` adds an Advanced button in the unused top-right title area and a hidden
-full-screen child panel. It creates only the extra rule, personality and handicap controls. Their
+`CreateClassicLobbyControls` places a framed Advanced button beside the original Limit Superweapons
+checkbox. Its dialog groups the controls under Match rules, Gameplay, and Players. The Players tab
+identifies seats by number and name and shows the applicable personality and handicap fields. Their
 existing IDs and parent-forwarded messages preserve the recorded rules and network advertisements.
-Closing Advanced restores the ordinary room; Escape closes Advanced first. Its full-screen input
-surface prevents clicks reaching the room behind it.
+The Close button and Escape return focus to Advanced in the room. The dialog blocks clicks on
+the controls behind it.
 
 The archive supplies fixed seats 1–8, original army/color/team dropdowns, player name, map preview,
 map/start buttons, starting cash and limit-superweapons checkbox. `InitLobbySeatVisuals` no longer
@@ -20,14 +21,20 @@ Advanced (1.0x, 1.25x, 1.5x, 2.0x), independently of the render frame limit.
 
 ## Native verification
 
+Run `python GeneralsMD/Code/Tools/ui_walk.py advanced` against a staged build to change a field
+on each tab, close the dialog and verify each value after reopening it. For the menu paths below,
+test both positions of the Original Main Menu checkbox in Options → Interface. With the checkbox
+cleared, enter Skirmish from Solo Play on the Zero Hour main menu.
+
 1. Start with both a fresh profile and an older profile, under each graphics preset. Open ordinary
-   Single Player → Skirmish. There must be eight fixed rows, the stock map geography, and an original
+   Skirmish from the main menu. There must be eight fixed rows, the stock map geography, and an original
    army dropdown with Random, the twelve stock armies, and the appropriate observer availability.
    Selecting a general, Random, an available color, and teams 1–4 must update the same seat. Opening
    another dropdown must dismiss the previous one. The lower rows must remain usable.
-2. Open Advanced. Toggle a recorded rule, enable enhanced strategic AI, choose a computer personality
-   and a handicap. Close with its button, then reopen and close with Escape. The normal room must not
-   move or accept clicks through Advanced. The three normal AI difficulties remain available with
+2. Open Advanced beside Limit Superweapons. Toggle a match rule and a gameplay rule. In Players,
+   enable Strategic AI, choose a computer personality and set a handicap. Close with its button,
+   then reopen and close with Escape. Check that the room keeps its seat selections and that
+   clicks outside the dialog leave the room alone. The three normal AI difficulties remain available with
    enhanced AI disabled; additional difficulty choices require the enhanced rule. Both “Projectile
    targeting and flight” and “Enhanced aircraft flight” must default off, change independently, and
    remain visible/clickable under both graphics presets. Twelve optional rule selectors are recorded
@@ -45,9 +52,8 @@ Advanced (1.0x, 1.25x, 1.5x, 2.0x), independently of the render frame limit.
 6. Check ordinary map selection and return, multiplayer ready/unready, kick/close/open seats, and
    cancellation/back. No retired faction picker or generated-mode setup should appear.
 
-Static checks of the installed `WindowZH.big` layout inventory confirm all three files contain exactly
-color/army/team rows 0–7 and the exact original `CheckboxLimitSuperweapons` spelling. Runtime execution
-and compilation remain with the parent verifier; this worker did not build, launch, stage or install.
+All three installed `WindowZH.big` layouts contain color, army and team rows 0–7 and use the
+original `CheckboxLimitSuperweapons` spelling.
 
 ## Native map-row follow-up
 

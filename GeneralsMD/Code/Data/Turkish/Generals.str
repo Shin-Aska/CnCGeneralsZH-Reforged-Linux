@@ -25051,3 +25051,39 @@ END
 TOOLTIP:ReplaySeek
 "%s konumuna atlamak için tıklayın veya sürükleyin."
 END
+
+GUI:AdvancedMatchRules
+"Gelişmiş"
+END
+
+TOOLTIP:AdvancedMatchRules
+"İsteğe bağlı maç kurallarını tüm oyuncular için ev sahibi belirler."
+END
+
+GUI:AdvancedLobbyTitle
+"Gelişmiş maç ayarları"
+END
+
+GUI:AdvancedMatchTab
+"Maç kuralları"
+END
+
+GUI:AdvancedGameplayTab
+"Oynanış"
+END
+
+GUI:AdvancedLogistics
+"Ekonomi ve lojistik"
+END
+
+GUI:AdvancedMovement
+"Hareket ve çatışma"
+END
+
+GUI:AdvancedSupport
+"Ekonomi ve destek"
+END
+
+GUI:AdvancedPersonalityHelp
+"Stratejik yapay zekâ etkinken her bilgisayar oyuncusunun kişiliğini seçebilirsiniz."
+END

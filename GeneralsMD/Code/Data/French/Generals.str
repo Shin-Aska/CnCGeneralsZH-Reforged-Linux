@@ -22933,3 +22933,39 @@ END
 TOOLTIP:ReplaySeek
 "Cliquez ou faites glisser pour aller à %s."
 END
+
+GUI:AdvancedMatchRules
+"Avancé"
+END
+
+TOOLTIP:AdvancedMatchRules
+"Règles de partie facultatives. L’hôte les choisit pour tous les joueurs."
+END
+
+GUI:AdvancedLobbyTitle
+"Paramètres avancés de la partie"
+END
+
+GUI:AdvancedMatchTab
+"Règles de partie"
+END
+
+GUI:AdvancedGameplayTab
+"Jouabilité"
+END
+
+GUI:AdvancedLogistics
+"Économie et logistique"
+END
+
+GUI:AdvancedMovement
+"Déplacement et combat"
+END
+
+GUI:AdvancedSupport
+"Économie et soutien"
+END
+
+GUI:AdvancedPersonalityHelp
+"Avec l’IA stratégique, vous pouvez choisir la personnalité de chaque adversaire informatique."
+END

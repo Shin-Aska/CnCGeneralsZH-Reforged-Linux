@@ -1585,6 +1585,7 @@ static void handleSuperweaponSelection()
   if (myGame && comboBoxSuperweapons)
   {
     myGame->setSuperweaponRestriction( SuperweaponRestrictionFromComboBox( comboBoxSuperweapons ) );
+    UpdateSuperweaponComboBox( comboBoxSuperweapons, myGame, TRUE );
   }
 }
 
@@ -2500,7 +2501,11 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 					break;
 				}
 				if (HandleEnhancedRuleSelection(control, TheSkirmishGameInfo, TRUE))
+				{
+					if (controlID == NAMEKEY("SkirmishGameOptionsMenu.wnd:CheckBoxEnhancedStrategicAI"))
+						skirmishUpdateSlotList();
 					break;
+				}
 				if ( controlID == checkBoxAutomaticTunnelRoutingID )
 				{
 					TheSkirmishGameInfo->setAutomaticTunnelRouting( GadgetCheckBoxIsChecked( control ) );

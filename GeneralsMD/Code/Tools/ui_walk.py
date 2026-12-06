@@ -119,11 +119,21 @@ DS_PARTS = [
     ("start", [(960, 901)]),
 ]
 DS_PROBE = (1160, 738)
+SKIRMISH = "SkirmishGameOptionsMenu.wnd:"
 
 SCREENS = {
     # nodescend: a control whose new controls have a walk of their own (options)
     "main": dict(args=[], nav=[], nodescend=["MainMenu.wnd:ButtonOptions"]),
     "classic": dict(args=["-skirmishlobby"], nav=[]),
+    "advanced": dict(args=["-skirmishlobby"], nav=[SKIRMISH + "TabAdvancedRules"],
+                     reopen=SKIRMISH + "TabAdvancedRules", accept=SKIRMISH + "ButtonAdvancedClose", parts_only=True,
+                     escape_after=SKIRMISH + "ComboBoxHandicap0",
+                     checked_if_nonzero={SKIRMISH + "ComboBoxSuperweapons": SKIRMISH + "CheckboxLimitSuperweapons"},
+                     enabled_if_checked={SKIRMISH + "CheckBoxEnhancedStrategicAI": SKIRMISH + "ComboBoxAIPersona1"},
+                     persist=[(SKIRMISH + "AdvancedTabMatch", SKIRMISH + "ComboBoxSuperweapons"),
+                              (SKIRMISH + "AdvancedTabGameplay", SKIRMISH + "CheckBoxEnhancedAircraftFlight"),
+                              (SKIRMISH + "AdvancedTabPlayers", SKIRMISH + "CheckBoxEnhancedStrategicAI"),
+                              (SKIRMISH + "AdvancedTabPlayers", SKIRMISH + "ComboBoxHandicap0")]),
     "ds": dict(args=[], nav=["MainMenu.wnd:ButtonSinglePlayer", "MainMenu.wnd:ButtonMods",
                              "MainMenu.wnd:ButtonModeDirectStrike"], parts=DS_PARTS, probe=DS_PROBE),
     "lan": dict(args=["-lanlobby"], nav=[]),
@@ -1087,7 +1097,8 @@ class Walk(object):
         """Values set, accepted, and read back once the screen is opened again."""
         spec = self.game.spec
         for tab, name in spec.get("persist", []):
-            label = "%s survives %s" % (leaf(name), leaf(spec["accept"]))
+            escape = name == spec.get("escape_after")
+            label = "%s survives %s" % (leaf(name), "Escape" if escape else leaf(spec["accept"]))
             try:
                 self.reach([])
                 self.game.send("uiclick " + tab)
@@ -1100,12 +1111,22 @@ class Walk(object):
                 if old == new:
                     self.record(label, "dead", "value stayed %s" % old, [leaf(tab)])
                     continue
-                self.game.send("uiclick " + spec["accept"])
-                settle(self.game, minimum=1.5)
+                self.game.send("key KEY_ESC" if escape else "uiclick " + spec["accept"])
+                closed = settle(self.game, minimum=1.5)
+                checkbox = spec.get("checked_if_nonzero", {}).get(name)
+                if checkbox:
+                    checked = named(closed).get(checkbox, {}).get("v")
+                    self.record(leaf(checkbox), "ok" if checked == int(new != 0) else "lost",
+                                "dropdown row %d, lobby checkbox %s" % (new, checked), [leaf(tab)])
                 self.game.click_until(spec["reopen"])
                 self.game.send("uiclick " + tab)
                 back = settle(self.game)
                 read = named(back).get(name, {}).get("v")
+                dependent = spec.get("enabled_if_checked", {}).get(name)
+                if dependent:
+                    enabled = named(back).get(dependent, {}).get("e")
+                    self.record(leaf(dependent), "ok" if enabled == new else "lost",
+                                "checkbox %s, computer's dropdown enabled %s" % (new, enabled), [leaf(tab)])
                 if read == new:
                     self.record(label, "ok", "%s -> %s, read back %s" % (old, new, read), [leaf(tab)])
                 else:

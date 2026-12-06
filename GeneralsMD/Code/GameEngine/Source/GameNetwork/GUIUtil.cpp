@@ -52,6 +52,7 @@
 #include "GameNetwork/Online/OnlineQueues.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/UIStyle.h"
+#include "GameClient/GameFont.h"
 #include "GameLogic/GameLogic.h" // SUPERWEAPON_RESTRICT_COUNT
 #include "GameLogic/AI.h" // AIPersonality, for the personality column
 #include "GameNetwork/GameInfo.h"
@@ -233,7 +234,7 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 	* SlotState order and read the choice back as SlotState(position), so a seat appended to the enum
 	* - the takeover seat - could not be offered there at all.  Every entry now carries the state it
 	* stands for and the position it sits at means nothing. */
-void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers, Bool enhancedAI)
+static void fillPlayerSlotChoices(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers, Bool enhancedAI)
 {
 	if (!comboBox)
 		return;
@@ -291,6 +292,11 @@ void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeo
 		GadgetComboBoxSetItemData(comboBox, shown, (void *)(intptr_t)seats[i]);
 		++shown;
 	}
+}
+
+void PopulatePlayerSlotComboBox(GameWindow *comboBox, Int color, Bool allowTakeover, Bool allowComputers, Bool enhancedAI)
+{
+	fillPlayerSlotChoices(comboBox, color, allowTakeover, allowComputers, enhancedAI);
 	GadgetComboBoxSetSelectedPos(comboBox, 0);
 }
 
@@ -969,76 +975,249 @@ static NameKeyType theLobbyOtherTabID = NAMEKEY_INVALID;
 static GameWindow *theLobbyChatEntry = NULL;
 static GameWindow *theLobbyChatSend = NULL;
 
-// Extend the installed room, rather than replacing EA's eight-seat layout.  Controls on this
-// full-screen child use the room's existing IDs and forward selections to its system callback.
-// It covers the whole room while open, so clicks cannot reach the controls behind it.
+// The three stock rooms supply the superweapon checkbox and the rules' existing message handlers.
+// Keep the extension under the room so it shares their lifetime and host permissions.
+enum ClassicRuleSection { RULES_MATCH, RULES_GAMEPLAY, RULES_PLAYERS, RULES_SECTION_COUNT };
+struct ClassicRulePage
+{
+  const char *name;
+  const char *caption;
+  GameWindow *body;
+  GameWindow *tab;
+};
+
+static ClassicRulePage classicRulePages[] = {
+  { "Match", "GUI:AdvancedMatchTab", NULL, NULL },
+  { "Gameplay", "GUI:AdvancedGameplayTab", NULL, NULL },
+  { "Players", "GUI:Players", NULL, NULL }
+};
+static ClassicRuleSection classicRuleSection = RULES_MATCH;
+static Int classicMatchRows = 5;
+static GameWindow *classicSeatLabels[CLASSIC_MAX_PLAYERS];
 static NameKeyType theLobbyAdvancedCloseID = NAMEKEY_INVALID;
+
+enum {
+  ADV_WIDTH = 656, ADV_HEIGHT = 408, ADV_INSET = 16,
+  ADV_TAB_Y = 51, ADV_TAB_GAP = 6, ADV_BODY_Y = 87,
+  ADV_BODY_WIDTH = ADV_WIDTH - 2 * ADV_INSET, ADV_BODY_HEIGHT = ADV_HEIGHT - ADV_BODY_Y - ADV_INSET,
+  ADV_TAB_WIDTH = (ADV_BODY_WIDTH - 2 * ADV_TAB_GAP) / 3,
+  ADV_COLUMN = (ADV_BODY_WIDTH - 12) / 2, ADV_SECOND = ADV_BODY_WIDTH - ADV_COLUMN,
+  ADV_ROWS_TOP = 36, ADV_ROWS_BOTTOM = ADV_BODY_HEIGHT - 8, ADV_FIELD_H = 26,
+  ADV_SEAT_Y = 77, ADV_SEAT_PITCH = 27
+};
+
+static IRegion2D classicWindowRect(GameWindow *window)
+{
+  IRegion2D r;
+  Int w, h;
+  window->winGetScreenPosition(&r.lo.x, &r.lo.y);
+  window->winGetSize(&w, &h);
+  r.hi.x = r.lo.x + w;
+  r.hi.y = r.lo.y + h;
+  return r;
+}
+
+// The room also runs at 800x600. Keep body text at least 12 pixels there and scale the headings with it.
+static GameFont *classicRuleFont(Int size, Bool bold = FALSE)
+{
+  const Int pixels = UIStyle::menuTextPixels(size, TheDisplay->getWidth(), TheDisplay->getHeight());
+  return TheFontLibrary->getFont(AsciiString("Arial"), UIStyle::menuFontPoints(max(size*2/3, pixels)), bold);
+}
+
+static void selectClassicRuleSection(ClassicRuleSection section)
+{
+  TheWindowManager->winSetLoneWindow(NULL);
+  classicRuleSection = section;
+  for (Int i = 0; i < RULES_SECTION_COUNT; ++i)
+    classicRulePages[i].body->winHide(i != section);
+}
 
 static void showClassicAdvanced(Bool show)
 {
-  if (!theLobbyAdvancedPage) return;
   TheWindowManager->winSetLoneWindow(NULL);
   theLobbyAdvancedPage->winHide(!show);
   if (show) theLobbyAdvancedPage->winBringToTop();
-  TheWindowManager->winSetFocus(show ? theLobbyAdvancedPage : theLobbyAdvancedPage->winGetParent());
+  TheWindowManager->winSetFocus(show ? theLobbyAdvancedPage : theLobbyAdvancedTab);
 }
 
 static WindowMsgHandledType classicAdvancedInput(GameWindow *, UnsignedInt msg,
-                                                 WindowMsgData mData1, WindowMsgData mData2)
+                                                 WindowMsgData key, WindowMsgData state)
 {
-  if (msg == GWM_CHAR && mData1 == KEY_ESC && BitTest(mData2, KEY_STATE_DOWN))
+  // Treat idle pointer updates like the stock room. Handling them counts as a click outside
+  // the active dropdown and folds it before the user can pick a row.
+  if (msg == GWM_NONE || msg == GWM_MOUSE_POS) return MSG_IGNORED;
+  // The room's Back key also acts on release. Consume that release here before restoring focus.
+  if (msg == GWM_CHAR && key == KEY_ESC && BitTest(state, KEY_STATE_UP))
     showClassicAdvanced(FALSE);
   return MSG_HANDLED;
 }
 
+static WindowMsgHandledType classicRuleComboInput(GameWindow *window, UnsignedInt msg,
+                                                  WindowMsgData data1, WindowMsgData data2)
+{
+  // The stock field opens on release. Claim its press so the full-screen backdrop cannot grab it.
+  if (msg == GWM_LEFT_DOWN) return MSG_HANDLED;
+  return GadgetComboBoxInput(window, msg, data1, data2);
+}
+
+static WindowMsgHandledType classicAdvancedSystem(GameWindow *page, UnsignedInt msg,
+                                                  WindowMsgData data1, WindowMsgData data2)
+{
+  const WindowMsgHandledType result = PassMessagesToParentSystem(page, msg, data1, data2);
+  // Picking a row hides the list that held keyboard focus. Keep Escape in the open dialog.
+  if (msg == GCM_SELECTED && !page->winIsHidden() && !TheWindowManager->winGetFocus())
+    TheWindowManager->winSetFocus(page);
+  return result;
+}
+
+static void drawClassicBackdrop(GameWindow *window, WinInstanceData *)
+{
+  const IRegion2D r = classicWindowRect(window);
+  TheDisplay->drawFillRect(r.lo.x, r.lo.y, r.hi.x-r.lo.x, r.hi.y-r.lo.y, GameMakeColor(0, 0, 0, 158));
+}
+
 static void drawClassicAdvanced(GameWindow *window, WinInstanceData *)
 {
-  Int x, y, w, h;
-  window->winGetScreenPosition(&x, &y);
-  window->winGetSize(&w, &h);
-  TheDisplay->drawFillRect(x, y, w, h, GameMakeColor(0, 0, 0, 245));
-  TheDisplay->drawOpenRect(x + w / 20, y + h / 15, w * 9 / 10, h * 13 / 15,
-                           1.0f, GameMakeColor(160, 170, 140, 255));
+  const IRegion2D r = classicWindowRect(window);
+  const Int x = r.lo.x, y = r.lo.y, w = r.hi.x-x, h = r.hi.y-y;
+  const Real scale = h / (Real)ADV_HEIGHT;
+  const Color frame = UIStyle::menuColor(UIStyle::FRAME);
+  TheDisplay->drawFillRect(x + 3*scale, y + 4*scale, w, h, GameMakeColor(0, 0, 0, 130));
+  TheDisplay->drawFillRect(x, y, w, h, UIStyle::originalMenu() ? GameMakeColor(18, 17, 14, 255) : UIStyle::GROUND);
+  TheDisplay->drawOpenRect(x, y, w, h, 1.0f, frame);
+  TheDisplay->drawFillRect(x, y, w, max(1, (Int)(2*scale)), UIStyle::menuColor(UIStyle::EDGE_LIT));
+  TheDisplay->drawFillRect(x, y + 43*scale, w, 1, frame);
+}
+
+static Int classicRuleRowEdge(Int row, Int count)
+{
+  return ADV_ROWS_TOP + row * (ADV_ROWS_BOTTOM - ADV_ROWS_TOP) / count;
+}
+
+static void drawClassicRuleTab(GameWindow *window, WinInstanceData *data)
+{
+  const IRegion2D r = classicWindowRect(window);
+  const Bool selected = window == classicRulePages[classicRuleSection].tab;
+  UIStyle::menuTab(r, NULL, selected, BitTest(data->getState(), WIN_STATE_HILITED));
+  DisplayString *caption = data->getTextDisplayString();
+  caption->setFont(window->winGetFont());
+  Int w, h;
+  caption->getSize(&w, &h);
+  caption->draw((r.lo.x+r.hi.x-w)/2, (r.lo.y+r.hi.y-h)/2,
+                selected ? UIStyle::menuColor(UIStyle::ACTIVE) : UIStyle::INK, UIStyle::SHADOW);
+}
+
+static void drawClassicRuleBody(GameWindow *window, WinInstanceData *)
+{
+  const IRegion2D r = classicWindowRect(window);
+  const Real sx = (r.hi.x - r.lo.x) / (Real)ADV_BODY_WIDTH, sy = (r.hi.y - r.lo.y) / (Real)ADV_BODY_HEIGHT;
+  const Color surface = UIStyle::originalMenu() ? GameMakeColor(30, 27, 21, 255) : UIStyle::CARD;
+  const Color line = GameMakeColor(255, 255, 255, 26);
+  const Bool players = window == classicRulePages[RULES_PLAYERS].body;
+  const Int columns = players ? 1 : 2;
+  for (Int i = 0; i < columns; ++i)
+  {
+    const Int x = r.lo.x + i*ADV_SECOND*sx, w = (players ? ADV_BODY_WIDTH : ADV_COLUMN)*sx;
+    TheDisplay->drawFillRect(x, r.lo.y, w, r.hi.y-r.lo.y, surface);
+    TheDisplay->drawOpenRect(x, r.lo.y, w, r.hi.y-r.lo.y, 1.0f, line);
+    TheDisplay->drawFillRect(x + 12*sx, r.lo.y + (players ? ADV_SEAT_Y-3 : ADV_ROWS_TOP)*sy, w - 24*sx, 1, line);
+    if (!players)
+    {
+      const Int rowCount = window == classicRulePages[RULES_MATCH].body ? classicMatchRows : 5;
+      for (Int row = 1; row < (i == 0 ? rowCount : 5); ++row)
+        TheDisplay->drawFillRect(x + 12*sx, r.lo.y + classicRuleRowEdge(row, rowCount)*sy, w - 24*sx, 1,
+                                 GameMakeColor(255, 255, 255, 12));
+    }
+  }
+  if (players)
+    for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; seat += 2)
+      TheDisplay->drawFillRect(r.lo.x+1, r.lo.y + (ADV_SEAT_Y+seat*ADV_SEAT_PITCH)*sy,
+          r.hi.x-r.lo.x-2, ADV_SEAT_PITCH*sy, GameMakeColor(255, 255, 255, 9));
+}
+
+// The stock forms put the checkbox at the far right in Skirmish, mid-row on LAN, and before cash
+// online. Use the measured caption and the adjacent stock widgets to reserve two distinct hit areas.
+static void placeClassicAdvancedButton(GameWindow *button, GameWindow *limit, GameWindow *cash,
+                                       GameWindow *cashLabel, GameWindow *map, Real sx)
+{
+  if (!limit) return;
+  const IRegion2D box = classicWindowRect(limit), parent = classicWindowRect(limit->winGetParent());
+  Int left = parent.lo.x + 4*sx, right = map ? classicWindowRect(map).hi.x : parent.hi.x - 4*sx;
+  const Int gap = max(4, (Int)(7*sx));
+  if (cash && classicWindowRect(cash).hi.x <= box.lo.x)
+    left = max(left, classicWindowRect(cash).hi.x + gap);
+  if (cashLabel && classicWindowRect(cashLabel).lo.x > box.lo.x)
+    right = min(right, classicWindowRect(cashLabel).lo.x - gap);
+  const Int height = box.hi.y-box.lo.y;
+  DisplayString *caption = limit->winGetInstanceData()->getTextDisplayString();
+  caption->setFont(limit->winGetFont());
+  DisplayString *buttonCaption = button->winGetInstanceData()->getTextDisplayString();
+  buttonCaption->setFont(button->winGetFont());
+  const Int labelWidth = caption->getWidth();
+  const Int buttonWidth = max((Int)(58*sx), buttonCaption->getWidth() + (Int)(14*sx));
+  const Int checkWidth = min(labelWidth + height + 2, right-left-gap-buttonWidth);
+  if (checkWidth < labelWidth + height)
+    caption->setWordWrap(max(1, checkWidth-height));
+  const Int x = max(left, min(box.lo.x, right-checkWidth-gap-buttonWidth));
+  limit->winSetPosition(x-parent.lo.x, box.lo.y-parent.lo.y);
+  limit->winSetSize(checkWidth, height);
+  const IRegion2D owner = classicWindowRect(button->winGetParent());
+  button->winSetPosition(x+checkWidth+gap-owner.lo.x, box.lo.y-owner.lo.y);
+  button->winSetSize(buttonWidth, height);
 }
 
 void CreateClassicLobbyControls(GameWindow *parent, const char *layoutFilename)
 {
   if (!parent) return;
-  AsciiString full;
-  full.format("%s:PageAdvancedRules", layoutFilename);
-  if (TheWindowManager->winGetWindowFromId(parent, NAMEKEY(full))) return;
+  const auto windowID = [&](const char *name) {
+    AsciiString full;
+    full.format("%s:%s", layoutFilename, name);
+    return full;
+  };
+  const auto find = [&](const char *name) {
+    return TheWindowManager->winGetWindowFromId(parent, NAMEKEY(windowID(name)));
+  };
+  if (find("PageAdvancedRules")) return;
   Int width, height;
   parent->winGetSize(&width, &height);
   const Real sx = width / 800.0f, sy = height / 600.0f;
-  full.format("%s:ComboBoxPlayerTemplate0", layoutFilename);
-  GameWindow *sample = TheWindowManager->winGetWindowFromId(parent, NAMEKEY(full));
-  GameFont *font = sample ? sample->winGetFont() : parent->winGetFont();
-  const UnsignedInt status = WIN_STATUS_ENABLED | WIN_STATUS_IMAGE;
-  WinInstanceData pageData;
-  pageData.m_style = GWS_USER_WINDOW;
-  full.format("%s:PageAdvancedRules", layoutFilename);
-  pageData.m_id = NAMEKEY(full);
-  pageData.m_decoratedNameString = full;
-  GameWindow *page = TheWindowManager->winCreate(parent, WIN_STATUS_ENABLED | WIN_STATUS_HIDDEN,
-      0, 0, width, height, PassMessagesToParentSystem, &pageData);
+  const Real scale = min(sx, sy);
+  const auto container = [&](GameWindow *owner, const char *name, Int x, Int y, Int w, Int h) {
+    WinInstanceData data;
+    data.m_style = GWS_USER_WINDOW;
+    data.m_decoratedNameString = windowID(name);
+    data.m_id = NAMEKEY(data.m_decoratedNameString);
+    return TheWindowManager->winCreate(owner, WIN_STATUS_ENABLED | WIN_STATUS_HIDDEN,
+        x, y, w, h, PassMessagesToParentSystem, &data);
+  };
+  GameWindow *page = container(parent, "PageAdvancedRules", 0, 0, width, height);
+  page->winSetSystemFunc(classicAdvancedSystem);
   page->winSetInputFunc(classicAdvancedInput);
-  page->winSetDrawFunc(drawClassicAdvanced);
+  page->winSetDrawFunc(drawClassicBackdrop);
+  const Int dialogWidth = ADV_WIDTH*scale, dialogHeight = ADV_HEIGHT*scale;
+  GameWindow *dialog = container(page, "AdvancedDialog", (width-dialogWidth)/2, (height-dialogHeight)/2, dialogWidth, dialogHeight);
+  dialog->winSetDrawFunc(drawClassicAdvanced);
+  dialog->winHide(FALSE);
 
-  // All coordinates are in the stock room's 800x600 design space, scaled exactly as its WND.
   const auto makeControl = [&](GameWindow *owner, const char *name, const UnicodeString &text,
                                 UnsignedInt style, Int x, Int y, Int w, Int h) -> GameWindow * {
     WinInstanceData data;
-    full.format("%s:%s", layoutFilename, name);
-    data.m_id = NAMEKEY(full);
-    data.m_decoratedNameString = full;
+    data.m_decoratedNameString = windowID(name);
+    data.m_id = NAMEKEY(data.m_decoratedNameString);
     data.m_style = style | GWS_MOUSE_TRACK;
+    GameFont *font = classicRuleFont(UIStyle::MENU_TEXT_BODY);
     data.m_font = font;
     data.setText(text);
+    const UnsignedInt status = WIN_STATUS_ENABLED;
     GameWindow *control = NULL;
     if (style == GWS_PUSH_BUTTON)
-      control = TheWindowManager->gogoGadgetPushButton(owner, status, x*sx, y*sy, w*sx, h*sy, &data, font, TRUE);
+      control = TheWindowManager->gogoGadgetPushButton(owner, status, x*scale, y*scale, w*scale, h*scale, &data, font, TRUE);
     else if (style == GWS_CHECK_BOX)
-      control = TheWindowManager->gogoGadgetCheckbox(owner, status, x*sx, y*sy, w*sx, h*sy, &data, font, TRUE);
+    {
+      control = TheWindowManager->gogoGadgetCheckbox(owner, status, x*scale, y*scale, w*scale, h*scale, &data, font, TRUE);
+      UIStyle::setMenuCheckBox(control);
+      control->winSetFont(font);
+    }
     else if (style == GWS_COMBO_BOX)
     {
       ComboBoxData combo = {};
@@ -1053,82 +1232,140 @@ void CreateClassicLobbyControls(GameWindow *parent, const char *layoutFilename)
       combo.listboxData->columns = 1;
       combo.listboxData->scrollBar = TRUE;
       combo.listboxData->forceSelect = TRUE;
-      control = TheWindowManager->gogoGadgetComboBox(owner, status, x*sx, y*sy, w*sx, h*sy, &data, &combo, font, TRUE);
-      // Keep the list inside the dialog, including boxes near its foot.
-      GadgetComboBoxSetDropDownPitch(control, max(1, (Int)(28*sy)), (515-y-h)*sy, (y-75)*sy);
+      control = TheWindowManager->gogoGadgetComboBox(owner, status, x*scale, y*scale, w*scale, h*scale, &data, &combo, font, TRUE);
+      control->winSetInputFunc(classicRuleComboInput);
+      GadgetComboBoxSetFont(control, font);
+      UIStyle::setMenuComboBoxPinned(control);
+      UIStyle::setMenuComboField(control);
+      UIStyle::setMenuListBox(GadgetComboBoxGetListBox(control));
+      GadgetComboBoxSetDropDownPitch(control, max(1, (Int)(24*scale)), (ADV_BODY_HEIGHT-y-h)*scale, y*scale);
     }
     else
     {
       TextData label = {};
       label.centeredVertically = TRUE;
-      control = TheWindowManager->gogoGadgetStaticText(owner, WIN_STATUS_ENABLED | WIN_STATUS_NO_INPUT,
-          x*sx, y*sy, w*sx, h*sy, &data, &label, font, TRUE);
-      GadgetStaticTextSetText(control, text);
+      control = TheWindowManager->gogoGadgetStaticText(owner, status | WIN_STATUS_NO_INPUT,
+          x*scale, y*scale, w*scale, h*scale, &data, &label, font, TRUE);
       control->winSetEnabledColor(0, WIN_COLOR_UNDEFINED);
       control->winSetEnabledBorderColor(0, WIN_COLOR_UNDEFINED);
+      control->winSetEnabledTextColors(UIStyle::INK, UIStyle::SHADOW);
+      GadgetStaticTextSetText(control, text);
     }
     return control;
   };
-  // The stock army dropdown brings its containing panel to the front when it closes.
-  // Keep the open button inside that panel so the panel cannot intercept its clicks.
-  GameWindow *roomPanel = sample ? sample->winGetParent() : parent;
-  while (roomPanel != parent && roomPanel->winGetParent() != parent)
-    roomPanel = roomPanel->winGetParent();
-  GameWindow *advanced = makeControl(roomPanel, "TabAdvancedRules", TheGameText->fetch("GUI:AdvancedMatchRules"),
-                                     GWS_PUSH_BUTTON, 580, 48, 168, 28);
-  Int roomX, roomY, panelX, panelY, tabX, tabY;
-  parent->winGetScreenPosition(&roomX, &roomY);
-  roomPanel->winGetScreenPosition(&panelX, &panelY);
-  advanced->winGetPosition(&tabX, &tabY);
-  advanced->winSetPosition(tabX + roomX - panelX, tabY + roomY - panelY);
-  advanced->winSetOwner(parent);
-  makeControl(page, "ButtonAdvancedClose", TheGameText->fetch("GUI:Close"), GWS_PUSH_BUTTON, 590, 522, 150, 30);
-  makeControl(page, "LabelAdvancedRules", TheGameText->fetch("GUI:AdvancedMatchRules"), GWS_STATIC_TEXT, 60, 48, 500, 26);
-
-  static const char *const checkNames[] = {
-    "UnitLimit", "DayNight", "SupplyRegrow", "AutomaticTunnelRouting", "ProRules",
-    "EnhancedGridPath", "EnhancedGroupSteering", "EnhancedStrategicAI", "EnhancedAIEarnings",
-    "WorkerReturnToSupply", "CashTransfer", "SharedExperience", "ExperienceHealing",
-    "NormalizedTunnelHealing", "EnhancedRallyOrders", "EnhancedProjectileFlight", "EnhancedAircraftFlight"
+  const auto label = [&](GameWindow *owner, const char *name, const char *key, Int x, Int y,
+                         Int w, Int h, Int fontSize, Color color, Bool bold) {
+    GameWindow *text = makeControl(owner, name, TheGameText->fetch(key), GWS_STATIC_TEXT, x, y, w, h);
+    GadgetStaticTextSetFont(text, classicRuleFont(fontSize, bold));
+    text->winSetEnabledTextColors(color, UIStyle::SHADOW);
+    return text;
   };
-  // Seventeen checks fit above the footer at 800x600; each retains its 24-pixel hit area.
-  // Scale both positions and sizes with the stock WND at other resolutions.
-  const Int checkPitch = min(28, (510 - 82 - 24) / ((Int)ARRAY_SIZE(checkNames) - 1));
-  for (Int i = 0; i < (Int)ARRAY_SIZE(checkNames); ++i)
+  GameWindow *limit = find("CheckboxLimitSuperweapons");
+  GameWindow *advanced = makeControl(limit ? limit->winGetParent() : parent, "TabAdvancedRules",
+      TheGameText->fetch("GUI:AdvancedMatchRules"), GWS_PUSH_BUTTON, 671, 336, 76, 24);
+  UIStyle::setMenuKey(advanced, TRUE);
+  advanced->winSetFont(classicRuleFont(UIStyle::MENU_TEXT_KEY, TRUE));
+  advanced->winSetTooltip(TheGameText->fetch("TOOLTIP:AdvancedMatchRules"));
+  advanced->winSetOwner(parent);
+  placeClassicAdvancedButton(advanced, limit, find("ComboBoxStartingCash"), find("StartingCashLabel"), find("ButtonSelectMap"), sx);
+
+  const Color accent = UIStyle::menuColor(UIStyle::ACTIVE);
+  label(dialog, "LabelAdvancedRules", "GUI:AdvancedLobbyTitle", ADV_INSET, 7, 507, 31,
+        UIStyle::MENU_TEXT_TITLE, accent, TRUE);
+  GameWindow *close = makeControl(dialog, "ButtonAdvancedClose", TheGameText->fetch("GUI:Close"),
+      GWS_PUSH_BUTTON, ADV_WIDTH-ADV_INSET-74, 11, 74, 23);
+  UIStyle::setMenuKey(close, FALSE);
+  close->winSetFont(classicRuleFont(UIStyle::MENU_TEXT_KEY, TRUE));
+  for (Int i = 0; i < RULES_SECTION_COUNT; ++i)
   {
+    ClassicRulePage &section = classicRulePages[i];
+    AsciiString name("AdvancedPage");
+    name.concat(section.name);
+    section.body = container(dialog, name.str(), ADV_INSET*scale, ADV_BODY_Y*scale, ADV_BODY_WIDTH*scale, ADV_BODY_HEIGHT*scale);
+    section.body->winSetDrawFunc(drawClassicRuleBody);
+    name = "AdvancedTab";
+    name.concat(section.name);
+    section.tab = makeControl(dialog, name.str(), TheGameText->fetch(section.caption), GWS_PUSH_BUTTON,
+        ADV_INSET+i*(ADV_TAB_WIDTH+ADV_TAB_GAP), ADV_TAB_Y, ADV_TAB_WIDTH, 26);
+    section.tab->winSetDrawFunc(drawClassicRuleTab);
+    section.tab->winSetFont(classicRuleFont(UIStyle::MENU_TEXT_BODY, TRUE));
+  }
+
+  const auto check = [&](ClassicRuleSection section, const char *rule, Int x, Int y, Int w) {
     AsciiString name("CheckBox"), caption("GUI:"), tip("TOOLTIP:");
-    name.concat(checkNames[i]); caption.concat(checkNames[i]); tip.concat(checkNames[i]);
-    GameWindow *check = makeControl(page, name.str(), TheGameText->fetch(caption), GWS_CHECK_BOX, 60, 82+i*checkPitch, 325, 24);
-    check->winSetTooltip(TheGameText->fetch(tip));
-  }
-  static const char *const comboNames[] = { "Superweapons", "IncomeSharing", "TechRespawn", "SupplyPileLimit", "GameSpeed", "PeaceTime" };
-  Int row = 0;
-  for (Int i = 0; i < (Int)ARRAY_SIZE(comboNames); ++i)
+    name.concat(rule); caption.concat(rule); tip.concat(rule);
+    GameWindow *control = makeControl(classicRulePages[section].body, name.str(), TheGameText->fetch(caption),
+                                       GWS_CHECK_BOX, x, y, w, ADV_FIELD_H);
+    control->winSetTooltip(TheGameText->fetch(tip));
+  };
+  const auto choice = [&](const char *rule, const char *caption, Int x, Int y) {
+    GameWindow *body = classicRulePages[RULES_MATCH].body;
+    AsciiString name("Label");
+    name.concat(rule);
+    label(body, name.str(), caption, x, y, 108, ADV_FIELD_H, UIStyle::MENU_TEXT_BODY, UIStyle::INK, FALSE);
+    name = "ComboBox";
+    name.concat(rule);
+    makeControl(body, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, x+114, y, ADV_COLUMN-142, ADV_FIELD_H);
+  };
+  const auto heading = [&](ClassicRuleSection section, const char *name, const char *key, Int x) {
+    label(classicRulePages[section].body, name, key, x, 4, ADV_COLUMN-28, 28,
+          UIStyle::MENU_TEXT_ROW_FIGURE, accent, TRUE);
+  };
+
+  const Int left = 14, right = ADV_SECOND+14, inner = ADV_COLUMN-28;
+  const Bool peaceTime = strcmp(layoutFilename, "SkirmishGameOptionsMenu.wnd") != 0;
+  classicMatchRows = peaceTime ? 6 : 5;
+  const auto rowY = [](Int row, Int count) {
+    return (classicRuleRowEdge(row, count) + classicRuleRowEdge(row+1, count) - ADV_FIELD_H) / 2;
+  };
+  const auto matchY = [&](Int row) { return rowY(row, classicMatchRows); };
+  heading(RULES_MATCH, "LabelAdvancedBattlefield", "GUI:OptionsGroupBattlefield", left);
+  heading(RULES_MATCH, "LabelAdvancedLogistics", "GUI:AdvancedLogistics", right);
+  choice("GameSpeed", "GUI:GameSpeed", left, matchY(0));
+  choice("Superweapons", "GUI:Superweapons", left, matchY(1));
+  if (peaceTime) choice("PeaceTime", "GUI:PeaceTimeLabel", left, matchY(2));
+  check(RULES_MATCH, "UnitLimit", left, matchY(classicMatchRows-3), inner);
+  check(RULES_MATCH, "DayNight", left, matchY(classicMatchRows-2), inner);
+  check(RULES_MATCH, "ProRules", left, matchY(classicMatchRows-1), inner);
+  choice("IncomeSharing", "GUI:IncomeSharing", right, matchY(0));
+  choice("TechRespawn", "GUI:TechRespawn", right, matchY(1));
+  choice("SupplyPileLimit", "GUI:SupplyPileLimit", right, matchY(2));
+  check(RULES_MATCH, "SupplyRegrow", right, matchY(3), inner);
+  check(RULES_MATCH, "AutomaticTunnelRouting", right, matchY(4), inner);
+
+  heading(RULES_GAMEPLAY, "LabelAdvancedMovement", "GUI:AdvancedMovement", left);
+  heading(RULES_GAMEPLAY, "LabelAdvancedSupport", "GUI:AdvancedSupport", right);
+  static const char *const movement[] = { "EnhancedGridPath", "EnhancedGroupSteering", "EnhancedRallyOrders",
+                                          "EnhancedProjectileFlight", "EnhancedAircraftFlight" };
+  static const char *const support[] = { "WorkerReturnToSupply", "CashTransfer", "SharedExperience",
+                                         "ExperienceHealing", "NormalizedTunnelHealing" };
+  for (Int i = 0; i < (Int)ARRAY_SIZE(movement); ++i)
+    check(RULES_GAMEPLAY, movement[i], left, rowY(i, ARRAY_SIZE(movement)), inner);
+  for (Int i = 0; i < (Int)ARRAY_SIZE(support); ++i)
+    check(RULES_GAMEPLAY, support[i], right, rowY(i, ARRAY_SIZE(support)), inner);
+
+  GameWindow *players = classicRulePages[RULES_PLAYERS].body;
+  check(RULES_PLAYERS, "EnhancedStrategicAI", left, 3, 238);
+  check(RULES_PLAYERS, "EnhancedAIEarnings", 256, 3, 268);
+  label(players, "LabelAdvancedPersonalityHelp", "GUI:AdvancedPersonalityHelp", left, 30, ADV_BODY_WIDTH-28, 18,
+        UIStyle::MENU_TEXT_HINT, UIStyle::menuColor(UIStyle::MUTED), FALSE);
+  const Int personalityX = 256, handicapX = 484;
+  label(players, "LabelAdvancedPlayers", "GUI:Players", left, 51, 223, 22, UIStyle::MENU_TEXT_BODY, accent, TRUE);
+  label(players, "LabelAdvancedPersonality", "GUI:AIPersona", personalityX, 51, 204, 22, UIStyle::MENU_TEXT_BODY, accent, TRUE);
+  label(players, "LabelAdvancedHandicap", "GUI:Handicap", handicapX, 51, 126, 22, UIStyle::MENU_TEXT_BODY, accent, TRUE);
+  for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; ++seat)
   {
-    if (strcmp(comboNames[i], "PeaceTime") == 0 && strcmp(layoutFilename, "SkirmishGameOptionsMenu.wnd") == 0) continue;
-    AsciiString name("ComboBox"), caption("GUI:"), label("Label");
-    name.concat(comboNames[i]); caption.concat(comboNames[i]); label.concat(comboNames[i]);
-    if (i == 5) caption = "GUI:PeaceTimeLabel";
-    makeControl(page, label.str(), TheGameText->fetch(caption), GWS_STATIC_TEXT, 400, 82+row*28, 158, 24);
-    makeControl(page, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 560, 82+row*28, 180, 24);
-    ++row;
-  }
-  makeControl(page, "LabelAdvancedPlayers", TheGameText->fetch("GUI:Players"), GWS_STATIC_TEXT, 400, 82+row*28, 60, 24);
-  makeControl(page, "LabelAdvancedPersonality", TheGameText->fetch("GUI:AIPersona"), GWS_STATIC_TEXT, 464, 82+row*28, 164, 24);
-  makeControl(page, "LabelAdvancedHandicap", TheGameText->fetch("GUI:Handicap"), GWS_STATIC_TEXT, 640, 82+row*28, 100, 24);
-  ++row;
-  for (Int seat = 0; seat < CLASSIC_MAX_PLAYERS; ++seat, ++row)
-  {
-    AsciiString name, label, handicap;
+    const Int y = ADV_SEAT_Y+seat*ADV_SEAT_PITCH+3;
+    AsciiString name;
+    name.format("LabelAIPersona%d", seat);
+    classicSeatLabels[seat] = makeControl(players, name.str(), UnicodeString::TheEmptyString,
+                                           GWS_STATIC_TEXT, left, y, 228, 21);
     name.format("ComboBoxAIPersona%d", seat);
-    label.format("LabelAIPersona%d", seat);
-    handicap.format("ComboBoxHandicap%d", seat);
-    UnicodeString text;
-    text.format(u"%d", seat + 1);
-    makeControl(page, label.str(), text, GWS_STATIC_TEXT, 400, 82+row*28, 60, 24);
-    makeControl(page, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 464, 82+row*28, 164, 24);
-    makeControl(page, handicap.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, 640, 82+row*28, 100, 24);
+    makeControl(players, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, personalityX, y, 204, 21);
+    name.format("ComboBoxHandicap%d", seat);
+    makeControl(players, name.str(), UnicodeString::TheEmptyString, GWS_COMBO_BOX, handicapX, y, 126, 21);
   }
+  selectClassicRuleSection(RULES_MATCH);
 }
 
 // The stock two-state checkbox edits the same recorded restriction as Advanced's three-state list.
@@ -1219,6 +1456,16 @@ Bool LobbyTabClicked(NameKeyType controlID)
       showClassicAdvanced(controlID == theLobbyAdvancedTabID);
       return TRUE;
     }
+    for (Int i = 0; i < RULES_SECTION_COUNT; ++i)
+    {
+      GameWindow *tab = classicRulePages[i].tab;
+      if (tab && controlID == tab->winGetWindowId())
+      {
+        selectClassicRuleSection((ClassicRuleSection)i);
+        TheWindowManager->winSetFocus(theLobbyAdvancedPage);
+        return TRUE;
+      }
+    }
     return FALSE;
   }
 
@@ -1249,6 +1496,10 @@ Bool LobbyTabClicked(NameKeyType controlID)
 
 void ShutdownLobbyTabs(void)
 {
+  for (Int i = 0; i < RULES_SECTION_COUNT; ++i)
+    classicRulePages[i].body = classicRulePages[i].tab = NULL;
+  for (Int i = 0; i < CLASSIC_MAX_PLAYERS; ++i)
+    classicSeatLabels[i] = NULL;
   theLobbySettingsPage = NULL;
   theLobbyAdvancedPage = NULL;
   theLobbyAdvancedTab = NULL;
@@ -1403,8 +1654,28 @@ void UpdateAIPersonaComboBoxes(GameInfo *myGame, GameWindow *comboPersona[])
 		// the personality goes with the seat's army box, which ShowUnderlyingGUIElements hides while a
 		// map list lies over the seats, so a network update then cannot bring it back through the list
 		GameWindow *army = personaArmyBox(comboPersona[i]);
+    const Bool classic = classicRulePages[RULES_PLAYERS].body && comboPersona[i]->winGetParent() == classicRulePages[RULES_PLAYERS].body;
     const Bool advanced = comboPersona[i]->winGetParent() == theLobbyAdvancedPage;
-    comboPersona[i]->winHide(!advanced && (!computer || (army && army->winIsHidden())));
+    if (classic)
+    {
+      GameWindow *label = classicSeatLabels[i];
+      UnicodeString seat;
+      seat.format(u"%d   ", i+1);
+      seat.concat(slot->isHuman() ? slot->getName() : SlotStateName(slot->getState(), slot->getAIRating()));
+      const UnicodeString shown = GadgetStaticTextGetText(label);
+      if (seat != shown)
+      {
+        Int w, h;
+        label->winGetSize(&w, &h);
+        seat = UIStyle::fitName(seat, label->winGetFont(), w);
+        if (seat != shown) GadgetStaticTextSetText(label, seat);
+      }
+      const Color ink = slot->isOccupied() ? UIStyle::INK : UIStyle::menuColor(UIStyle::MUTED);
+      if (label->winGetEnabledTextColor() != ink) label->winSetEnabledTextColors(ink, UIStyle::SHADOW);
+      comboPersona[i]->winHide(!slot->isAI() || slot->isTakeover());
+    }
+    else
+      comboPersona[i]->winHide(!advanced && (!computer || (army && army->winIsHidden())));
     comboPersona[i]->winEnable(computer && myGame->amIHost());
 		// the room lays the player box out over the personality itself (the room look); a Direct
 		// Strike lobby lies over both
@@ -1497,6 +1768,8 @@ void UpdateHandicapComboBoxes(GameInfo *myGame, GameWindow *comboHandicap[], Gam
 	{
 		if (!comboHandicap[i])
 			continue;
+		if (classicRulePages[RULES_PLAYERS].body && comboHandicap[i]->winGetParent() == classicRulePages[RULES_PLAYERS].body)
+			comboHandicap[i]->winHide(!myGame->getConstSlot(i)->isOccupied());
 		comboHandicap[i]->winEnable(comboTeam[i] && BitTest(comboTeam[i]->winGetStatus(), WIN_STATUS_ENABLED));
 		const Int wanted = handicapComboPos(myGame->getConstSlot(i)->getHandicap());
 		Int pos = -1;
@@ -2600,7 +2873,8 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 				if (hasComputers && hasExtra != enhanced)
 				{
 					GadgetComboBoxReset(comboPlayer[i]);
-					PopulatePlayerSlotComboBox(comboPlayer[i], GameMakeColor(255,255,255,255), hasTakeover, TRUE, enhanced);
+					// The current seat is selected below. Selecting Open here would dispatch a real seat change.
+					fillPlayerSlotChoices(comboPlayer[i], GameMakeColor(255,255,255,255), hasTakeover, TRUE, enhanced);
 				}
 			}
 			// if i'm host, enable the controls for AI
