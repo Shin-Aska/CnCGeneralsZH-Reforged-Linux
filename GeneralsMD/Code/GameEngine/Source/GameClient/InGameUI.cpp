@@ -146,6 +146,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -15499,16 +15500,19 @@ Bool InGameUI::isIdleCombatUnit( const Object *obj )
 }
 
 // A dozer or worker of the local player's with no order, riding in something or not: the idle
-// worker button selects what carries it.  A Worker out on a supply run is busy even on the frames
-// its AI stands idle between two docks.  Read here every pass, where the list the dozers keep
-// themselves fills only when their sleeping idle state wakes, seconds late.
-static Bool isIdleWorker( const Object *obj )
+// worker button selects what carries it. The movement AI can sit idle while the builder is working
+// at a site or between supply docks, so also check the builder's task and supply state.
+static Bool isIdleWorker( Object *obj )
 {
 	if( !obj->isLocallyControlled() || obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_DOZER ) )
 		return FALSE;
 
-	const AIUpdateInterface *ai = obj->getAI();
+	AIUpdateInterface *ai = obj->getAI();
 	if( ai == NULL || !ai->isIdle() )
+		return FALSE;
+
+	DozerAIInterface *dozer = ai->getDozerAIInterface();
+	if( dozer != NULL && dozer->isAnyTaskPending() )
 		return FALSE;
 
 	const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface();
@@ -15516,7 +15520,7 @@ static Bool isIdleWorker( const Object *obj )
 }
 
 // what an idle key of the kinds idleUnitKinds gave cycles over
-static Bool isIdleOfKinds( const Object *obj, const KindOfMaskType &mustBeSet, const KindOfMaskType &mustBeClear )
+static Bool isIdleOfKinds( Object *obj, const KindOfMaskType &mustBeSet, const KindOfMaskType &mustBeClear )
 {
 	if( mustBeSet.test( KINDOF_DOZER ) )
 		return isIdleWorker( obj );
@@ -15585,13 +15589,20 @@ void InGameUI::updateIdleUnitButtons( void )
 	KindOfMaskType mustBeSet[ IDLE_BUTTON_COUNT ], mustBeClear[ IDLE_BUTTON_COUNT ];
 	Bool idle[ IDLE_BUTTON_COUNT ] = { FALSE, FALSE, FALSE, FALSE };
 	Bool owned[ IDLE_BUTTON_COUNT ] = { FALSE, FALSE, FALSE, FALSE };
+	Int buttonCount = 0;
 	Int i;
 	for( i = 0; i < IDLE_BUTTON_COUNT; i++ )
 	{
 		win[ i ] = TheWindowManager->winGetWindowFromId( NULL, ids[ i ] );
-		idleUnitKinds( keys[ i ], &mustBeSet[ i ], &mustBeClear[ i ] );
+		if( win[ i ] )
+		{
+			buttonCount++;
+			idleUnitKinds( keys[ i ], &mustBeSet[ i ], &mustBeClear[ i ] );
+		}
 	}
-	if( win[ 0 ] == NULL || !getInputEnabled() || !TheGameLogic->isInGame() )
+	if( buttonCount == 0 )
+		return;
+	if( !getInputEnabled() || !TheGameLogic->isInGame() )
 	{
 		for( i = 0; i < IDLE_BUTTON_COUNT; i++ )
 			if( win[ i ] )
@@ -15602,12 +15613,14 @@ void InGameUI::updateIdleUnitButtons( void )
 	// ponytail: the whole object list every render frame; keep a list per kind if it shows in a profile.
 	// The owned test rides the same pass and drops out per kind at its first find.
 	Int lit = 0;
-	for( Object *obj = TheGameLogic->getFirstObject(); obj && lit < IDLE_BUTTON_COUNT; obj = obj->getNextObject() )
+	for( Object *obj = TheGameLogic->getFirstObject(); obj && lit < buttonCount; obj = obj->getNextObject() )
 	{
 		if( !obj->isLocallyControlled() )
 			continue;
 		for( i = 0; i < IDLE_BUTTON_COUNT; i++ )
 		{
+			if( win[ i ] == NULL )
+				continue;
 			if( !idle[ i ] && isIdleOfKinds( obj, mustBeSet[ i ], mustBeClear[ i ] ) )
 			{
 				idle[ i ] = TRUE;
