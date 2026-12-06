@@ -186,6 +186,17 @@ void finishSinglePlayerInit( void );
 static Bool s_needToFinishSinglePlayerInit = FALSE;
 static Bool buttonIsFinishCampaign = FALSE;
 static WindowLayout *s_blankLayout = NULL;
+static NameKeyType s_pendingNavigation = NAMEKEY_INVALID;
+
+static void destroyScoreMovieLayout()
+{
+	if( s_blankLayout )
+	{
+		s_blankLayout->destroyWindows();
+		s_blankLayout->deleteInstance();
+		s_blankLayout = NULL;
+	}
+}
 
 void initSkirmish( void );
 void initLANMultiPlayer(void);
@@ -851,6 +862,7 @@ Bool ReplayWasPressed = FALSE;
 //-------------------------------------------------------------------------------------------------
 void ScoreScreenInit( WindowLayout *layout, void *userData )
 {
+	s_pendingNavigation = NAMEKEY_INVALID;
 	//Play music after subsystems get reset including the audio...
 	g_playMusic = TRUE;
 	
@@ -1013,6 +1025,9 @@ void FixupScoreScreenMovieWindow( void )
 //-------------------------------------------------------------------------------------------------
 void ScoreScreenShutdown( WindowLayout *layout, void *userData )
 {
+	s_pendingNavigation = NAMEKEY_INVALID;
+	s_needToFinishSinglePlayerInit = FALSE;
+	destroyScoreMovieLayout();
 	DontShowMainMenu = FALSE; //KRIS
 	if (s_useOnlineScorePanel)
 		ScoreScreenGraphsShutdown();
@@ -1041,6 +1056,31 @@ void ScoreScreenShutdown( WindowLayout *layout, void *userData )
 		leaveToOnlinePage( leave );
 }
 
+static void runScoreNavigation( NameKeyType controlID )
+{
+	ReplayWasPressed = FALSE;
+	if( s_card != SCORE_CARD_NONE )
+	{
+		ratingCardLeave( controlID );
+		return;
+	}
+	if( controlID == buttonOkID )
+	{
+		TheShell->pop();
+		TheCampaignManager->setCampaign( AsciiString::TheEmptyString );
+		return;
+	}
+	if( screenType != SCORESCREEN_SINGLEPLAYER )
+		return;
+	if( TheCampaignManager->getCurrentMap().isEmpty() )
+		TheShell->pop();
+	else
+	{
+		ReplayWasPressed = !buttonIsFinishCampaign;
+		CheckForCDAtGameStart( startNextCampaignGame );
+	}
+}
+
 /** Update the ScoreScreen */
 //-------------------------------------------------------------------------------------------------
 void ScoreScreenUpdate( WindowLayout * layout, void *userData)
@@ -1056,6 +1096,14 @@ void ScoreScreenUpdate( WindowLayout * layout, void *userData)
 	{
 		finishSinglePlayerInit();
 		s_needToFinishSinglePlayerInit = FALSE;
+	}
+
+	if( s_pendingNavigation != NAMEKEY_INVALID && TheShell->top() == layout )
+	{
+		const NameKeyType controlID = s_pendingNavigation;
+		s_pendingNavigation = NAMEKEY_INVALID;
+		runScoreNavigation( controlID );
+		return;
 	}
 
 	showOnlineVerdict();
@@ -1177,35 +1225,19 @@ WindowMsgHandledType ScoreScreenSystem( GameWindow *window, UnsignedInt msg,
 		// --------------------------------------------------------------------------------------------
 		case GBM_SELECTED:
 		{
+			if( s_needToFinishSinglePlayerInit || s_pendingNavigation != NAMEKEY_INVALID || mData1 == 0 )
+				return MSG_HANDLED;
+
 			ReplayWasPressed = FALSE;
 
 			GameWindow *control = (GameWindow *)mData1;
-			Int controlID = control->winGetWindowId();
-			if( s_card != SCORE_CARD_NONE && ( controlID == buttonOkID || controlID == buttonContinueID || controlID == buttonBuddiesID ) )
-				ratingCardLeave( controlID );
-			else if( controlID == buttonOkID )
+			const NameKeyType controlID = (NameKeyType)control->winGetWindowId();
+			if( controlID == buttonOkID || controlID == buttonContinueID ||
+				( s_card != SCORE_CARD_NONE && controlID == buttonBuddiesID ) )
 			{
-				TheShell->pop();
-				TheCampaignManager->setCampaign(AsciiString::TheEmptyString);
-			}
-			else if ( controlID == buttonContinueID )	
-			{
-				if(!buttonIsFinishCampaign)
-					ReplayWasPressed = TRUE;
-				if( screenType == SCORESCREEN_SINGLEPLAYER)	
-				{
-					AsciiString mapName = TheCampaignManager->getCurrentMap();
-
-					if( mapName.isEmpty() )
-					{
-						ReplayWasPressed = FALSE;
-						TheShell->pop();
-					}
-					else
-					{
-						CheckForCDAtGameStart( startNextCampaignGame );
-					}
-				}
+				// Finish dispatching this batch of input before exposing the lobby or starting a mission.
+				s_pendingNavigation = controlID;
+				return MSG_HANDLED;
 			}
 			else if ( controlID == buttonBuddiesID )	
 			{
@@ -1268,6 +1300,7 @@ WindowMsgHandledType ScoreScreenSystem( GameWindow *window, UnsignedInt msg,
 					break;
 				}
 			}
+			break;
 		}
 
 		case GEM_EDIT_DONE:
@@ -1577,9 +1610,7 @@ void finishSinglePlayerInit( void )
 	TheInGameUI->freeMessageResources();
 
 	//
-	s_blankLayout->destroyWindows();
-	s_blankLayout->deleteInstance();
-	s_blankLayout = NULL;
+	destroyScoreMovieLayout();
 
 	// set keyboard focus to main parent
 	TheWindowManager->winSetFocus( parent );
