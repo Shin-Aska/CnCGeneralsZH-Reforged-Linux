@@ -1,14 +1,63 @@
-# Command and Conquer Generals Modernized
+# Command & Conquer Generals Modernized
 
-**Generals Modernized** is a dedicated fork of **Command & Conquer Generals: Zero Hour Reforged**.
-It restores the original game balance, army rosters and in-game interface. The playable modes are
-campaigns, Generals’ Challenge, skirmish and multiplayer. [Classic restoration checklist](docs/classic-restoration-plan.md)
+Generals Modernized is a fork of Zero Hour Reforged for Windows and Linux. It restores the original
+balance, armies and in-game interface, with optional modern water, shadows and weather. Play the
+campaigns from Generals and Zero Hour, Generals’ Challenge, skirmish and multiplayer.
 
-The goal is to run *Generals* and *Zero Hour* from one standalone executable with a shared
-SDL3 GPU rendering pipeline for Windows, macOS and Linux. The project carries forward Reforged’s
-engine-level bug fixes and the Linux port’s graphical improvements, including modern water,
-improved shadows and weather effects. On Linux and Windows x64 GCC 16 builds, players can use Original or Modern graphics
-with the same match rules.
+## Downloads
+
+Get the Windows and Linux packages from the [Classic release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/tag/v1.0.0-classic).
+
+## Play
+
+Install **both Command & Conquer Generals and Command & Conquer Generals Zero Hour**. Modernized
+uses the original game files from both installs. The Steam editions are the tested setup. Both
+platforms use SDL3 and require a Vulkan-capable graphics driver.
+[Generals on Steam](https://store.steampowered.com/app/2229870/) · [Zero Hour on Steam](https://store.steampowered.com/app/2732960/)
+
+### Windows x64
+
+- Double-click `GeneralsModernized.exe`. It extracts its runtime on first launch.
+- For the portable build, extract `GeneralsModernized-windows-x64.zip` and open `Play.cmd`.
+
+The game finds both Steam installs automatically, even if they are in different Steam libraries.
+
+### Linux x86_64
+
+- Make the AppImage executable and run it.
+- For the portable ZIP or tarball, extract it and run `sh ./zero-hour-reforged.sh` from the extracted folder.
+
+DEB, RPM, Arch and Flatpak packages are also available. Native packages require glibc 2.31 or newer
+and fontconfig. [Linux package details](PORTING.md#linux-packages)
+
+If the folder picker opens, select the Zero Hour folder containing `INIZH.big`, then the Generals
+folder containing `Textures.big` if asked. Use the same steps for EA App, Origin, disc and The First
+Decade copies. The game also looks for the base game archives in `ZH_Generals/` inside Zero Hour
+or in a sibling folder named `Command and Conquer Generals` or `Command & Conquer Generals`.
+[Linux folder lookup](GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Install/PosixInstallRoot.cpp)
+
+### Windows with non-Steam installs
+
+The standard launch checks for both games in Steam. This manual setup comes from the source code
+and still needs a playtest.
+
+1. Extract the Windows portable ZIP to a separate folder.
+2. Copy the Zero Hour `.big` files, including `INIZH.big`, next to `generals.exe`. Copy `langdata.dat`
+   if present and keep the same relative paths for loose game data such as movies under `Data\`.
+   Keep the Modernized files where paths overlap.
+3. Create `ZH_Generals\` next to `generals.exe` and copy in the original Generals `.big` files,
+   including `Textures.big`.
+4. Open PowerShell in the extracted folder and run `.\Play.cmd -multiInstance`.
+
+[Windows startup](GeneralsMD/Code/Main/WinMain.cpp) · [Windows archive lookup](GeneralsMD/Code/GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp)
+
+## Graphics and menus
+
+- Turn off **Options → Graphics → Original Graphics** and restart to use the modern effects.
+  [Water](docs/linux.md#modern-water-options) · [Weather](docs/linux.md#weather) · [Ray tracing](docs/linux.md#hardware-ray-tracing-and-lighting)
+- Clear **Options → Interface → Menus → Original Main Menu** to switch to the Zero Hour menu.
+- **Options → Graphics → More... → HD Portraits** uses the 525 bundled portraits and command cards.
+  It starts enabled. Press **Accept** and restart the game to apply a change. [Portrait options](docs/linux.md#options-navigation)
 
 ## Screenshots
 
@@ -18,64 +67,19 @@ with the same match rules.
 | --- | --- |
 | ![The gold Generals Modernized menu over a town with tanks and Humvees](.github/media/readme/generals-menu.png) | ![The blue Generals Modernized menu over a ship on modern water in the rain](.github/media/readme/zero-hour-menu.png) |
 
-## Downloads
-
-[Browse published Linux releases](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases)
-
-Choose an AppImage, portable archive, DEB, RPM, Arch package or Flatpak. Native builds
-target x86_64 and require glibc 2.31 or newer and fontconfig. [Package details](PORTING.md#linux-packages)
-
-To try the current version of Generals Modernized, follow the [build instructions](#build).
-For packaged development builds, look for `linux-x86_64-packages` in completed
-[Linux workflow runs](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml).
-
-## Play
-
-You’ll need a working Vulkan driver and your own installed copies of **Generals and Zero Hour**.
-
-1. Launch Generals Modernized. Make the AppImage executable first. For the portable archive, extract it
-   and run `./zero-hour-reforged.sh`.
-2. If prompted, select the Zero Hour folder containing `INIZH.big`. The launcher may also ask
-   for the original Generals folder.
-3. Choose **Solo Play** for campaigns or skirmish.
-
-Windows and Linux packages include 525 retouched portraits and command cards. **Options → Graphics → More... → HD Portraits** starts enabled. Press **Accept** and restart the game to apply a change. [Portrait options](docs/linux.md#options-navigation)
-
-Options uses nine tabs across the top. On Graphics, Controls and Interface, **More...**
-opens additional settings. **Back** returns to the first page. **Cancel** discards changes and
-**Accept** applies and saves them. The version line reads **Generals Modernized v1.0.0**.
-
-The original C&C Generals menu and warm colours are the default, including for existing profiles.
-Under **Options → Interface → Menus**, clear **Original Main Menu** to choose the Zero Hour menu.
-Press **Accept** to save it. During a match the change appears when you return to the main menu.
-This choice is independent of graphics, HD artwork and match rules.
-
-## Experimental graphics
-
-Turn off **Options → Graphics → Original Graphics** and restart to use these settings.
-
-- Choose **Modern** under **Options → Water → Surface → Water Style** for Clean FFT waves that bend along shores, ship foam and optional
-  path-traced reflections. Supported Vulkan GPUs use compute shaders for the waves by default.
-  [Water settings](docs/linux.md#modern-water-options) · [Reflection modes](docs/linux.md#water-reflections)
-- Turn on **Options → Effects → Battlefield → Weather** for rain, snow and blowing sand. Choose **Volumetric** under
-  **Effects → Smoke & Particles → Toxin & Radiation Clouds** for volumetric toxin impacts and puddles.
-  [Weather settings](docs/linux.md#weather) · [Cloud effects](docs/hazard-clouds.md)
-- **Hardware RT**, under **Options → Graphics → More... → Detail**, is opt-in on compatible
-  Vulkan GPUs for water reflections and some sun shadows. [Ray tracing settings](docs/linux.md#hardware-ray-tracing-and-lighting)
-
-**Options → Effects → Smoke & Particles → Air Wash/Crash** controls aircraft wash over
-ground and water and crash visuals, including with Original Graphics enabled. It starts on. Press
-**Accept** to apply and save a change. **Water → Surface → Water Splashes** controls impact
-spray and foam. [Aircraft effects](docs/linux.md#aircraft-wash-and-crash-effects)
-
 ## Build
 
-Windows x64 and Linux use SDL3 GPU with Vulkan. The Windows x64 build uses MinGW-w64 GCC 16
-and Ninja. macOS uses Metal, and Windows ARM64 still defaults to native Direct3D.
-[Windows GCC build commands and renderer details](PORTING.md#sdl-gpu-renderer-and-windows-x64-gcc-build)
+For packaged development builds, look for `classic-x86_64-packages` in a successful `feat/classic-mode` run.
+[Build workflow](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml?query=branch%3Afeat%2Fclassic-mode)
 
-Install the build dependencies for your distribution before building the current Linux version.
-[Linux build prerequisites](PORTING.md#linux)
+### Windows build
+
+The Windows x64 build uses MinGW-w64 GCC 16 and Ninja. After configuring the build, use
+`.\windows-game.ps1 PublishAndPlay` to build and launch it. [Windows build and packaging guide](PORTING.md#sdl-gpu-renderer-and-windows-x64-gcc-build)
+
+### Linux build
+
+Install the build dependencies for your distribution. [Linux build prerequisites](PORTING.md#linux)
 
 ```sh
 git clone --branch feat/classic-mode https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux.git
@@ -89,7 +93,7 @@ cd CnCGeneralsZH-Reforged-Linux
 
 ## Contributing and credits
 
-Include your distribution, GPU, driver and relevant logs in bug reports.
+Include your operating system, GPU, driver and relevant logs in bug reports.
 [Contributing guide](CONTRIBUTING.md)
 
 Built on EA’s released source, Olcay Seygan’s Zero Hour Reforged, İlyas Akın’s native port
