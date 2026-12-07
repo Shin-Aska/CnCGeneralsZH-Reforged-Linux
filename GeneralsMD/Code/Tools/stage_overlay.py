@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import sys
+from portrait_pack import PACK_RELATIVE, SOURCE_RELATIVE, source_members, assemble_pack
 
 
 # Paths are relative to Code/Data, using the same case as the tracked source files.
@@ -42,6 +44,7 @@ Window/GenPowersShortcutBarChina.wnd
 Window/GenPowersShortcutBarUS.wnd
 Window/ControlBarPopupDescription.wnd
 Window/Menus/MainMenu.wnd
+Window/Menus/HDAssetsMenu.wnd
 Window/Menus/GameModeBox.wnd
 INI/WindowTransitionsReforged.ini
 Window/InGameChat.wnd
@@ -159,7 +162,7 @@ def copy_asset(source, dest, entry):
             os.unlink(name)
 
 
-def stage(data, out, update_package=False, dev_only=False, native_d3d=False):
+def stage(data, out, update_package=False, dev_only=False, native_d3d=False, require_portraits=False):
     data = data.resolve(strict=True)
     out = out.resolve()
     if out == data or data in out.parents or out in data.parents:
@@ -169,6 +172,12 @@ def stage(data, out, update_package=False, dev_only=False, native_d3d=False):
         raise ValueError(f"Choose a private package outside Steam: {out}")
     if not dev_only and not (data / "INI").is_dir():
         raise ValueError(f"Missing overlay masters: {data / 'INI'}")
+    portrait_source = data.parent / SOURCE_RELATIVE
+    if not dev_only:
+        if portrait_source.exists() or require_portraits:
+            source_members(portrait_source, require_coverage=require_portraits)
+        else:
+            print(f"Portrait artwork unavailable in this partial checkout: {portrait_source}", file=sys.stderr)
     entries = DEV_ENTRIES if dev_only else DATA_ENTRIES + ROOT_ENTRIES
     # Earlier Windows builds published unfiltered masters. Remove only known managed
     # paths. Preserve differing copies outside the package, including edited layouts.
@@ -225,6 +234,13 @@ def stage(data, out, update_package=False, dev_only=False, native_d3d=False):
                                                for rule in EXCLUDED):
                     retire(dest, source)
 
+    if not dev_only:
+        portrait_target = out / PACK_RELATIVE
+        if portrait_source.is_dir():
+            assemble_pack(portrait_target, portrait_source)
+        elif update_package and portrait_target.is_file():
+            retire(portrait_target, portrait_source)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -234,5 +250,6 @@ if __name__ == "__main__":
     mode.add_argument("--update-package", action="store_true")
     mode.add_argument("--dev-only", action="store_true")
     parser.add_argument("--native-d3d", action="store_true", help="stage the native renderer's shader archive")
+    parser.add_argument("--require-portraits", action="store_true", help="release gate: require the finished portrait pack")
     args = parser.parse_args()
-    stage(args.data, args.out, args.update_package, args.dev_only, args.native_d3d)
+    stage(args.data, args.out, args.update_package, args.dev_only, args.native_d3d, args.require_portraits)

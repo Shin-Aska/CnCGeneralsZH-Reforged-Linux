@@ -25087,3 +25087,11 @@ END
 GUI:AdvancedPersonalityHelp
 "Stratejik yapay zekâ etkinken her bilgisayar oyuncusunun kişiliğini seçebilirsiniz."
 END
+
+GUI:HDPortraits
+"HD Portreler"
+END
+
+TOOLTIP:HDPortraits
+"Birimler, binalar, generaller ve kahramanlar için HD portreler kullan. Sonraki başlatmada uygulanır."
+END

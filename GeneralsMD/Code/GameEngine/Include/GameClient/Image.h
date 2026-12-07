@@ -136,6 +136,9 @@ public:
 	void load( Int textureSize );												 ///< load images
 		
 	const Image *findImageByName( const AsciiString& name );					 ///< find image based on name
+	/// Exact per-name standalone artwork from the enabled packaged archive, or the original image.
+	const Image *resolveHDPortrait(const Image *original);
+	void invalidateHDPortrait(const Image *original);
 	
   /// adds the given image to the collection, transfers ownership to this object
   void addImage(Image *image);
@@ -153,6 +156,7 @@ protected:
   Bool m_originalMenuImagesLoaded = FALSE;
   Bool m_originalMenuImagesTried = FALSE;
   std::map<unsigned,Image *> m_imageMap;  ///< maps named keys to images
+  std::map<const Image *, Image *> m_hdPortraitImages; ///< owned clones; NULL entries cache absent/invalid artwork
 };  // end ImageCollection
 
 // INLINING ///////////////////////////////////////////////////////////////////////////////////////

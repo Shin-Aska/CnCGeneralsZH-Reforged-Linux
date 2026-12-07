@@ -19,6 +19,10 @@ GeneralsMD/Code/Libraries/Source/FFmpeg/dist-arm64/** -text
 # The build fingerprint's list of tracked files (N1): one form everywhere, whatever autocrlf does.
 GeneralsMD/Code/BuildFingerprint.manifest text eol=lf
 
+# Finished portrait source pixels are identical on every checkout; the BIG is assembled at staging.
+GeneralsMD/Code/Portraits/Art/Textures/** -text
+GeneralsMD/Code/Portraits/required.tsv text eol=lf
+
 # Compiled Direct3D 11 programs, recorded by Tools/record-dx11-shaders.ps1: binary, never converted.
 GeneralsMD/Code/Data/dx11shaders.shipped -text
 

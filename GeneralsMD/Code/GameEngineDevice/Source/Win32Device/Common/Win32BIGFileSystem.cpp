@@ -32,7 +32,6 @@
 // Linux mount archives with this same code rather than a copy whose load order could drift.
 #if defined(_WIN32)
 #if defined(_WIN32) && defined(ZH_RENDERER_SDL_VULKAN)
-#include "Common/HDAssetsManager.h"
 #include <filesystem>
 #endif
 #include <winsock2.h>
@@ -169,8 +168,8 @@ void Win32BIGFileSystem::init() {
 		return;
 	}
 
-	m_hdPackSelection = getEarlyHDPackMask();
-	m_reforgedArt.clear();
+	// Legacy world-art flags never mount Reforged packs in either graphics mode.
+	m_hdPackSelection = HDPacks::None;
 
 	//
 	// The exe's own directory and no further down.  This used to walk every subdirectory under it,
@@ -264,46 +263,34 @@ void Win32BIGFileSystem::init() {
     // downscaled in TexturesZH.big, and load order alone made those the ones the game uses.
     prioritizeLargerFiles(TGA_DIR_PATH, "TexturesZH.big", "Textures.big");
 
-	// Selected official packs mount after retail, textures and terrain before models.
-	// This order preserves rebuilt models' own textures. Shared mounting remembers the
-	// original provider of each model so optional artwork does not alter the INI CRC.
-#if !defined(_WIN32) || defined(ZH_RENDERER_SDL_VULKAN)
-	// Startup registered selected user packs as archive files, never as a loose-file overlay.
-	// Existing package/root providers win a duplicate basename; each pack archive opens once.
+
+	// The shipped portraits are opt-in at startup and never found by a root/wildcard scan.
+	// Their members are private texture resources, not another gameplay/INI overlay.
+	if (getEarlyHDPortraitsEnabled()) {
+		std::vector<std::string> candidates;
 #if defined(_WIN32)
-    std::vector<std::string> userPacks;
-    const auto folder=HDAssets::manager().snapshot().artDirectory;
-    if (!folder.empty() && m_hdPackSelection != HDPacks::None) {
-        std::error_code error;
-        for (std::filesystem::directory_iterator it(folder,error),end; !error && it!=end; it.increment(error)) {
-            const auto &file=it->path();
-            if (!(HDPacks::archivePack(file.filename().u8string().c_str()) & m_hdPackSelection)) continue;
-            const DWORD attributes=GetFileAttributesW(file.c_str());
-            if (attributes!=INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
-                userPacks.push_back(file.string());
-        }
-    }
-#else
-    const auto &userPacks = PosixPath_Art_Archives();
-#endif
-	for (const std::string &path : userPacks) {
-		if (!HDPacks::archivePack(path.c_str()) || !isArchiveAllowed(AsciiString(path.c_str()))) continue;
-		const bool present = std::any_of(m_reforgedArt.begin(), m_reforgedArt.end(), [&](const AsciiString &other) {
-			return strcasecmp(HDPacks::baseName(other.str()), HDPacks::baseName(path.c_str())) == 0;
-		});
-		if (!present) m_reforgedArt.push_back(AsciiString(path.c_str()));
-	}
-#endif
-	std::sort(m_reforgedArt.begin(), m_reforgedArt.end(), ArchiveFileSystem::reforgedMountsBefore);
-	for (size_t i = 0; i < m_reforgedArt.size(); ++i) {
-		ArchiveFile *art = openArchiveFile(m_reforgedArt[i].str());
-		if (art == NULL) {
-			continue;
+		char executable[MAX_PATH * 2];
+		const DWORD length = GetModuleFileNameA(NULL, executable, sizeof(executable));
+		if (length && length < sizeof(executable)) {
+			char *slash = strrchr(executable, '\\');
+			if (slash) {
+				*slash = '\0';
+				candidates.push_back(std::string(executable) + "\\Portraits\\modernizedimageportraits.big");
+			}
 		}
-		DEBUG_LOG(("Win32BIGFileSystem::init - Reforged art %d: %s\n", (Int)i, m_reforgedArt[i].str()));
-		mountOverRetail(art, m_reforgedArt[i]);
+#else
+		for (const std::string &overlay : PosixPath_Overlays())
+			candidates.push_back(overlay + "/Portraits/modernizedimageportraits.big");
+#endif
+		for (const std::string &candidate : candidates) {
+			if (!TheLocalFileSystem->doesFileExist(candidate.c_str())) continue;
+			ArchiveFile *archive = openArchiveFile(candidate.c_str());
+			if (!archive) continue;
+			mountHDPortraitArchive(archive, AsciiString(candidate.c_str()));
+			DEBUG_LOG(("HDPortraits: private archive %s\n", candidate.c_str()));
+			break;
+		}
 	}
-	m_reforgedArt.clear();
 }
 
 void Win32BIGFileSystem::reset() {
@@ -463,10 +450,11 @@ void Win32BIGFileSystem::closeArchiveFile(const Char *filename) {
 
 		// No need to turn off other audio, as the lookups will just fail.
 	}
-	DEBUG_ASSERTCRASH(strcasecmp(filename, MUSIC_BIG) == 0, ("Attempting to close Archive file '%s', need to add code to handle its shutdown correctly.", filename));
+	DEBUG_ASSERTCRASH(strcasecmp(filename, MUSIC_BIG) == 0 || isHDPortraitArchive(AsciiString(filename)), ("Attempting to close Archive file '%s', need to add code to handle its shutdown correctly.", filename));
 
 	// may need to do some other processing here first.
 	
+	if (it->second == m_hdPortraitArchive) m_hdPortraitArchive = NULL;
 	delete (it->second);
 	m_archiveFileMap.erase(it);
 }
@@ -485,16 +473,8 @@ Bool Win32BIGFileSystem::loadBigFilesFromDirectory(AsciiString dir, AsciiString 
 	Bool actuallyAdded = FALSE;
 	FilenameListIter it = filenameList.begin();
 	while (it != filenameList.end()) {
-		if (HDPacks::isArtArchive((*it).str())) {
-			// Root/package discovery owns these names. A stale copy in the split base-game
-			// directory must not join the final overwrite pass or displace the root provider.
-			// Selected user packs enter only through the separate archive-only registration.
-			if (!dir.isEmpty()) { ++it; continue; }
-			if (isArchiveAllowed(*it) && std::find(m_reforgedArt.begin(), m_reforgedArt.end(), *it) == m_reforgedArt.end())
-				m_reforgedArt.push_back(*it);
-			++it;
-			continue;
-		}
+		if (isHDPortraitArchive(*it)) { ++it; continue; }
+		if (HDPacks::isArtArchive((*it).str())) { ++it; continue; }
 
 		if (dir.isEmpty() && isBaseGameTwin(*it)) {
 			if (std::find(theBaseGameTwins.begin(), theBaseGameTwins.end(), *it) == theBaseGameTwins.end()) {

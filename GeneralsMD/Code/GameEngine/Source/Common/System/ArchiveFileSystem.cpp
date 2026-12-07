@@ -110,7 +110,7 @@ ArchiveFileSystem *TheArchiveFileSystem = NULL;
 //------------------------------------------------------
 // ArchivedFileInfo
 //------------------------------------------------------
-ArchiveFileSystem::ArchiveFileSystem() : m_hdPackSelection(HDPacks::None)
+ArchiveFileSystem::ArchiveFileSystem() : m_hdPortraitArchive(NULL), m_hdPackSelection(HDPacks::None)
 {
 }
 
@@ -181,6 +181,67 @@ Bool ArchiveFileSystem::isForkArchive(const AsciiString& path)
 Bool ArchiveFileSystem::isArchiveAllowed(const AsciiString& path) const
 {
 	return HDPacks::archiveAllowed(path.str(), m_hdPackSelection);
+}
+
+namespace {
+const char *const HD_PORTRAIT_PREFIX = "__modernized_portrait__";
+
+const char *portraitLeaf(const char *path)
+{
+	const char *leaf = path;
+	for (const char *p = path; p && *p; ++p)
+		if (*p == '/' || *p == '\\') leaf = p + 1;
+	return leaf;
+}
+
+AsciiString portraitArchiveMember(const char *path)
+{
+	if (!ArchiveFileSystem::isHDPortraitFile(path)) return AsciiString::TheEmptyString;
+	const char *name = portraitLeaf(path) + strlen(HD_PORTRAIT_PREFIX);
+	const size_t length = strlen(name);
+	if (length <= 4 || length >= 132 || strcasecmp(name + length - 4, ".tga") != 0)
+		return AsciiString::TheEmptyString; // a private .dds probe never falls through to loose files
+	for (size_t i = 0; i < length - 4; ++i) {
+		const unsigned char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+			return AsciiString::TheEmptyString;
+	}
+	if (strstr(name, "..")) return AsciiString::TheEmptyString;
+	AsciiString member;
+	member.format("Art\\Textures\\HDPortrait_%s", name);
+	return member;
+}
+}
+
+Bool ArchiveFileSystem::isHDPortraitArchive(const AsciiString& filename)
+{
+	return strcasecmp(portraitLeaf(filename.str()), "modernizedimageportraits.big") == 0;
+}
+
+Bool ArchiveFileSystem::isHDPortraitFile(const char *filename)
+{
+	return filename && strncasecmp(portraitLeaf(filename), HD_PORTRAIT_PREFIX, strlen(HD_PORTRAIT_PREFIX)) == 0;
+}
+
+void ArchiveFileSystem::mountHDPortraitArchive(ArchiveFile *archive, const AsciiString& filename)
+{
+	if (!archive || m_hdPortraitArchive || !isHDPortraitArchive(filename)) return;
+	m_hdPortraitArchive = archive;
+	m_archiveFileMap[filename] = archive; // lifetime only: never load its members into the ordinary tree
+}
+
+File *ArchiveFileSystem::openHDPortraitFile(const char *filename)
+{
+	const AsciiString member = portraitArchiveMember(filename);
+	return m_hdPortraitArchive && member.isNotEmpty()
+		? m_hdPortraitArchive->openFile(member.str(), File::READ | File::BINARY) : NULL;
+}
+
+Bool ArchiveFileSystem::getHDPortraitFileInfo(const char *filename, FileInfo *info) const
+{
+	const AsciiString member = portraitArchiveMember(filename);
+	return info && m_hdPortraitArchive && member.isNotEmpty() && m_hdPortraitArchive->getFileInfo(member, info);
 }
 
 void ArchiveFileSystem::mountOverRetail(ArchiveFile *archiveFile, const AsciiString& archiveFilename)
@@ -340,6 +401,7 @@ void ArchiveFileSystem::keepRetailTextures()
 
 void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, const AsciiString& archiveFilename, Bool overwrite)
 {
+	if (isHDPortraitArchive(archiveFilename)) return; // only the explicit private mount may expose portraits
 	if (!isArchiveAllowed(archiveFilename)) return;
 	const Bool artOnly = isForkArchive(archiveFilename);
 
@@ -417,6 +479,10 @@ void ArchiveFileSystem::loadIntoDirectoryTree(const ArchiveFile *archiveFile, co
 
 Bool ArchiveFileSystem::doesFileExist(const Char *filename) const
 {
+	if (isHDPortraitFile(filename)) {
+		FileInfo info;
+		return getHDPortraitFileInfo(filename, &info);
+	}
 	AsciiString path = filename;
 	path.toLower();
 	AsciiString token;
@@ -449,6 +515,8 @@ Bool ArchiveFileSystem::doesFileExist(const Char *filename) const
 
 File * ArchiveFileSystem::openFile(const Char *filename, Int access /* = 0 */)
 {
+	if (isHDPortraitFile(filename))
+		return (access & (File::WRITE | File::CREATE)) ? NULL : openHDPortraitFile(filename);
 	AsciiString archiveFilename;
 	archiveFilename = getArchiveFilenameForFile(AsciiString(filename));
 
@@ -461,6 +529,7 @@ File * ArchiveFileSystem::openFile(const Char *filename, Int access /* = 0 */)
 
 Bool ArchiveFileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo) const
 {
+	if (isHDPortraitFile(filename.str())) return getHDPortraitFileInfo(filename.str(), fileInfo);
 	if (fileInfo == NULL) {
 		return FALSE;
 	}
@@ -603,6 +672,7 @@ void ArchiveFileSystem::getFileListInDirectory(const AsciiString& currentDirecto
 {
 	ArchiveFileMap::const_iterator it = m_archiveFileMap.begin();
 	while (it != m_archiveFileMap.end()) {
+		if (isHDPortraitArchive(it->first)) { ++it; continue; }
 		if (!isArchiveAllowed(it->first)) { ++it; continue; }
 		if (!isForkArchive(it->first)) {
 			it->second->getFileListInDirectory(currentDirectory, originalDirectory, searchName, filenameList, searchSubdirectories);

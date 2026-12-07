@@ -115,12 +115,10 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
   the desktop portal's folder chooser, which shares only the folder chosen. A Zero Hour whose Generals is not
   inside or beside it is followed by a second question, for the Generals folder. That covers CD and First
   Decade installs, and the Flatpak's sandbox.
-- **No art in the packages or the macOS app**, as on Windows, and the game does not download it. It reads the
-  upscaled `Reforged*.big` from `ReforgedArt/` in the user data folder when they are there, searched after the
-  package's own overlay: `~/Library/Application Support/Command and Conquer Generals Zero Hour Data/ReforgedArt`
-  on macOS, `$XDG_DATA_HOME/Command and Conquer Generals Zero Hour Data/ReforgedArt` on Linux (`~/.local/share`
-  without `XDG_DATA_HOME`, and `~/.var/app/io.github.olcayseygan.ZeroHourReforged/data` inside the Flatpak).
-  Whatever installs the art puts it there. Without it the game plays at the original textures.
+- **Portrait artwork.** Packages built with the finished project portrait sources include the
+  portrait pack. **Options → Graphics → More... → HD Portraits** starts enabled; press **Accept**
+  to save a change for the next launch. Missing pictures keep their original game artwork.
+  Original Generals and Zero Hour game data must come from the player's own installation.
 
 With locally supplied original game data, `Tools/linux-packages-check.sh --data <folder>` checks the
 files on clean containers:
@@ -381,11 +379,11 @@ stock command buttons take their letters from the game labels. The in-game hotke
 saves overrides in the player profile. Ctrl+Shift+W cycles water reflections during play
 and can be rebound there. These controls work with the stock Steam data alone.
 
-The optional HD Assets menu uses the profile's `ReforgedArt` folder. The manager verifies
-packs against the same sizes and SHA-256 hashes as Linux. Existing packs can be installed
-manually, and the Sources page accepts HTTPS mirrors. An explicit `-overlay` selects
-that overlay for the session and disables the HD manager. To build the standalone water
-preview, run `cmake --build <build-dir> --target water_preview` in a Vulkan build.
+**Options → Graphics → More... → HD Portraits** controls the bundled portrait pack independently
+of graphics quality. It starts enabled, and accepted changes apply on the next launch. Packages
+built with the finished portrait sources include the artwork; missing pictures use the original
+game artwork. To build the standalone water preview, run
+`cmake --build <build-dir> --target water_preview` in a Vulkan build.
 
 To migrate an existing x64 Ninja cache that selected native Direct3D, reconfigure with
 `-DZH_GAME_RENDERER=SDL_GPU -DZH_BUILD_SDL_GPU=ON`. To exercise the Vulkan device after building

@@ -730,10 +730,7 @@ GlobalData::GlobalData()
 	// Start with the upstream Classic picture on every platform. Options.ini can opt into Reforged.
 	m_useOriginalMainMenu = TRUE; // A new independent preference; existing profiles also start with the original menus.
 	m_classicGraphics = TRUE;
-	m_hdPackTextures = FALSE;
-	m_hdPackUnits = FALSE;
-	m_hdPackMaps = FALSE;
-	m_hdPackSkins = FALSE;
+	m_hdPortraits = TRUE;
 	m_lightingStyle = LIGHTING_STYLE_CLASSIC;
 	m_shadowMap = TRUE;						//the sun's own shadows, once ClassicGraphics is off; parseGameDataDefinition takes them back while it is on
 	m_shadowMapOnly = TRUE;				//and they replace the stencil volumes rather than joining them

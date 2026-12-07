@@ -42,6 +42,8 @@ TOOLS = Path(__file__).resolve().parents[1] / "Tools"
 SPEC = importlib.util.spec_from_file_location("linux_release", TOOLS / "linux-release.py")
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
+from test_portrait_pack import synthetic_sources
+from portrait_pack import assemble_pack
 
 REQUIRED_GPU_TESTS = (
     "sdl_gpu_frame_selfcheck", "sdl_program_cache_selfcheck",
@@ -56,6 +58,13 @@ class LinuxReleaseTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="test-linux-release-")
         self.addCleanup(self.temporary.cleanup)
         self.work = Path(self.temporary.name)
+        source = self.work / "source/Portraits/Art/Textures"
+        source_pack = self.work / "built/Portraits/modernizedimageportraits.big"
+        synthetic_sources(source)
+        assemble_pack(source_pack, source)
+        canonical = mock.patch.object(release, "CANONICAL_SOURCE", source)
+        canonical.start()
+        self.addCleanup(canonical.stop)
         self.portable = self.work / "fixture" / release.ROOT
         self.files = {
             "bin/generals": b"#!/bin/sh\nexit 0\n",
@@ -67,6 +76,7 @@ class LinuxReleaseTests(unittest.TestCase):
             "UserData/README.txt": b"empty user folder description\n",
             "share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md": b"synthetic licence marker\n",
             "share/zero-hour-reforged/overlay/Data/INI/CiFixture.ini": b"synthetic overlay fixture\n",
+            release.LINUX_PACK.as_posix(): source_pack.read_bytes(),
         }
         for name, data in self.files.items():
             path = self.portable / name

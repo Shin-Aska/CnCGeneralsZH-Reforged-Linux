@@ -4262,6 +4262,7 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 	if( image == NULL )
 		return;
 	if( isRecording() ) { record( [=]() { drawImage( image, startX, startY, endX, endY, color, mode ); } ); return; }
+	if (TheMappedImageCollection) image = TheMappedImageCollection->resolveHDPortrait(image);
 
 	// !!
 	// Remember to update the GUIEditDisplay::drawImage when you make
@@ -4445,12 +4446,13 @@ void W3DDisplay::drawImageWedge( const Image *image, Int startX, Int startY, Int
 {
 	if( image == NULL || sweepDegrees == 0.0f || endX <= startX || endY <= startY )
 		return;
+	if( isRecording() ) { record( [=]() { drawImageWedge( image, startX, startY, endX, endY, fromDegrees, sweepDegrees, color ); } ); return; }
+	if (TheMappedImageCollection) image = TheMappedImageCollection->resolveHDPortrait(image);
 	if( fabs( sweepDegrees ) >= 360.0f || BitTest( image->getStatus(), IMAGE_STATUS_ROTATED_90_CLOCKWISE ) )
 	{
 		drawImage( image, startX, startY, endX, endY, color );
 		return;
 	}
-	if( isRecording() ) { record( [=]() { drawImageWedge( image, startX, startY, endX, endY, fromDegrees, sweepDegrees, color ); } ); return; }
 
 	if( sweepDegrees < 0.0f )
 	{

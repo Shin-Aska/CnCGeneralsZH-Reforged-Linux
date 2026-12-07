@@ -25258,10 +25258,10 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 	CHECK_EQ( findOptionDef( "SmoothMotion" )->get(), LOGICFRAMES_PER_SECOND < 60 ? 1 : 0 );
 
 	CHECK_EQ( findOptionDef( "ClassicGraphics" )->get(), 1 );
-	CHECK_EQ( findOptionDef( "HDPackTextures" )->get(), 0 );
-	CHECK_EQ( findOptionDef( "HDPackUnits" )->get(), 0 );
-	CHECK_EQ( findOptionDef( "HDPackMaps" )->get(), 0 );
-	CHECK_EQ( findOptionDef( "HDPackSkins" )->get(), 0 );
+	CHECK( findOptionDef( "HDPackTextures" ) == NULL );
+	CHECK( findOptionDef( "HDPackUnits" ) == NULL );
+	CHECK( findOptionDef( "HDPackMaps" ) == NULL );
+	CHECK( findOptionDef( "HDPackSkins" ) == NULL );
 	CHECK_EQ( findOptionDef( "LegacySound" )->get(), 1 );
 	CHECK_EQ( findOptionDef( "HealthBars" )->get(), (Int)HEALTH_BAR_SELECTION );
 	CHECK_EQ( findOptionDef( "AmbientVolume" )->get(), 80 );
@@ -30041,6 +30041,8 @@ namespace {
 		}
 		void mountReforged( ArchiveFile *art, const char *name ) { mountOverRetail( art, AsciiString( name ) ); }
 		void keepRetail( void ) { keepRetailTextures(); }
+		void mountPortraits(ArchiveFile *art) { mountHDPortraitArchive(art, AsciiString("/package/Portraits/modernizedimageportraits.big")); }
+		void detachPortraits() { m_hdPortraitArchive = NULL; }
 	};
 }
 
@@ -32020,3 +32022,153 @@ TEST(world_crc_includes_recorded_rules_before_their_first_use)
 }
 
 #include "test_classic_gameplay.inc"
+
+
+namespace {
+class PortraitTestArchive : public ServingArchive
+{
+public:
+    int opens = 0;
+    PortraitTestArchive(const char *const *paths, const std::string *data) : ServingArchive(paths, data) {
+        for (int i=0; paths[i]; ++i) sizes[normalized(paths[i])] = data[i].size();
+    }
+    File *openFile(const Char *name, Int access) override { ++opens; return ServingArchive::openFile(name, access); }
+    Bool getFileInfo(const AsciiString& name, FileInfo *info) const override {
+        const auto found=sizes.find(normalized(name.str()));
+        if (!info || found==sizes.end()) return FALSE;
+        memset(info,0,sizeof(*info)); info->sizeLow=found->second; return TRUE;
+    }
+private:
+    static std::string normalized(const char *name) {
+        std::string result(name);
+        for (char &c : result) c=c=='/' ? '\\' : (char)tolower((unsigned char)c);
+        return result;
+    }
+    std::map<std::string,size_t> sizes;
+};
+class PortraitTestImages : public ImageCollection
+{
+public:
+    size_t cacheSize() const { return m_hdPortraitImages.size(); }
+};
+std::string portraitTestTGA(int width=10, int height=8, int bpp=24, unsigned origin=0x20)
+{
+    std::string data(18+width*height*(bpp/8), '\0');
+    data[2]=2; data[12]=width & 255; data[13]=width>>8;
+    data[14]=height & 255; data[15]=height>>8; data[16]=bpp; data[17]=origin;
+    for (size_t i=18; i<data.size(); ++i) data[i]=(char)(i%251);
+    return data;
+}
+Image *portraitTestImage(ImageCollection &collection, const char *name)
+{
+    Image *image=newInstance(Image);
+    image->setName(AsciiString(name)); image->setFilename(AsciiString("OriginalAtlas.tga"));
+    ICoord2D size; size.x=5; size.y=4; image->setImageSize(&size);
+    image->setTextureWidth(512); image->setTextureHeight(512);
+    Region2D uv; uv.lo.x=.25f; uv.lo.y=.5f; uv.hi.x=.5f; uv.hi.y=.75f; image->setUV(&uv);
+    collection.addImage(image); return image;
+}
+}
+
+TEST(hd_portrait_archive_is_private_and_never_a_root_or_loose_overlay)
+{
+    CHECK(bootOnce());
+    static const char *const paths[]={"Art\\Textures\\HDPortrait_TestPortrait.tga",
+        "Art\\Textures\\HDPortrait_TestPortrait.dds", "Data\\INI\\private.ini", NULL};
+    const std::string data[]={portraitTestTGA(), "DDS must not win", "not an INI overlay"};
+    MountOrderFileSystem fs;
+    fs.mountRetail(new PortraitTestArchive(paths,data), "modernizedimageportraits.big", TRUE);
+    CHECK(!fs.hasHDPortraitArchive());
+    CHECK(!fs.doesFileExist(paths[0])); CHECK(!fs.doesFileExist(paths[2]));
+    FilenameList files;
+    fs.getFileListInDirectory("", "", "*", files, TRUE); CHECK(files.empty());
+    fs.mountPortraits(new PortraitTestArchive(paths,data));
+    CHECK(fs.hasHDPortraitArchive());
+    CHECK(ArchiveFileSystem::isHDPortraitArchive("C:\\Game\\Portraits\\MODERNIZEDIMAGEPORTRAITS.BIG"));
+    CHECK(!ArchiveFileSystem::isHDPortraitArchive("modernizedimageportraits.big.old"));
+    CHECK(!fs.doesFileExist(paths[0])); CHECK(!fs.doesFileExist(paths[2]));
+    CHECK(fs.doesFileExist("Art\\Textures\\__modernized_portrait__TestPortrait.tga"));
+    CHECK(!fs.doesFileExist("Art\\Textures\\__modernized_portrait__TestPortrait.dds"));
+    CHECK(fs.openHDPortraitFile("__modernized_portrait__TestPortrait.dds")==NULL);
+    CHECK(fs.openHDPortraitFile("__modernized_portrait__bad..name.tga")==NULL);
+    CHECK(readAllAndClose(fs.openHDPortraitFile("Art\\Textures\\__modernized_portrait__testportrait.tga")) == data[0]);
+    ArchiveFileSystem *saved=TheArchiveFileSystem; TheArchiveFileSystem=&fs;
+    FileSystem vfs;
+    FileInfo info;
+    CHECK(vfs.doesFileExist("__modernized_portrait__TestPortrait.tga"));
+    CHECK(vfs.getFileInfo("__modernized_portrait__TestPortrait.tga", &info));
+    CHECK_EQ(info.sizeLow, (Int)data[0].size());
+    CHECK(vfs.openFile("__modernized_portrait__TestPortrait.tga", File::WRITE|File::CREATE)==NULL);
+    CHECK(!vfs.doesFileExist("__modernized_portrait__TestPortrait.dds"));
+    fs.getFileListInDirectory("", "", "*", files, TRUE); CHECK(files.empty());
+    TheArchiveFileSystem=saved;
+}
+
+TEST(hd_portrait_exact_names_preserve_geometry_npot_orientation_and_cache_lifetime)
+{
+    CHECK(bootOnce());
+    static const char *const paths[]={"Art\\Textures\\HDPortrait_TestPortrait.tga",
+        "Art\\Textures\\HDPortrait_OriginalGeneralsMenu_TestPortrait.tga", NULL};
+    std::string data[]={portraitTestTGA(), portraitTestTGA(10,8,32,0x38)};
+    data[0]+=std::string(26,'\0'); // standard TGA footer is permitted
+    MountOrderFileSystem fs; auto archive=new PortraitTestArchive(paths,data); fs.mountPortraits(archive);
+    ArchiveFileSystem *savedFS=TheArchiveFileSystem; GlobalData *savedData=TheWritableGlobalData;
+    TheArchiveFileSystem=&fs; TheWritableGlobalData=NEW GlobalData;
+    {
+        PortraitTestImages images;
+        Image *normal=portraitTestImage(images,"TestPortrait"); normal->setStatus(IMAGE_STATUS_ROTATED_90_CLOCKWISE);
+        const Image *hd=images.resolveHDPortrait(normal);
+        CHECK(hd!=normal); CHECK_EQ(hd->getImageWidth(),5); CHECK_EQ(hd->getImageHeight(),4);
+        CHECK_EQ(hd->getTextureSize()->x,10); CHECK_EQ(hd->getTextureSize()->y,8);
+        CHECK_EQ(hd->getStatus(),(UnsignedInt)IMAGE_STATUS_NONE);
+        CHECK_NEAR(hd->getUV()->lo.x,0.f,0.f); CHECK_NEAR(hd->getUV()->hi.x,1.f,0.f);
+        CHECK(images.resolveHDPortrait(normal)==hd); CHECK(images.resolveHDPortrait(hd)==hd); CHECK_EQ(archive->opens,1);
+        Image *originalMenu=portraitTestImage(images,"OriginalGeneralsMenu_TestPortrait");
+        CHECK(images.resolveHDPortrait(originalMenu)!=originalMenu); // runtime private names remain explicit keys
+        TheWritableGlobalData->m_hdPortraits=FALSE; CHECK(images.resolveHDPortrait(normal)==normal);
+        TheWritableGlobalData->m_hdPortraits=TRUE;
+        Image *temporary=newInstance(Image); temporary->setName("TestPortrait");
+        CHECK(images.resolveHDPortrait(temporary)==temporary); temporary->deleteInstance();
+        // INIMappedImage calls this before reparsing an existing mapped image.
+        images.invalidateHDPortrait(normal); CHECK_EQ(images.cacheSize(),1u);
+        normal->clearStatus(IMAGE_STATUS_ROTATED_90_CLOCKWISE);
+        ICoord2D changed; changed.x=3; changed.y=3; normal->setImageSize(&changed);
+        CHECK(images.resolveHDPortrait(normal)==normal); // old cached geometry must not survive a reparse
+        Image *replacement=portraitTestImage(images,"TestPortrait");
+        CHECK(images.resolveHDPortrait(replacement)!=replacement); normal->deleteInstance();
+        fs.detachPortraits(); CHECK(images.resolveHDPortrait(replacement)==replacement);
+    }
+    delete TheWritableGlobalData; TheWritableGlobalData=savedData; TheArchiveFileSystem=savedFS;
+}
+
+TEST(hd_portrait_invalid_or_absent_entries_fall_back_without_runtime_filters)
+{
+    CHECK(bootOnce());
+    ArchiveFileSystem *savedFS=TheArchiveFileSystem; GlobalData *savedData=TheWritableGlobalData;
+    TheWritableGlobalData=NEW GlobalData;
+    static const char *const paths[]={"Art\\Textures\\HDPortrait_TestPortrait.tga", NULL};
+    std::vector<std::string> bad;
+    bad.push_back("short"); bad.push_back(portraitTestTGA().substr(0,20));
+    for (const auto field : {std::make_pair(1,1),std::make_pair(2,10),std::make_pair(16,16),std::make_pair(17,0xc0)}) {
+        std::string value=portraitTestTGA(); value[field.first]=(char)field.second; bad.push_back(value);
+    }
+    bad.push_back(portraitTestTGA(10,10)); // obvious aspect change
+    bad.push_back(portraitTestTGA(2,2)); // smaller than the source
+    for (const std::string &payload : bad) {
+        MountOrderFileSystem fs; auto archive=new PortraitTestArchive(paths,&payload); fs.mountPortraits(archive); TheArchiveFileSystem=&fs;
+        PortraitTestImages images; Image *normal=portraitTestImage(images,"TestPortrait");
+        CHECK(images.resolveHDPortrait(normal)==normal); CHECK(images.resolveHDPortrait(normal)==normal); CHECK_EQ(archive->opens,1);
+    }
+    {
+        MountOrderFileSystem missing; TheArchiveFileSystem=&missing;
+        PortraitTestImages images; Image *normal=portraitTestImage(images,"TestPortrait");
+        CHECK(images.resolveHDPortrait(normal)==normal); CHECK_EQ(images.cacheSize(),0u);
+    }
+    // One source-pixel of aspect rounding is legitimate; complete padding or distortion is not.
+    const std::string rounded=portraitTestTGA(10,9);
+    {
+        MountOrderFileSystem fs; fs.mountPortraits(new PortraitTestArchive(paths,&rounded)); TheArchiveFileSystem=&fs;
+        PortraitTestImages images; CHECK(images.resolveHDPortrait(portraitTestImage(images,"TestPortrait"))!=images.findImageByName("TestPortrait"));
+    }
+    delete TheWritableGlobalData; TheWritableGlobalData=savedData; TheArchiveFileSystem=savedFS;
+}

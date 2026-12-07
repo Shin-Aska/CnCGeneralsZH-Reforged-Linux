@@ -44,9 +44,9 @@ int main(int argc, char **argv)
 	assert(OriginalMainMenu::skinImageSource("WarSchoolWindow") == "WarSchoolWindow");
 	assert(OriginalMainMenu::skinImageSource("OriginalGeneralsMenu_BlackSquare", "ScoreScreen.wnd:ListboxWarschoolAdvice") == "BlackSquare");
 	for (const char *layout : {"Window\\Menus\\QuitMenu.wnd", "Menus/QuitNoSave.wnd", "SaveLoad.wnd",
-		"PopupSaveLoad.wnd", "MESSAGEBOX.WND", "QuitMessageBox.wnd", "OptionsMenuClassic.wnd", "HDAssetsMenu.wnd"})
+		"PopupSaveLoad.wnd", "MESSAGEBOX.WND", "QuitMessageBox.wnd", "OptionsMenuClassic.wnd"})
 		assert(OriginalMainMenu::matchMenuLayout(layout));
-	for (const char *layout : {"ControlBar.wnd", "GeneralsExpPoints.wnd", "ReplayControl.wnd", "Diplomacy.wnd", "InGameChat.wnd"})
+	for (const char *layout : {"HDAssetsMenu.wnd", "ControlBar.wnd", "GeneralsExpPoints.wnd", "ReplayControl.wnd", "Diplomacy.wnd", "InGameChat.wnd"})
 		assert(!OriginalMainMenu::matchMenuLayout(layout));
 	if (argc == 2)
 	{

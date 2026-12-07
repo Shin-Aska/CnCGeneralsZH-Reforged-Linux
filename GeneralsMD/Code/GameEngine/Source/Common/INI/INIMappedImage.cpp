@@ -75,6 +75,7 @@ void INI::parseMappedImageDefinition( INI* ini )
 	}  // end if
 
 	// parse the ini definition
+	TheMappedImageCollection->invalidateHDPortrait(image);
 	ini->initFromINI( image, image->getFieldParse());
 
 }  // end parseMappedImage

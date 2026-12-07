@@ -192,6 +192,13 @@ class ArchiveFileSystem : public SubsystemInterface
 	File *openOriginalMenuFile(const char *filename);
 	static Bool isOriginalMenuFile(const char *filename);
 
+	/// Explicit packaged portrait archive only. Members never enter ordinary VFS discovery.
+	static Bool isHDPortraitArchive(const AsciiString& filename);
+	static Bool isHDPortraitFile(const char *filename);
+	File *openHDPortraitFile(const char *filename);
+	Bool getHDPortraitFileInfo(const char *filename, FileInfo *info) const;
+	Bool hasHDPortraitArchive() const { return m_hdPortraitArchive != NULL; }
+
 	/// Stable ordering for already-selected packs: base art first, then models by basename.
 	/// Sorting never grants eligibility to retired or unassigned archives.
 	static Bool		reforgedMountsBefore(const AsciiString& a, const AsciiString& b);
@@ -212,6 +219,8 @@ class ArchiveFileSystem : public SubsystemInterface
 	const ArchiveFileMap&	getArchiveFileMap() const { return m_archiveFileMap; }
 
 protected:
+	void mountHDPortraitArchive(ArchiveFile *archive, const AsciiString& filename);
+	ArchiveFile *m_hdPortraitArchive;
 	/// Run once the retail archives are in and before the Reforged ones go over them: every path under
 	/// Art\Textures or Data\<language>\Art\Textures that EA's archives ship goes back to EA's copy, and a
 	/// stray archive's file under a retail texture name is dropped, whatever its extension.  Remembers

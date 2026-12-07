@@ -2447,13 +2447,17 @@ if(ZH_PLATFORM_POSIX)
   # P1 step 3: the staged overlay, <build>/overlay - what the app bundle will copy verbatim and what the
   # harnesses pass with -overlay - and <build>/overlay-dev, the -scenario and -cinema folders that never
   # ship. Tools/stage-overlay.sh stages the small runtime resources; optional HD packs stay separate.
-  file(GLOB_RECURSE ZH_OVERLAY_INPUTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Data/*)
+  file(GLOB_RECURSE ZH_OVERLAY_INPUTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Data/*
+       ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/Art/Textures/*
+       ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/required.tsv)
   add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/overlay.staged
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh ${CMAKE_CURRENT_SOURCE_DIR}/Data
             ${CMAKE_CURRENT_SOURCE_DIR}/../Run ${CMAKE_BINARY_DIR}/overlay
     DEPENDS ${ZH_OVERLAY_INPUTS} ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage-overlay.sh
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/stage_overlay.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/Tools/portrait_pack.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/Tools/bigfile.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/optionsmenu_layout.py
             ${CMAKE_CURRENT_SOURCE_DIR}/Tools/wndlayout.py
     COMMENT "Staging the fork's overlay (P1)" VERBATIM)
@@ -3557,6 +3561,8 @@ if(Python3_Interpreter_FOUND)
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Tools/bigfile.py selfcheck)
   add_test(NAME bigfile_extract_selfcheck
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_bigfile_extract.py)
+  add_test(NAME test_portrait_pack
+           COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/Tests/test_portrait_pack.py)
   # Tools/artpack.py is the only guard on a rebuilt model batch, which the INI checksum no longer
   # covers; its selfcheck builds a model that breaks each rule and checks it is refused.
   add_test(NAME artpack_selfcheck

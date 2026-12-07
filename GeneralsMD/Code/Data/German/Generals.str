@@ -21458,3 +21458,11 @@ END
 GUI:AdvancedPersonalityHelp
 "Mit strategischer KI lässt sich die Persönlichkeit jedes Computerspielers wählen."
 END
+
+GUI:HDPortraits
+"HD-Porträts"
+END
+
+TOOLTIP:HDPortraits
+"HD-Porträts für Einheiten, Gebäude, Generäle und Helden verwenden. Gilt ab dem nächsten Start."
+END

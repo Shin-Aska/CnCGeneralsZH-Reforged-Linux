@@ -298,7 +298,7 @@ WIDE_MATCH_RULE_LABELS = {"GUI:NormalizedTunnelHealing", "GUI:EnhancedProjectile
 WIDE_MATCH_RULE_LIMIT = 46
 
 # These original Options captions use full 224px columns on the native 800x600 grid.
-# Historical captions allow 19 characters; the four independent pack labels allow 24. The allowance is deliberately limited
+# Historical captions allow 19 characters; the independent portrait label allows 24. The allowance is deliberately limited
 # to these widget sites, their original 14/15-point font and rectangle, not every use of
 # the same translation key or every control on the Options screen.
 NATIVE_OPTIONS_LABELS = {
@@ -310,10 +310,7 @@ NATIVE_OPTIONS_LABELS = {
     "GUI:OptionsGroupPlacement": ("GroupHeadingControls2", "STATICTEXT", 15, 19),
     "GUI:ScrollSpeed": ("ScrollSpeedLabel", "STATICTEXT", 14, 19),
     "GUI:TextureResolution": ("LabelTextureResolution", "STATICTEXT", 14, 19),
-    "GUI:HDPackTextures": ("CheckHDPackTextures", "CHECKBOX", 14, 24),
-    "GUI:HDPackUnits": ("CheckHDPackUnits", "CHECKBOX", 14, 24),
-    "GUI:HDPackMaps": ("CheckHDPackMaps", "CHECKBOX", 14, 24),
-    "GUI:HDPackSkins": ("CheckHDPackSkins", "CHECKBOX", 14, 24),
+    "GUI:HDPortraits": ("CheckHDPortraits", "CHECKBOX", 14, 24),
 }
 NATIVE_OPTIONS_LABEL_LIMIT = 19
 NATIVE_OPTIONS_SITE = "menus/optionsmenuclassic.wnd %s 224px@800x600 %s"
@@ -882,13 +879,13 @@ def selfcheck(_arguments):
     if native_options_site(key, path, native) is not None:
         problems.append("native Options caption allowance accepted a larger font")
 
-    pack_site = NATIVE_OPTIONS_SITE % ("CheckHDPackTextures", "checkbox")
-    if label_limit("GUI:HDPackTextures", [pack_site, "OptionsCatalog CheckHDPackTextures"]) != 24:
-        problems.append("pack label lost its matching native geometry and catalog allowance")
-    if label_limit("GUI:HDPackTextures", ["OptionsCatalog CheckHDPackTextures"]) != LABEL_LIMIT:
-        problems.append("pack catalog label allowance lost its native geometry requirement")
-    if label_limit("GUI:HDPackTextures", [pack_site, "another small checkbox"]) != LABEL_LIMIT:
-        problems.append("pack label allowance leaked to a small checkbox")
+    portrait_site = NATIVE_OPTIONS_SITE % ("CheckHDPortraits", "checkbox")
+    if label_limit("GUI:HDPortraits", [portrait_site, "OptionsCatalog CheckHDPortraits"]) != 24:
+        problems.append("portrait label lost its matching native geometry and catalog allowance")
+    if label_limit("GUI:HDPortraits", ["OptionsCatalog CheckHDPortraits"]) != LABEL_LIMIT:
+        problems.append("portrait catalog label allowance lost its native geometry requirement")
+    if label_limit("GUI:HDPortraits", [portrait_site, "another small checkbox"]) != LABEL_LIMIT:
+        problems.append("portrait label allowance leaked to a small checkbox")
 
     for key, (limit, path, name, width, height, face, point_size) in NATIVE_ASSET_LABELS.items():
         native.name = "Native.wnd:" + name

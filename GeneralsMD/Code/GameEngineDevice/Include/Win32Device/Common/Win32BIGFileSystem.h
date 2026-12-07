@@ -56,8 +56,6 @@ public:
 	virtual void closeAllFiles( void );															///< Close all files associated with ArchiveFiles
 
 	virtual Bool loadBigFilesFromDirectory(AsciiString dir, AsciiString fileMask, Bool overwrite = FALSE, Bool searchSubdirectories = TRUE);
-protected:
-	std::vector<AsciiString> m_reforgedArt;		///< selected root/package and registered user archives, held for the final mount pass
 
 };
 

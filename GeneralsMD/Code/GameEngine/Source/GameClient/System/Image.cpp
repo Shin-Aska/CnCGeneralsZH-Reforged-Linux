@@ -215,15 +215,77 @@ ImageCollection::ImageCollection( void )
 //-------------------------------------------------------------------------------------------------
 ImageCollection::~ImageCollection( void )
 {
+  for (const auto &entry : m_hdPortraitImages)
+    if (entry.second) entry.second->deleteInstance();
   for (std::map<unsigned,Image *>::iterator i=m_imageMap.begin();i!=m_imageMap.end();++i)
     i->second->deleteInstance();
 }  // end ~ImageCollection
+
+const Image *ImageCollection::resolveHDPortrait(const Image *original)
+{
+	if (!original || !TheGlobalData || !TheGlobalData->m_hdPortraits || !TheArchiveFileSystem ||
+		!TheArchiveFileSystem->hasHDPortraitArchive() ||
+		(original->getStatus() & IMAGE_STATUS_RAW_TEXTURE)) return original;
+	if (ArchiveFileSystem::isHDPortraitFile(original->getFilename().str())) return original;
+	const AsciiString name = original->getName();
+	// Temporary caller-owned images never enter the collection's pointer cache.
+	const auto owned = m_imageMap.find(TheNameKeyGenerator->nameToLowercaseKey(name));
+	if (owned == m_imageMap.end() || owned->second != original) return original;
+	const auto found = m_hdPortraitImages.find(original);
+	if (found != m_hdPortraitImages.end()) return found->second ? found->second : original;
+	m_hdPortraitImages[original] = NULL;
+	if (name.isEmpty() || name.getLength() >= 128 || strstr(name.str(), "..")) return original;
+	for (const unsigned char *p = (const unsigned char *)name.str(); *p; ++p)
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+			(*p >= '0' && *p <= '9') || *p == '_' || *p == '-' || *p == '.')) return original;
+	AsciiString filename;
+	filename.format("__modernized_portrait__%s.tga", name.str());
+	File *file = TheArchiveFileSystem->openHDPortraitFile(filename.str());
+	if (!file) return original;
+	unsigned char header[18];
+	const Int bytes = file->size();
+	const Int read = file->read(header, sizeof(header));
+	file->close();
+	if (read != sizeof(header) || header[1] != 0 || header[2] != 2 ||
+		(header[16] != 24 && header[16] != 32) || (header[17] & 0xc0) ||
+		(header[17] & 15) > header[16] - 24) return original;
+	const Int width = header[12] | (header[13] << 8), height = header[14] | (header[15] << 8);
+	const ICoord2D *logical = original->getImageSize();
+	const long long aspectDifference = (long long)width * logical->y - (long long)height * logical->x;
+	const Int aspectTolerance = logical->x > logical->y ? logical->x : logical->y;
+	if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
+		logical->x <= 0 || logical->y <= 0 || width <= logical->x || height <= logical->y ||
+		aspectDifference > aspectTolerance || aspectDifference < -aspectTolerance ||
+		bytes < 18 + header[0] + width * height * (header[16] / 8)) return original;
+	Image *replacement = newInstance(Image);
+	replacement->m_name = name;
+	replacement->m_filename = filename;
+	replacement->m_imageSize = *logical;
+	replacement->m_textureSize.x = width;
+	replacement->m_textureSize.y = height;
+	replacement->m_UVCoords.lo.x = replacement->m_UVCoords.lo.y = 0.0f;
+	replacement->m_UVCoords.hi.x = replacement->m_UVCoords.hi.y = 1.0f;
+	// Standalone artwork is upright; the original rotation only described atlas storage.
+	replacement->m_status = IMAGE_STATUS_NONE;
+	m_hdPortraitImages[original] = replacement;
+	return replacement;
+}
+
+void ImageCollection::invalidateHDPortrait(const Image *original)
+{
+	const auto cached = m_hdPortraitImages.find(original);
+	if (cached == m_hdPortraitImages.end()) return;
+	if (cached->second) cached->second->deleteInstance();
+	m_hdPortraitImages.erase(cached);
+}
 
 //-------------------------------------------------------------------------------------------------
 /** adds the given image to the collection, transfers ownership to this object */
 //-------------------------------------------------------------------------------------------------
 void ImageCollection::addImage( Image *image )
 {
+  const auto previous = m_imageMap.find(TheNameKeyGenerator->nameToLowercaseKey(image->getName()));
+  if (previous != m_imageMap.end()) invalidateHDPortrait(previous->second);
   m_imageMap[TheNameKeyGenerator->nameToLowercaseKey(image->getName())]=image;
 }  // end newImage
 

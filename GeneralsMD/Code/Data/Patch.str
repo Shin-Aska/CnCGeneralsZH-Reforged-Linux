@@ -11184,3 +11184,11 @@ END
 TOOLTIP:ReplaySeek
 "Click or drag to jump to %s."
 END
+
+GUI:HDPortraits
+"HD Portraits"
+END
+
+TOOLTIP:HDPortraits
+"Use HD portraits for units, buildings, generals, and heroes. Applies on the next start."
+END

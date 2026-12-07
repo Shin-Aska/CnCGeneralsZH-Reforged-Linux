@@ -36,7 +36,6 @@ TAB_TOP, TAB_HEIGHT, TAB_GAP = 108, 28, 4
 PAGE = (INNER_LEFT, 142, INNER_WIDTH, 320)
 BUTTON_TOP, BUTTON_HEIGHT, BUTTON_WIDTH = 478, 32, 180
 VERSION = (INNER_LEFT, 518, INNER_WIDTH, 16)
-HD_ASSETS_TOOLTIP = "TOOLTIP:HDAssetsManage"
 
 TABS = [
     ("PageDisplay",  "TabDisplay",  "GUI:OptionsTabDisplay"),
@@ -259,10 +258,7 @@ NEW_CONTROLS = [
 ]
 
 NEW_CONTROLS += [
-    (CHECK, "CheckHDPackTextures", "GUI:HDPackTextures"),
-    (CHECK, "CheckHDPackUnits", "GUI:HDPackUnits"),
-    (CHECK, "CheckHDPackMaps", "GUI:HDPackMaps"),
-    (CHECK, "CheckHDPackSkins", "GUI:HDPackSkins"),
+    (CHECK, "CheckHDPortraits", "GUI:HDPortraits"),
     (CHECK, "CheckFullDetailAtDistance", "GUI:FullDetailAtDistance"),
     (CHECK, "CheckUseHardwareRayTracing", "GUI:UseHardwareRayTracing"),
     (LABEL, "LabelSunShafts", "GUI:SunShafts"),
@@ -549,10 +545,7 @@ MORE_GROUP_LAYOUT = [
         ("GUI:OptionsGroupDetail", [("check", "CheckFullDetailAtDistance"),
                                    ("check", "CheckUseHardwareRayTracing")]),
         ("GUI:OptionsGroupLighting", [setting("LabelSunShafts", "ComboBoxSunShafts")]),
-        ("GUI:OptionsGroupHDArtwork", [("check", "CheckHDPackTextures"),
-                                       ("check", "CheckHDPackUnits"),
-                                       ("check", "CheckHDPackMaps"),
-                                       ("check", "CheckHDPackSkins")])]),
+        ("GUI:OptionsGroupHDArtwork", [("check", "CheckHDPortraits")])]),
     ("PageControlsMore", [
         ("GUI:OptionsGroupCamera", [("check", "CheckIdleWorkerCamera")])]),
     ("PageInterfaceMore", [
@@ -819,19 +812,13 @@ def build_hotkeys_page(page, templates):
         page.children.append(button)
 
 
-def build_hdassets_footer(layout, template):
-    """Four native actions on the common footer; the manager is shown on Graphics only."""
-    parent = layout.find("OptionsMenuParentOld")
-    manage = layout.find("ButtonHDAssets")
-    if manage is None:
-        manage = clone(template, _named("ButtonHDAssets"))
-        manage.put_prop("TEXT", '"GUI:HDAssetsManage"')
-        manage.children = []
-        parent.children.append(manage)
-    manage.put_prop("TOOLTIPTEXT", '"%s"' % HD_ASSETS_TOOLTIP)
-    width, gap = 176, 8
-    for index, name in enumerate(("ButtonDefaults", "ButtonHDAssets", "ButtonBack", "ButtonAccept")):
-        layout.find(name).place(INNER_LEFT + index * (width + gap), BUTTON_TOP, width, BUTTON_HEIGHT)
+def build_footer(layout):
+    """Keep the native Defaults, Back and Accept footer on every page."""
+    layout.find("ButtonDefaults").place(INNER_LEFT, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT)
+    layout.find("ButtonBack").place(INNER_LEFT + INNER_WIDTH - 2 * BUTTON_WIDTH - 16,
+                                     BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT)
+    layout.find("ButtonAccept").place(INNER_LEFT + INNER_WIDTH - BUTTON_WIDTH,
+                                       BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT)
 
 
 def set_hidden(window, hidden):
@@ -953,7 +940,7 @@ def build(layout):
     layout.find("Line").place(*RULE)
     layout.find("LabelVersion").place(*VERSION)
     layout.find("LabelVersion").put_prop("STATICTEXTDATA", "CENTERED: 1")
-    build_hdassets_footer(layout, templates["ButtonDefaults"])
+    build_footer(layout)
     for index, (_page, name, text) in enumerate(TABS):
         old.children.append(make_tab(templates["ButtonDefaults"], name, text, index))
     old.children.extend(pages.values())
@@ -1115,12 +1102,6 @@ def selfcheck():
         if text not in keys:
             problems.append("tab caption %s is not in Patch.str" % text)
 
-    manage = layout.find("ButtonHDAssets")
-    if manage is None or manage.prop("TOOLTIPTEXT") != 'TOOLTIPTEXT = "%s";' % HD_ASSETS_TOOLTIP:
-        problems.append("ButtonHDAssets is missing its %s tooltip" % HD_ASSETS_TOOLTIP)
-    if HD_ASSETS_TOOLTIP not in keys:
-        problems.append("%s is not in Patch.str" % HD_ASSETS_TOOLTIP)
-
     for row in rows:
         widget, label = row["widget"], row["label"]
         if widget is None:
@@ -1253,8 +1234,11 @@ def selfcheck():
         "OptionsMenuParent": PANEL, "OptionsMenuParentOld": PANEL,
         "LabelTitle": TITLE, "Line": RULE, "LabelVersion": VERSION,
     }
-    for index, name in enumerate(("ButtonDefaults", "ButtonHDAssets", "ButtonBack", "ButtonAccept")):
-        expected_rects[name] = (INNER_LEFT + index * 184, BUTTON_TOP, 176, BUTTON_HEIGHT)
+    expected_rects.update({
+        "ButtonDefaults": (INNER_LEFT, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT),
+        "ButtonBack": (INNER_LEFT + INNER_WIDTH - 2 * BUTTON_WIDTH - 16, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT),
+        "ButtonAccept": (INNER_LEFT + INNER_WIDTH - BUTTON_WIDTH, BUTTON_TOP, BUTTON_WIDTH, BUTTON_HEIGHT),
+    })
     for index, (_page, name, _key) in enumerate(TABS):
         width = (INNER_WIDTH - (len(TABS) - 1) * TAB_GAP) // len(TABS)
         left = INNER_LEFT + index * (width + TAB_GAP)
@@ -1282,11 +1266,12 @@ def selfcheck():
         problems.append("UseOriginalMainMenu must remain a native checkbox")
 
     pack_page = layout.find("PageGraphicsMore")
-    for suffix in ("Textures", "Units", "Maps", "Skins"):
-        name = "CheckHDPack" + suffix
-        control = layout.find(name)
-        if not control or control not in pack_page.children:
-            problems.append("%s must remain on Graphics > More" % name)
+    portraits = layout.find("CheckHDPortraits")
+    if not portraits or portraits not in pack_page.children:
+        problems.append("HD Portraits must remain on Graphics > More")
+    for name in ("ButtonHDAssets", "CheckHDPackTextures", "CheckHDPackUnits", "CheckHDPackMaps", "CheckHDPackSkins"):
+        if layout.find(name):
+            problems.append("retired asset control %s remains" % name)
 
     problems.extend(runtime_contract_problems(layout))
     if "CheckLanguageFilter" not in read_runtime_controls():

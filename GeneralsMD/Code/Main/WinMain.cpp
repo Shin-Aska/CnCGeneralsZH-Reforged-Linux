@@ -65,9 +65,6 @@ extern "C" int _set_FMA3_enable(int);
 #include "Common/Debug.h"
 #include "Common/EarlyCommandLine.h"
 #include "Common/EarlyOptions.h"
-#if defined(ZH_RENDERER_SDL_VULKAN)
-#include "Common/HDAssetsManager.h"
-#endif
 #include "winsteam.h"
 #include "Common/Errors.h"
 #include "Common/Monitors.h"
@@ -1815,15 +1812,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		AIL_ex_set_output_device( savedAudioDevice );
 
 		// run the game main loop
-#if defined(ZH_RENDERER_SDL_VULKAN)
-        char hdProfile[MAX_PATH * 2];
-        if (!explicitOverlayByCommandLine() && findUserDataDirectory(hdProfile,sizeof(hdProfile)))
-            HDAssets::manager().initialize(hdProfile);
-#endif
 		GameMain(argc, argv);
-#if defined(ZH_RENDERER_SDL_VULKAN)
-        HDAssets::manager().shutdown();
-#endif
 
 		// -directorrecord's instant replays, once the film is done
 		runDirectorReplays( argc, argv );

@@ -271,10 +271,7 @@ public:
 	Int m_graphicsQuality;			// "GraphicsQuality": where the options menu's Performance / Quality slider stands; Custom takes the particle ring from the preset at or below it
 	Bool m_useOriginalMainMenu; // "UseOriginalMainMenu": original Generals menus and warm palette; client presentation only
 	Bool m_classicGraphics;				// "ClassicGraphics": the game's own art, tile, shadows and picture; read at startup
-	Bool m_hdPackTextures; // Explicit next-start opt-in; missing keys always use stock artwork
-	Bool m_hdPackUnits;
-	Bool m_hdPackMaps;
-	Bool m_hdPackSkins;
+	Bool m_hdPortraits; // Bundled HD portraits; changes apply on the next start
 	Int m_lightingStyle;					// "LightingStyle": LightingStyleType; the map's lights are rebalanced as each map loads
 	Bool m_shadowMap;							// "-shadowmap": draw the casters into the sun's depth buffer as well
 	Bool m_shadowMapReport;				// "-shadowmapreport": log what ended up in that buffer, once a second

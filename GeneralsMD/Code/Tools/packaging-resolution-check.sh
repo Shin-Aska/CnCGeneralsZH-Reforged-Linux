@@ -33,9 +33,8 @@
 # the install) with an empty home, no known places. Its dump must equal W's too. With no InstallPath at
 # all, the same bundle must stop and say how to give it one (headless: no chooser).
 #
-# Every art fixture is tiny and WORK-only. Positive layouts explicitly enable Textures and Maps.
-# The controls keep all installed files present but omit the new picks (legacy preferences must
-# not enable them), then select Textures alone to prove independent pack selection.
+# Every art fixture is tiny and WORK-only. Retired pack preferences cannot enable world art.
+# Controls compare both old pack selections, one selection and a clean profile.
 #
 # Rule 9, and P1 step 2's standard: the install is hashed before this script writes anything and again
 # at the end, and must be unchanged; every write into a farm path removes the farm's link first.
@@ -113,7 +112,7 @@ dump() {	# dump <name> <root> <out> <switches...>
 	case "${PACK_SELECTION:-all}" in
 		all) printf 'HDPackTextures = Yes\nHDPackMaps = Yes\n' >> "$WORK/user_$name/Options.ini" ;;
 		textures) printf 'HDPackTextures = Yes\n' >> "$WORK/user_$name/Options.ini" ;;
-		none) ;;
+		none) : > "$WORK/user_$name/Options.ini";;
 	esac
 	( cd "$root" && ZH_USER_DATA_DIR="$WORK/user_$name" "$GENERALS" -headless -root "$root" "$@" -quickstart -noshellmap \
 		-multiInstance -logPrefix "$TAG$name" -dumpFileResolution "$out" \
@@ -237,7 +236,7 @@ else
 	echo "FAIL: the bundle layout did not resolve as W:"; head -4 "$WORK/B.err"; [ -s "$WORK/B.dump" ] && diff "$WORK/W.dump" "$WORK/B.dump" | head -5; status=1
 fi
 
-# The accepted artwork must resolve, while a private INI in that same archive must stay absent.
+# Retired artwork and private INIs must stay absent in every packaging shape.
 if ! python3 - "$WORK/W.dump" "$WORK/P.dump" "$WORK/B.dump" <<'PYARTONLY'
 import sys
 for path in sys.argv[1:]:
@@ -247,41 +246,33 @@ for path in sys.argv[1:]:
     if "data/ini/packagingartisolationprobe.ini" in members or "data/ini/packaginguserlooseprobe.ini" in members:
         raise SystemExit("FAIL: optional art exposed private gameplay INI in " + path)
     texture = members.get("art/textures/packagingartisolationprobe.tga")
-    if not texture or not texture[1].startswith("archive "):
-        raise SystemExit("FAIL: accepted private art texture did not resolve in " + path)
-print("ok: optional art texture resolves but its private INI stays unavailable in W, P and B")
+    if texture:
+        raise SystemExit("FAIL: retired private art texture resolved in " + path)
+print("ok: retired artwork and private INIs stay unavailable in W, P and B")
 PYARTONLY
 then
     status=1
 fi
 
-# ---- stock-default and independent-selection controls ----------------------------------------------
+# ---- retired preferences and clean-profile controls -----------------------------------------------
 farm "$WORK/C"
 PACK_SELECTION=none dump C "$WORK/C" "$WORK/C.dump" -overlay "$WORK/overlay"
 farm "$WORK/D"
 PACK_SELECTION=textures dump D "$WORK/D" "$WORK/D.dump" -overlay "$WORK/overlay"
-if ! python3 - "$WORK/C.dump" "$WORK/D.dump" <<'PYSELECTION'
+if ! python3 - "$WORK/W.dump" "$WORK/C.dump" "$WORK/D.dump" <<'PYSELECTION'
 import os, sys
-
-def members(path):
+for path in sys.argv[1:]:
     if not os.path.getsize(path):
-        raise SystemExit("FAIL: selection control wrote no dump: " + path)
+        raise SystemExit("FAIL: preference control wrote no dump: " + path)
     with open(path, encoding="latin-1") as dump:
         rows = (line.rstrip("\n").split("\t") for line in dump)
-        return {row[0].replace("\\", "/").lower(): row for row in rows if len(row) >= 3}
-
-stock, textures = map(members, sys.argv[1:])
-probe = "art/textures/packagingresolutionprobe.tga"
-isolated = "art/textures/packagingartisolationprobe.tga"
-if probe not in stock or "texturesresolutionprobe.big" not in stock[probe][1].lower():
-    raise SystemExit("FAIL: absent new picks did not preserve the original archive provider")
-if isolated in stock:
-    raise SystemExit("FAIL: legacy preferences or installed files enabled the Maps pack")
-if probe not in textures or "reforgedtextures.big" not in textures[probe][1].lower():
-    raise SystemExit("FAIL: explicit Textures did not replace the original provider")
-if isolated in textures:
-    raise SystemExit("FAIL: selecting Textures also exposed the disabled Maps pack")
-print("ok: default/legacy preferences leave art disabled; Textures alone never loads Maps")
+        members = {row[0].replace("\\", "/").lower(): row for row in rows if len(row) >= 3}
+    probe = members.get("art/textures/packagingresolutionprobe.tga")
+    if not probe or "texturesresolutionprobe.big" not in probe[1].lower():
+        raise SystemExit("FAIL: retired preferences changed the normal provider in " + path)
+    if "art/textures/packagingartisolationprobe.tga" in members:
+        raise SystemExit("FAIL: retired preferences enabled world artwork in " + path)
+print("ok: retired preferences and a clean profile keep the normal archive provider")
 PYSELECTION
 then
     status=1

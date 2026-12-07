@@ -174,10 +174,7 @@ void ModernWater::ApplyOriginalGraphics(bool original)
 {
 	acceptedOriginalWaterGraphics = original;
 }
-OPTION_BOOL_ACCESSORS( m_hdPackTextures )
-OPTION_BOOL_ACCESSORS( m_hdPackUnits )
-OPTION_BOOL_ACCESSORS( m_hdPackMaps )
-OPTION_BOOL_ACCESSORS( m_hdPackSkins )
+OPTION_BOOL_ACCESSORS( m_hdPortraits )
 OPTION_INT_ACCESSORS( m_lightingStyle )
 OPTION_INT_ACCESSORS( m_healthBarMode )
 OPTION_INT_ACCESSORS( m_healthBarColors )
@@ -692,22 +689,15 @@ const OptionDef TheOptionCatalog[] =
 		get_m_cloudStyle, set_m_cloudStyle },
 
 	// Classic Graphics selects the original rendering/effects setup. Optional archive
-	// selection is independent and belongs only to the four explicit HDPack keys below.
+	// selection is independent of the bundled HD portraits.
 	// The current run keeps its renderer choice; a changed checkbox applies after restart.
 	{ "ClassicGraphics",					OPT_WND( "CheckClassicGraphics" ), "GUI:ClassicGraphics",
 		OPTION_BOOL, APPLY_RESTART, 0, 1,
 		get_m_classicGraphics, set_m_classicGraphics },
 
-	// Archive selection is independent of renderer quality, Classic Graphics and presets.
-	// Legacy HDTextures/DetailedModels keys are intentionally absent and never imply opt-in.
-	{ "HDPackTextures", OPT_WND("CheckHDPackTextures"), "GUI:HDPackTextures",
-		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackTextures, set_m_hdPackTextures },
-	{ "HDPackUnits", OPT_WND("CheckHDPackUnits"), "GUI:HDPackUnits",
-		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackUnits, set_m_hdPackUnits },
-	{ "HDPackMaps", OPT_WND("CheckHDPackMaps"), "GUI:HDPackMaps",
-		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackMaps, set_m_hdPackMaps },
-	{ "HDPackSkins", OPT_WND("CheckHDPackSkins"), "GUI:HDPackSkins",
-		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPackSkins, set_m_hdPackSkins },
+	// Bundled portraits are independent of renderer quality, Classic Graphics and presets.
+	{ "HDPortraits", OPT_WND("CheckHDPortraits"), "GUI:HDPortraits",
+		OPTION_BOOL, APPLY_RESTART, 0, 1, get_m_hdPortraits, set_m_hdPortraits },
 
 	// Who wears a health bar: everyone, everyone hurt, only the selection, or nobody.  Read every
 	// frame by the drawable that is about to draw one, so changing it shows immediately.
@@ -1239,8 +1229,6 @@ Int clampOptionValue( const OptionDef& def, Int value )
 	* has always been the lenient one; the catalog follows it.  Writing still produces "yes"/"no". */
 static Int parseOptionValue( const OptionDef& def, const AsciiString& stored )
 {
-	if( strncmp(def.iniKey, "HDPack", 6) == 0 )
-		return strcasecmp(stored.str(), "yes") == 0 ? 1 : 0;
 	if( def.kind == OPTION_BOOL )
 	{
 		const char *s = stored.str();

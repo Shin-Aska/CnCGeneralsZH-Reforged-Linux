@@ -48,7 +48,7 @@ function Publish-GameFiles([string]$runDir) {
         & $cache.CMAKE_STRIP --preserve-dates --strip-all -o $tempExe (Join-Path $buildDir 'generals.exe')
         if ($LASTEXITCODE) { throw "Stripping generals.exe failed ($LASTEXITCODE)." }
 
-        & $python (Join-Path $codeDir 'Tools/stage_overlay.py') (Join-Path $codeDir 'Data') $runDir --update-package
+        & $python (Join-Path $codeDir 'Tools/stage_overlay.py') (Join-Path $codeDir 'Data') $runDir --update-package --require-portraits
         if ($LASTEXITCODE) { throw "Staging the release overlay failed ($LASTEXITCODE)." }
         $builtRuntime = Join-Path $codeDir 'Libraries/Source/FFmpeg/dist/bin'
         foreach ($name in 'avcodec-62.dll','avformat-62.dll','avutil-60.dll','swresample-6.dll','swscale-9.dll') {

@@ -499,7 +499,8 @@ inline const char *earlyOptionLineValue( const char *line, const char *key )
 	*
 	* Split out from findEarlyOptionValue so the parsing can be tested against a file the test wrote
 	* itself.  The real one reads the player's Options.ini, which a test has no business opening. */
-inline bool findEarlyOptionValueIn( FILE *fp, const char *key, char *out, size_t outSize )
+inline bool findEarlyOptionValueIn( FILE *fp, const char *key, char *out, size_t outSize,
+		bool ignoreEmptyAssignments = false )
 {
 	if (outSize == 0)
 		return false;
@@ -511,6 +512,10 @@ inline bool findEarlyOptionValueIn( FILE *fp, const char *key, char *out, size_t
 	{
 		const char *after = earlyOptionLineValue( line, key );
 		if (after == NULL)
+			continue;
+		// UserPreferences ignores empty assignments. Existing early callers retain their
+		// original blank-value behavior; startup archive choices opt into loader parity.
+		if (ignoreEmptyAssignments && (*after == 0 || *after == '\r' || *after == '\n'))
 			continue;
 
 		size_t i = 0;
@@ -579,6 +584,28 @@ inline bool getEarlyOptionBool( const char *key, bool defaultValue )
 	if (!findEarlyOptionValue( key, value, sizeof( value ) ))
 		return defaultValue;
 	return isEarlyOptionYes( value );
+}
+
+// Portrait archives are a separate, default-on startup choice on every platform.
+inline bool getEarlyHDPortraitsEnabledIn(FILE *fp)
+{
+	if (!fp) return true;
+	::rewind(fp);
+	char value[64];
+	return !findEarlyOptionValueIn(fp, "HDPortraits", value, sizeof(value), true)
+		|| isEarlyOptionYes(value);
+}
+
+inline bool getEarlyHDPortraitsEnabled()
+{
+	char path[MAX_PATH];
+	if (!findUserDataDirectory(path, sizeof(path))) return true;
+	::strncat(path, "Options.ini", sizeof(path) - ::strlen(path) - 1);
+	FILE *fp = zh_fopen(path, "r");
+	if (!fp) return true;
+	const bool enabled = getEarlyHDPortraitsEnabledIn(fp);
+	::fclose(fp);
+	return enabled;
 }
 
 // Downloaded files and legacy graphics preferences do not imply permission to mount art.

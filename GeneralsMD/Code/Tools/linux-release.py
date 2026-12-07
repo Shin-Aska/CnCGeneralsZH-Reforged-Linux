@@ -21,6 +21,7 @@ boundaries; it never downloads game data or treats skipped tests as passing.
 """
 
 import argparse
+import sys
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
@@ -31,6 +32,8 @@ import subprocess
 import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from portrait_pack import CANONICAL_SOURCE, LINUX_PACK, require_identical
 
 
 ROOT = "ZeroHourReforged-linux-x86_64"
@@ -49,6 +52,7 @@ On Windows, download GeneralsModernized.exe and launch it with both Steam games 
 
 The Linux packages are built in Valve's Steam Runtime Sniper SDK with a glibc 2.31 ABI ceiling and static C++ runtime.
 Supply your own legally owned Command & Conquer Generals and Zero Hour installation. Original game data and Reforged art are not included.
+Packages built with the finished project portrait sources include the portrait artwork. Options > Graphics > More... > HD Portraits starts enabled; accepted changes apply on the next launch. Missing pictures keep their original game artwork.
 
 Download a package for your distribution, or the AppImage/portable tarball. Check downloads with `sha256sum -c SHA256SUMS` (download every listed package for a complete check).
 
@@ -70,7 +74,8 @@ def safe_member(name):
         require(relative[0] in TOP_LEVEL, f"unexpected portable content: {name}")
     lower = tuple(part.lower() for part in relative)
     require(not {"gamedata", "zh_generals"}.intersection(lower), f"game data forbidden: {name}")
-    require(not path.name.lower().endswith((".big", ".bik", ".wbank")),
+    require(PurePosixPath(*relative) == PurePosixPath(LINUX_PACK.as_posix())
+            or not path.name.lower().endswith((".big", ".bik", ".wbank")),
             f"game archive, movie or captured scene forbidden: {name}")
     if relative and relative[0] == "UserData":
         require(relative in (("UserData",), ("UserData", "README.txt")),
@@ -93,6 +98,7 @@ def audit_portable(folder):
         require(os.access(folder / name, os.X_OK), f"not executable: {name}")
     overlay = folder / "share/zero-hour-reforged/overlay"
     require(overlay.is_dir() and any(overlay.iterdir()), "missing/empty overlay")
+    require_identical(folder / LINUX_PACK, CANONICAL_SOURCE)
     version_from_text((folder / "VERSION").read_text())
 
 

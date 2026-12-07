@@ -29,7 +29,7 @@ TEST(original_main_menu_preference_defaults_and_round_trips_independently)
 		UserPreferences preferences;
 		preferences["ClassicGraphics"] = "no";
 		preferences["WaterStyle"] = "1";
-		preferences["HDPackUnits"] = "yes";
+		preferences["HDPortraits"] = "yes";
 		loadOptionsFromPreferences(preferences);
 		CHECK(scratch->m_useOriginalMainMenu);
 		CHECK_EQ(menu->kind, OPTION_BOOL);
@@ -44,7 +44,7 @@ TEST(original_main_menu_preference_defaults_and_round_trips_independently)
 			CHECK_STR(preferences["UseOriginalMainMenu"].str(), choice);
 			CHECK(!scratch->m_classicGraphics);
 			CHECK_EQ(scratch->m_waterStyle, 1);
-			CHECK(scratch->m_hdPackUnits);
+			CHECK(scratch->m_hdPortraits);
 		}
 		// Defaults selects Original again; the persisted explicit Zero Hour choice remains no
 		// until Accept writes the widgets through the normal catalog path.
@@ -114,58 +114,60 @@ TEST( native_options_keep_filter_and_reflection_preferences_independent )
 	TheWritableGlobalData = saved;
 }
 
-TEST(hd_pack_preferences_start_stock_ignore_legacy_and_round_trip_all_selections)
+TEST(hd_portraits_catalog_matches_early_reader_and_ignores_legacy_pack_keys)
 {
+	CHECK(bootOnce());
 	GlobalData *saved = TheWritableGlobalData;
 	GlobalData *scratch = NEW GlobalData;
 	TheWritableGlobalData = scratch;
-	static const char *const keys[] = {"HDPackTextures", "HDPackUnits", "HDPackMaps", "HDPackSkins"};
+	const OptionDef *portraits = findOptionDef("HDPortraits");
+	CHECK(portraits != NULL);
+	CHECK(scratch->m_hdPortraits);
+	CHECK(getEarlyHDPortraitsEnabledIn(NULL));
 	UserPreferences preferences;
-	preferences["ClassicGraphics"] = "no";
-	preferences["HDTextures"] = "yes";
-	preferences["DetailedModels"] = "yes";
+	preferences["HDPackTextures"] = "yes";
+	preferences["HDPackUnits"] = "yes";
+	preferences["HDTextures"] = "no";
 	loadOptionsFromPreferences(preferences);
-	for (const char *key : keys) CHECK_EQ(findOptionDef(key)->get(), 0);
-	CHECK(findOptionDef("HDTextures") == NULL);
-	CHECK(findOptionDef("DetailedModels") == NULL);
-	for (unsigned mask = 0; mask < 16; ++mask) {
-		for (unsigned i = 0; i < 4; ++i) preferences[keys[i]] = (mask & (1U << i)) ? "YeS" : "no";
-		loadOptionsFromPreferences(preferences);
-		for (unsigned i = 0; i < 4; ++i) {
-			CHECK_EQ(findOptionDef(keys[i])->get(), (mask & (1U << i)) ? 1 : 0);
-			CHECK_EQ(findOptionDef(keys[i])->apply, APPLY_RESTART);
-		}
-		saveOptionsToPreferences(preferences);
-		FILE *fp = ::tmpfile();
-		CHECK(fp != NULL);
-		if (fp) {
-			for (const auto &entry : preferences) ::fprintf(fp, "%s = %s\n", entry.first.str(), entry.second.str());
-			CHECK_EQ(getEarlyHDPackMaskIn(fp), mask);
+	CHECK(scratch->m_hdPortraits);
+	if (portraits) {
+		CHECK_EQ(portraits->kind, OPTION_BOOL);
+		CHECK_EQ(portraits->apply, APPLY_RESTART);
+		CHECK_EQ(optionDefaultValue(*portraits), 1);
+		CHECK(findGraphicsQualityRow("CheckHDPortraits") == NULL);
+		for (const char *choice : {"yes", "True", "ON", "y", "t", "1", "no", "false", "off", "0", "invalid"}) {
+			FILE *fp = ::tmpfile();
+			CHECK(fp != NULL);
+			if (!fp) continue;
+			::fprintf(fp, "HDPackUnits = yes\nHDPortraits = %s\n", choice);
+			preferences["HDPortraits"] = choice;
+			loadOptionsFromPreferences(preferences);
+			CHECK_EQ(getEarlyHDPortraitsEnabledIn(fp), scratch->m_hdPortraits != FALSE);
 			::fclose(fp);
+			const Bool selected = scratch->m_hdPortraits;
+			findOptionDef("ClassicGraphics")->set(0);
+			CHECK_EQ(scratch->m_hdPortraits, selected);
+			findOptionDef("ClassicGraphics")->set(1);
+			CHECK_EQ(scratch->m_hdPortraits, selected);
+			saveOptionsToPreferences(preferences);
+			CHECK_STR(preferences["HDPortraits"].str(), selected ? "yes" : "no");
 		}
-		CHECK_STR(preferences["HDTextures"].str(), "yes");
-		CHECK_STR(preferences["DetailedModels"].str(), "yes");
 	}
-	for (const char *value : {"true", "on", "1", "", "yess"}) {
-		for (const char *key : keys) preferences[key] = value;
-		loadOptionsFromPreferences(preferences);
-		for (const char *key : keys) CHECK_EQ(findOptionDef(key)->get(), 0);
+	FILE *missing = ::tmpfile();
+	CHECK(missing != NULL);
+	if (missing) {
+		::fputs("HDPackTextures = yes\nHDPackUnits = yes\nClassicGraphics = no\n", missing);
+		CHECK(getEarlyHDPortraitsEnabledIn(missing));
+		::fseek(missing, 0, SEEK_END);
+		::fputs("hdportraits = yes\nHDPortraits = no\n", missing);
+		CHECK(!getEarlyHDPortraitsEnabledIn(missing));
+		::fseek(missing, 0, SEEK_END);
+		::fputs("HDPortraits =   \n", missing);
+		CHECK(!getEarlyHDPortraitsEnabledIn(missing)); // empty lines do not discard the preceding choice
+		::fclose(missing);
 	}
 	delete scratch;
 	TheWritableGlobalData = saved;
-}
-
-TEST(early_hd_pack_selection_requires_explicit_yes_and_ignores_legacy_keys)
-{
-	FILE *fp = ::tmpfile();
-	CHECK(fp != NULL);
-	if (!fp) return;
-	::fputs("ClassicGraphics = no\nHDTextures = yes\nDetailedModels = yes\n", fp);
-	CHECK_EQ(getEarlyHDPackMaskIn(fp), 0u);
-	::fseek(fp, 0, SEEK_END);
-	::fputs("hDpAcKtExTuReS = YeS\nHDPackUnits = true\nHDPackMaps = no\nHDPackSkins = yes\nHDPackSkins = no\n", fp);
-	CHECK_EQ(getEarlyHDPackMaskIn(fp), (unsigned)HDPacks::Textures);
-	::fclose(fp);
 }
 
 TEST(original_menu_missing_assets_do_not_rewrite_the_saved_preference)

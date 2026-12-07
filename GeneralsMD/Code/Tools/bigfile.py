@@ -29,6 +29,8 @@ under Run/ override archives anyway and are the easier route for one file.
 """
 
 import fnmatch
+import contextlib
+import hashlib
 import ntpath
 import os
 import shutil
@@ -149,7 +151,7 @@ def cmd_pack(archive, indir):
     write_archive(archive, members)
 
 
-def write_archive(archive, members):
+def write_archive(archive, members, report=True):
     """members: (stored path, file on disk). Sorted here, so the same members give the same bytes."""
     members = sorted(members, key=lambda m: m[0].lower())
 
@@ -164,7 +166,7 @@ def write_archive(archive, members):
         offset += size
     total = offset
 
-    with open(archive, "wb") as out:
+    with (contextlib.nullcontext(archive) if hasattr(archive, "write") else open(archive, "wb")) as out:
         out.write(b"BIGF")
         out.write(struct.pack("<I", total))
         out.write(struct.pack(">I", len(placed)))
@@ -176,7 +178,24 @@ def write_archive(archive, members):
         for _stored, full, _off, _size in placed:
             with open(full, "rb") as src:
                 shutil.copyfileobj(src, out, 1024 * 1024)
-    print("%s: %d file(s), %d bytes" % (archive, len(placed), total))
+    if report:
+        print("%s: %d file(s), %d bytes" % (archive, len(placed), total))
+
+
+def archive_digest(members):
+    """Hash the exact writer output without allocating a duplicate archive on disk/in memory."""
+    class HashWriter:
+        def __init__(self):
+            self.hash = hashlib.sha256()
+            self.position = 0
+        def write(self, data):
+            self.hash.update(data)
+            self.position += len(data)
+        def tell(self):
+            return self.position
+    sink = HashWriter()
+    write_archive(sink, members, report=False)
+    return sink.hash.hexdigest()
 
 
 def cmd_selfcheck():

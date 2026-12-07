@@ -204,6 +204,8 @@ File*		FileSystem::openFile( const Char *filename, Int access )
 {
 	USE_PERF_TIMER(FileSystem)
 	File *file = NULL;
+	if (TheArchiveFileSystem && ArchiveFileSystem::isHDPortraitFile(filename))
+		return (access & (File::WRITE | File::CREATE)) ? NULL : TheArchiveFileSystem->openHDPortraitFile(filename);
 	if (TheArchiveFileSystem && ArchiveFileSystem::isOriginalMenuFile(filename))
 		return (access & (File::WRITE | File::CREATE)) ? NULL : TheArchiveFileSystem->openOriginalMenuFile(filename);
 
@@ -741,6 +743,10 @@ Bool FileSystem::takesArchivedModel( const Char *filename )
 
 Bool FileSystem::doesFileExist(const Char *filename) const
 {
+	if (TheArchiveFileSystem && ArchiveFileSystem::isHDPortraitFile(filename)) {
+		FileInfo info;
+		return TheArchiveFileSystem->getHDPortraitFileInfo(filename, &info);
+	}
 	if (TheArchiveFileSystem && ArchiveFileSystem::isOriginalMenuFile(filename))
 	{
 		File *file = TheArchiveFileSystem->openOriginalMenuFile(filename);
@@ -793,6 +799,8 @@ Bool FileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo) co
 		return FALSE;
 	}
 	memset(fileInfo, 0, sizeof(fileInfo));
+	if (TheArchiveFileSystem && ArchiveFileSystem::isHDPortraitFile(filename.str()))
+		return TheArchiveFileSystem->getHDPortraitFileInfo(filename.str(), fileInfo);
 
 	// a generated map has a size and no timestamp: the bytes follow from the name, so there is no
 	// moment at which they were made and nothing that could make them go stale

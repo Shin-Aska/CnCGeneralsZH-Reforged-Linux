@@ -414,36 +414,6 @@ static void showOptionsPage( Int which )
 		if( optionsTab[ i ] )
 			optionsTab[ i ]->winEnable( i != which );
 	}
-    GameWindow *manage = TheWindowManager->winGetWindowFromId(NULL,
-        TheNameKeyGenerator->nameToKey(AsciiString("OptionsMenu.wnd:ButtonHDAssets")));
-    if (manage) {
-        manage->winHide(which != 1);
-        manage->winEnable(HDAssetsMenuAvailable());
-        // The other pages keep the existing three-action footer. Graphics shares its width
-        // between four native buttons; derive the scale from the loaded window bounds.
-        const char *names[] = {"ButtonDefaults", "ButtonBack", "ButtonAccept"};
-        GameWindow *buttons[3] = {NULL, NULL, NULL};
-        for (int i = 0; i < 3; ++i)
-            buttons[i] = TheWindowManager->winGetWindowFromId(NULL,
-                TheNameKeyGenerator->nameToKey(AsciiString((std::string("OptionsMenu.wnd:") + names[i]).c_str())));
-        if (buttons[0] && buttons[1] && buttons[2]) {
-            Int left, top, acceptLeft, acceptTop, width, height;
-            buttons[0]->winGetPosition(&left, &top);
-            buttons[2]->winGetPosition(&acceptLeft, &acceptTop);
-            buttons[2]->winGetSize(&width, &height);
-            const Int right = acceptLeft + width;
-            const float scale = (right - left) / 728.0f;
-            const Int buttonWidth = (Int)((which == 1 ? 176 : 180) * scale + 0.5f);
-            const Int gap = (Int)((which == 1 ? 8 : 16) * scale + 0.5f);
-            buttons[0]->winSetSize(buttonWidth, height);
-            buttons[1]->winSetSize(buttonWidth, height);
-            buttons[2]->winSetSize(buttonWidth, height);
-            buttons[1]->winSetPosition(right - 2 * buttonWidth - gap, top);
-            buttons[2]->winSetPosition(right - buttonWidth, top);
-            manage->winSetPosition(left + buttonWidth + gap, top);
-            manage->winSetSize(buttonWidth, height);
-        }
-    }
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1322,10 +1292,9 @@ static Bool nativeRendererOptionAvailable(const OptionDef &def, Bool &supported)
 	* HealthBars with hi = 3 reads GUI:HealthBars0 through GUI:HealthBars3 and a fifth mode is a
 	* bigger hi and one more string. */
 //-------------------------------------------------------------------------------------------------
-static Bool isHDPackChoice( const OptionDef& def )
+static Bool isHDPortraitChoice( const OptionDef& def )
 {
-    return strcmp(def.iniKey, "HDPackTextures") == 0 || strcmp(def.iniKey, "HDPackUnits") == 0 ||
-        strcmp(def.iniKey, "HDPackMaps") == 0 || strcmp(def.iniKey, "HDPackSkins") == 0;
+    return strcmp(def.iniKey, "HDPortraits") == 0;
 }
 
 static void fillCatalogWidgets( void )
@@ -1383,7 +1352,7 @@ static void fillCatalogWidgets( void )
 		}
 
 		const Int value = strcmp(def.iniKey, "UseOriginalMainMenu") == 0 && !OriginalMainMenuAvailable() ? 0 :
-			clampOptionValue( def, isHDPackChoice(def) ? getEarlyHDPackEnabled(def.iniKey) : def.get() );
+			clampOptionValue( def, isHDPortraitChoice(def) ? getEarlyHDPortraitsEnabled() : def.get() );
 
 		switch( def.kind )
 		{
@@ -1448,9 +1417,9 @@ static void readCatalogWidgets( OptionPreferences &out )
 		GameWindow *widget = findOptionWidget( def );
 		if( widget == NULL )
 		{
-            if (isHDPackChoice(def)) {
-                if (defaultsPressed) out[AsciiString(def.iniKey)] = formatOptionValue(def, 0);
-                continue; // a restart-only pack never changes the archives of this run
+            if (isHDPortraitChoice(def)) {
+                if (defaultsPressed) out[AsciiString(def.iniKey)] = formatOptionValue(def, optionDefaultValue(def));
+                continue; // a restart-only portrait choice never changes the archives of this run
             }
 			// no control for Defaults to have moved, and the file is all that remembers the row
 			if( defaultsPressed && def.get() != optionDefaultValue( def ) )
@@ -1507,8 +1476,8 @@ static void readCatalogWidgets( OptionPreferences &out )
 
 		// Archives, terrain tiles and the shadow pass keep their startup configuration.
 		// SDL Vulkan water can switch on the next draw, including after a shell rebuild.
-        if (isHDPackChoice(def)) {
-            if ((value != 0) != getEarlyHDPackEnabled(def.iniKey))
+        if (isHDPortraitChoice(def)) {
+            if ((value != 0) != getEarlyHDPortraitsEnabled())
                 out[AsciiString(def.iniKey)] = formatOptionValue(def, value);
             continue;
         }
@@ -3833,11 +3802,6 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 			if( BitTest( control->winGetStyle(), GWS_CHECK_BOX ) )
 				refreshOptionsDependencies();
 
-            if (control == TheWindowManager->winGetWindowFromId(NULL,
-                TheNameKeyGenerator->nameToKey(AsciiString("OptionsMenu.wnd:ButtonHDAssets")))) {
-                HDAssetsMenuOpen();
-                return MSG_HANDLED;
-            }
 			if( controlID == buttonBack )
 			{
 				OptionsHotkeysClose();

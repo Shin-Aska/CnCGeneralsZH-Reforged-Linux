@@ -51,7 +51,7 @@ namespace OriginalMainMenu
 		const std::string name = normalized.substr(slash == std::string::npos ? 0 : slash + 1);
 		return name == "quitmenu.wnd" || name == "quitnosave.wnd" || name == "saveload.wnd" ||
 			name == "popupsaveload.wnd" || name == "messagebox.wnd" || name == "quitmessagebox.wnd" ||
-			name == "optionsmenu.wnd" || name == "optionsmenuclassic.wnd" || name == "hdassetsmenu.wnd";
+			name == "optionsmenu.wnd" || name == "optionsmenuclassic.wnd";
 	}
 
 	inline void replaceAll(std::string &text, const std::string &from, const std::string &to)

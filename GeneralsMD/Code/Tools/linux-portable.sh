@@ -61,8 +61,8 @@
 #   --image     default registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest, or sniper/sdk/arm64:latest
 #               on an arm64 host (the Steam Frame's architecture); the folder is built for the image's
 #   --jobs      the build's parallelism (default: ZH_BUILD_JOBS, else the CPU count)
-#   --no-art    leave optional HD archives out (the default; retained for older callers)
-#   --with-art  intentionally include official HD archives from an already prepared overlay
+#   --no-art    omit legacy optional Reforged packs; the finished project portrait pack always ships
+#   --with-art  intentionally include official HD archives from an already prepared developer overlay
 #   --no-build  stages from what <build> already holds
 #   --zip       also makes <out>.zip (symbolic links kept, the debug file left out)
 #   --host      builds with this machine's compiler and no docker (above); --cmake defaults to the cmake on PATH,
@@ -116,6 +116,8 @@ fi
 [ "$ZIP" -eq 0 ] || command -v zip >/dev/null || fail "no zip, which --zip needs"
 CODE="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$CODE/../.." && pwd)"
+python3 "$CODE/Tools/portrait_pack.py" validate-source "$CODE/Portraits/Art/Textures" \
+    || fail "the finished project-owned portrait pack is required to package a release"
 TABLE="$CODE/Tools/macos-app-licenses.txt"
 mkdir -p "$BUILD" && BUILD="$(cd "$BUILD" && pwd)" || fail "cannot make $BUILD"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT";; esac
@@ -187,6 +189,14 @@ if [ "$ART" -eq 1 ]; then
         esac
     done
     [ "$included" -gt 0 ] || fail "--with-art needs an explicitly prepared overlay (stage-overlay.sh --with-art)"
+fi
+# Assemble canonical tracked TGA bytes even with --no-build, rather than trusting a stale overlay.
+mkdir -p "$S/overlay/Portraits"
+python3 "$CODE/Tools/portrait_pack.py" assemble "$S/overlay/Portraits/modernizedimageportraits.big" \
+    || fail "cannot assemble the finished portrait pack"
+python3 "$CODE/Tools/portrait_pack.py" verify "$S/overlay/Portraits/modernizedimageportraits.big" || fail "invalid portrait pack"
+if [ "$ART" -eq 0 ]; then
+    python3 "$CODE/Tools/portrait_pack.py" audit-overlay "$S/overlay" || fail "invalid release overlay"
 fi
 for e in $ENTRIES; do
 	license_entry "$e" "$S/licenses" || fail "cannot write the licence entry '$e'"
@@ -261,7 +271,7 @@ commit $commit
 built $built
 built in $image_id
 compiler $compiler
-needs glibc $glibc or newer, and fontconfig; art $( [ "$ART" -eq 1 ] && echo included || echo left out)
+needs glibc $glibc or newer, and fontconfig; retail art left out; project-owned portraits included; legacy Reforged art $( [ "$ART" -eq 1 ] && echo included || echo left out)
 VERSION_EOF
 
 cat > "$OUT/README.txt" <<'README_EOF'
@@ -299,12 +309,11 @@ WHERE YOUR ZERO HOUR IS
   To carry the game itself with this folder (a USB drive), copy your Zero Hour folder's contents into
   a folder named GameData here, and the original Generals' .big files into GameData/ZH_Generals.
 
-THE UPSCALED ART
-  HD art is optional and disabled by default. Download packs explicitly from Options > Graphics >
-  Manage HD Assets, enable individual packs in Graphics, then restart to apply them. Packs are stored
-  in ReforgedArt/ in the settings folder below (UserData/ReforgedArt in portable
-  mode). Existing verified Reforged*.big packs work there too. Without HD packs, the game uses the
-  original art.
+HD PORTRAITS
+  Packages built with the finished project portrait sources include the portrait artwork.
+  Options > Graphics > More... > HD Portraits starts enabled. Accept saves changes for the next
+  launch. Missing pictures keep their original game artwork. The original Generals and Zero Hour
+  game data must still come from your own installation.
 
 FILES
   Settings, saves, replays and logs:  UserData/ in this folder (the portable mode). Delete UserData to

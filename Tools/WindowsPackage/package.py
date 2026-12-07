@@ -11,6 +11,8 @@ import tempfile
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parents[1]
 CODE = REPO / "GeneralsMD/Code"
+sys.path.insert(0, str(CODE / "Tools"))
+from portrait_pack import audit_overlay
 
 
 def stage_notices(stage, compiler_bin):
@@ -42,6 +44,8 @@ def stage_notices(stage, compiler_bin):
 
 
 def package(stage, output, compiler_bin, configured_nsis=None):
+    # Both the installer and the portable ZIP consume this same checked staging tree.
+    audit_overlay(stage)
     makensis = configured_nsis or os.environ.get("MAKENSIS") or shutil.which("makensis")
     if not makensis:
         for key in ("ProgramFiles(x86)", "ProgramFiles"):

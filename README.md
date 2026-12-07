@@ -39,14 +39,7 @@ You’ll need a working Vulkan driver and your own installed copies of **General
    for the original Generals folder.
 3. Choose **Solo Play** for campaigns or skirmish.
 
-HD packs start disabled. Download optional packs from **Options → Graphics → Manage HD Assets**.
-Downloading a pack does not enable it. Under **Graphics → More... → HD Artwork**, choose textures
-and terrain, unit models, map models or online skins independently, then press **Accept** and restart.
-Original Graphics and quality presets keep these choices. **Defaults** clears all four. Old HD settings
-from earlier releases do not enable them. Türkiye’s art archive is excluded.
-
-The manager shows current sizes and checks its inventory when opened.
-[HD asset setup](docs/releases/v4.2.0.md#optional-hd-assets)
+Windows and Linux packages include 525 retouched portraits and command cards. **Options → Graphics → More... → HD Portraits** starts enabled. Press **Accept** and restart the game to apply a change. [Portrait options](docs/linux.md#options-navigation)
 
 Options uses nine tabs across the top. On Graphics, Controls and Interface, **More...**
 opens additional settings. **Back** returns to the first page. **Cancel** discards changes and

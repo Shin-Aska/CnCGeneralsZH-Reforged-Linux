@@ -263,6 +263,8 @@ void run_suite(const std::string & root, const char * where)
 		Archive archive;
 		archive.name = base ? "ZH_Generals\\" + baseNames[i - rootNames.size()] : rootNames[i];
 		archive.real = base ? farm + "/ZH_Generals/" + baseNames[i - rootNames.size()] : farm + "/" + rootNames[i];
+		if (HDPacks::isArtArchive(archive.name.c_str()) || ArchiveFileSystem::isHDPortraitArchive(archive.name.c_str()))
+			continue; // optional content is never part of the ordinary retail discovery pass
 		if (!read_directory(archive)) {
 			++notBig;
 			continue;
@@ -426,10 +428,9 @@ public:
 class HDGateBigFileSystem : public Win32BIGFileSystem
 {
 public:
-	explicit HDGateBigFileSystem(unsigned selection) { m_hdPackSelection = selection; }
+	explicit HDGateBigFileSystem(unsigned) { m_hdPackSelection = HDPacks::None; }
 	void mount(ArchiveFile *archive, const char *name) { loadIntoDirectoryTree(archive, AsciiString(name), TRUE); m_archiveFileMap[AsciiString(name)] = archive; }
-	size_t queuedArt() const { return m_reforgedArt.size(); }
-	const char *firstQueuedArt() const { return m_reforgedArt.empty() ? "" : m_reforgedArt.front().str(); }
+	void mountPortraits(ArchiveFile *archive, const char *name) { mountHDPortraitArchive(archive, AsciiString(name)); }
 };
 class BaseMemberProbeArchive : public ArchiveFile
 {
@@ -457,9 +458,9 @@ private:
 	std::vector<std::string> &m_probes;
 };
 
-void write_hd_gate_big(const std::string &path)
+void write_hd_gate_big(const std::string &path, bool portraits = false)
 {
-	const char *const names[] = {"Art\\Textures\\chosen.dds", "Data\\INI\\forbidden.ini"};
+	const char *const names[] = {portraits ? "Art\\Textures\\HDPortrait_Synthetic.tga" : "Art\\Textures\\chosen.dds", "Data\\INI\\forbidden.ini"};
 	unsigned data = 16;
 	for (const char *name : names) data += 8 + (unsigned)strlen(name) + 1;
 	std::vector<unsigned char> bytes(16, 0);
@@ -574,7 +575,6 @@ TEST(hd_packs_reject_direct_opens_before_content_and_preserve_unrelated_mods)
 	for (unsigned mask = 0; mask < 16; ++mask) {
 		HDGateBigFileSystem fs(mask);
 		for (const char *name : optional) {
-			if (HDPacks::archivePack(name) & mask) continue;
 			const unsigned before = local.opens;
 			CHECK(fs.openArchiveFile((std::string("/tmp/MixedCaseOverlay/") + name).c_str()) == NULL);
 			CHECK_EQ(local.opens, before);
@@ -588,25 +588,27 @@ TEST(hd_packs_reject_direct_opens_before_content_and_preserve_unrelated_mods)
 		HDGateBigFileSystem stock(0);
 		// Directory listing takes a Win32 search prefix, including its trailing separator.
 		CHECK(stock.loadBigFilesFromDirectory(AsciiString((root + "/").c_str()), AsciiString("*.big"), TRUE, FALSE));
-		CHECK_EQ(stock.queuedArt(), 0u);
+		CHECK(!stock.hasHDPortraitArchive());
+		CHECK(stock.getArchiveFileMap().find(AsciiString(pack.c_str())) == stock.getArchiveFileMap().end());
 		CHECK_STR(stock.getArchiveFilenameForFile(AsciiString("Data\\INI\\forbidden.ini")).str(), normal.c_str());
 	}
 	{
-		HDGateBigFileSystem selected(HDPacks::Units);
-		ArchiveFile *art = selected.openArchiveFile(pack.c_str());
-		CHECK(art != NULL);
-		if (art) selected.mount(art, pack.c_str());
-		CHECK(selected.doesFileExist("Art\\Textures\\chosen.dds"));
-		CHECK(!selected.doesFileExist("Data\\INI\\forbidden.ini"));
-		File *file = selected.openFile("Art\\Textures\\chosen.dds", File::READ | File::BINARY);
-		CHECK(file != NULL);
-		if (file) { char bytes[4] = {}; CHECK_EQ(file->read(bytes, 3), 3); CHECK_STR(bytes, "abc"); file->close(); }
+        HDGateBigFileSystem selected(HDPacks::Units); // stale preference grants no automatic entitlement
+        const unsigned before=local.opens;
+        CHECK(selected.openArchiveFile(pack.c_str()) == NULL);
+        CHECK_EQ(local.opens,before);
+        ArchiveFile *retail=selected.openArchiveFile(normal.c_str());
+        CHECK(retail != NULL);
+        if (retail) selected.mount(retail,normal.c_str());
+        CHECK(selected.doesFileExist("Art\\Textures\\chosen.dds"));
+        CHECK(selected.doesFileExist("Data\\INI\\forbidden.ini"));
+
 	}
 	remove(pack.c_str()); remove(normal.c_str()); rmdir(root.c_str());
 	TheLocalFileSystem = saved;
 }
 
-TEST(hd_packs_root_provider_wins_mixed_case_split_base_duplicates)
+TEST(legacy_art_is_not_discovered_from_root_or_split_base_and_retail_still_mounts)
 {
 	ensure_memory();
 	const std::string root = temp_root("hd_pack_split_fixture");
@@ -626,12 +628,10 @@ TEST(hd_packs_root_provider_wins_mixed_case_split_base_duplicates)
 	{
 		HDGateBigFileSystem fs(HDPacks::Units);
 		fs.loadBigFilesFromDirectory(AsciiString(""), AsciiString("*.big"), FALSE, FALSE);
-		CHECK_EQ(fs.queuedArt(), 1u);
-		CHECK_STR(fs.firstQueuedArt(), "ReforgedUSA.big");
-		CHECK_EQ(local.opens, 0u); // selected root art remains deferred until the final pass
+		CHECK(fs.getArchiveFileMap().find(AsciiString("ReforgedUSA.big")) == fs.getArchiveFileMap().end());
+		CHECK_EQ(local.opens, 0u); // legacy root art is never opened
 		CHECK(fs.loadBigFilesFromDirectory(AsciiString("ZH_Generals\\"), AsciiString("*.big"), FALSE, FALSE));
-		CHECK_EQ(fs.queuedArt(), 1u);
-		CHECK_STR(fs.firstQueuedArt(), "ReforgedUSA.big");
+		CHECK(fs.getArchiveFileMap().find(AsciiString("ReforgedUSA.big")) == fs.getArchiveFileMap().end());
 		CHECK_EQ(local.opens, 2u); // ordinary base-game and unrelated mod archives still open
 		CHECK(fs.getArchiveFileMap().find(AsciiString("ZH_Generals\\Textures.big")) != fs.getArchiveFileMap().end());
 		CHECK(fs.getArchiveFileMap().find(AsciiString("ZH_Generals\\UnrelatedMod.big")) != fs.getArchiveFileMap().end());
@@ -644,6 +644,44 @@ TEST(hd_packs_root_provider_wins_mixed_case_split_base_duplicates)
 	remove((root + "/ZH_Generals/Textures.big").c_str());
 	remove((root + "/ZH_Generals/UnrelatedMod.big").c_str());
 	rmdir((root + "/ZH_Generals").c_str()); rmdir(root.c_str());
+}
+
+TEST(portrait_archive_requires_explicit_private_mount_and_close_clears_provider)
+{
+	ensure_memory();
+	const std::string root = temp_root("portrait_private_fixture");
+	CHECK_EQ(mkdir(root.c_str(), 0700), 0);
+	const std::string path = root + "/modernizedimageportraits.big";
+	write_hd_gate_big(path, true);
+	HDGateLocalFileSystem local;
+	LocalFileSystem *saved = TheLocalFileSystem;
+	TheLocalFileSystem = &local;
+	{
+		HDGateBigFileSystem fs(0);
+		const unsigned before = local.opens;
+		CHECK(!fs.loadBigFilesFromDirectory((root + "/").c_str(), "*.big", TRUE, FALSE));
+		CHECK_EQ(local.opens, before); // even a root-level archive copy is never discovered
+		CHECK(!fs.hasHDPortraitArchive());
+		ArchiveFile *archive = fs.openArchiveFile(path.c_str());
+		CHECK(archive != NULL);
+		if (archive) fs.mountPortraits(archive, path.c_str());
+		CHECK(fs.hasHDPortraitArchive());
+		CHECK(!fs.doesFileExist("Data\\INI\\forbidden.ini"));
+		CHECK(!fs.doesFileExist("Art\\Textures\\HDPortrait_Synthetic.tga"));
+		CHECK(fs.doesFileExist("Art\\Textures\\__modernized_portrait__Synthetic.tga"));
+		CHECK(!fs.doesFileExist("__modernized_portrait__Synthetic.dds"));
+		File *file = fs.openHDPortraitFile("__modernized_portrait__Synthetic.tga");
+		CHECK(file != NULL);
+		if (file) { char bytes[4] = {}; CHECK_EQ(file->read(bytes, 3), 3); CHECK_STR(bytes, "abc"); file->close(); }
+		FilenameList entries;
+		fs.getFileListInDirectory("", "", "*", entries, TRUE);
+		CHECK(entries.empty());
+		fs.closeArchiveFile(path.c_str());
+		CHECK(!fs.hasHDPortraitArchive());
+		CHECK(fs.openHDPortraitFile("__modernized_portrait__Synthetic.tga") == NULL);
+	}
+	TheLocalFileSystem = saved;
+	remove(path.c_str()); rmdir(root.c_str());
 }
 
 // ArchiveFileSystem's retail texture recognition must use the same language rules

@@ -22969,3 +22969,11 @@ END
 GUI:AdvancedPersonalityHelp
 "Avec l’IA stratégique, vous pouvez choisir la personnalité de chaque adversaire informatique."
 END
+
+GUI:HDPortraits
+"Portraits HD"
+END
+
+TOOLTIP:HDPortraits
+"Utiliser les portraits HD des unités, bâtiments, généraux et héros. Prend effet au prochain démarrage."
+END

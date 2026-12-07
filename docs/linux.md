@@ -46,20 +46,16 @@ user data and run without a visible window.
 Options has nine tabs across the top: Display, Graphics, Effects, Water, Audio, Controls,
 Interface, Network and Hotkeys. **More...** in the upper right opens additional settings on
 Graphics, Controls and Interface. **Back** returns to that tab’s first page.
-**Cancel** discards changes and **Accept** applies and saves them. **Manage HD Assets** appears
-in the footer on Graphics. Effects shows **Shadows**, **Battlefield**, and **Smoke & Particles**
-on one page. Water shows **Surface**, **Waves**, and **Reflections & Clarity**.
-The version line reads **Generals Modernized v1.0.0**.
+**Cancel** discards changes and **Accept** applies and saves them. Effects shows **Shadows**,
+**Battlefield**, and **Smoke & Particles** on one page. Water shows **Surface**, **Waves**, and
+**Reflections & Clarity**. The version line reads **Generals Modernized v1.0.0**.
 
-HD packs start disabled, including for profiles that only have the older HD settings.
-**Graphics → More... → HD Artwork** has separate choices for **HD Textures & Terrain**,
-**Detailed Unit Models**, **Detailed Map Models** and **Online Skins**. Select installed packs,
-press **Accept**, then restart. **Cancel** preserves the saved choices and **Defaults** clears all
-four. Original Graphics and quality presets do not change them. Türkiye’s art archive is excluded.
-
-**Manage HD Assets** downloads files without enabling them. It checks the inventory when opened
-and explains the enable-and-restart steps. The manager keeps **Download Sources** and shows sizes
-from the current pack list, including the invitation and **Download Full Set** total.
+**Graphics → More... → HD Portraits** controls the bundled portraits independently of Original
+Graphics and quality presets. It starts enabled for fresh and existing profiles. Press **Accept**
+to save a change for the next launch; **Cancel** preserves the saved choice and **Defaults** enables
+it. Packages built with the finished portrait sources include the artwork. Pictures missing from
+the pack keep their original game artwork. The original Generals and Zero Hour game data still
+comes from your own installation.
 
 ## Simulation speed
 
@@ -212,7 +208,7 @@ missing, the original menu uses its static background and music. Explicit shell-
 keep their own scene and music. Each original USA, GLA and China campaign is offered only when
 all its configured mission maps are installed; Zero Hour campaigns, skirmish and Options remain
 available independently. The `UseOriginalMainMenu = yes/no` preference does not change graphics,
-HD packs or rules. Existing graphics preference keys and numeric option values keep their prior
+HD Portraits or rules. Existing graphics preference keys and numeric option values keep their prior
 meaning; player-facing settings call the two looks **Original** and **Modern**.
 
 ## Water reflections

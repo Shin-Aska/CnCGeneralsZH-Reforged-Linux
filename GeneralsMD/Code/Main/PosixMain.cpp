@@ -55,10 +55,6 @@
 #include "Common/Debug.h"
 #include "Common/EarlyCommandLine.h"
 #include "Common/EarlyOptions.h"
-#include "Common/HDPackSelection.h"
-#ifdef __linux__
-#include "Common/HDAssetsManager.h"
-#endif
 #include "Common/Errors.h"
 #include "Common/ExecutableDirectory.h"
 #include "Common/GameEngine.h"
@@ -354,47 +350,6 @@ static Bool chooseInstallRoot( int argc, char *argv[], const std::vector<std::st
 	return TRUE;
 }
 
-/** Register only enabled, known user artwork archives; never expose loose user-art files. */
-static void registerUserArtArchives()
-{
-    std::vector<std::string> archives;
-    const unsigned selected = getEarlyHDPackMask();
-    PosixPath_Set_Art_Archives(archives);
-    if (selected == HDPacks::None)
-        return;
-#ifdef __linux__
-    // Empty when the manager could not acquire a safe lifetime live-instance lock.
-    std::string candidate = HDAssets::manager().snapshot().artDirectory;
-    if (candidate.empty())
-        return;
-#else
-    char folder[4096];
-    if (!findUserDataDirectory(folder, sizeof(folder)))
-        return;
-    std::string candidate(folder);
-    while (!candidate.empty() && (candidate.back() == '\\' || candidate.back() == '/'))
-        candidate.pop_back();
-    candidate += "/ReforgedArt";
-#endif
-    DIR *directory = opendir(candidate.c_str());
-    if (!directory)
-        return;
-    while (struct dirent *entry = readdir(directory))
-    {
-        // Classify names before touching files: disabled or unrelated archives are never opened.
-        if ((HDPacks::archivePack(entry->d_name) & selected) == 0)
-            continue;
-        std::string path = candidate + "/" + entry->d_name;
-        struct stat status;
-        if (stat(path.c_str(), &status) == 0 && S_ISREG(status.st_mode))
-            archives.push_back(path);
-    }
-    closedir(directory);
-    // Stable byte ordering also settles duplicate case spellings consistently with POSIX paths.
-    std::sort(archives.begin(), archives.end());
-    PosixPath_Set_Art_Archives(archives);
-}
-
 /** The fork's overlay (P1, decision 9): read roots searched before the install for every relative path
 	* that is read.  "-overlay <dir>", repeatable, in the order given; with none, the one a package puts
 	* beside the executable: "<exe>/../Resources/Overlay" in a macOS app bundle, or
@@ -504,23 +459,6 @@ int main( int argc, char *argv[] )
 		root[0] = 0;
 		if (!chooseInstallRoot( argc, argv, overlays, root, sizeof( root ) ))
 			return 1;		// it has said why
-		// Apply scheduled, manager-owned removals before any art archive can be mounted.
-#ifdef __linux__
-		char hdUserDirectory[4096];
-		if (findUserDataDirectory(hdUserDirectory, sizeof(hdUserDirectory)))
-			HDAssets::manager().initialize(hdUserDirectory);
-#endif
-		Bool explicitOverlay = FALSE;
-		for (int i = 1; i + 1 < argc; ++i)
-			if (strcasecmp(argv[i], "-overlay") == 0)
-				explicitOverlay = TRUE;
-#ifdef __linux__
-		// The native manager also serves unpackaged builds with no packaged overlay.
-		if (!explicitOverlay)
-#else
-		if (!explicitOverlay && !overlays.empty())
-#endif
-			registerUserArtArchives();
 		if (chdir( root ) != 0)
 		{
 			fprintf( stderr, "generals: cannot use '%s' as the install root: %s\n", root, strerror( errno ) );
@@ -653,9 +591,6 @@ int main( int argc, char *argv[] )
 
 		// run the game main loop
 		GameMain(argc, argv);
-#ifdef __linux__
-		HDAssets::manager().shutdown();
-#endif
 		SdlGameEngine_releaseWindow();		// after the engine, as WinMain's DestroyWindow
 
 		delete TheVersion;
