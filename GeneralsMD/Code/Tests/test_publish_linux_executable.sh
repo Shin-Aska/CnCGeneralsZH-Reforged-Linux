@@ -13,7 +13,8 @@ overlay="$package/share/zero-hour-reforged/overlay"
 mkdir -p "$fixture/Tools" "$fixture/Data/INI" "$fixture/Data/Window" "$fixture/Data/Audio/Speech" \
   "$package/bin" "$overlay/Data/INI" "$overlay/Data/Custom" "$overlay/Window" "$overlay/Art/Custom" \
   "$overlay/Data/Audio/Speech"
-cp "$code/Tools/publish-linux-executable.sh" "$code/Tools/stage-overlay.sh" "$code/Tools/stage_overlay.py" "$fixture/Tools/"
+cp "$code/Tools/publish-linux-executable.sh" "$code/Tools/stage-overlay.sh" \
+  "$code/Tools/stage_overlay.py" "$code/Tools/portrait_pack.py" "$code/Tools/bigfile.py" "$fixture/Tools/"
 printf 'CommandButton TestButton\nEnd\n' > "$fixture/Data/INI/ClassicCommands.ini"
 printf 'FXList TestEffect\nEnd\n' > "$fixture/Data/INI/ClassicVisuals.ini"
 for name in WeaponReforged.ini ControlBarProReforged.ini; do
