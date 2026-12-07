@@ -21,6 +21,7 @@
 # 2.31, libstdc++, SDL3, FFmpeg's LGPL build and the rest static, the licences against the link line).
 #
 #   <out>/zero-hour-reforged-<version>-x86_64.AppImage        the folder as one AppImage
+#   <out>/zero-hour-reforged-<version>-x86_64-original-portraits.AppImage   uses installed portraits
 #   <out>/zero-hour-reforged_<version>_amd64.deb              Debian and Ubuntu (CPack: Tools/linux-packages/)
 #   <out>/zero-hour-reforged-<version>-1.x86_64.rpm           Fedora and openSUSE (CPack)
 #   <out>/zero-hour-reforged-<version>-1-x86_64.pkg.tar.zst   Arch (makepkg: Tools/linux-packages/PKGBUILD)
@@ -90,7 +91,11 @@ if [ -n "$PORTABLE" ]; then
 		|| fail "the imported VERSION must describe an x86_64 Linux build"
 	grep -Eq '^built in registry\.gitlab\.steamos\.cloud/steamrt/sniper/sdk([:@][^[:space:]]+)?$' "$F/VERSION" \
 		|| fail "the imported package must have been built in the sniper SDK, not with --host"
-	grep -Fxq "needs glibc $glibc or newer, and fontconfig; art left out" "$F/VERSION" \
+	abi="needs glibc $glibc or newer, and fontconfig"
+	# The two older portable manifests also described this engine-only build.
+	grep -Fxq -e "$abi; retail art left out; legacy Reforged art left out" \
+		-e "$abi; retail art left out; project-owned portraits included; legacy Reforged art left out" \
+		-e "$abi; art left out" "$F/VERSION" \
 		|| fail "the imported VERSION does not match its engine-only ABI"
 	# Preserve the build job's tarball byte-for-byte: every package job publishes the same input.
 	cp "$PORTABLE" "$F.tar.zst" || fail "cannot copy the portable archive"
@@ -109,7 +114,9 @@ VERSION="$(sed -En 's/^(Generals Modernized|Zero Hour Reforged) ([0-9]+\.[0-9]+\
 TARBALL_SHA="$(sha256sum "$F.tar.zst" | cut -d ' ' -f 1)"
 cp "$F.tar.zst" "$OUT/" || fail "cannot copy the tarball"
 if wants appimage; then
-	cp "$F.AppImage" "$OUT/zero-hour-reforged-$VERSION-x86_64.AppImage" || fail "cannot copy the AppImage"
+	for suffix in '' '-original-portraits'; do
+		cp "$F$suffix.AppImage" "$OUT/zero-hour-reforged-$VERSION-x86_64$suffix.AppImage" || fail "cannot copy $F$suffix.AppImage"
+	done
 fi
 in_image() {	# in_image <image> <extra docker args> <command>: as root in a throwaway container, $W mounted
 	docker run --rm $2 -v "$W:$W" -v "$P:$P:ro" -w "$W" "$1" bash -c "$3"

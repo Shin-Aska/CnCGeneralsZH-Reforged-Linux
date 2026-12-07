@@ -60,24 +60,27 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir $build --no-tests=error --output-on-failure -R '^(test_winsteam|test_windows_overlay|sdlgpu_standalone_smoke)$'
 
-      - name: Package and check the standalone executable
+      - name: Package and check both standalone editions and the portable ZIP
         run: |
           & ./windows-game.ps1 PublishStandalone -PortableZip
-          7z t "$env:RUNNER_TEMP/publish/Standalone/GeneralsModernized-windows-x64.zip"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          7z t "$env:RUNNER_TEMP/publish/Standalone/GeneralsModernized.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $engineHash = $null
           foreach ($artifact in @(
-              @{name='portable'; file='GeneralsModernized-windows-x64.zip'},
-              @{name='standalone'; file='GeneralsModernized.exe'})) {
-              $inspect = "$env:RUNNER_TEMP/inspect-$($artifact.name)"
-              7z x "$env:RUNNER_TEMP/publish/Standalone/$($artifact.file)" "-o$inspect" -y -bso0
+              @{file='GeneralsModernized-windows-x64.zip'; audit='audit-overlay'},
+              @{file='GeneralsModernized.exe'; audit='audit-overlay'},
+              @{file='GeneralsModernized-OriginalPortraits.exe'; audit='audit-original-overlay'})) {
+              $package = "$env:RUNNER_TEMP/publish/Standalone/$($artifact.file)"
+              7z t $package
               if ($LASTEXITCODE) { exit $LASTEXITCODE }
-              $packs = @(Get-ChildItem -LiteralPath $inspect -Recurse -File -Filter modernizedimageportraits.big)
-              if ($packs.Count -ne 1 -or (Split-Path -Leaf $packs[0].DirectoryName) -ne 'Portraits') {
-                  throw "Expected one installed Portraits/modernizedimageportraits.big in $($artifact.file)"
-              }
-              python GeneralsMD/Code/Tools/portrait_pack.py verify $($packs[0].FullName)
+              $inspect = "$env:RUNNER_TEMP/inspect-$($artifact.file)"
+              7z x $package "-o$inspect" -y -bso0
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              $games = @(Get-ChildItem -LiteralPath $inspect -Recurse -File -Filter generals.exe)
+              if ($games.Count -ne 1) { throw "Expected one generals.exe in $($artifact.file)" }
+              $game = $games[0]
+              $hash = (Get-FileHash -LiteralPath $game.FullName).Hash
+              if ($engineHash -and $engineHash -ne $hash) { throw "Engine mismatch in $($artifact.file)" }
+              $engineHash = $hash
+              python GeneralsMD/Code/Tools/portrait_pack.py $artifact.audit $game.DirectoryName
               if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
@@ -86,6 +89,7 @@ jobs:
           name: windows-x64-standalone
           path: |
             ${{ runner.temp }}/publish/Standalone/GeneralsModernized.exe
+            ${{ runner.temp }}/publish/Standalone/GeneralsModernized-OriginalPortraits.exe
             ${{ runner.temp }}/publish/Standalone/GeneralsModernized-windows-x64.zip
           if-no-files-found: error
           compression-level: 0

@@ -1,5 +1,6 @@
 """Synthetic-only portrait archive and shared release-staging regressions."""
 import contextlib
+from functools import partial
 import importlib.util
 import io
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 TOOLS = Path(__file__).resolve().parents[1] / "Tools"
@@ -108,6 +110,57 @@ class PortraitPackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unrelated or retail"):
                 audit_overlay(self.out, self.source)
             extra.unlink()
+
+    def test_original_edition_requires_an_overlay_free_of_archives(self):
+        with self.assertRaisesRegex(ValueError, "Missing release overlay"):
+            audit_overlay(self.out, original_portraits=True)
+        synthetic_sources(self.source)
+        stage(self.data, self.out, require_portraits=True)
+        pack = self.out / PACK_RELATIVE
+        pack.unlink()
+        audit_overlay(self.out, original_portraits=True)
+        for path in (pack, pack.with_name("other.BIG")):
+            path.write_bytes(b"unexpected archive")
+            with self.assertRaisesRegex(ValueError, "Original Portraits"):
+                audit_overlay(self.out, original_portraits=True)
+            path.unlink()
+
+    def test_windows_standalones_embed_distinct_payloads_and_use_separate_caches(self):
+        spec = importlib.util.spec_from_file_location("windows_package", TOOLS.parents[2] / "Tools/WindowsPackage/package.py")
+        packager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(packager)
+        synthetic_sources(self.source)
+        stage(self.data, self.out, require_portraits=True)
+        (self.out / "generals.exe").write_bytes(b"synthetic game binary")
+        (self.out / "runtime.dll").write_bytes(b"synthetic runtime")
+        full = self.root / "release/GeneralsModernized.exe"
+        original = full.with_name("GeneralsModernized-OriginalPortraits.exe")
+        snapshots = {}
+
+        def capture_compiler_input(command, check):
+            defines = dict(arg[2:].split("=", 1) for arg in command if arg.startswith("/D"))
+            folder, output = Path(defines["STAGE"]), Path(defines["OUTPUT"])
+            snapshots[output.name] = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            output.write_text(defines["PACKAGE_ID"])
+
+        with contextlib.redirect_stdout(io.StringIO()), \
+             patch.object(packager, "audit_overlay", partial(audit_overlay, source=self.source)), \
+             patch.object(packager, "stage_notices"), \
+             patch.object(packager.subprocess, "run", side_effect=capture_compiler_input):
+            packager.package(self.out, full, self.root, "test compiler")
+            hd_key, original_key = full.read_text(), original.read_text()
+            self.assertNotEqual(hd_key, original_key)
+            hd_files = snapshots[full.name].copy()
+            self.assertEqual(hd_files.pop(PACK_RELATIVE), self.expected_bytes())
+            self.assertEqual(snapshots[original.name], hd_files)
+            self.assertEqual((self.out / PACK_RELATIVE).read_bytes(), self.expected_bytes())  # portable ZIP input
+
+            # Editing only the portraits must invalidate only the full edition's extracted cache.
+            synthetic_sources(self.source, width=40, height=32)
+            assemble_pack(self.out / PACK_RELATIVE, self.source)
+            packager.package(self.out, full, self.root, "test compiler")
+            self.assertNotEqual(full.read_text(), hd_key)
+            self.assertEqual(original.read_text(), original_key)
 
     def test_source_directory_rejects_empty_unexpected_and_case_colliding_files(self):
         self.source.mkdir(parents=True)

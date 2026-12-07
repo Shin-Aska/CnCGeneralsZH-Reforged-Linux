@@ -261,11 +261,17 @@ jobs:
             --build "$RUNNER_TEMP/package-build" --out "$RUNNER_TEMP/packages" \
             --formats 'appimage deb rpm arch' --appimagetool "$ZH_APPIMAGETOOL" --runtime "$ZH_APPIMAGE_RUNTIME"
           python3 GeneralsMD/Code/Tools/linux-release.py verify-checksums "$RUNNER_TEMP/packages"
-          appimage="$(find "$RUNNER_TEMP/packages" -maxdepth 1 -name '*.AppImage' -print -quit)"
-          offset="$("$appimage" --appimage-offset)"
-          unsquashfs -o "$offset" -d "$RUNNER_TEMP/appimage-inspection" "$appimage"
-          python3 GeneralsMD/Code/Tools/portrait_pack.py audit-overlay \
-            "$RUNNER_TEMP/appimage-inspection/share/zero-hour-reforged/overlay"
+          base="$RUNNER_TEMP/packages/zero-hour-reforged-$(cat CLASSIC_VERSION)-x86_64"
+          inspect="$RUNNER_TEMP/appimage-inspection"
+          for suffix in '' '-original-portraits'; do
+            appimage="$base$suffix.AppImage"
+            offset="$("$appimage" --appimage-offset)"
+            unsquashfs -o "$offset" -d "$inspect$suffix" "$appimage"
+          done
+          overlay=share/zero-hour-reforged/overlay
+          python3 GeneralsMD/Code/Tools/portrait_pack.py audit-overlay "$inspect/$overlay"
+          python3 GeneralsMD/Code/Tools/portrait_pack.py audit-original-overlay "$inspect-original-portraits/$overlay"
+          cmp "$inspect/bin/generals" "$inspect-original-portraits/bin/generals"
       - name: Keep packaging text diagnostics
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -437,7 +443,7 @@ jobs:
             "$RUNNER_TEMP/native" "$RUNNER_TEMP/flatpak" "$RUNNER_TEMP/release" --windows "$RUNNER_TEMP/windows" --linux-zip "$RUNNER_TEMP/linux-zip"
           {
             echo '## Downloads'
-            echo 'All nine Windows and Linux downloads and SHA256SUMS are in the classic-x86_64-packages artifact.'
+            echo 'The classic-x86_64-packages artifact includes both portrait editions for AppImage and Windows, plus SHA256SUMS.'
             echo 'Engine only: supply your own Generals and Zero Hour installation. No Reforged art is included.'
             echo 'Flatpak is built and exported; sandbox gameplay/portal/Steam Deck validation still requires a local run.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -447,6 +453,7 @@ jobs:
           path: |
             ${{ runner.temp }}/release/*.zip
             ${{ runner.temp }}/release/GeneralsModernized.exe
+            ${{ runner.temp }}/release/GeneralsModernized-OriginalPortraits.exe
             ${{ runner.temp }}/release/*.AppImage
             ${{ runner.temp }}/release/*.deb
             ${{ runner.temp }}/release/*.rpm
@@ -520,13 +527,15 @@ jobs:
               require(hashlib.sha256((metadata / name).read_bytes()).hexdigest() == checksum, 'Release metadata checksum mismatch')
               seen.add(name)
           require(seen == actual - {'SHA256SUMS'}, 'Incomplete metadata checksums')
-          # Require all nine packages, with artwork kept separate.
+          # Require both portrait editions alongside the distribution packages.
           packages = Path(os.environ['RUNNER_TEMP']) / 'release'
           version = match[1]
           expected_packages = {
-              'GeneralsModernized.exe', 'GeneralsModernized-windows-x64.zip', 'ZeroHourReforged-linux-x86_64.zip',
+              'GeneralsModernized.exe', 'GeneralsModernized-OriginalPortraits.exe',
+              'GeneralsModernized-windows-x64.zip', 'ZeroHourReforged-linux-x86_64.zip',
               'ZeroHourReforged-linux-x86_64.tar.zst', 'io.github.olcayseygan.ZeroHourReforged.flatpak',
-              f'zero-hour-reforged-{version}-x86_64.AppImage', f'zero-hour-reforged_{version}_amd64.deb',
+              f'zero-hour-reforged-{version}-x86_64.AppImage', f'zero-hour-reforged-{version}-x86_64-original-portraits.AppImage',
+              f'zero-hour-reforged_{version}_amd64.deb',
               f'zero-hour-reforged-{version}-1.x86_64.rpm', f'zero-hour-reforged-{version}-1-x86_64.pkg.tar.zst',
           }
           require(not packages.is_symlink() and {entry.name for entry in packages.iterdir()} == expected_packages | {'SHA256SUMS'}, 'Unexpected package inventory')
@@ -540,7 +549,6 @@ jobs:
           PY
           cd "$RUNNER_TEMP/release"
           sha256sum --check --strict SHA256SUMS
-          [[ $(wc -l < SHA256SUMS) -eq 9 ]]
           mapfile -t assets < <(awk '{print $2}' SHA256SUMS)
           assets+=(SHA256SUMS)
           if [[ -f "$RUNNER_TEMP/release-metadata/$RELEASE_TAG-launch.png" ]]; then

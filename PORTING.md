@@ -84,7 +84,7 @@ clang} x {arm64, amd64}) from a Mac or a Linux host with Docker.
 
 **The Steam Deck and other distributions.** `GeneralsMD/Code/Tools/linux-portable.sh --build <dir> --out
 <dir> --cmake <Linux CMake 3.29+>` builds inside Valve's Steam Runtime 3 "sniper" SDK container and makes one
-folder targeting glibc 2.31 or newer, with static libstdc++ and libgcc (`--appimage` also makes an AppImage).
+folder targeting glibc 2.31 or newer, with static libstdc++ and libgcc. Pass `--appimage` to build the HD and Original Portraits AppImages.
 The host still needs fontconfig and a working Vulkan driver. It refuses a binary that needs glibc newer
 than 2.31, any shared libstdc++ symbols, an unexpected shared dependency or an unlisted static-library
 licence. The folder's `README.txt` tells players how to add it to Steam. This is a glibc compatibility
@@ -93,7 +93,7 @@ baseline, not proof that every distribution, driver or Steam Deck configuration 
 #### Linux packages
 
 `GeneralsMD/Code/Tools/linux-packages.sh` makes the Linux release files from one command, each step in docker:
-an AppImage, a `.deb`, an `.rpm`, an Arch `.pkg.tar.zst` and a single-file `.flatpak`. It also makes the
+two AppImage editions, a `.deb`, an `.rpm`, an Arch `.pkg.tar.zst` and a single-file `.flatpak`. It also makes the
 portable folder as a `.tar.zst`, and `SHA256SUMS`. They are meant to be attached to a GitHub release; no
 repository (Flathub, AUR, a PPA or COPR) is involved.
 
@@ -103,7 +103,7 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
   --cmake <Kitware's CMake 3.29+ for Linux>/bin/cmake --appimagetool <appimagetool> --runtime <type-2 runtime>
 ```
 
-- **One binary in all five.** Each wraps the folder `linux-portable.sh --no-art` builds in Valve's Steam
+- **One game binary across formats.** Each wraps the folder `linux-portable.sh --no-art` builds in Valve's Steam
   Runtime "sniper" SDK and checks. The checks: glibc 2.31 at most; libstdc++, SDL3, FFmpeg's LGPL-only build
   and the rest static; the licences checked against the link line. The `.deb` and `.rpm` depend only on glibc
   and fontconfig. What SDL and miniaudio load at run time (Vulkan, X11 or Wayland, ALSA or PulseAudio, D-Bus)
@@ -115,8 +115,8 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
   the desktop portal's folder chooser, which shares only the folder chosen. A Zero Hour whose Generals is not
   inside or beside it is followed by a second question, for the Generals folder. That covers CD and First
   Decade installs, and the Flatpak's sandbox.
-- **Portrait artwork.** Packages built with the finished project portrait sources include the
-  portrait pack. **Options → Graphics → More... → HD Portraits** starts enabled; press **Accept**
+- **Portrait artwork.** The smaller AppImage ending in `-original-portraits.AppImage` reads the
+  portraits from the installed games. The standard AppImage and distribution packages include the HD pack. **Options → Graphics → More... → HD Portraits** starts enabled; press **Accept**
   to save a change for the next launch. Missing pictures keep their original game artwork.
   Original Generals and Zero Hour game data must come from the player's own installation.
 
@@ -180,7 +180,7 @@ Native packaging produces AppImage, DEB, RPM and Arch packages alongside the por
 packaging uses the declared Freedesktop 25.08 runtime/SDK and runs its existing privileged Docker
 container on a separate fresh hosted runner, because Flatpak's nested sandbox needs it. The final job
 checks the expected file inventory, combines the package checksums into `SHA256SUMS`, and verifies them
-before upload. The completed download artifact is **`classic-x86_64-packages`**, including the Linux portable ZIP, Windows standalone EXE and Windows portable ZIP. Release files are the
+before upload. The completed download artifact is **`classic-x86_64-packages`**, including the Linux portable ZIP, both Windows standalone executables and the Windows portable ZIP. Release files are the
 same checked package set; the workflow does not submit them to Flathub, AUR, a PPA or COPR.
 
 **Resource limits and caching.** Dependency-download archives and pinned external tools are cached;
@@ -361,8 +361,9 @@ For a single file to share, run **Windows: Publish standalone executable** from 
 **Run Task** menu or from CLion's run configurations. The PowerShell equivalent is
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows-game.ps1 PublishStandalone`.
 Publishing requires NSIS 3. Install it in its default location, add it to PATH, or set
-`nsisCompiler` in `windows-game.local.json` to the full path to `makensis.exe`. The publisher writes `Standalone\GeneralsModernized.exe` under your configured `runDir`.
-Copy that file anywhere and double-click it on a Windows x64 machine with both Steam games installed
+`nsisCompiler` in `windows-game.local.json` to the full path to `makensis.exe`. The publisher writes `GeneralsModernized.exe` with HD portraits and
+`GeneralsModernized-OriginalPortraits.exe` with the installed games' portraits in the `Standalone` folder under
+your configured `runDir`. Copy either file anywhere and double-click it on a Windows x64 machine with both Steam games installed
 and a Vulkan-capable driver. It carries the Windows runtime DLLs and the Modernized overlay.
 
 Add `-PortableZip` to the publishing command to also create `GeneralsModernized-windows-x64.zip`.
@@ -380,9 +381,8 @@ saves overrides in the player profile. Ctrl+Shift+W cycles water reflections dur
 and can be rebound there. These controls work with the stock Steam data alone.
 
 **Options → Graphics → More... → HD Portraits** controls the bundled portrait pack independently
-of graphics quality. It starts enabled, and accepted changes apply on the next launch. Packages
-built with the finished portrait sources include the artwork; missing pictures use the original
-game artwork. To build the standalone water preview, run
+of graphics quality. It starts enabled, and accepted changes apply on the next launch. The smaller Original Portraits executable
+always uses the artwork from the installed games. To build the standalone water preview, run
 `cmake --build <build-dir> --target water_preview` in a Vulkan build.
 
 To migrate an existing x64 Ninja cache that selected native Direct3D, reconfigure with

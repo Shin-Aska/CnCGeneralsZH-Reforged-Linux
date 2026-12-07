@@ -158,17 +158,25 @@ def require_identical(pack, source=CANONICAL_SOURCE):
         raise ValueError(f"Pack differs from canonical finished artwork: {pack}")
 
 
-def audit_overlay(folder, source=CANONICAL_SOURCE):
+def audit_overlay(folder, source=CANONICAL_SOURCE, *, original_portraits=False):
     folder = Path(folder)
-    require_identical(folder / PACK_RELATIVE, source)
+    if not folder.is_dir():
+        raise ValueError(f"Missing release overlay: {folder}")
+    if not original_portraits:
+        require_identical(folder / PACK_RELATIVE, source)
     for path in folder.rglob("*"):
-        if path.suffix.lower() == ".big" and path.relative_to(folder) != PACK_RELATIVE:
+        if path.suffix.lower() != ".big":
+            continue
+        if original_portraits:
+            raise ValueError(f"Original Portraits edition contains an archive: {path}")
+        if path.relative_to(folder) != PACK_RELATIVE:
             raise ValueError(f"Unrelated or retail archive forbidden in release overlay: {path}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("validate", "validate-source", "assemble", "verify", "audit-overlay"))
+    parser.add_argument("operation", choices=("validate", "validate-source", "assemble", "verify",
+                                              "audit-overlay", "audit-original-overlay"))
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
     try:
@@ -181,6 +189,6 @@ if __name__ == "__main__":
         elif args.operation == "verify":
             require_identical(args.path)
         else:
-            audit_overlay(args.path)
+            audit_overlay(args.path, original_portraits=args.operation == "audit-original-overlay")
     except (OSError, ValueError) as error:
         parser.exit(1, f"portrait pack: {error}\n")

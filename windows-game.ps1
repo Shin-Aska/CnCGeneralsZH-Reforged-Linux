@@ -116,7 +116,7 @@ if ($Action -in 'Build','Publish','PublishAndPlay','PublishStandalone') {
             $nsisArgs = @()
             if ($config.nsisCompiler) { $nsisArgs += $config.nsisCompiler }
             & $python (Join-Path $PSScriptRoot 'Tools/WindowsPackage/package.py') $stage $output $compilerBin @nsisArgs
-            if ($LASTEXITCODE) { throw "Creating the standalone executable failed ($LASTEXITCODE)." }
+            if ($LASTEXITCODE) { throw "Creating the standalone executables failed ($LASTEXITCODE)." }
             if ($PortableZip) {
                 $zip = Join-Path (Split-Path -Parent $output) 'GeneralsModernized-windows-x64.zip'
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Tools/WindowsPackage/Play.cmd') -Destination $stage

@@ -7,10 +7,11 @@ retouches at 4× or 8× their original dimensions, including transparency.
 The shared stager assembles them into `Portraits/modernizedimageportraits.big`
 inside the game overlay. Each source fits in an ordinary Git blob.
 
-Every release package must contain the same deterministically assembled bytes at
+The smaller Original Portraits AppImage and Windows executable omit the archive and
+use the portraits from the player's installed games. All other release packages contain the same bytes at
 `Portraits/modernizedimageportraits.big` inside its game overlay. On Linux this is
-`share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big`; Windows
-portable and standalone packages carry `Portraits/modernizedimageportraits.big`
+`share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big`. The Windows
+portable ZIP and HD standalone carry `Portraits/modernizedimageportraits.big`
 beside their other overlay resources. Normal builds can run without source artwork;
 release packaging fails until the source directory is present, nonempty and valid.
 `required.tsv` lists the minimum release coverage as tab-separated mapped-image

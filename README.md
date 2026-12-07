@@ -17,14 +17,14 @@ platforms use SDL3 and require a Vulkan-capable graphics driver.
 
 ### Windows x64
 
-- Double-click `GeneralsModernized.exe`. It extracts its runtime on first launch.
+- Choose `GeneralsModernized.exe` for HD portraits or `GeneralsModernized-OriginalPortraits.exe` for the smaller download. Double-click either file to play.
 - For the portable build, extract `GeneralsModernized-windows-x64.zip` and open `Play.cmd`.
 
 The game finds both Steam installs automatically, even if they are in different Steam libraries.
 
 ### Linux x86_64
 
-- Make the AppImage executable and run it.
+- Choose the standard AppImage for HD portraits or the one ending in `-original-portraits.AppImage` for the smaller download. Make it executable and run it.
 - For the portable ZIP or tarball, extract it and run `sh ./zero-hour-reforged.sh` from the extracted folder.
 
 DEB, RPM, Arch and Flatpak packages are also available. Native packages require glibc 2.31 or newer
@@ -56,8 +56,8 @@ and still needs a playtest.
 - Turn off **Options → Graphics → Original Graphics** and restart to use the modern effects.
   [Water](docs/linux.md#modern-water-options) · [Weather](docs/linux.md#weather) · [Ray tracing](docs/linux.md#hardware-ray-tracing-and-lighting)
 - Clear **Options → Interface → Menus → Original Main Menu** to switch to the Zero Hour menu.
-- **Options → Graphics → More... → HD Portraits** uses the 525 bundled portraits and command cards.
-  It starts enabled. Press **Accept** and restart the game to apply a change. [Portrait options](docs/linux.md#options-navigation)
+- **Options → Graphics → More... → HD Portraits** enables the 525 bundled portraits and command cards in the full downloads.
+  It starts enabled. Press **Accept** and restart to apply a change. The smaller downloads always use the portraits from your installed games. [Portrait options](docs/linux.md#options-navigation)
 
 ## Screenshots
 

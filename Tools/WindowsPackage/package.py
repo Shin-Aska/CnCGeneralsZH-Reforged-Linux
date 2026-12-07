@@ -1,4 +1,4 @@
-"""Embed a freshly staged Windows runtime in a single GUI executable."""
+"""Package HD and Original Portraits executables from the same Windows runtime."""
 import hashlib
 import os
 from pathlib import Path
@@ -12,7 +12,7 @@ TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parents[1]
 CODE = REPO / "GeneralsMD/Code"
 sys.path.insert(0, str(CODE / "Tools"))
-from portrait_pack import audit_overlay
+from portrait_pack import PACK_RELATIVE, audit_overlay
 
 
 def stage_notices(stage, compiler_bin):
@@ -43,8 +43,25 @@ def stage_notices(stage, compiler_bin):
         shutil.copytree(compiler_bin.parent / "licenses" / library, licenses / library)
 
 
+def build_standalone(stage, output, makensis):
+    # The launcher extracts into a cache keyed by the files actually embedded in this edition.
+    digest = hashlib.sha256()
+    for file in sorted(stage.rglob("*")):
+        if file.is_file():
+            digest.update(file.relative_to(stage).as_posix().encode("utf-8") + bytes(1))
+            with file.open("rb") as payload:
+                file_hash = hashlib.sha256()
+                for chunk in iter(lambda: payload.read(1024 * 1024), b""):
+                    file_hash.update(chunk)
+                digest.update(file_hash.digest())
+    package_id = digest.hexdigest()
+    subprocess.run([makensis, "/V2", f"/DSTAGE={stage}", f"/DOUTPUT={output}",
+                    f"/DPACKAGE_ID={package_id}", f"/DGAME_ICON={CODE / 'Main/Generals.ico'}",
+                    str(TOOLS / "Standalone.nsi")], check=True)
+    print(f"{output.name} runtime cache key {package_id}")
+
+
 def package(stage, output, compiler_bin, configured_nsis=None):
-    # Both the installer and the portable ZIP consume this same checked staging tree.
     audit_overlay(stage)
     makensis = configured_nsis or os.environ.get("MAKENSIS") or shutil.which("makensis")
     if not makensis:
@@ -57,25 +74,22 @@ def package(stage, output, compiler_bin, configured_nsis=None):
         raise SystemExit("Install NSIS 3 or set MAKENSIS to the path to makensis.exe.")
 
     stage_notices(stage, compiler_bin)
-    digest = hashlib.sha256()
-    for file in sorted(stage.rglob("*")):
-        if file.is_file():
-            digest.update(file.relative_to(stage).as_posix().encode("utf-8") + bytes(1))
-            with file.open("rb") as payload:
-                file_hash = hashlib.sha256()
-                for chunk in iter(lambda: payload.read(1024 * 1024), b""):
-                    file_hash.update(chunk)
-                digest.update(file_hash.digest())
-    package_id = digest.hexdigest()
+    original = output.with_name(f"{output.stem}-OriginalPortraits{output.suffix}")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
-        exe = Path(temporary) / output.name
-        subprocess.run([makensis, "/V2", f"/DSTAGE={stage}", f"/DOUTPUT={exe}",
-                        f"/DPACKAGE_ID={package_id}", f"/DGAME_ICON={CODE / 'Main/Generals.ico'}",
-                        str(TOOLS / "Standalone.nsi")], check=True)
-        os.replace(exe, output)
-    print(f"Runtime cache key {package_id}")
-    print(f"Published {output} ({output.stat().st_size:,} bytes).")
+        work = Path(temporary)
+        original_stage = work / "original"
+
+        def omit_portrait_pack(directory, _names):
+            return [PACK_RELATIVE.name] if Path(directory) == stage / PACK_RELATIVE.parent else []
+
+        shutil.copytree(stage, original_stage, ignore=omit_portrait_pack)
+        audit_overlay(original_stage, original_portraits=True)
+        build_standalone(stage, work / output.name, makensis)
+        build_standalone(original_stage, work / original.name, makensis)
+        for destination in (output, original):
+            os.replace(work / destination.name, destination)
+            print(f"Published {destination} ({destination.stat().st_size:,} bytes).")
 
 
 if __name__ == "__main__":

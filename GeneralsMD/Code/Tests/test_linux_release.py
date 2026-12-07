@@ -119,6 +119,7 @@ class LinuxReleaseTests(unittest.TestCase):
             shutil.copyfile(archive, folder / release.TARBALL)
         for name in (
             "zero-hour-reforged-3.2.0-x86_64.AppImage",
+            "zero-hour-reforged-3.2.0-x86_64-original-portraits.AppImage",
             "zero-hour-reforged_3.2.0_amd64.deb",
             "zero-hour-reforged-3.2.0-1.x86_64.rpm",
             "zero-hour-reforged-3.2.0-1-x86_64.pkg.tar.zst",
@@ -237,14 +238,14 @@ class LinuxReleaseTests(unittest.TestCase):
             release.extract_portable(archive, destination)
         self.assertEqual(list(destination.iterdir()), [])
 
-    def test_assembly_merges_six_formats_and_rechecks_all_checksums(self):
+    def test_assembly_merges_both_appimages_and_rechecks_all_checksums(self):
         native, flatpak = self.package_jobs()
         output = self.work / "assembled"
         with contextlib.redirect_stdout(io.StringIO()):
             release.assemble(native, flatpak, output)
         entries = release.verify_checksums(output)
-        self.assertEqual(len(entries), 6)
-        self.assertEqual(len(list(output.iterdir())), 7)
+        self.assertEqual(len(entries), 7)
+        self.assertEqual(len(list(output.iterdir())), 8)
         self.assertIn(release.FLATPAK, entries)
         for name in entries:
             source = flatpak if name == release.FLATPAK else native
@@ -266,13 +267,14 @@ class LinuxReleaseTests(unittest.TestCase):
 
     def test_assembly_refuses_missing_and_unexpected_native_formats(self):
         native, flatpak = self.package_jobs()
-        package = native / "zero-hour-reforged_3.2.0_amd64.deb"
-        saved = package.read_bytes()
-        package.unlink()
-        self.manifest(native)
-        with self.assertRaisesRegex(ValueError, "native package inventory"):
-            release.assemble(native, flatpak, self.work / "assembled")
-        package.write_bytes(saved)
+        for name in ("zero-hour-reforged_3.2.0_amd64.deb", "zero-hour-reforged-3.2.0-x86_64-original-portraits.AppImage"):
+            package = native / name
+            saved = package.read_bytes()
+            package.unlink()
+            self.manifest(native)
+            with self.assertRaisesRegex(ValueError, "native package inventory"):
+                release.assemble(native, flatpak, self.work / "assembled")
+            package.write_bytes(saved)
         (native / "unexpected.zip").write_text("synthetic extra package")
         self.manifest(native)
         with self.assertRaisesRegex(ValueError, "native package inventory"):
@@ -383,6 +385,7 @@ class LinuxReleaseTests(unittest.TestCase):
         windows.mkdir()
         linux_zip.mkdir()
         (windows / "GeneralsModernized.exe").write_bytes(b"MZ fixture")
+        (windows / "GeneralsModernized-OriginalPortraits.exe").write_bytes(b"MZ original portraits fixture")
         (windows / "GeneralsModernized-windows-x64.zip").write_bytes(b"windows zip fixture")
         (linux_zip / (release.ROOT + ".zip")).write_bytes(b"linux zip fixture")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -449,13 +452,13 @@ class LinuxReleaseTests(unittest.TestCase):
         self.assertEqual((metadata / "release-notes.md").read_bytes(), (source / "docs/releases/v3.2.0-classic.md").read_bytes())
         self.assertEqual((metadata / "v3.2.0-classic-launch.png").read_bytes(), (source / ".github/media/releases/v3.2.0-classic-launch.png").read_bytes())
         self.assertEqual(len(release.verify_checksums(metadata)), 3)
-        self.assertEqual(len(release.verify_checksums(packages)), 9)
+        self.assertEqual(len(release.verify_checksums(packages)), 11)
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         upload = next(call for call in self.gh_calls() if call[:2] == ["release", "upload"])
         self.assertIn("v3.2.0-classic-launch.png", upload)
         self.assertEqual((self.work / "sent-notes.md").read_bytes(), (metadata / "release-notes.md").read_bytes())
-        self.assertEqual(len((packages / "SHA256SUMS").read_text().splitlines()), 9)
+        self.assertEqual(len((packages / "SHA256SUMS").read_text().splitlines()), 11)
 
     def test_release_metadata_absent_pair_uses_generic_notes_for_resumed_draft(self):
         packages, metadata = self.publish_fixture(custom=False)
@@ -469,7 +472,7 @@ class LinuxReleaseTests(unittest.TestCase):
         self.assertIn("--notes-file", edit)
         self.assertIn("--draft=false", edit)
         self.assertIn("--latest=false", edit)
-        self.assertEqual(len(list(packages.iterdir())), 10)
+        self.assertEqual(len(list(packages.iterdir())), 12)
 
     def test_release_publishes_custom_notes_with_only_package_assets(self):
         packages, metadata = self.publish_fixture(with_artwork=False)
@@ -558,6 +561,12 @@ class LinuxReleaseTests(unittest.TestCase):
             result = self.publish()
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(self.gh_calls(), [])
+        (packages / "GeneralsModernized-OriginalPortraits.exe").unlink()
+        self.manifest(packages)
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unexpected package inventory", result.stderr)
+        self.assertEqual(self.gh_calls(), [])
 
     def test_published_release_stays_immutable_including_launch_artwork(self):
         packages, metadata = self.publish_fixture()

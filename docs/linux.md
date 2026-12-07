@@ -53,7 +53,8 @@ Graphics, Controls and Interface. **Back** returns to that tab’s first page.
 **Graphics → More... → HD Portraits** controls the bundled portraits independently of Original
 Graphics and quality presets. It starts enabled for fresh and existing profiles. Press **Accept**
 to save a change for the next launch; **Cancel** preserves the saved choice and **Defaults** enables
-it. Packages built with the finished portrait sources include the artwork. Pictures missing from
+it. The Original Portraits AppImage and Windows executable use the installed games' portraits
+regardless of this setting. The other packages include the HD pack. Pictures missing from
 the pack keep their original game artwork. The original Generals and Zero Hour game data still
 comes from your own installation.
 

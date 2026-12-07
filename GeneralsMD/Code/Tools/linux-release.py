@@ -48,11 +48,11 @@ GPU_TESTS = {
 }
 GENERIC_RELEASE_NOTES = """Generals Modernized Classic for Windows and Linux x64.
 
-On Windows, download GeneralsModernized.exe and launch it with both Steam games installed.
+On Windows, launch GeneralsModernized.exe for HD portraits or GeneralsModernized-OriginalPortraits.exe for a smaller download. Both use the same engine and require both games.
 
 The Linux packages are built in Valve's Steam Runtime Sniper SDK with a glibc 2.31 ABI ceiling and static C++ runtime.
 Supply your own legally owned Command & Conquer Generals and Zero Hour installation. Original game data and Reforged art are not included.
-Packages built with the finished project portrait sources include the portrait artwork. Options > Graphics > More... > HD Portraits starts enabled; accepted changes apply on the next launch. Missing pictures keep their original game artwork.
+The smaller Windows executable and the AppImage ending in -original-portraits.AppImage use the portraits from your installed games. Other downloads include the HD portrait archive. Options > Graphics > More... > HD Portraits starts enabled and takes effect on the next launch.
 
 Download a package for your distribution, or the AppImage/portable tarball. Check downloads with `sha256sum -c SHA256SUMS` (download every listed package for a complete check).
 
@@ -172,7 +172,7 @@ def preflight_metadata(source, repository, version_file, output, tag=""):
 
 
 def release_metadata(source, repository, tag, output):
-    """Stage release prose/art separately from the strictly six-package inventory."""
+    """Stage release notes and launch artwork separately from the package downloads."""
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repository),
             "unsafe repository name")
     tag_version(tag)
@@ -250,6 +250,7 @@ def assemble(native, flatpak, output, windows=None, linux_zip=None):
         version = version_from_text((Path(temporary) / ROOT / "VERSION").read_text())
     expected_native = {
         TARBALL, f"zero-hour-reforged-{version}-x86_64.AppImage",
+        f"zero-hour-reforged-{version}-x86_64-original-portraits.AppImage",
         f"zero-hour-reforged_{version}_amd64.deb", f"zero-hour-reforged-{version}-1.x86_64.rpm",
         f"zero-hour-reforged-{version}-1-x86_64.pkg.tar.zst",
     }
@@ -260,7 +261,8 @@ def assemble(native, flatpak, output, windows=None, linux_zip=None):
         shutil.copyfile(native / name, output / name)
     shutil.copyfile(flatpak / FLATPAK, output / FLATPAK)
     names = sorted(expected_native | {FLATPAK})
-    for directory, required in ((windows, {"GeneralsModernized.exe", "GeneralsModernized-windows-x64.zip"}),
+    for directory, required in ((windows, {"GeneralsModernized.exe", "GeneralsModernized-OriginalPortraits.exe",
+                                           "GeneralsModernized-windows-x64.zip"}),
                                 (linux_zip, {ROOT + ".zip"})):
         if directory is None:
             continue

@@ -56,29 +56,39 @@ package_check_linux_abi() {
 }
 
 # package_make_appimage <portable folder> <appimagetool> <type-2 runtime> <architecture>
-# The original build and CI's packaging-only jobs use the same AppDir construction. Nothing is downloaded.
-package_make_appimage() {
-	local folder="$1" tool="$2" runtime="$3" arch="$4" appdir="$1.AppDir" offset
+# Build both editions from the same portable folder and type-2 runtime.
+package_make_appimage() (
+	local folder="$1" tool="$2" runtime="$3" arch="$4" work appdir pack suffix output log offset
 	[ -x "$tool" ] && [ -f "$runtime" ] || { echo "AppImage creation needs an executable appimagetool and a type-2 runtime file" >&2; return 1; }
-	rm -rf -- "$appdir" "$folder.AppImage"
+	work="$(mktemp -d -- "$folder.appimage.XXXXXXXX")" || return 1
+	trap 'rm -rf -- "$work"' EXIT
+	appdir="$work/AppDir"
 	if ! cp -al "$folder" "$appdir" 2>/dev/null; then
 		rm -rf -- "$appdir"
 		cp -R "$folder" "$appdir" || { echo "cannot make $appdir" >&2; return 1; }
 	fi
-	rm -f "$appdir/bin/generals.debug" # the debug file stays in the portable tarball
+	pack="$appdir/share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big"
+	[ -s "$pack" ] || { echo "missing HD portrait archive in $folder" >&2; return 1; }
+	rm -f "$appdir/bin/generals.debug" || return 1 # the debug file stays in the portable tarball
 	if ! { cp "$folder/zero-hour-reforged.sh" "$appdir/AppRun" && cp "$folder/share/applications/zero-hour-reforged.desktop" "$appdir/" \
 		&& cp "$folder/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" "$appdir/zero-hour-reforged.png" \
 		&& ln -s zero-hour-reforged.png "$appdir/.DirIcon"; }; then
-		rm -rf -- "$appdir"; echo "cannot complete $appdir" >&2; return 1
+		echo "cannot complete $appdir" >&2; return 1
 	fi
-	if ! ARCH="$arch" "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$folder.AppImage" > "$folder.appimagetool.log" 2>&1; then
-		tail -5 "$folder.appimagetool.log" >&2; rm -rf -- "$appdir"; echo "appimagetool failed" >&2; return 1
-	fi
-	rm -rf -- "$appdir"
-	# A type-2 runtime answers this without FUSE or mounting anything.
-	offset="$("$folder.AppImage" --appimage-offset 2>/dev/null)" || { echo "the AppImage runtime failed" >&2; return 1; }
-	case "$offset" in ''|*[!0-9]*) echo "the AppImage does not answer --appimage-offset: its runtime is not a type-2 runtime" >&2; return 1;; esac
-}
+	for suffix in '' '-original-portraits'; do
+		if [ -n "$suffix" ]; then rm -- "$pack" || return 1; fi
+		output="$work/game$suffix.AppImage"
+		log="$folder$suffix.appimagetool.log"
+		if ! ARCH="$arch" "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$output" > "$log" 2>&1; then
+			tail -5 "$log" >&2; echo "appimagetool failed for $folder$suffix.AppImage" >&2; return 1
+		fi
+		# A type-2 runtime answers this without FUSE or mounting anything.
+		offset="$("$output" --appimage-offset)" || return 1
+		case "$offset" in ''|0|*[!0-9]*) echo "invalid type-2 AppImage offset for $output" >&2; return 1;; esac
+	done
+	mv -f -- "$work/game.AppImage" "$folder.AppImage" &&
+		mv -f -- "$work/game-original-portraits.AppImage" "$folder-original-portraits.AppImage"
+)
 
 package_link_libraries() {
 	python3 - "$1" "$2" <<'LINK_EOF'

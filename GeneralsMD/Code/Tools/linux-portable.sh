@@ -35,6 +35,7 @@
 #   <out>.AppImage                                the same folder as one AppImage (with --appimage), without the debug
 #                                                 file: AppRun is the launcher, the .desktop file and icon at its root,
 #                                                 a type-2 runtime
+#   <out>-original-portraits.AppImage               the same engine with portraits from the installed games
 #
 # THE BUILD runs inside Valve's Steam Runtime 3 "sniper" SDK container (Debian 11, glibc 2.31, g++-14, mold),
 # as the user running this, with the repository, the build folder and CMake mounted at their own paths.
@@ -61,13 +62,13 @@
 #   --image     default registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest, or sniper/sdk/arm64:latest
 #               on an arm64 host (the Steam Frame's architecture); the folder is built for the image's
 #   --jobs      the build's parallelism (default: ZH_BUILD_JOBS, else the CPU count)
-#   --no-art    omit legacy optional Reforged packs; the finished project portrait pack always ships
+#   --no-art    omit legacy optional Reforged packs
 #   --with-art  intentionally include official HD archives from an already prepared developer overlay
 #   --no-build  stages from what <build> already holds
 #   --zip       also makes <out>.zip (symbolic links kept, the debug file left out)
 #   --host      builds with this machine's compiler and no docker (above); --cmake defaults to the cmake on PATH,
 #               and CC and CXX name the compilers (default gcc-16 and g++-16 where they are, else gcc and g++)
-#   --appimage  also makes <out>.AppImage with that appimagetool (its extracted AppRun is fine), from a copy of
+#   --appimage  also makes both AppImage editions with that appimagetool (its extracted AppRun is fine), from a copy of
 #               the folder made of hard links; --runtime names the type-2 runtime file it embeds, so the build
 #               fetches nothing.  The AppImage mounts through the host's FUSE (fusermount3), or runs from
 #               --appimage-extract-and-run where there is none
@@ -271,7 +272,7 @@ commit $commit
 built $built
 built in $image_id
 compiler $compiler
-needs glibc $glibc or newer, and fontconfig; retail art left out; project-owned portraits included; legacy Reforged art $( [ "$ART" -eq 1 ] && echo included || echo left out)
+needs glibc $glibc or newer, and fontconfig; retail art left out; legacy Reforged art $( [ "$ART" -eq 1 ] && echo included || echo left out)
 VERSION_EOF
 
 cat > "$OUT/README.txt" <<'README_EOF'
@@ -310,7 +311,8 @@ WHERE YOUR ZERO HOUR IS
   a folder named GameData here, and the original Generals' .big files into GameData/ZH_Generals.
 
 HD PORTRAITS
-  Packages built with the finished project portrait sources include the portrait artwork.
+  The smaller Original Portraits AppImage always uses the portraits from your installed games.
+  The other Linux downloads include the HD portrait archive.
   Options > Graphics > More... > HD Portraits starts enabled. Accept saves changes for the next
   launch. Missing pictures keep their original game artwork. The original Generals and Zero Hour
   game data must still come from your own installation.
@@ -352,6 +354,7 @@ if [ "$TAR" -eq 1 ] || [ "$ZIP" -eq 1 ]; then
 fi
 if [ -n "$APPIMAGETOOL" ]; then
 	package_make_appimage "$OUT" "$APPIMAGETOOL" "$RUNTIME" "$ARCH" || fail "AppImage creation failed"
+	echo "linux-portable: $OUT-original-portraits.AppImage ($(du -sh "$OUT-original-portraits.AppImage" | cut -f1))"
 fi
 STARTED=""
 echo "linux-portable: $OUT ($size$( [ "$TAR" -eq 1 ] && echo ", packed $(du -sh "$OUT.tar.zst" | cut -f1)")$( [ "$ZIP" -eq 1 ] && echo ", zip $(du -sh "$OUT.zip" | cut -f1)")$( [ -n "$APPIMAGETOOL" ] && echo ", AppImage $(du -sh "$OUT.AppImage" | cut -f1)")): commit $commit, needs $glibc, $(printf '%s\n' $ENTRIES | wc -l) licence entries for $(printf '%s\n' $linked | wc -l) linked libraries, art $( [ "$ART" -eq 1 ] && echo included || echo left out)"
