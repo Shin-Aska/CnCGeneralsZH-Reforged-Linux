@@ -60,8 +60,12 @@ package_check_linux_abi() {
 package_make_appimage() (
 	local folder="$1" tool="$2" runtime="$3" arch="$4" work appdir pack suffix output log offset
 	[ -x "$tool" ] && [ -f "$runtime" ] || { echo "AppImage creation needs an executable appimagetool and a type-2 runtime file" >&2; return 1; }
-	work="$(mktemp -d -- "$folder.appimage.XXXXXXXX")" || return 1
-	trap 'rm -rf -- "$work"' EXIT
+	work="$(mktemp -d -- "$folder.appimage.XXXXXXXX")" || work=""
+	if [ -z "$work" ] || [ ! -d "$work" ]; then
+		echo "cannot create an AppImage staging directory for $folder" >&2
+		return 1
+	fi
+	trap 'rm -rf -- "${work:?}"' EXIT
 	appdir="$work/AppDir"
 	if ! cp -al "$folder" "$appdir" 2>/dev/null; then
 		rm -rf -- "$appdir"
