@@ -1126,16 +1126,8 @@ void W3DCommandBarBackgroundDraw( GameWindow *window, WinInstanceData *instData 
 		offset.y = now.y - TheControlBar->getPanelOrigin()->y;
 	}
 
-	// The stock scheme owns the entire console, including its radar and command frames.
-	// It is not a Pro scheme: that flag also selects the fork's observer controls.
-	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
-	{
-		man->drawBackground( offset );
-		return;
-	}
-
-	// the bar is ControlBar Pro's painting, not our plates
-	if( man->isCurrentSchemePainted() )
+	// The stock and ControlBar Pro schemes paint their own console.
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL || man->isCurrentSchemePainted() )
 	{
 		man->drawPainting( offset, FALSE );
 		return;
@@ -1181,9 +1173,7 @@ void W3DCommandBarForegroundDraw( GameWindow *window, WinInstanceData *instData 
 		offset.x = now.x - TheControlBar->getPanelOrigin()->x;
 		offset.y = now.y - TheControlBar->getPanelOrigin()->y;
 	}
-	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
-		man->drawForeground( offset );
-	else if( man->isCurrentSchemePainted() )
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL || man->isCurrentSchemePainted() )
 		man->drawPainting( offset, TRUE );
 }
 

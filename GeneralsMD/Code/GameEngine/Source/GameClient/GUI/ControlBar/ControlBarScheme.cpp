@@ -67,6 +67,7 @@
 #include "GameClient/Gadget.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/GlobalLanguage.h"
+#include "GameClient/ClassicHudLayout.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Image.h"
 #include "GameClient/GameWindowManager.h"
@@ -579,21 +580,53 @@ void ControlBarScheme::validate(void) const
 	}
 }
 
-//
-// Put one of the windows the scheme owns at its UL/LR, in the .wnd loader's own stretched space.
-//
+// The retail scheme uses the same scale and anchors as ControlBar.wnd.
+struct ControlBarSchemePlacement
+{
+	Coord2D scale;
+	ICoord2D origin;
+	ClassicHudLayout hud;
+};
+
+static ControlBarSchemePlacement schemePlacement( const ICoord2D &creationRes )
+{
+	const Int width = TheDisplay->getWidth(), height = TheDisplay->getHeight();
+	const Bool retail = TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL;
+	const ClassicHudLayout hud = ClassicHudLayoutForDisplay();
+	const UIRect viewport = retail ? hud.viewport : UIRect{ 0, 0, width, height };
+	return { { (Real)viewport.w / creationRes.x, (Real)viewport.h / creationRes.y },
+		{ viewport.x, viewport.y }, hud };
+}
+
 static void placeSchemeWindow( GameWindow *win, const ICoord2D& ul, const ICoord2D& lr,
-															 const Coord2D& resMultiplier )
+	const ControlBarSchemePlacement& placement, Bool radarLamp = FALSE )
 {
 	Int parX = 0, parY = 0;
 	GameWindow *parent = win->winGetParent();
 	if( parent )
 		parent->winGetScreenPosition( &parX, &parY );
-	const Int x = ul.x * resMultiplier.x - parX;
-	const Int y = ul.y * resMultiplier.y - parY;
+	Int shift = 0;
+	if( placement.hud.isSplit() )
+	{
+		const Real center = placement.origin.x + ( ul.x + lr.x ) * 0.5f * placement.scale.x;
+		shift = placement.hud.shift( radarLamp ? ClassicHudLayout::RADAR : placement.hud.panelForX( center ) );
+	}
+	Int x = ul.x * placement.scale.x + placement.origin.x + shift - parX;
+	Int y = ul.y * placement.scale.y + placement.origin.y - parY;
+	const Int width = ( lr.x - ul.x ) * placement.scale.x + COMMAND_BAR_SIZE_OFFSET;
+	if( radarLamp && placement.hud.isSplit() )
+	{
+		// GLA's lamp was fitted to a post across the join. Seat it in the split radar's top rail.
+		const Int edge = placement.hud.panelAtRest( ClassicHudLayout::RADAR ).hi.x;
+		const Int mountX = edge - parX - width - placement.hud.scaleX( 5 );
+		if( x > mountX )
+		{
+			x = mountX;
+			y -= placement.hud.scaleY( 5 );
+		}
+	}
 	win->winSetPosition( x, y );
-	win->winSetSize( ( lr.x - ul.x ) * resMultiplier.x + COMMAND_BAR_SIZE_OFFSET,
-									 ( lr.y - ul.y ) * resMultiplier.y + COMMAND_BAR_SIZE_OFFSET );
+	win->winSetSize( width, ( lr.y - ul.y ) * placement.scale.y + COMMAND_BAR_SIZE_OFFSET );
 }
 
 /// <prefix><middle><suffix> for each suffix from the mapped images; every one NULL when the scheme names no prefix
@@ -692,9 +725,7 @@ void ControlBarScheme::init(void)
 	}
 	GameWindow *win = NULL;
 
-	Coord2D resMultiplier;
-	resMultiplier.x = TheDisplay->getWidth()/INT_TO_REAL(m_ScreenCreationRes.x) ;
-	resMultiplier.y = TheDisplay->getHeight()/INT_TO_REAL(m_ScreenCreationRes.y);
+	const ControlBarSchemePlacement placement = schemePlacement( m_ScreenCreationRes );
 
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:PopupCommunicator" ) );
 	if(win)	
@@ -706,7 +737,7 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage(win, m_buddyButtonHightlited);
 		GadgetButtonSetHiliteSelectedImage(win, m_buddyButtonPushed);
 		GadgetButtonSetDisabledImage(win, m_buddyButtonDisabled);
-		placeSchemeWindow( win, m_chatUL, m_chatLR, resMultiplier );
+		placeSchemeWindow( win, m_chatUL, m_chatLR, placement );
 	}
 	// The fork's left column reads options, last alert, idle worker, chat.  The Classic layout puts the
 	// idle worker under options where the original game had it, and the alert key below it (issue
@@ -725,7 +756,7 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage(win, m_idleWorkerButtonHightlited);
 		GadgetButtonSetHiliteSelectedImage(win, m_idleWorkerButtonPushed);
 		GadgetButtonSetDisabledImage(win, m_idleWorkerButtonDisabled);
-		placeSchemeWindow( win, workerUL, workerLR, resMultiplier );
+		placeSchemeWindow( win, workerUL, workerLR, placement );
 	}
 
 	//
@@ -757,7 +788,7 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage( win, image[ 1 ] );
 		GadgetButtonSetHiliteSelectedImage( win, image[ 2 ] );
 		GadgetButtonSetDisabledImage( win, image[ 3 ] );
-		placeSchemeWindow( win, m_idleUL[ i ], m_idleLR[ i ], resMultiplier );
+		placeSchemeWindow( win, m_idleUL[ i ], m_idleLR[ i ], placement );
 	}
 
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:ExpBarForeground" ) );
@@ -772,7 +803,7 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage(win, m_optionsButtonHightlited);
 		GadgetButtonSetHiliteSelectedImage(win, m_optionsButtonPushed);
 		GadgetButtonSetDisabledImage(win, m_optionsButtonDisabled);
-		placeSchemeWindow( win, m_optionsUL, m_optionsLR, resMultiplier );
+		placeSchemeWindow( win, m_optionsUL, m_optionsLR, placement );
 	}
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:ButtonPlaceBeacon" ) );
 	if(win)	
@@ -781,13 +812,13 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage(win, m_beaconButtonHightlited);
 		GadgetButtonSetHiliteSelectedImage(win, m_beaconButtonPushed);
 		GadgetButtonSetDisabledImage(win, m_beaconButtonDisabled);
-		placeSchemeWindow( win, beaconUL, beaconLR, resMultiplier );
+		placeSchemeWindow( win, beaconUL, beaconLR, placement );
 	}
 
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:MoneyDisplay" ) );
 	if(win)
 	{
-		placeSchemeWindow( win, m_moneyUL, m_moneyLR, resMultiplier );
+		placeSchemeWindow( win, m_moneyUL, m_moneyLR, placement );
 		// set every time, so a scheme without the keys (the observer's, when a player is out) gets
 		// ControlBar.wnd's Arial 8 and centring back
 		enum { WND_MONEY_FONT_SIZE = 8 };
@@ -804,11 +835,11 @@ void ControlBarScheme::init(void)
 	// letterboxes the map inside
 	win = TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:LeftHUD" ) );
 	if( win && m_radarLR.x > m_radarUL.x )
-		placeSchemeWindow( win, m_radarUL, m_radarLR, resMultiplier );
+		placeSchemeWindow( win, m_radarUL, m_radarLR, placement );
 
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:PowerWindow" ) );
 	if(win)
-		placeSchemeWindow( win, m_powerBarUL, m_powerBarLR, resMultiplier );
+		placeSchemeWindow( win, m_powerBarUL, m_powerBarLR, placement );
 
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:ButtonGeneral" ) );
 	if(win)	
@@ -818,7 +849,7 @@ void ControlBarScheme::init(void)
 		GadgetButtonSetHiliteImage(win, m_generalButtonHightlited);
 		GadgetButtonSetHiliteSelectedImage(win, m_generalButtonPushed);
 		GadgetButtonSetDisabledImage(win, m_generalButtonDisabled);
-		placeSchemeWindow( win, m_generalUL, m_generalLR, resMultiplier );
+		placeSchemeWindow( win, m_generalUL, m_generalLR, placement );
 	}
 	
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:ButtonLarge" ) );
@@ -828,7 +859,7 @@ void ControlBarScheme::init(void)
 //		GadgetButtonSetEnabledImage(win, m_minMaxButtonEnable);
 //		GadgetButtonSetHiliteImage(win, m_minMaxButtonHightlited);
 //		GadgetButtonSetHiliteSelectedImage(win, m_minMaxButtonPushed);
-		placeSchemeWindow( win, m_minMaxUL, m_minMaxLR, resMultiplier );
+		placeSchemeWindow( win, m_minMaxUL, m_minMaxLR, placement );
 	}
 	
 	win= TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "ControlBar.wnd:WinUAttack" ) );
@@ -836,7 +867,7 @@ void ControlBarScheme::init(void)
 	{
 		win->winSetEnabledImage(0,m_uAttackButtonEnable);
 		win->winSetDisabledImage(0,m_uAttackButtonHightlited);
-		placeSchemeWindow( win, m_uAttackUL, m_uAttackLR, resMultiplier );
+		placeSchemeWindow( win, m_uAttackUL, m_uAttackLR, placement, TRUE );
 	}
 
 	win = TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( "GeneralsExpPoints.wnd:GenExpParent" ) );
@@ -882,14 +913,12 @@ void ControlBarScheme::init(void)
 		win = TheWindowManager->winGetWindowFromId( NULL, TheNameKeyGenerator->nameToKey( blockNames[ i ] ) );
 		if( win == NULL )
 			continue;
-		placeSchemeWindow( win, ul, lr, resMultiplier );
+		placeSchemeWindow( win, ul, lr, placement );
 	}
 
 	//
-	// Everything above put a window back where the loader would have stretched it to, which is
-	// the whole width of the screen rather than one of the three panels the bar is really in.
-	// layoutPanels reads those positions and re-anchors them; it is why it has to run last, and
-	// why it runs again every time a scheme is set rather than once at startup.
+	// The fork's layouts re-anchor the windows from the scheme's viewport. The retail bar
+	// already has its final coordinates; layoutPanels records its rest position for slides.
 	//
 	if( TheControlBar )
 		TheControlBar->layoutPanels();
@@ -970,79 +999,150 @@ void ControlBarScheme::update( void )
 	
 }
 
-//
-// Loop through the propper lists and draw everything for the forground
-//-----------------------------------------------------------------------------
-void ControlBarScheme::drawForeground( Coord2D multi, ICoord2D offset )
+struct ClassicHudJoin
 {
-	for(Int i = CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS - 1; i >= 0; i--)
+	const char *image;
+	const char *leftEdge, *rightEdge;
+	Int radarOuterTop, radarInnerTop, commandRailTop, portraitRailTop, portraitOuterTop;
+	Color shadow, highlight;
+};
+
+static const ClassicHudJoin *classicHudJoin( const Image *image )
+{
+	// The generals inherit these base images. The two outer sides need a narrower rim
+	// to follow the stock faceplate. The four inner sides conceal the split seams.
+	static const ClassicHudJoin joins[] = {
+		{ "InGameUIAmericaBase", "ClassicSplitAmericaLeft", "ClassicSplitAmericaRight", 418, 444, 464, 449, 436,
+		  GameMakeColor( 15, 27, 42, 255 ), GameMakeColor( 144, 176, 200, 220 ) },
+		{ "InGameUIChinaBase", "ClassicSplitChinaLeft", "ClassicSplitChinaRight", 417, 425, 463, 427, 423,
+		  GameMakeColor( 45, 29, 24, 255 ), GameMakeColor( 193, 169, 132, 228 ) },
+		{ "InGameUIGLABase", "ClassicSplitGLALeft", "ClassicSplitGLARight", 417, 425, 457, 429, 423,
+		  GameMakeColor( 42, 32, 21, 255 ), GameMakeColor( 180, 150, 96, 224 ) }
+	};
+	const AsciiString name = image->getName();
+	for( const ClassicHudJoin &join : joins )
+		if( name.compareNoCase( join.image ) == 0 )
+			return &join;
+	return NULL;
+}
+
+static void drawClassicHudSlice( const Image *image, const IRegion2D &rect, Int left, Int right, Int top )
+{
+	IRegion2D clip = { { MAX( rect.lo.x, left ), MAX( rect.lo.y, top ) }, { MIN( rect.hi.x, right ), rect.hi.y } };
+	if( clip.width() > 0 && clip.height() > 0 )
 	{
-		ControlBarSchemeImageList::iterator it = m_layer[i].begin();
-		while (it != m_layer[i].end())
-		{	
-			ControlBarSchemeImage *schemeImage = *it;
-			if( !schemeImage )
-			{
-				DEBUG_ASSERTCRASH(FALSE,("There is no ControlBarSchemeImage found in the m_layer list"));
-				it++;
-				continue;
-			}
-			
-			// if we dont' have an image, don't try to draw it
-			if(!schemeImage->m_image)
-			{
-				it++;
-				continue;
-			}
-			
-			// draw the image, its far edges rounded out: 1066 * (1920 / 1066.0f) truncated to 1919 and left
-			// the screen's last column of battlefield showing past the bar
-			TheDisplay->drawImage(schemeImage->m_image,
-														REAL_TO_INT_FLOOR( schemeImage->m_position.x * multi.x ) + offset.x,
-														REAL_TO_INT_FLOOR( schemeImage->m_position.y * multi.y ) + offset.y,
-														REAL_TO_INT_CEIL( ( schemeImage->m_position.x + schemeImage->m_size.x ) * multi.x - 0.01f ) + offset.x,
-														REAL_TO_INT_CEIL( ( schemeImage->m_position.y + schemeImage->m_size.y ) * multi.y - 0.01f ) + offset.y);
-			
-			it ++;	
-		}
+		TheDisplay->setClipRegion( &clip );
+		TheDisplay->drawImage( image, rect.lo.x, rect.lo.y, rect.hi.x, rect.hi.y );
 	}
 }
 
-//
-// Add an image to the proper layer list
-//-----------------------------------------------------------------------------
-void ControlBarScheme::drawBackground( Coord2D multi, ICoord2D offset )
+static void drawClassicHudCorner( const Image *image, const IRegion2D &rect, Int x, Int direction,
+	Int width, Int top, Int railTop, Real scale, const ClassicHudJoin &join )
 {
-	
-	for(Int i = MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS - 1; i >= CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS; i--)
+	// Follow the slope of the old rail into the new seam. Narrow bands keep the
+	// underlying step small enough for the bevel to cover at high resolutions.
+	const Int rise = top - railTop;
+	const Int bands = MIN( width, 32 );
+	for( Int band = 0; band < bands; ++band )
 	{
-		ControlBarSchemeImageList::iterator it = m_layer[i].begin();
-		while (it != m_layer[i].end())
-		{	
-			ControlBarSchemeImage *schemeImage = *it;
-			if( !schemeImage )
+		const Int start = x + direction * band * width / bands;
+		const Int end = x + direction * ( band + 1 ) * width / bands;
+		drawClassicHudSlice( image, rect, MIN( start, end ), MAX( start, end ), top - rise * band / bands );
+	}
+	TheDisplay->enableClipping( FALSE );
+	const Int inset = MAX( 1, (Int)scale );
+	const Int lo = x + direction * inset, hi = x + direction * width;
+	TheDisplay->drawLine( lo, top, hi, railTop, 2.4f * scale, join.shadow );
+	TheDisplay->drawLine( lo, top + inset, hi, railTop + inset, scale, join.shadow, join.highlight );
+}
+
+static void drawSplitClassicHudPanel( const Image *image, const IRegion2D &source, const ClassicHudLayout &hud,
+	ICoord2D offset, Int panel, const ClassicHudJoin *join )
+{
+	const Int shift = hud.shift( panel );
+	const IRegion2D bounds = hud.panelAtRest( panel );
+	// The stock faceplates end a design pixel or two shy of the viewport.
+	const Int bottom = join ? bounds.hi.y + offset.y : source.hi.y;
+	const IRegion2D rect = { { source.lo.x + shift, source.lo.y }, { source.hi.x + shift, bottom } };
+	const Int left = bounds.lo.x + offset.x, right = bounds.hi.x + offset.x;
+	if( !join )
+	{
+		drawClassicHudSlice( image, rect, left, right, rect.lo.y );
+		return;
+	}
+	const Int y = bounds.lo.y + offset.y;
+	const Real scale = (Real)hud.viewport.h / ClassicHudLayout::DESIGN_HEIGHT;
+	Int leftTop = y + hud.scaleY( join->radarOuterTop );
+	Int rightTop = y + hud.scaleY( join->radarInnerTop );
+	if( panel == ClassicHudLayout::COMMANDS )
+	{
+		const Int width = hud.scaleX( 66 );
+		const Int rail = y + hud.scaleY( join->commandRailTop );
+		leftTop = rightTop = y + hud.scaleY( 482 );
+		drawClassicHudSlice( image, rect, left + width, right - width, rect.lo.y );
+		drawClassicHudCorner( image, rect, left, 1, width, leftTop, rail, scale, *join );
+		drawClassicHudCorner( image, rect, right, -1, width, rightTop, rail, scale, *join );
+	}
+	else if( panel == ClassicHudLayout::SELECTION )
+	{
+		const Int width = hud.scaleX( 24 );
+		leftTop = y + hud.scaleY( 475 );
+		rightTop = y + hud.scaleY( join->portraitOuterTop );
+		drawClassicHudSlice( image, rect, left + width, right, rect.lo.y );
+		drawClassicHudCorner( image, rect, left, 1, width, leftTop,
+			y + hud.scaleY( join->portraitRailTop ), scale, *join );
+	}
+	else
+		drawClassicHudSlice( image, rect, left, right, rect.lo.y );
+
+	TheDisplay->enableClipping( FALSE );
+	const IRegion2D frame = hud.frameAtRest( panel );
+	const Int leftOverlap = bounds.lo.x - frame.lo.x;
+	const Int rightOverlap = frame.hi.x - bounds.hi.x;
+	if( const Image *edge = TheMappedImageCollection->findImageByName( join->leftEdge ) )
+		TheDisplay->drawImage( edge, left - leftOverlap, leftTop, left + leftOverlap, rect.hi.y );
+	if( const Image *edge = TheMappedImageCollection->findImageByName( join->rightEdge ) )
+		TheDisplay->drawImage( edge, right - rightOverlap, rightTop, right + rightOverlap, rect.hi.y );
+}
+
+void ControlBarScheme::drawRetail( ICoord2D offset, Bool foreground )
+{
+	const ControlBarSchemePlacement placement = schemePlacement( m_ScreenCreationRes );
+	const Coord2D scale = placement.scale;
+	const ICoord2D origin = { offset.x + placement.origin.x, offset.y + placement.origin.y };
+	const Int first = foreground ? 0 : CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS;
+	const Int last = foreground ? CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS : MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS;
+	const Bool split = placement.hud.isSplit();
+	if( split )
+		TheDisplay->beginBatch2D();
+
+	for( Int layer = last - 1; layer >= first; --layer )
+	{
+		for( const ControlBarSchemeImage *part : m_layer[layer] )
+		{
+			if( !part || !part->m_image )
+				continue;
+			const IRegion2D rect = {
+				{ origin.x + REAL_TO_INT_FLOOR( part->m_position.x * scale.x ),
+				  origin.y + REAL_TO_INT_FLOOR( part->m_position.y * scale.y ) },
+				{ origin.x + REAL_TO_INT_CEIL( ( part->m_position.x + part->m_size.x ) * scale.x - 0.01f ),
+				  origin.y + REAL_TO_INT_CEIL( ( part->m_position.y + part->m_size.y ) * scale.y - 0.01f ) }
+			};
+			if( !split )
 			{
-				DEBUG_ASSERTCRASH(FALSE,("There is no ControlBarSchemeImage found in the m_layer list"));
-				it++;
+				TheDisplay->drawImage( part->m_image, rect.lo.x, rect.lo.y, rect.hi.x, rect.hi.y );
 				continue;
 			}
-			
-			// if we don't have an image, don't try to draw it
-			if(!schemeImage->m_image)
-			{
-				it++;
-				continue;
-			}
-			
-			// draw it, rounded out as drawForeground does
-			TheDisplay->drawImage(schemeImage->m_image,
-														REAL_TO_INT_FLOOR( schemeImage->m_position.x * multi.x ) + offset.x,
-														REAL_TO_INT_FLOOR( schemeImage->m_position.y * multi.y ) + offset.y,
-														REAL_TO_INT_CEIL( ( schemeImage->m_position.x + schemeImage->m_size.x ) * multi.x - 0.01f ) + offset.x,
-														REAL_TO_INT_CEIL( ( schemeImage->m_position.y + schemeImage->m_size.y ) * multi.y - 0.01f ) + offset.y);
-			
-			it ++;	
+
+			const ClassicHudJoin *join = classicHudJoin( part->m_image );
+			for( Int panel = 0; panel < ClassicHudLayout::PANEL_COUNT; ++panel )
+				drawSplitClassicHudPanel( part->m_image, rect, placement.hud, offset, panel, join );
 		}
+	}
+	if( split )
+	{
+		TheDisplay->enableClipping( FALSE );
+		TheDisplay->endBatch2D();
 	}
 }
 
@@ -1056,7 +1156,6 @@ ControlBarSchemeManager::ControlBarSchemeManager( void )
 	m_loadingControlBarPro = FALSE;
 	m_consoleTooltip = ControlBarTooltipImages();
 	m_schemeList.clear();
-	m_multiplyer.x = m_multiplyer.y = 1;
 }
 
 //
@@ -1288,23 +1387,11 @@ void ControlBarSchemeManager::init( void )
 //-----------------------------------------------------------------------------
 void ControlBarSchemeManager::setControlBarScheme(AsciiString schemeName)
 {
-	ControlBarScheme *tempScheme = findControlBarScheme( schemeName );
-	if(tempScheme)
-	{
-		// setup the multiplyer value
-		// (cast like the sibling below: this was an Int/Int divide, so any resolution that is not
-		// an exact multiple of the scheme's authoring resolution scaled by 1.0 or 0.)
-		m_multiplyer.x = TheDisplay->getWidth() / (Real)tempScheme->m_ScreenCreationRes.x;
-		m_multiplyer.y = TheDisplay->getHeight() / (Real)tempScheme->m_ScreenCreationRes.y;
-		m_currentScheme = tempScheme;
-	}
-	else
-	{
-		DEBUG_ASSERTCRASH(FALSE,("There's no ControlBarScheme in the ControlBarSchemeList:m_schemeList"));
-		m_currentScheme = NULL;
-	}
-	if(m_currentScheme)
+	m_currentScheme = findControlBarScheme( schemeName );
+	if( m_currentScheme )
 		m_currentScheme->init();
+	else
+		DEBUG_ASSERTCRASH(FALSE,("There's no ControlBarScheme in the ControlBarSchemeList:m_schemeList"));
 }
 
 //
@@ -1327,19 +1414,6 @@ void ControlBarSchemeManager::update( void )
 
 	if(m_currentScheme)
 		m_currentScheme->update();
-}
-
-//-----------------------------------------------------------------------------
-void ControlBarSchemeManager::drawForeground( ICoord2D offset )
-{
-	if(m_currentScheme)
-		m_currentScheme->drawForeground( m_multiplyer, offset );
-}
-//-----------------------------------------------------------------------------
-void ControlBarSchemeManager::drawBackground( ICoord2D offset )
-{
-	if(m_currentScheme)
-		m_currentScheme->drawBackground( m_multiplyer, offset );
 }
 
 //-----------------------------------------------------------------------------
@@ -1849,21 +1923,16 @@ void ControlBarSchemeManager::drawGrownRadarFrame( void )
 }
 
 //-----------------------------------------------------------------------------
-/** ControlBar Pro's painting, cut at the seams below and each piece drawn where its panel stands
-	* (ControlBarPanelDesignToScreen).  The seams fall in the gaps of every side's art. */
+/** The retail painting follows the centered viewport. ControlBar Pro's painting is cut at the seams
+	* below and each piece is drawn where its panel stands (ControlBarPanelDesignToScreen). */
 //-----------------------------------------------------------------------------
 void ControlBarSchemeManager::drawPainting( ICoord2D offset, Bool foreground )
 {
 	if( m_currentScheme == NULL )
 		return;
-	// The original painting and WND share the same 800x600 stretch. Their draw and input
-	// rectangles must use the same transform, including widescreen and minimising the bar.
-	if( !m_currentScheme->m_controlBarPro && TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
+	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
 	{
-		if( foreground )
-			m_currentScheme->drawForeground( m_multiplyer, offset );
-		else
-			m_currentScheme->drawBackground( m_multiplyer, offset );
+		m_currentScheme->drawRetail( offset, foreground );
 		return;
 	}
 
@@ -2004,8 +2073,6 @@ void ControlBarSchemeManager::setControlBarSchemeByPlayerTemplate( const PlayerT
 	// if we don't have a side, set it to Observer shell
 	if(side.isEmpty())
 		side.set("Observer");
-	// picked again every time, even for the side on screen: a new resolution can want a different
-	// scheme for it (findSchemeForSide), and the multiplier below is the screen's
 	// the squished bar keeps EA's pick: the side's Small scheme, and none ships, so "Default"
 	AsciiString smallSide = side;
 	smallSide.concat("Small");
@@ -2014,8 +2081,6 @@ void ControlBarSchemeManager::setControlBarSchemeByPlayerTemplate( const PlayerT
 	if(tempScheme)
 	{
 		DEBUG_LOG(("setControlBarSchemeByPlayer gave side %s the scheme of %s\n", side.str(), tempScheme->m_side.str()));
-		m_multiplyer.x = TheDisplay->getWidth() / (Real)tempScheme->m_ScreenCreationRes.x;
-		m_multiplyer.y = TheDisplay->getHeight() / (Real)tempScheme->m_ScreenCreationRes.y;
 		m_currentScheme = tempScheme;
 	}
 	else
@@ -2042,8 +2107,6 @@ void ControlBarSchemeManager::setControlBarSchemeByPlayer(Player *p)
 	// if we don't have a side, set it to Observer shell
 	if(side.isEmpty())
 		side.set("Observer");
-	// picked again every time, even for the side on screen: a new resolution can want a different
-	// scheme for it (findSchemeForSide), and the multiplier below is the screen's
 	// the neutral and civilian players are of no country, and wear America's
 	m_currentScheme = findSchemeForFaction( side );
 	// none for the side, its country or America (the Boss challenge map's side found none): EA's Default,
@@ -2056,8 +2119,6 @@ void ControlBarSchemeManager::setControlBarSchemeByPlayer(Player *p)
 		return;
 	}
 	DEBUG_LOG(("setControlBarSchemeByPlayer gave side %s the scheme of %s\n", side.str(), m_currentScheme->m_side.str()));
-	m_multiplyer.x = TheDisplay->getWidth() / (Real)m_currentScheme->m_ScreenCreationRes.x;
-	m_multiplyer.y = TheDisplay->getHeight() / (Real)m_currentScheme->m_ScreenCreationRes.y;
 	m_currentScheme->init();
 }
 

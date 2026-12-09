@@ -76,6 +76,7 @@
 
 #include "GameClient/AnimateWindowManager.h"
 #include "Common/OptionsCatalog.h"
+#include "GameClient/ClassicHudLayout.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/ControlBarKeyGrid.h"
 #include "GameClient/ControlBarScheme.h"
@@ -1715,6 +1716,7 @@ ControlBar::ControlBar( void )
 		m_panelRect[ i ].hi.x = m_panelRect[ i ].hi.y = 0;
 	}
 	m_panelOrigin.x = m_panelOrigin.y = 0;
+	m_splitHud = FALSE;
 	m_sidebarLayout = FALSE;
 	m_sidebarBlockSaved = FALSE;
 	m_sidebarBlockEnabled = FALSE;
@@ -2394,6 +2396,16 @@ Bool ControlBar::holdsRaisedRadarPoint( const GameWindow *window, Int x, Int y )
 		&& y >= origin.y + m_radarRaisedRect.lo.y && y < origin.y + m_radarRaisedRect.hi.y;
 }
 
+Bool ControlBar::isSplitHudGap( const GameWindow *window, Int x ) const
+{
+	if( !m_splitHud || window != m_contextParent[ CP_MASTER ] )
+		return FALSE;
+	for( const IRegion2D &panel : m_panelRect )
+		if( x >= panel.lo.x && x < panel.hi.x )
+			return FALSE;
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool ControlBar::letsClickThrough( GameWindow *window, Int x, Int y )
 {
@@ -2698,6 +2710,52 @@ void ControlBar::forEachPlacedWindow( Int *topOut, Int *moneyOut )
 	controlBarHighestTop( parent, topOut, moneyOut );
 }
 
+ClassicHudLayout ClassicHudLayoutForDisplay()
+{
+	const Int width = TheDisplay ? TheDisplay->getWidth() : 0;
+	const Int height = TheDisplay ? TheDisplay->getHeight() : 0;
+	const Bool retail = TheGlobalData && TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL;
+	return ClassicHudLayout( width, height, retail ? TheGlobalData->m_hudPlacement : HUD_PLACEMENT_CENTERED,
+		retail ? TheGlobalData->m_hudWidth : HUD_WIDTH_FULL );
+}
+
+// The loader fits the stock .wnd at the center first. Move its new windows only once;
+// scheme changes can then place their own controls directly in the destination panel.
+static void placeSplitClassicWindows( GameWindow *root )
+{
+	const ClassicHudLayout layout = ClassicHudLayoutForDisplay();
+	if( !layout.isSplit() )
+		return;
+
+	ICoord2D origin, size;
+	root->winGetPosition( &origin.x, &origin.y );
+	const IRegion2D middle = layout.panelAtRest( ClassicHudLayout::COMMANDS );
+	root->winSetPosition( layout.area.lo.x, origin.y );
+	root->winSetSize( layout.area.width(), middle.hi.y - origin.y );
+	for( GameWindow *child = root->winGetChild(); child; child = child->winGetNext() )
+	{
+		ICoord2D position;
+		child->winGetPosition( &position.x, &position.y );
+		child->winGetSize( &size.x, &size.y );
+		const Int authoredX = origin.x + position.x;
+		if( strcmp( shortWindowName( child ), "CenterBackground" ) == 0 )
+		{
+			child->winSetPosition( middle.lo.x - layout.area.lo.x, position.y );
+			child->winSetSize( middle.width(), size.y );
+			for( GameWindow *pane = child->winGetChild(); pane; pane = pane->winGetNext() )
+			{
+				ICoord2D local;
+				pane->winGetPosition( &local.x, &local.y );
+				pane->winSetPosition( local.x + authoredX - middle.lo.x, local.y );
+			}
+			continue;
+		}
+
+		const Int shift = layout.shift( layout.panelForX( authoredX + size.x * 0.5f ) );
+		child->winSetPosition( authoredX + shift - layout.area.lo.x, position.y );
+	}
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Re-anchor the control bar as three panels at one uniform scale. */
 //-------------------------------------------------------------------------------------------------
@@ -2709,9 +2767,10 @@ void ControlBar::layoutPanels( void )
 
 	const Real dispW = (Real)TheDisplay->getWidth();
 	const Real dispH = (Real)TheDisplay->getHeight();
+	m_splitHud = FALSE;
 
-	// Stock windows retain the archive's authored rectangles. Moving them into the fork's
-	// separate panels would split the original painting and displace radar input.
+	// The retail windows and scheme have their final positions. Record the bar's rest position
+	// so the painting and controls move together when it slides.
 	if( TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL )
 	{
 		m_sidebarLayout = FALSE;
@@ -2723,10 +2782,18 @@ void ControlBar::layoutPanels( void )
 			m_animateWindowManager->reset();
 		parent->winGetScreenPosition( &m_panelOrigin.x, &m_panelOrigin.y );
 		parent->winGetPosition( &m_defaultControlBarPosition.x, &m_defaultControlBarPosition.y );
+		const ClassicHudLayout layout = ClassicHudLayoutForDisplay();
+		const UIRect &viewport = layout.viewport;
+		m_splitHud = layout.isSplit();
 		for( Int panel = 0; panel < CB_PANEL_COUNT; ++panel )
 		{
-			m_panelRect[panel].lo.x = panel * (Int)dispW / CB_PANEL_COUNT;
-			m_panelRect[panel].hi.x = (panel + 1) * (Int)dispW / CB_PANEL_COUNT;
+			if( m_splitHud )
+				m_panelRect[panel] = layout.frameAtRest( panel );
+			else
+			{
+				m_panelRect[panel].lo.x = viewport.x + panel * viewport.w / CB_PANEL_COUNT;
+				m_panelRect[panel].hi.x = viewport.x + ( panel + 1 ) * viewport.w / CB_PANEL_COUNT;
+			}
 			m_panelRect[panel].lo.y = m_panelOrigin.y;
 			m_panelRect[panel].hi.y = (Int)dispH;
 		}
@@ -3421,6 +3488,8 @@ void ControlBar::initWindows( void )
 		// scaled panels before anything reads a position off it.
 		//
 		theControlBarPlacement.clear();
+		if( m_contextParent[ CP_MASTER ] )
+			placeSplitClassicWindows( m_contextParent[ CP_MASTER ] );
 		layoutPanels();
 
 	m_contextParent[ CP_MASTER ]->winGetPosition(&m_defaultControlBarPosition.x, &m_defaultControlBarPosition.y);
@@ -3541,6 +3610,8 @@ void ControlBar::initWindows( void )
 		
 		id = TheNameKeyGenerator->nameToKey( "ControlBar.wnd:CameoWindow" );
 		m_rightHUDCameoWindow = TheWindowManager->winGetWindowFromId( NULL, id );
+		if( m_rightHUDCameoWindow )
+			m_rightHUDCameoWindow->winSetStatus( WIN_STATUS_FIT_IMAGE );
 		for( i = 0; i < MAX_RIGHT_HUD_UPGRADE_CAMEOS; i++ )
 		{
 			windowName.format( "ControlBar.wnd:UnitUpgrade%d", i+1 );
@@ -6420,6 +6491,17 @@ void ControlBar::initSpecialPowershortcutBar( Player *player)
 	//
 	if( TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
 		ControlBarLayoutUniform( m_specialPowerShortcutParent, 1.0f, 1.0f );
+	else if( m_specialPowerShortcutParent )
+	{
+		const ClassicHudLayout layout = ClassicHudLayoutForDisplay();
+		if( layout.isSplit() )
+		{
+			ICoord2D position, size;
+			m_specialPowerShortcutParent->winGetPosition( &position.x, &position.y );
+			m_specialPowerShortcutParent->winGetSize( &size.x, &size.y );
+			m_specialPowerShortcutParent->winSetPosition( layout.area.hi.x - size.x, position.y );
+		}
+	}
 
 	// a new layout: the stepped tray's frame is placed by the first arrangement under a scheme with a tray
 	m_trayLaidOutMask = TRAY_NOT_LAID_OUT;

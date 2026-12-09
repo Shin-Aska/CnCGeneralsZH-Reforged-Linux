@@ -182,6 +182,7 @@ OPTION_INT_ACCESSORS( m_healthBarColors )
 // original archive HUD; old Pro/sidebar/grid windows are no longer staged.
 static Int get_m_hudLayout() { return HUD_LAYOUT_RETAIL; }
 static void set_m_hudLayout( Int ) { TheWritableGlobalData->m_hudLayout = HUD_LAYOUT_RETAIL; }
+OPTION_INT_ACCESSORS( m_hudPlacement )
 OPTION_BOOL_ACCESSORS( m_gridKeys )
 OPTION_INT_ACCESSORS( m_hudWidth )
 OPTION_INT_ACCESSORS( m_hotkeyScheme )
@@ -717,6 +718,10 @@ const OptionDef TheOptionCatalog[] =
 	{ "HudLayout", "", "",
 		OPTION_ENUM, APPLY_SHELL_REBUILD, HUD_LAYOUT_RETAIL, HUD_LAYOUT_RETAIL,
 		get_m_hudLayout, set_m_hudLayout },
+
+	{ "HudPlacement", OPT_WND( "ComboBoxHudPlacement" ), "GUI:HudPlacement",
+		OPTION_ENUM, APPLY_SHELL_REBUILD, 0, HUD_PLACEMENT_COUNT - 1,
+		get_m_hudPlacement, set_m_hudPlacement },
 
 	// Grid Keys, Age of Empires IV's grid hotkeys (the owner's, 2026-11-27): every command button
 	// pressed by where it stands.  Under Key Grid that is its place's letter (HOTKEY_SCHEME_GRID); on the

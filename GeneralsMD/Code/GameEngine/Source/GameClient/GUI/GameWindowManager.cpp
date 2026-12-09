@@ -82,13 +82,13 @@ UnsignedInt WindowLayoutCurrentVersion = 2;
 static Bool sendMousePosMessages = TRUE;
 
 //-------------------------------------------------------------------------------------------------
-/** A top-level window holds a screen point inside its rectangle, and the command bar also where a
-	* Minimap Size over 100 raised the radar above the bar's top (ControlBar::holdsRaisedRadarPoint). */
+/** The command bar's split gaps belong to the battlefield. A raised radar can also receive
+	* clicks above the bar. */
 //-------------------------------------------------------------------------------------------------
 static Bool topWindowHolds( const GameWindow *window, const IRegion2D &region, Int x, Int y )
 {
 	if( x >= region.lo.x && x <= region.hi.x && y >= region.lo.y && y <= region.hi.y )
-		return TRUE;
+		return TheControlBar == NULL || !TheControlBar->isSplitHudGap( window, x );
 	return TheControlBar != NULL && TheControlBar->holdsRaisedRadarPoint( window, x, y );
 }
 

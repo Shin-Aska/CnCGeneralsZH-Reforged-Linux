@@ -148,8 +148,7 @@ public:
 	void validate( void ) const;
 	void init( void );
 	void update( void );
-	void drawForeground( Coord2D multi, ICoord2D offset );	///< draw function to be called within a w3d draw procedure for the foreground 
-	void drawBackground( Coord2D multi, ICoord2D offset );	///< draw function to be called within a w3d draw procedure for the background
+	void drawRetail( ICoord2D offset, Bool foreground );
 	void reset( void );
 
 	void addAnimation( ControlBarSchemeAnimation *schemeAnim );
@@ -390,8 +389,6 @@ public:
 
 	void init( void );						///< Initialize from the INI files
 	void update( void );					///< move the animations if we have any
-	void drawForeground( ICoord2D offset );	///< draw function to be called within a w3d draw procedure for the foreground 
-	void drawBackground( ICoord2D offset );	///< draw function to be called within a w3d draw procedure for the background
 
 	void setControlBarSchemeByPlayer(Player *p);																				///< Based off the playerTemplate, pick the right scheme for the control bar
 	void setControlBarSchemeByPlayerTemplate( const PlayerTemplate *pt, Bool useSmall = FALSE);
@@ -491,7 +488,6 @@ private:
 	ControlBarScheme *m_currentScheme;													///< the current scheme that everythign uses
 	Bool m_loadingControlBarPro;														///< newControlBarScheme marks what it makes as ControlBar Pro's
 	ControlBarTooltipImages m_consoleTooltip;									///< Helpbox, resolved by init
-	Coord2D m_multiplyer;																	
 	
 	typedef std::list< ControlBarScheme* > ControlBarSchemeList;			///< list of control bar schemes
 	ControlBarSchemeList m_schemeList;

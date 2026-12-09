@@ -227,6 +227,8 @@ NEW_CONTROLS = [
     (CHECK,  "CheckBuildWithoutWorker", "GUI:BuildWithoutWorker"),
     (LABEL,  "LabelHealthBarColors",   "GUI:HealthBarColors"),
     (COMBO,  "ComboBoxHealthBarColors", None),
+    (LABEL,  "LabelHudPlacement",     "GUI:HudPlacement"),
+    (COMBO,  "ComboBoxHudPlacement",  None),
     (LABEL,  "LabelHudWidth",          "GUI:HudWidth"),
     (COMBO,  "ComboBoxHudWidth",       None),
     (LABEL,  "LabelHotkeyScheme",      "GUI:HotkeyScheme"),
@@ -502,10 +504,10 @@ GROUP_LAYOUT = [
 
     ("PageInterface", [
         ("GUI:OptionsGroupHud", [
+            setting("LabelHudPlacement", "ComboBoxHudPlacement"),
             setting("LabelHudWidth", "ComboBoxHudWidth"),
             setting("LabelHotkeyScheme", "ComboBoxHotkeyScheme"),
-            ("check", "CheckNetBox"),
-            setting("LabelMinimapSize", "SliderMinimapSize", "ValueMinimapSize")]),
+            ("check", "CheckNetBox")]),
         ("GUI:OptionsGroupMenus", [("check", "CheckUseOriginalMainMenu")]),
         ("GUI:OptionsGroupBattlefield", [
             setting("LabelHealthBars", "ComboBoxHealthBars"),
@@ -550,7 +552,8 @@ MORE_GROUP_LAYOUT = [
         ("GUI:OptionsGroupCamera", [("check", "CheckIdleWorkerCamera")])]),
     ("PageInterfaceMore", [
         ("GUI:OptionsGroupHud", [("check", "CheckGridKeys"), ("check", "CheckAllyViews"),
-                                setting("LabelIncomeReadout", "ComboBoxIncomeReadout")]),
+                                setting("LabelIncomeReadout", "ComboBoxIncomeReadout"),
+                                setting("LabelMinimapSize", "SliderMinimapSize", "ValueMinimapSize")]),
         ("GUI:OptionsGroupBattlefield", [("check", "CheckHitFlash"), ("check", "CheckDamageNumbers")]),
         ("GUI:OptionsGroupMenus", [("check", "CheckSkipIntro"), ("check", "CheckSkipCutscenes")])]),
 ]

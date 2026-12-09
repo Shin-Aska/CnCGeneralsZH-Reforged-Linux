@@ -1,4 +1,5 @@
 CMakeLists.txt
+Data/Art/Textures/ClassicSplitHudEdges.tga
 Data/Art/Textures/GeneralsModernizedLoadPage.tga
 Data/Art/Textures/GeneralsModernizedTitleCard.tga
 Data/Art/Textures/GeneralsModernizedTitles.tga
@@ -1517,6 +1518,7 @@ Data/INI/ControlBarProReforged.ini
 Data/INI/ControlBarSchemeReforged.ini
 Data/INI/FXListFixesReforged.ini
 Data/INI/FXListReforged.ini
+Data/INI/MappedImages/HandCreated/ClassicSplitHudEdges.ini
 Data/INI/MappedImages/HandCreated/GeneralsModernizedTitles.ini
 Data/INI/MappedImages/HandCreated/ModernizedLoading.ini
 Data/INI/MappedImages/HandCreated/ReforgedBarChinaBeacon.ini
@@ -2229,6 +2231,7 @@ GameEngine/Include/GameClient/CampaignManager.h
 GameEngine/Include/GameClient/ChallengeGenerals.h
 GameEngine/Include/GameClient/ChromaKeyboard.h
 GameEngine/Include/GameClient/CinemaDirector.h
+GameEngine/Include/GameClient/ClassicHudLayout.h
 GameEngine/Include/GameClient/ClickTolerance.h
 GameEngine/Include/GameClient/ClientRandomValue.h
 GameEngine/Include/GameClient/Color.h

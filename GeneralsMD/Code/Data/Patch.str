@@ -2499,6 +2499,22 @@ TOOLTIP:HudLayout
 "Modern keeps the command bar along the bottom with everything this version adds: the build tabs, the signal keys over the minimap, the production list, the squad list with its build tray, the hero's button, superweapon icons and the general's powers in a tray. Original is that bar as the original game had it, none of those: the superweapons written out as a name and a time, the general's powers in one column climbing the right edge. Red Alert Style moves building and training into a sidebar down the right, puts the selected units' commands in a strip along the bottom, and takes Red Alert 2's keys where they fit this game: Q W E R for the build tabs, D to deploy, L to sell, K to repair, Z held for waypoints. Key Grid is the Modern bar rebuilt round the keyboard: the commands in three staggered rows of six, Q W E R T Y over A S D F G H over Z X C V B N, and the minimap's box cut to each map's shape. With Grid Keys ticked each button wears its letter and that letter presses it; select all, matching units, the command center and the idle worker move to J, U, M and I. Hotkey Scheme chooses Original, Red Alert or Key Grid keys independently of this layout; change any scheme on the Hotkeys page."
 END
 
+GUI:HudPlacement
+"HUD Placement"
+END
+
+GUI:HudPlacement0
+"Centered"
+END
+
+GUI:HudPlacement1
+"Split"
+END
+
+TOOLTIP:HudPlacement
+"Split puts the minimap on the left, the command buttons in the center, and the selection portrait on the right. Centered keeps them together."
+END
+
 GUI:HudWidth
 "HUD Width"
 END

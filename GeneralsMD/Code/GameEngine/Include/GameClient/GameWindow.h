@@ -189,6 +189,7 @@ enum
 	WIN_STATUS_SHORTCUT_BUTTON		= 0x04000000,   // Oh god... this is a total hack for shortcut buttons to handle rendering text top left corner...
 	WIN_STATUS_CANCEL_WHEN_DISABLED = 0x08000000,  // Queued production may still receive right clicks while buying is disabled.
 	WIN_STATUS_DRAW_DISABLED			= 0x10000000,		// An enabled button drawn as a disabled one: a unit on repeat that cannot be built still takes Ctrl+Alt.
+	WIN_STATUS_FIT_IMAGE					= 0x20000000,		// Center a single image at its own aspect ratio inside the window.
 	// when you edit this, remember to edit WindowStatusNames[]
 
 };

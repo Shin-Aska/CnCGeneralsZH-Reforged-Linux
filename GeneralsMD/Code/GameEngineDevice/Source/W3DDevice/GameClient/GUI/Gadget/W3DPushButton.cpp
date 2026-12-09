@@ -652,7 +652,7 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 																	 WinInstanceData *instData )
 {
 	const Image *image = NULL;
-	ICoord2D size, start, end;
+	ICoord2D size, start;
 
 	//
 	// get pointer to image we want to draw depending on our state,
@@ -691,22 +691,19 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 	}
 
 
-	// draw the image
+	window->winGetScreenPosition( &start.x, &start.y );
+	window->winGetSize( &size.x, &size.y );
+	const IRegion2D slot = { start, { start.x + size.x, start.y + size.y } };
+	IRegion2D picture = slot;
+	const Bool fitImage = BitTest( window->winGetStatus(), WIN_STATUS_FIT_IMAGE );
 	if( image )
 	{
-
-		// get window position
-		window->winGetScreenPosition( &start.x, &start.y );
-		window->winGetSize( &size.x, &size.y );
-
-
-		// offset position by image offset
-		start.x += instData->m_imageOffset.x;
-		start.y += instData->m_imageOffset.y;
-
-		// find end point
-		end.x = start.x + size.x;
-		end.y = start.y + size.y;
+		picture.lo.x += instData->m_imageOffset.x;
+		picture.lo.y += instData->m_imageOffset.y;
+		picture.hi.x += instData->m_imageOffset.x;
+		picture.hi.y += instData->m_imageOffset.y;
+		if( fitImage )
+			picture = HudFitAspect( picture, image->getImageWidth(), image->getImageHeight() );
 
 		Display::DrawImageMode	drawMode=Display::DRAW_IMAGE_ALPHA;
 		Int colorMultiplier = 0xffffffff;
@@ -733,15 +730,10 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 				}
 			}
 		}
-		TheDisplay->drawImage( image, start.x, start.y, end.x, end.y, colorMultiplier, drawMode );
+		TheDisplay->drawImage( image, picture.lo.x, picture.lo.y, picture.hi.x, picture.hi.y, colorMultiplier, drawMode );
 	}  // end if
 
 	// the button text is drawn at the very end, after the clock and the state overlays
-
-	// get window position
-	window->winGetScreenPosition( &start.x, &start.y );
-	window->winGetSize( &size.x, &size.y );
-
 
 	// if we have a video buffer, draw the video buffer
 	if ( instData->m_videoBuffer )
@@ -754,8 +746,9 @@ void W3DGadgetPushButtonImageDrawOne( GameWindow *window,
 	{
 		if( pData->overlayImage )
 		{
-			//Render the overlay image now.
-			TheDisplay->drawImage( pData->overlayImage, start.x, start.y, start.x + size.x, start.y + size.y );
+			// A portrait's veterancy badge uses the same framing as the portrait.
+			const IRegion2D &overlay = fitImage ? picture : slot;
+			TheDisplay->drawImage( pData->overlayImage, overlay.lo.x, overlay.lo.y, overlay.hi.x, overlay.hi.y );
 		}
 		
 		if( pData->drawClock )

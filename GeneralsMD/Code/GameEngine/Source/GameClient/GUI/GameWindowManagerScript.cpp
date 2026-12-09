@@ -70,6 +70,7 @@
 #include "Common/GlobalData.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/FunctionLexicon.h"
+#include "Common/OptionsCatalog.h"
 #include "GameClient/Display.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
@@ -166,7 +167,7 @@ const char *WindowStatusNames[] = { "ACTIVE", "TOGGLE", "DRAGABLE", "ENABLED", "
 															"RIGHT_CLICK", "WRAP_CENTERED", "CHECK_LIKE","HOTKEY_TEXT",
 															"USE_OVERLAY_STATES", "NOT_READY", "FLASHING", "ALWAYS_COLOR",
 															"ON_MOUSE_DOWN",
-															"SHORTCUT_BUTTON", "CANCEL_WHEN_DISABLED", "DRAW_DISABLED",
+															"SHORTCUT_BUTTON", "CANCEL_WHEN_DISABLED", "DRAW_DISABLED", "FIT_IMAGE",
 															NULL };
 
 const char *WindowStyleNames[] = { "PUSHBUTTON",	"RADIOBUTTON",	"CHECKBOX",
@@ -522,7 +523,8 @@ static Bool parseTooltip( char *token, WinInstanceData *instData,
 enum LayoutPlacement
 {
 	LAYOUT_STRETCH,		///< stretched to the whole screen, x and y apart, as EA shipped every layout
-	LAYOUT_FIT				///< one scale, the smaller, its 800x600 standing at theLayoutAnchor
+	LAYOUT_FIT,				///< one scale, the smaller, its 800x600 standing at theLayoutAnchor
+	LAYOUT_RETAIL_HUD	///< stock battlefield layouts share the control bar's 4:3 viewport
 };
 static LayoutPlacement theLayoutPlacement = LAYOUT_STRETCH;
 static Bool theOriginalMenuLayout = FALSE;
@@ -566,10 +568,9 @@ static Bool startsWithFolder( const char *path, const char *folder )
 	return *path == '/' || *path == '\\';
 }
 
-// Everything is fitted at one scale, battlefield furniture and all, except the
-// command bar's own layouts: layoutPanels and ControlBarLayoutUniform divide the loader's stretch
-// back out of those, so they must be given it.
-static Bool barLaysOutItself( const char *filename )
+// The fork's layouts undo the loader's stretch in layoutPanels and ControlBarLayoutUniform.
+// The retail layouts stay in the same centered viewport as their scheme.
+static Bool isControlBarLayout( const char *filename )
 {
 	static const char *const own[] = { "controlbar.wnd", "generalsexppoints.wnd", "genpowersshortcutbar" };
 	for( Int i = 0; i < (Int)ARRAY_SIZE( own ); i++ )
@@ -634,8 +635,16 @@ static LayoutPlacement layoutPlacement( const char *filename )
 	if( startsWithFolder( filename, "window" ) )
 		filename += 7;
 	theLayoutIsShellScreen = layoutIsShellScreen( filename );
-	if( theLayoutIsShellScreen || barLaysOutItself( filename ) )
+	if( theLayoutIsShellScreen )
 		return LAYOUT_STRETCH;
+	if( isControlBarLayout( filename ) )
+	{
+		if( !TheGlobalData || TheGlobalData->m_hudLayout != HUD_LAYOUT_RETAIL )
+			return LAYOUT_STRETCH;
+		// The promotions panel is top-anchored. The bar and its power shortcuts sit at the bottom.
+		theLayoutAnchor.y = strcasecmp( filename, "GeneralsExpPoints.wnd" ) == 0 ? 0.0f : 1.0f;
+		return LAYOUT_RETAIL_HUD;
+	}
 	theLayoutAnchor = classicLayoutAnchor( filename );
 	return LAYOUT_FIT;
 }
@@ -673,6 +682,15 @@ static Bool parseScreenRect( char *token, char *buffer,
 	//
 	Real xScale = (Real)TheDisplay->getWidth() / (Real)createRes.x;
 	Real yScale = (Real)TheDisplay->getHeight() / (Real)createRes.y;
+	Int xOffset = 0, yOffset = 0;
+	if( theLayoutPlacement == LAYOUT_RETAIL_HUD )
+	{
+		const UIRect viewport = UIRectForScreen( TheDisplay->getWidth(), TheDisplay->getHeight() );
+		xScale = (Real)viewport.w / createRes.x;
+		yScale = (Real)viewport.h / createRes.y;
+		xOffset = viewport.x;
+		yOffset = (Int)(viewport.y * theLayoutAnchor.y);
+	}
 
 	//
 	// Fit: one scale both ways, the smaller, with the layout's 4:3 area centred, so a
@@ -716,10 +734,10 @@ static Bool parseScreenRect( char *token, char *buffer,
 	}
 	else
 	{
-		screenRegion.lo.x = (Int)((Real)screenRegion.lo.x * xScale);
-		screenRegion.lo.y = (Int)((Real)screenRegion.lo.y * yScale);
-		screenRegion.hi.x = (Int)((Real)screenRegion.hi.x * xScale);
-		screenRegion.hi.y = (Int)((Real)screenRegion.hi.y * yScale);
+		screenRegion.lo.x = xOffset + (Int)((Real)screenRegion.lo.x * xScale);
+		screenRegion.lo.y = yOffset + (Int)((Real)screenRegion.lo.y * yScale);
+		screenRegion.hi.x = xOffset + (Int)((Real)screenRegion.hi.x * xScale);
+		screenRegion.hi.y = yOffset + (Int)((Real)screenRegion.hi.y * yScale);
 	}
 
 	//

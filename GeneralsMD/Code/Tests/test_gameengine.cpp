@@ -178,6 +178,7 @@ static int GetSystemMetrics( int which )
 #include "GameClient/ParticleSys.h"
 #include "GameClient/FXList.h"
 #include "GameClient/AircraftEffects.h"
+#include "GameClient/ClassicHudLayout.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/ControlBarSidebar.h"
 #include "GameClient/GroupPanel.h"
@@ -12014,6 +12015,8 @@ TEST(hud_layout_and_width_round_trip_through_options_ini)
 	CHECK_EQ( layout->hi, (Int)HUD_LAYOUT_RETAIL );
 	GlobalData *saved = TheWritableGlobalData;
 	TheWritableGlobalData = NEW GlobalData;
+	UserPreferences defaults;
+	loadOptionsFromPreferences( defaults );
 	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
 	CHECK_EQ( optionDefaultValue( *layout ), (Int)HUD_LAYOUT_RETAIL );
 	CHECK_EQ( TheGlobalData->m_hudWidth, (Int)HUD_WIDTH_FULL );
@@ -12051,6 +12054,32 @@ TEST(hud_layout_and_width_round_trip_through_options_ini)
 	CHECK_EQ( TheGlobalData->m_hudLayout, (Int)HUD_LAYOUT_RETAIL );
 	CHECK( TheGlobalData->m_gridKeys );
 	CHECK_EQ( TheGlobalData->m_hotkeyScheme, (Int)HOTKEY_SCHEME_GRID );
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = saved;
+}
+
+TEST(classic_hud_placement_defaults_to_centered_and_saves_split)
+{
+	const OptionDef *placement = findOptionDef( "HudPlacement" );
+	CHECK( placement != NULL );
+	if( !placement )
+		return;
+	GlobalData *saved = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+
+	UserPreferences pref;
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( placement->get(), HUD_PLACEMENT_CENTERED );
+	CHECK_EQ( optionDefaultValue( *placement ), HUD_PLACEMENT_CENTERED );
+	CHECK_EQ( placement->apply, APPLY_SHELL_REBUILD );
+	placement->set( HUD_PLACEMENT_SPLIT );
+	saveOptionsToPreferences( pref );
+	CHECK_STR( pref["HudPlacement"].str(), "1" );
+	placement->set( HUD_PLACEMENT_CENTERED );
+	loadOptionsFromPreferences( pref );
+	CHECK_EQ( placement->get(), HUD_PLACEMENT_SPLIT );
+	CHECK_EQ( TheGlobalData->m_hudLayout, HUD_LAYOUT_RETAIL );
+
 	delete TheWritableGlobalData;
 	TheWritableGlobalData = saved;
 }
@@ -22547,6 +22576,49 @@ TEST(every_side_has_three_plates_and_every_general_wears_its_sides)
 	CHECK( ControlBarPlateForSide( AsciiString( "Martians" ), ControlBar::CB_PANEL_LEFT ) == NULL );
 	CHECK( ControlBarPlateForSide( AsciiString::TheEmptyString, ControlBar::CB_PANEL_LEFT ) == NULL );
 	CHECK( ControlBarPlateForSide( AsciiString( "America" ), ControlBar::CB_PANEL_COUNT ) == NULL );
+}
+
+TEST(split_classic_hud_moves_the_side_panels_at_the_centered_scale)
+{
+	using Layout = ClassicHudLayout;
+	for( const ICoord2D &resolution : { ICoord2D{1920, 1080}, ICoord2D{3440, 1440}, ICoord2D{5120, 1440} } )
+	{
+		const Layout centered( resolution.x, resolution.y, HUD_PLACEMENT_CENTERED, HUD_WIDTH_FULL );
+		const Layout split( resolution.x, resolution.y, HUD_PLACEMENT_SPLIT, HUD_WIDTH_FULL );
+		CHECK( !centered.isSplit() );
+		CHECK( split.isSplit() );
+		const IRegion2D left = split.panelAtRest( Layout::RADAR );
+		const IRegion2D middle = split.panelAtRest( Layout::COMMANDS );
+		const IRegion2D right = split.panelAtRest( Layout::SELECTION );
+		const IRegion2D leftFrame = split.frameAtRest( Layout::RADAR );
+		const IRegion2D middleFrame = split.frameAtRest( Layout::COMMANDS );
+		const IRegion2D rightFrame = split.frameAtRest( Layout::SELECTION );
+		CHECK_EQ( leftFrame.lo.x, 0 );
+		CHECK_EQ( rightFrame.hi.x, resolution.x );
+		CHECK_EQ( left.lo.x - leftFrame.lo.x, split.scaleX( Layout::RIM_OUTSET ) );
+		CHECK_EQ( rightFrame.hi.x - right.hi.x, split.scaleX( Layout::RIM_OUTSET ) );
+		CHECK( leftFrame.hi.x < middleFrame.lo.x && middleFrame.hi.x < rightFrame.lo.x );
+		CHECK( left.hi.x < middle.lo.x && middle.hi.x < right.lo.x );
+		for( Int panel = 0; panel < Layout::PANEL_COUNT; ++panel )
+		{
+			CHECK_EQ( split.panelAtRest( panel ).width(), centered.panelAtRest( panel ).width() );
+			CHECK_EQ( split.frameAtRest( panel ).hi.y, resolution.y );
+		}
+		CHECK_EQ( split.shift( Layout::COMMANDS ), 0 );
+		CHECK_EQ( split.panelForX( split.viewport.x + split.scaleX( 8 ) ), Layout::RADAR );
+		CHECK_EQ( split.panelForX( split.viewport.x + split.scaleX( 184 ) ), Layout::COMMANDS );
+		CHECK_EQ( split.panelForX( split.viewport.x + split.scaleX( 622 ) ), Layout::SELECTION );
+	}
+
+	const Layout capped( 5120, 1440, HUD_PLACEMENT_SPLIT, HUD_WIDTH_16_9 );
+	CHECK_EQ( capped.frameAtRest( Layout::RADAR ).lo.x, 1280 );
+	CHECK_EQ( capped.frameAtRest( Layout::SELECTION ).hi.x, 3840 );
+	const Layout cramped( 1500, 1080, HUD_PLACEMENT_SPLIT, HUD_WIDTH_FULL );
+	CHECK( !cramped.isSplit() );
+	CHECK_EQ( cramped.frameAtRest( Layout::COMMANDS ).hi.y, cramped.viewport.y + cramped.viewport.h );
+	const Layout tall( 1280, 1024, HUD_PLACEMENT_SPLIT, HUD_WIDTH_FULL );
+	CHECK( !tall.isSplit() );
+	CHECK_EQ( tall.viewport.y, 64 );
 }
 
 TEST(control_bar_pro_is_three_pieces_at_the_screens_height)

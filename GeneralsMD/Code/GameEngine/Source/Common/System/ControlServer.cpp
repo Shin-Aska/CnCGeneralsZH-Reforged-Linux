@@ -1125,7 +1125,7 @@ static Bool uiTopWindowHolds( GameWindow *window, Int x, Int y )
 	window->winGetScreenPosition( &left, &top );
 	window->winGetSize( &w, &h );
 	if (x >= left && x <= left + w && y >= top && y <= top + h)
-		return TRUE;
+		return TheControlBar == NULL || !TheControlBar->isSplitHudGap( window, x );
 	return TheControlBar != NULL && TheControlBar->holdsRaisedRadarPoint( window, x, y );
 }
 

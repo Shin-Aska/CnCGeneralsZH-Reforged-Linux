@@ -1107,6 +1107,7 @@ public:
 		* a Minimap Size over 100 has raised it above the bar's top.  The window manager finds a window
 		* under the mouse by its top-level window's rectangle first, which ends at the bar's top. */
 	Bool holdsRaisedRadarPoint( const GameWindow *window, Int x, Int y );
+	Bool isSplitHudGap( const GameWindow *window, Int x ) const;
 
 	/** A side's radar grown by Minimap Size has no frame in the painting; this is the rectangle the
 		* scheme draws steel round (outer) and the radar's window (inner), and whether EA's under-attack
@@ -1376,6 +1377,7 @@ protected:
 
 	IRegion2D m_panelRect[ CB_PANEL_COUNT ];				///< screen rect of each panel, filled by layoutPanels()
 	ICoord2D m_panelOrigin;													///< where the frame was put, so the plates can follow it
+	Bool m_splitHud;
 	Bool m_UIDirty;																///< the context UI must be re-evaluated
 
 	// the sidebar layout (ControlBarSidebarLayout.cpp)

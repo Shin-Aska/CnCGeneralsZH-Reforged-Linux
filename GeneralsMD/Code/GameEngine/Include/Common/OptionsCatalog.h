@@ -202,6 +202,9 @@ enum { HUD_LAYOUT_CLASSIC, HUD_LAYOUT_SIDEBAR, HUD_LAYOUT_RETAIL, HUD_LAYOUT_GRI
 /// the bottom bar's Buildings, Ground and Aircraft tabs and their painted socket: Reforged's alone (the sidebar has its own)
 inline Bool hudLayoutHasCommandTabs( Int layout ) { return layout != HUD_LAYOUT_RETAIL && layout != HUD_LAYOUT_GRID; }
 
+// The Classic bar's placement within the HUD area. The centered bar is the default.
+enum { HUD_PLACEMENT_CENTERED, HUD_PLACEMENT_SPLIT, HUD_PLACEMENT_COUNT };
+
 // How wide the in-game interface may spread ("HudWidth", GlobalData m_hudWidth), for either layout: 0 the
 // whole screen, the default; 1 a centred 21:9 area, 2 a centred 16:9 one, so a player on a wider screen
 // keeps the bar and the sidebar in front of him while the world still fills the screen.  21:9 is 43:18,

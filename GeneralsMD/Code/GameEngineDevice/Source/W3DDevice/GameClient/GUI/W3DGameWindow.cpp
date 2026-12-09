@@ -322,13 +322,11 @@ void W3DGameWinDefaultDraw( GameWindow *window, WinInstanceData *instData )
 
 		if( image )
 		{
-			ICoord2D start, end;
-
-			start.x = origin.x + instData->m_imageOffset.x;
-			start.y = origin.y + instData->m_imageOffset.y;
-			end.x = start.x + size.x;
-			end.y = start.y + size.y;
-			TheWindowManager->winDrawImage( image, start.x, start.y, end.x, end.y );
+			const ICoord2D start = { origin.x + instData->m_imageOffset.x, origin.y + instData->m_imageOffset.y };
+			IRegion2D picture = { start, { start.x + size.x, start.y + size.y } };
+			if( BitTest( window->winGetStatus(), WIN_STATUS_FIT_IMAGE ) )
+				picture = HudFitAspect( picture, image->getImageWidth(), image->getImageHeight() );
+			TheWindowManager->winDrawImage( image, picture.lo.x, picture.lo.y, picture.hi.x, picture.hi.y );
 
 		}  // end if
 

@@ -1067,8 +1067,9 @@ GlobalData::GlobalData()
 	// retail's: the selection and whatever is under the cursor
 	m_healthBarMode = HEALTH_BAR_SELECTION;
 	m_healthBarColors = 0;
-	// no Options.ini is the Classic bar across the whole screen
+	// A new player starts with the centered Classic bar.
 	m_hudLayout = HUD_LAYOUT_RETAIL;
+	m_hudPlacement = HUD_PLACEMENT_CENTERED;
 	m_hudWidth = HUD_WIDTH_FULL;
 	m_hotkeyScheme = HOTKEY_SCHEME_CLASSIC;
 	m_gridKeys = FALSE;
