@@ -1140,6 +1140,13 @@ list(REMOVE_ITEM GAMEENGINE_SOURCES ${ZH_ONLINE_SOURCES})
 
 add_library(gameengine STATIC ${ZH_NOT_YET_PORTABLE} ${GAMEENGINE_SOURCES})
 target_link_libraries(gameengine PUBLIC game_renderer_config)
+# Compact portrait JPEGs use the renderer's existing decoder, or the Windows SDK on native ARM64.
+if(ZH_GAME_RENDERER STREQUAL "SDL_GPU")
+  target_compile_definitions(gameengine PRIVATE ZH_PORTRAIT_SDL)
+  target_link_libraries(gameengine PRIVATE SDL3::SDL3-static)
+elseif(WIN32)
+  target_link_libraries(gameengine PRIVATE windowscodecs ole32)
+endif()
 if(MINGW)
   # GameMemory replaces global new/delete. Keep STL allocations and destruction
   # in the same module for every executable that links the engine, including tests.
@@ -2449,6 +2456,8 @@ if(ZH_PLATFORM_POSIX)
   # ship. Tools/stage-overlay.sh stages the small runtime resources; optional HD packs stay separate.
   file(GLOB_RECURSE ZH_OVERLAY_INPUTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Data/*
        ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/Art/Textures/*
+       ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/Compact/Art/Textures/*
+       ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/compact-manifest.json
        ${CMAKE_CURRENT_SOURCE_DIR}/Portraits/required.tsv)
   add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/overlay.staged

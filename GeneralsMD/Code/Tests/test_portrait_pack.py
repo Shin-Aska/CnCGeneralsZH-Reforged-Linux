@@ -1,8 +1,11 @@
 """Synthetic-only portrait archive and shared release-staging regressions."""
 import contextlib
+import base64
+import json
 from functools import partial
 import importlib.util
 import io
+import os
 from pathlib import Path
 import struct
 import shutil
@@ -17,8 +20,19 @@ TOOLS = Path(__file__).resolve().parents[1] / "Tools"
 sys.path.insert(0, str(TOOLS))
 from bigfile import write_archive
 from portrait_pack import (PACK_RELATIVE, SOURCE_RELATIVE, validate_pack, require_identical,
-                           audit_overlay, source_members, assemble_pack)
+                           audit_overlay, source_members, assemble_pack, COMPACT_RELATIVE,
+                           COMPACT_MANIFEST, validate_image)
+from portrait_encode import write_manifest, encode
 from stage_overlay import stage
+
+
+# A real optimized baseline 4:4:4 RGB JPEG, 20x16. No image library in packaging CI.
+JPEG = base64.b64decode(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYa'
+    'HSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgo'
+    'KCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAQABQDAREAAhEBAxEB/8QA'
+    'FQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAA'
+    'AAAAAAUG/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AlTSogAAAAD//2Q==')
 
 
 def synthetic_tga(path, width=20, height=16, depth=24, kind=2, origin=0x20):
@@ -60,6 +74,231 @@ class PortraitPackTests(unittest.TestCase):
         stream = io.BytesIO()
         write_archive(stream, source_members(self.source), report=False)
         return stream.getvalue()
+
+    def compact_sources(self):
+        synthetic_sources(self.source)
+        synthetic_tga(self.source / "HDPortrait_Alpha.tga", depth=32)
+        compact = self.source.parent.parent / COMPACT_RELATIVE
+        compact.mkdir(parents=True)
+        (compact / "HDPortrait_SyntheticUnit.jpg").write_bytes(JPEG)
+        shutil.copyfile(self.source / "HDPortrait_Alpha.tga", compact / "HDPortrait_Alpha.tga")
+        write_manifest(self.source, compact, encoder_version="test fixture")
+        return compact, self.source.parent.parent / COMPACT_MANIFEST
+
+    def test_compact_shared_staging_full_dimensions_and_alpha_preservation(self):
+        compact, _ = self.compact_sources()
+        stage(self.data, self.out, require_portraits=True)
+        members = source_members(self.source, require_coverage=True)
+        self.assertEqual({p.suffix for _, p in members}, {".jpg", ".tga"})
+        self.assertEqual(validate_image(JPEG, "portrait.jpg"), (20, 16))
+        self.assertEqual((compact / "HDPortrait_Alpha.tga").read_bytes(),
+                         (self.source / "HDPortrait_Alpha.tga").read_bytes())
+        require_identical(self.out / PACK_RELATIVE, self.source)
+        first = (self.out / PACK_RELATIVE).read_bytes()
+        assemble_pack(self.out / PACK_RELATIVE, self.source)
+        self.assertEqual((self.out / PACK_RELATIVE).read_bytes(), first)
+
+    def test_compact_stale_master_and_encoded_bytes_fail_the_release_gate(self):
+        compact, _ = self.compact_sources()
+        synthetic_tga(self.source / "HDPortrait_SyntheticUnit.tga", origin=0)
+        with self.assertRaisesRegex(ValueError, "differs from manifest/master"):
+            stage(self.data, self.out, require_portraits=True)
+        synthetic_sources(self.source)
+        encoded = compact / "HDPortrait_SyntheticUnit.jpg"
+        encoded.write_bytes(JPEG[:-2] + b"extra" + JPEG[-2:])
+        with self.assertRaisesRegex(ValueError, "differs from manifest/master"):
+            source_members(self.source, require_coverage=True)
+
+    def test_compact_missing_duplicate_and_unlisted_artwork_is_rejected(self):
+        compact, manifest = self.compact_sources()
+        original = manifest.read_text()
+        record = json.loads(original)
+        record["portraits"].append(record["portraits"][0])
+        manifest.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            source_members(self.source)
+        record["portraits"] = record["portraits"][:1]
+        manifest.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            source_members(self.source)
+        manifest.write_text(original)
+        extra = compact / "HDPortrait_Unlisted.jpg"
+        extra.write_bytes(JPEG)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            source_members(self.source)
+        extra.unlink()
+        manifest.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing compact"):
+            source_members(self.source)
+
+    def test_canonical_release_requires_compact_derivatives(self):
+        synthetic_sources(self.source)
+        with patch("portrait_pack.CANONICAL_SOURCE", self.source):
+            with self.assertRaisesRegex(ValueError, "Missing compact"):
+                source_members(self.source, require_coverage=True)
+        source_members(self.source, require_coverage=True)  # custom legacy artwork remains supported
+
+    def test_archive_rejects_same_stem_with_different_format(self):
+        synthetic_sources(self.source)
+        jpeg = self.root / "test.jpg"
+        jpeg.write_bytes(JPEG)
+        write_archive(self.archive, [("Art/Textures/HDPortrait_SyntheticUnit.jpg", jpeg),
+                                    ("Art/Textures/hdportrait_syntheticunit.TGA",
+                                     self.source / "HDPortrait_SyntheticUnit.tga")], report=False)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            validate_pack(self.archive)
+
+    def test_jpeg_rejects_progressive_subsampling_bad_dimensions_and_truncation(self):
+        start = JPEG.index(b"\xff\xc0")
+        for delta, replacement in ((1, b"\xc2"), (11, b"\x22"), (7, b"\x00\x00")):
+            modified = JPEG[:start + delta] + replacement + JPEG[start + delta + len(replacement):]
+            with self.assertRaises(ValueError):
+                validate_image(modified, "portrait.jpg")
+        for payload in (JPEG[:-1], JPEG[:start + 8] + b"\xff\xd9", b"not JPEG"):
+            with self.assertRaises(ValueError):
+                validate_image(payload, "portrait.jpg")
+
+    def test_jpeg_requires_tables_one_baseline_scan_and_final_eoi(self):
+        sos = JPEG.index(b"\xff\xda")
+        scan = sos + 2 + int.from_bytes(JPEG[sos + 2:sos + 4], "big")
+        invalid = [
+            JPEG[:scan] + b"\xff\xd9",  # the complete header alone is not an image
+            JPEG[:scan] + b"\xff\xd0\xff\xd9",  # restart markers are not entropy
+            JPEG[:scan] + b"\xff\xff\xd9",  # fill markers are not entropy
+            JPEG[:scan] + b"\x01\xff\xc0\xff\xd9",  # another frame inside the scan
+            JPEG[:scan] + b"\x01\xff\xda\xff\xd9",  # multiple scans are not packaged
+            JPEG[:-2] + b"\xff\x01\xff\xd9",  # unexpected scan marker
+            JPEG + b"trailing",  # EOI must end the member
+            JPEG[:scan - 3] + b"\x01\x3f\x00" + JPEG[scan:],
+            JPEG[:scan - 3] + b"\x00\x3e\x00" + JPEG[scan:],
+            JPEG[:scan - 3] + b"\x00\x3f\x01" + JPEG[scan:],
+        ]
+        # Remove all DQT or DHT segments while leaving every other segment intact.
+        for unwanted in (0xdb, 0xc4):
+            kept, offset = [JPEG[:2]], 2
+            while offset < sos:
+                length = int.from_bytes(JPEG[offset + 2:offset + 4], "big")
+                end = offset + 2 + length
+                if JPEG[offset + 1] != unwanted:
+                    kept.append(JPEG[offset:end])
+                offset = end
+            invalid.append(b"".join(kept) + JPEG[sos:])
+        for payload in invalid:
+            with self.subTest(payload=payload[-20:]):
+                with self.assertRaisesRegex(ValueError, "portrait JPEG"):
+                    validate_image(payload, "portrait.jpg")
+
+    def test_jpeg_scan_accepts_stuffed_ff_and_restart_marker_grammar(self):
+        # Structure checking does not decode Huffman coefficients. Hash verification
+        # separately fixes the exact authored bytes accepted by release packaging.
+        payload = JPEG[:-2] + b"\xff\x00\xff\xd0\xff\xff\xd9"
+        self.assertEqual(validate_image(payload, "portrait.jpg"), (20, 16))
+
+    def test_authoring_retries_remove_only_stale_owned_derivatives(self):
+        try:
+            import PIL
+        except ImportError:
+            self.skipTest("Pillow not preinstalled; authoring is optional")
+        synthetic_sources(self.source)
+        optional = self.source / "HDPortrait_Optional.tga"
+        synthetic_tga(optional)
+        encode(self.source)
+        compact = self.source.parent.parent / COMPACT_RELATIVE
+        for depth, suffix in ((32, ".tga"), (24, ".jpg")):
+            synthetic_sources(self.source, depth=depth)
+            encode(self.source)
+            names = {p.name for p in compact.iterdir()}
+            self.assertEqual(names, {"HDPortrait_SyntheticUnit" + suffix, "HDPortrait_Optional.jpg"})
+            source_members(self.source, require_coverage=True)
+        optional.unlink()
+        encode(self.source)
+        self.assertFalse((compact / "HDPortrait_Optional.jpg").exists())
+        source_members(self.source, require_coverage=True)
+        unknown = compact / "HDPortrait_UserOwned.jpg"
+        unknown.write_bytes(b"unknown user artwork")
+        synthetic_sources(self.source, depth=32)
+        encode(self.source)
+        self.assertEqual(unknown.read_bytes(), b"unknown user artwork")
+        self.assertFalse((compact / "HDPortrait_SyntheticUnit.jpg").exists())
+
+    def test_authoring_invalid_master_and_modified_stale_file_preserve_prior_output(self):
+        try:
+            import PIL
+        except ImportError:
+            self.skipTest("Pillow not preinstalled; authoring is optional")
+        synthetic_sources(self.source)
+        encode(self.source)
+        root = self.source.parent.parent
+        compact = root / COMPACT_RELATIVE
+        manifest = root / COMPACT_MANIFEST
+
+        def snapshot():
+            return {p.name: p.read_bytes() for p in compact.iterdir()}, manifest.read_bytes()
+
+        previous = snapshot()
+        # This comes after the valid master alphabetically, so encoding must not
+        # publish earlier results before discovering the malformed master.
+        synthetic_sources(self.source, width=40, height=32)
+        malformed = self.source / "HDPortrait_ZInvalid.tga"
+        malformed.write_bytes(b"malformed TGA")
+        with self.assertRaises(ValueError):
+            encode(self.source)
+        self.assertEqual(snapshot(), previous)
+        malformed.unlink()
+        modified = compact / "HDPortrait_SyntheticUnit.jpg"
+        modified.write_bytes(b"user edited prior derivative")
+        previous = snapshot()
+        synthetic_sources(self.source, depth=32)
+        with self.assertRaisesRegex(ValueError, "Refusing to remove modified"):
+            encode(self.source)
+        self.assertEqual(snapshot(), previous)
+        # A new master must not overwrite an existing file the prior manifest
+        # never owned, even if its name matches the newly requested derivative.
+        synthetic_sources(self.source)
+        collision = self.source / "HDPortrait_Collision.tga"
+        synthetic_tga(collision)
+        unowned = compact / "HDPortrait_Collision.jpg"
+        unowned.write_bytes(b"unowned user artwork")
+        previous = snapshot()
+        with self.assertRaisesRegex(ValueError, "Refusing to overwrite unowned"):
+            encode(self.source)
+        self.assertEqual(snapshot(), previous)
+
+    def test_authoring_manifest_publication_failure_can_retry_without_overwriting_edits(self):
+        try:
+            import PIL
+        except ImportError:
+            self.skipTest("Pillow not preinstalled; authoring is optional")
+        synthetic_sources(self.source)
+        encode(self.source)
+        root = self.source.parent.parent
+        compact, manifest = root / COMPACT_RELATIVE, root / COMPACT_MANIFEST
+        previous_manifest = manifest.read_bytes()
+        synthetic_sources(self.source, depth=32)
+        replace = os.replace
+
+        def fail_final_manifest(source, destination):
+            if Path(destination) == manifest:
+                raise OSError("injected final manifest publication failure")
+            replace(source, destination)
+
+        with patch("portrait_encode.os.replace", side_effect=fail_final_manifest):
+            with self.assertRaisesRegex(OSError, "injected final manifest"):
+                encode(self.source)
+        installed = compact / "HDPortrait_SyntheticUnit.tga"
+        generated = installed.read_bytes()
+        self.assertEqual(generated, (self.source / installed.name).read_bytes())
+        self.assertFalse((compact / "HDPortrait_SyntheticUnit.jpg").exists())
+        self.assertEqual(manifest.read_bytes(), previous_manifest)
+        installed.write_bytes(b"user edited after publication failed")
+        with self.assertRaisesRegex(ValueError, "Refusing to overwrite unowned"):
+            encode(self.source)
+        self.assertEqual(installed.read_bytes(), b"user edited after publication failed")
+        self.assertEqual(manifest.read_bytes(), previous_manifest)
+        installed.write_bytes(generated)
+        encode(self.source)
+        source_members(self.source, require_coverage=True)
+        self.assertEqual({p.name for p in compact.iterdir()}, {installed.name})
 
     def test_partial_checkout_build_stage_and_release_gate(self):
         with contextlib.redirect_stderr(io.StringIO()) as messages:

@@ -54,6 +54,12 @@
 #include "Common/AsciiString.h"
 #include "Common/file.h"
 #include "Common/PerfTimer.h"
+#include "Common/RAMFile.h"
+#ifdef ZH_PORTRAIT_SDL
+#include <SDL3/SDL_surface.h>
+#elif defined(_WIN32)
+#include <wincodec.h>
+#endif
 
 #ifdef _INTERNAL
 // for occasional debugging...
@@ -212,6 +218,124 @@ AsciiString portraitArchiveMember(const char *path)
 	member.format("Art\\Textures\\HDPortrait_%s", name);
 	return member;
 }
+// Read compressed payloads only from the explicitly mounted portrait archive. The bound is
+// independent of claimed dimensions, so a malformed member cannot request an arbitrary allocation.
+Bool readPortraitJPEG(ArchiveFile *archive, const AsciiString &member, std::vector<unsigned char> &bytes)
+{
+	FileInfo info;
+	if (!archive->getFileInfo(member, &info) || info.sizeHigh != 0 ||
+		info.sizeLow < 4 || info.sizeLow > 64 * 1024 * 1024) return FALSE;
+	// The ordinary BIG reader eagerly allocates the member. Stream it so the size bound is
+	// enforced before any payload allocation; streaming reads hold the archive's seek/read lock.
+	File *file = archive->openFile(member.str(), File::READ | File::BINARY | File::STREAMING);
+	if (!file) return FALSE;
+	const Int size = file->size();
+	Bool valid = size >= 4 && size <= 64 * 1024 * 1024;
+	if (valid) {
+		bytes.resize(size);
+		valid = file->read(bytes.data(), size) == size;
+	}
+	file->close();
+	return valid;
+}
+
+// Restrict the packaged format to baseline, 8-bit, one interleaved scan. In particular, do not
+// trust just SOF dimensions: reject incomplete segments/scans and missing EOI before decoding.
+Bool portraitJPEGDimensions(const std::vector<unsigned char> &bytes, Int &width, Int &height)
+{
+	if (bytes.size() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8) return FALSE;
+	Bool frame = FALSE, quantization = FALSE, huffman = FALSE;
+	unsigned components = 0;
+	for (size_t pos = 2; pos < bytes.size();) {
+		if (bytes[pos++] != 0xff) return FALSE;
+		while (pos < bytes.size() && bytes[pos] == 0xff) ++pos;
+		if (pos == bytes.size()) return FALSE;
+		const unsigned marker = bytes[pos++];
+		if (marker == 0 || marker == 0xd8 || marker == 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) return FALSE;
+		if (pos + 2 > bytes.size()) return FALSE;
+		const size_t length = (bytes[pos] << 8) | bytes[pos + 1];
+		if (length < 2 || length > bytes.size() - pos) return FALSE;
+		const size_t end = pos + length;
+		if (marker == 0xc0) {
+			if (frame || length < 8 || bytes[pos + 2] != 8) return FALSE;
+			height = (bytes[pos + 3] << 8) | bytes[pos + 4];
+			width = (bytes[pos + 5] << 8) | bytes[pos + 6];
+			components = bytes[pos + 7];
+			if ((components != 1 && components != 3) || length != 8 + 3 * components ||
+				width <= 0 || height <= 0 || width > 4096 || height > 4096) return FALSE;
+			frame = TRUE;
+		} else if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4) {
+			return FALSE; // progressive, arithmetic, lossless and extension frames are not packaged
+		} else if (marker == 0xdb) quantization = TRUE;
+		else if (marker == 0xc4) huffman = TRUE;
+		else if (marker == 0xda) {
+			if (!frame || !quantization || !huffman || length != 6 + 2 * components ||
+				bytes[pos + 2] != components || bytes[end - 3] != 0 || bytes[end - 2] != 63 || bytes[end - 1] != 0)
+				return FALSE;
+			// Entropy bytes may contain escaped FF and restart markers. Anything else must be
+			// the final EOI; a later frame cannot quietly change the validated dimensions.
+			for (size_t scan = end; scan < bytes.size();) {
+				if (bytes[scan++] != 0xff) continue;
+				while (scan < bytes.size() && bytes[scan] == 0xff) ++scan;
+				if (scan == bytes.size()) return FALSE;
+				const unsigned code = bytes[scan++];
+				if (code == 0 || (code >= 0xd0 && code <= 0xd7)) continue;
+				return code == 0xd9 && scan == bytes.size() && scan > end + 2;
+			}
+			return FALSE;
+		}
+		pos = end;
+	}
+	return FALSE;
+}
+
+Bool decodePortraitPixels(const std::vector<unsigned char> &jpeg, Int width, Int height, unsigned char *pixels)
+{
+#ifdef ZH_PORTRAIT_SDL
+	return SDL_ConvertPixels(width, height, SDL_PIXELFORMAT_MJPG, jpeg.data(), (Int)jpeg.size(),
+		SDL_PIXELFORMAT_BGR24, pixels, width * 3);
+#elif defined(_WIN32)
+	// The native Windows ARM renderer has no SDL dependency. WIC is supplied by the Windows SDK.
+	const HRESULT initialized = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+	if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return FALSE;
+	IWICImagingFactory *factory = NULL;
+	IWICStream *stream = NULL;
+	IWICBitmapDecoder *decoder = NULL;
+	IWICBitmapFrameDecode *frame = NULL;
+	IWICFormatConverter *converter = NULL;
+	HRESULT result = CoCreateInstance(CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+		IID_IWICImagingFactory, reinterpret_cast<void **>(&factory));
+	if (SUCCEEDED(result)) result = factory->CreateStream(&stream);
+	if (SUCCEEDED(result)) result = stream->InitializeFromMemory(const_cast<BYTE *>(jpeg.data()), (DWORD)jpeg.size());
+	if (SUCCEEDED(result)) result = factory->CreateDecoderFromStream(stream, NULL, WICDecodeMetadataCacheOnLoad, &decoder);
+	if (SUCCEEDED(result)) result = decoder->GetFrame(0, &frame);
+	UINT decodedWidth = 0, decodedHeight = 0;
+	if (SUCCEEDED(result)) result = frame->GetSize(&decodedWidth, &decodedHeight);
+	if (SUCCEEDED(result) && (decodedWidth != (UINT)width || decodedHeight != (UINT)height)) result = E_FAIL;
+	if (SUCCEEDED(result)) result = factory->CreateFormatConverter(&converter);
+	if (SUCCEEDED(result)) result = converter->Initialize(frame, GUID_WICPixelFormat24bppBGR,
+		WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+	if (SUCCEEDED(result)) result = converter->CopyPixels(NULL, width * 3, width * height * 3, pixels);
+	if (converter) converter->Release();
+	if (frame) frame->Release();
+	if (decoder) decoder->Release();
+	if (stream) stream->Release();
+	if (factory) factory->Release();
+	if (SUCCEEDED(initialized)) CoUninitialize();
+	return SUCCEEDED(result);
+#else
+	return FALSE;
+#endif
+}
+
+AsciiString portraitJPEGMember(const AsciiString &tga)
+{
+	AsciiString jpeg;
+	jpeg.format("%.*s.jpg", tga.getLength() - 4, tga.str());
+	jpeg.toLower();
+	return jpeg;
+}
+
 }
 
 Bool ArchiveFileSystem::isHDPortraitArchive(const AsciiString& filename)
@@ -227,21 +351,114 @@ Bool ArchiveFileSystem::isHDPortraitFile(const char *filename)
 void ArchiveFileSystem::mountHDPortraitArchive(ArchiveFile *archive, const AsciiString& filename)
 {
 	if (!archive || m_hdPortraitArchive || !isHDPortraitArchive(filename)) return;
+	std::lock_guard<std::mutex> lock(m_hdPortraitLock);
+	m_hdPortraitMetadata.clear();
+	m_hdPortraitPendingMember.clear();
+	std::vector<unsigned char>().swap(m_hdPortraitPendingTGA);
 	m_hdPortraitArchive = archive;
 	m_archiveFileMap[filename] = archive; // lifetime only: never load its members into the ordinary tree
+}
+
+Bool ArchiveFileSystem::getHDPortraitJPEGMetadata(const AsciiString &member, HDPortraitMetadata &metadata) const
+{
+	const auto cached = m_hdPortraitMetadata.find(member);
+	if (cached != m_hdPortraitMetadata.end()) { metadata = cached->second; return metadata.valid; }
+	std::vector<unsigned char> jpeg;
+	metadata.valid = readPortraitJPEG(m_hdPortraitArchive, member, jpeg) &&
+		portraitJPEGDimensions(jpeg, metadata.width, metadata.height);
+	m_hdPortraitMetadata[member] = metadata;
+	return metadata.valid;
+}
+
+Bool ArchiveFileSystem::decodeHDPortraitJPEG(const AsciiString &member, HDPortraitMetadata &metadata,
+	std::vector<unsigned char> &tga)
+{
+	std::vector<unsigned char> jpeg;
+	Int width = 0, height = 0;
+	if (!readPortraitJPEG(m_hdPortraitArchive, member, jpeg) ||
+		!portraitJPEGDimensions(jpeg, width, height) || width != metadata.width || height != metadata.height)
+		metadata.valid = FALSE;
+	if (metadata.valid) {
+		tga.assign(18 + width * height * 3, 0);
+		tga[2] = 2; tga[12] = width & 255; tga[13] = width >> 8;
+		tga[14] = height & 255; tga[15] = height >> 8; tga[16] = 24;
+		// JPEG and the GPU use top-down rows. TextureLoader toggles this bit before Targa::Load.
+		tga[17] = 0x20;
+		metadata.valid = decodePortraitPixels(jpeg, width, height, tga.data() + 18);
+	}
+	metadata.decoded = TRUE;
+	m_hdPortraitMetadata[member] = metadata;
+	if (!metadata.valid) tga.clear();
+	return metadata.valid;
 }
 
 File *ArchiveFileSystem::openHDPortraitFile(const char *filename)
 {
 	const AsciiString member = portraitArchiveMember(filename);
-	return m_hdPortraitArchive && member.isNotEmpty()
-		? m_hdPortraitArchive->openFile(member.str(), File::READ | File::BINARY) : NULL;
+	if (!m_hdPortraitArchive || member.isEmpty()) return NULL;
+	FileInfo info;
+	if (m_hdPortraitArchive->getFileInfo(member, &info))
+		return m_hdPortraitArchive->openFile(member.str(), File::READ | File::BINARY);
+	const AsciiString jpeg = portraitJPEGMember(member);
+	std::lock_guard<std::mutex> lock(m_hdPortraitLock);
+	HDPortraitMetadata metadata;
+	if (!getHDPortraitJPEGMetadata(jpeg, metadata)) return NULL;
+	std::vector<unsigned char> tga;
+	if (m_hdPortraitPendingMember == jpeg && !m_hdPortraitPendingTGA.empty()) {
+		tga.swap(m_hdPortraitPendingTGA);
+		m_hdPortraitPendingMember.clear();
+	} else if (!decodeHDPortraitJPEG(jpeg, metadata, tga)) return NULL;
+	RAMFile *file = newInstance(RAMFile);
+	if (!file->openFromMemory(reinterpret_cast<const char *>(tga.data()), (Int)tga.size(), AsciiString(filename))) {
+		file->deleteInstance(); return NULL;
+	}
+	file->deleteOnClose();
+	return file;
 }
 
 Bool ArchiveFileSystem::getHDPortraitFileInfo(const char *filename, FileInfo *info) const
 {
 	const AsciiString member = portraitArchiveMember(filename);
-	return info && m_hdPortraitArchive && member.isNotEmpty() && m_hdPortraitArchive->getFileInfo(member, info);
+	if (!info || !m_hdPortraitArchive || member.isEmpty()) return FALSE;
+	if (m_hdPortraitArchive->getFileInfo(member, info)) return TRUE;
+	std::lock_guard<std::mutex> lock(m_hdPortraitLock);
+	HDPortraitMetadata metadata;
+	if (!getHDPortraitJPEGMetadata(portraitJPEGMember(member), metadata)) return FALSE;
+	memset(info, 0, sizeof(*info));
+	info->sizeLow = 18 + metadata.width * metadata.height * 3;
+	return TRUE;
+}
+
+Bool ArchiveFileSystem::getHDPortraitDimensions(const char *filename, Int &width, Int &height)
+{
+	const AsciiString member = portraitArchiveMember(filename);
+	if (!m_hdPortraitArchive || member.isEmpty()) return FALSE;
+	FileInfo info;
+	if (m_hdPortraitArchive->getFileInfo(member, &info)) {
+		File *file = m_hdPortraitArchive->openFile(member.str(), File::READ | File::BINARY);
+		if (!file) return FALSE;
+		unsigned char header[18];
+		const Int bytes = file->size(), read = file->read(header, sizeof(header));
+		file->close();
+		if (read != sizeof(header) || header[1] != 0 || header[2] != 2 ||
+			(header[16] != 24 && header[16] != 32) || (header[17] & 0xc0) ||
+			(header[17] & 15) > header[16] - 24) return FALSE;
+		width = header[12] | (header[13] << 8); height = header[14] | (header[15] << 8);
+		return width > 0 && height > 0 && width <= 4096 && height <= 4096 &&
+			bytes >= 18 + header[0] + width * height * (header[16] / 8);
+	}
+	const AsciiString jpeg = portraitJPEGMember(member);
+	std::lock_guard<std::mutex> lock(m_hdPortraitLock);
+	HDPortraitMetadata metadata;
+	if (!getHDPortraitJPEGMetadata(jpeg, metadata)) return FALSE;
+	if (!metadata.decoded) {
+		std::vector<unsigned char>().swap(m_hdPortraitPendingTGA);
+		m_hdPortraitPendingMember.clear();
+		if (!decodeHDPortraitJPEG(jpeg, metadata, m_hdPortraitPendingTGA)) return FALSE;
+		m_hdPortraitPendingMember = jpeg;
+	}
+	width = metadata.width; height = metadata.height;
+	return TRUE;
 }
 
 void ArchiveFileSystem::mountOverRetail(ArchiveFile *archiveFile, const AsciiString& archiveFilename)

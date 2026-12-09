@@ -191,7 +191,7 @@ if [ "$ART" -eq 1 ]; then
     done
     [ "$included" -gt 0 ] || fail "--with-art needs an explicitly prepared overlay (stage-overlay.sh --with-art)"
 fi
-# Assemble canonical tracked TGA bytes even with --no-build, rather than trusting a stale overlay.
+# Assemble canonical tracked compact portrait bytes even with --no-build, rather than trusting a stale overlay.
 mkdir -p "$S/overlay/Portraits"
 python3 "$CODE/Tools/portrait_pack.py" assemble "$S/overlay/Portraits/modernizedimageportraits.big" \
     || fail "cannot assemble the finished portrait pack"

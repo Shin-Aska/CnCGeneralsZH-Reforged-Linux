@@ -1,0 +1,5267 @@
+{
+  "version": 1,
+  "recipe": {
+    "encoder": "Pillow",
+    "mode": "RGB",
+    "format": "JPEG",
+    "quality": 80,
+    "subsampling": 0,
+    "optimize": true,
+    "progressive": false,
+    "alpha": "copy original 32-bit TGA bytes",
+    "resize": false
+  },
+  "encoder_version": "12.1.1",
+  "portraits": [
+    {
+      "master": "HDPortrait_AngryMobFireBomb.tga",
+      "master_sha256": "baddae80f17c2ba1d1835ad988c1047c18815c56a823f0fba3ab4cf456ab870a",
+      "encoded": "HDPortrait_AngryMobFireBomb.jpg",
+      "encoded_sha256": "36555f6e043a247c9546954657b2de5f8dc3001f070c2a1409e78b5069b4145c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_AngryMobFireBomb_L.tga",
+      "master_sha256": "fd82af7f3bbf39e6907c5559acffadfb799168fc2b18db9c924277209387eb55",
+      "encoded": "HDPortrait_AngryMobFireBomb_L.jpg",
+      "encoded_sha256": "79d8e5e0d8160c1471739119d3cd58a42bcd297b015cc4e8bf382a36cf29fc33",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_BuildingCreated.tga",
+      "master_sha256": "d389e4dcbedd1978d00d559b419ec2efcf9c3afb0a5fe6ec9e2d6c16e4c0886c",
+      "encoded": "HDPortrait_BuildingCreated.jpg",
+      "encoded_sha256": "850c2c37b673a9071a14a87e9c604a54b0990558b613b7e934781e197e48185a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_BuildingDestroyed.tga",
+      "master_sha256": "86a9da318d75e03cbf627c9a2fca4c677642a451e0ccdb95bbc2e743b25c89d2",
+      "encoded": "HDPortrait_BuildingDestroyed.jpg",
+      "encoded_sha256": "c5cc4c02e16613542a9b87ea41f4208070ffa326822e02479336e535e2f9de51",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_BuildingLost.tga",
+      "master_sha256": "a31bc71938907eebd137793c1396def55006db1b37b40b83097d7a64e1602baa",
+      "encoded": "HDPortrait_BuildingLost.jpg",
+      "encoded_sha256": "e74d519d90d10f14839216f3c87f3660475b3a9317e5857bc244e35901bd7ef3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_LandingPad.tga",
+      "master_sha256": "19bac79a075b4b98b8926fad0c2de5cded8f6a6cac0047b27f7bfbfc9ae99349",
+      "encoded": "HDPortrait_LandingPad.jpg",
+      "encoded_sha256": "bd51e03ee3c8d2e69bb8f86bee34d8fa7af06d1218b149187d525befb9fe9a2f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_LandingPad_L.tga",
+      "master_sha256": "f6676fedd5dfd42aa124c78ff6581272747dc51b167fe26ee645c58e54158fc0",
+      "encoded": "HDPortrait_LandingPad_L.jpg",
+      "encoded_sha256": "2ac661818aec7e411f2a712f06d04b895af83fc4b24098be4efb7206fed7b283",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_NVLOutpost.tga",
+      "master_sha256": "facd5ac167657484bbcdc0d69d411ace859619d321baba94bda8fa53fe47cb0d",
+      "encoded": "HDPortrait_NVLOutpost.jpg",
+      "encoded_sha256": "5ac6b109c42c4a74e1eaa17db208db8441a930ec6530443f1b1f7069c26d8e08",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_NVLOutpost_L.tga",
+      "master_sha256": "8597c11686914483e54348a92d8fcd0e046d54d5f17ee62810c6b75a8ac07013",
+      "encoded": "HDPortrait_NVLOutpost_L.jpg",
+      "encoded_sha256": "b63bf3158baedd2956558a580a7f7d170ad54bd4b1d8bb5a482e6ef28a388b20",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_NewPlayer.tga",
+      "master_sha256": "49e7ba7a31d9fed08b8a7fccc8ac9d589afeb8a02a0a5e2bdb122d745ee82c7c",
+      "encoded": "HDPortrait_NewPlayer.jpg",
+      "encoded_sha256": "4356eeac54851198c4cc1b85d8f03733196ced64a7d63fa37a6b21569a3a9327",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_PAAirGen.tga",
+      "master_sha256": "4a58b0a29ab5c7d7084661f1f37f3d210cd1702ffb7079582aa9e221f6e5490d",
+      "encoded": "HDPortrait_PAAirGen.jpg",
+      "encoded_sha256": "d99d5a4eefebb98231ca82267d4908a158ef048808b2960a0f65eab166f45b2c",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PAAirGen_L.tga",
+      "master_sha256": "8d67028c34208640c55a2406cb109d934e95c1b5462b7f22d22b2605a26d4375",
+      "encoded": "HDPortrait_PAAirGen_L.jpg",
+      "encoded_sha256": "0d78666b5e4ac528e5322bfc57bc7c2ce85c5138cbab4f4c544fbf037cef703d",
+      "dimensions": [
+        2648,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PAAirGen_S.tga",
+      "master_sha256": "acdce81831d433333eee344dfb328ce6965ba8dcc19a43f85a2505736b28dc5e",
+      "encoded": "HDPortrait_PAAirGen_S.jpg",
+      "encoded_sha256": "ef2edceace0bda7c12ac4fb9a6740d37cfdfe21eb45e047da2fa647e46a480db",
+      "dimensions": [
+        464,
+        460
+      ]
+    },
+    {
+      "master": "HDPortrait_PAAirGen_W.tga",
+      "master_sha256": "1d33a43dab77d81501e138359b35fd77c812466e32d8adb5ceb293551cfe9ec5",
+      "encoded": "HDPortrait_PAAirGen_W.jpg",
+      "encoded_sha256": "c65733eeb7142b5f69340146a239c5042b40b2fa6cec7b34055f81189c183235",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PALaserGen.tga",
+      "master_sha256": "0d1995d9f2ea897fa637423f535a26a6df79de1a92b534960f5ebe0ea2e4f5ab",
+      "encoded": "HDPortrait_PALaserGen.jpg",
+      "encoded_sha256": "50b551d14a87fb376fa3b2c9b43af03e170aaa92bae9645339ca7092e93e59fb",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PALaserGen_L.tga",
+      "master_sha256": "24b124b06474e39d6a4795b725dcd8afc51c100cf894507236fb2ed65bb263a6",
+      "encoded": "HDPortrait_PALaserGen_L.jpg",
+      "encoded_sha256": "23fa989b955629f11fe8a78154df58fee394aa69ccbd202ee3e410c572729621",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PALaserGen_S.tga",
+      "master_sha256": "6c37654286d17e0ae9b0dc788a369f368db86e4e19d8b2a8067b3ed35bfb015d",
+      "encoded": "HDPortrait_PALaserGen_S.jpg",
+      "encoded_sha256": "43a71e07f8da6d16675615506698b5cf573a32b9a1cd8a5de713b57522da5d71",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PALaserGen_W.tga",
+      "master_sha256": "6a136a82dfcdfd0329e625864d27dd3201015dfcabcda789b928c9d5727ff3ed",
+      "encoded": "HDPortrait_PALaserGen_W.jpg",
+      "encoded_sha256": "3828d5cd02a3ebb8bf0f01e6240f8f8f335679acdb65830b438a9dae26313f52",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PASuperwpnGen.tga",
+      "master_sha256": "04cca1186e502c32d42fafa7a33cc9715d70b3272c041b58c9743b050b579a96",
+      "encoded": "HDPortrait_PASuperwpnGen.jpg",
+      "encoded_sha256": "e0c169c89657f8ac45d2a07efe7e4e77d811daabfad79d59ade6e88e39af3b4a",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PASuperwpnGen_L.tga",
+      "master_sha256": "c6cf64a92f0823affa0b0b234e4044eabd99bd87d789d1866475e0ba0840dbc1",
+      "encoded": "HDPortrait_PASuperwpnGen_L.jpg",
+      "encoded_sha256": "6940d2f8d2d13adab70c2e43c401ab26cc6d1b2a49e48d2dbe9a185e9940b3ef",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PASuperwpnGen_S.tga",
+      "master_sha256": "9f6c2e21fbe04cdd4cedfb852e992f27bd0b3448cdf2bf8042d39f36ce5b48b8",
+      "encoded": "HDPortrait_PASuperwpnGen_S.jpg",
+      "encoded_sha256": "23bc40252fabcfcb0800551029d9f896f9e0d6a3e4051babaa5f880f3dc6c1a9",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PASuperwpnGen_W.tga",
+      "master_sha256": "64e170e1442a5818772cbb7f33f9792a2bfd2d526445da28890004c3c7820f11",
+      "encoded": "HDPortrait_PASuperwpnGen_W.jpg",
+      "encoded_sha256": "47d7fb88423c9a3c2a029b43197acabb9a4f4820eb3be3190a9c54e85bdc162e",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNBossGen.tga",
+      "master_sha256": "ce490c01efbd65abf9d8e2c50a743775a0b7b804d261259b8388ff86007e7f88",
+      "encoded": "HDPortrait_PNBossGen.jpg",
+      "encoded_sha256": "df2c0278e371900b6b1e081f8477ec93c96f158144274773e29b52dce15b5009",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNBossGen_L.tga",
+      "master_sha256": "231e68d1ef2aa42a8a41573731e19fe900e2df006564da8198397c9bfa67b085",
+      "encoded": "HDPortrait_PNBossGen_L.jpg",
+      "encoded_sha256": "01fd2c7716456183b469e484af4f68f0130bbf235b0ecaa8e96e31904acd8f67",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PNBossGen_S.tga",
+      "master_sha256": "be8f723b741acb145de68417841e2ddabcc68d7227080315f980eae8ab82fc53",
+      "encoded": "HDPortrait_PNBossGen_S.jpg",
+      "encoded_sha256": "40ea6b6dd445e7cb7e705579120e983850bc4295e0b5d37a502ffbabe919df60",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PNBossGen_W.tga",
+      "master_sha256": "5a999c4b7d9869b2f6f1c4579b2393704d4a6007a15ea17585cfe4a7f9d4459b",
+      "encoded": "HDPortrait_PNBossGen_W.jpg",
+      "encoded_sha256": "9859941a7baf9b80256411d5651385140f67abac94552e9ec33c2524bf914064",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNInfantryGen.tga",
+      "master_sha256": "18a91f6460dcfa75babcac80a4fc1af959ae60d69e3e79cb93eba0e41d206656",
+      "encoded": "HDPortrait_PNInfantryGen.jpg",
+      "encoded_sha256": "febf5072358700014c209d234aaf026289d262417373bbbdd45ffaac93a5fdea",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNInfantryGen_L.tga",
+      "master_sha256": "5bda8ea2651da8841e78f8a3a9fa773d1722f34afa703d5cadae7123a6ca135a",
+      "encoded": "HDPortrait_PNInfantryGen_L.jpg",
+      "encoded_sha256": "9d4b1b4db4b69c898b8abab585cc1af67472b206932cd11da7daeffe971df337",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PNInfantryGen_S.tga",
+      "master_sha256": "b8b14c1127ce2b2c9ec4d67bd80b22f70cc0ae131df59ec744f20a21bcf91f1f",
+      "encoded": "HDPortrait_PNInfantryGen_S.jpg",
+      "encoded_sha256": "58e19459cab8e986d6eb9a6a2f3285122dd449bf420cecdbe740d486da5099c9",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PNInfantryGen_W.tga",
+      "master_sha256": "1b91e07a3da747ff43e9b2933067569454da7993f5fd830edc78845630cc5887",
+      "encoded": "HDPortrait_PNInfantryGen_W.jpg",
+      "encoded_sha256": "37974c74b51e326f4effe7df19973ab9427a40306c12e2fc1956d54dd11518c3",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNNukeGen.tga",
+      "master_sha256": "b6df29cba864656805216a149b876257df001a99aab36eeb5a537d606f8cc66b",
+      "encoded": "HDPortrait_PNNukeGen.jpg",
+      "encoded_sha256": "fb2140f8236f13b79c6a6cd203c2758bef3e0c438a7c5c90ee3a8d6a9743a8ee",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNNukeGen_L.tga",
+      "master_sha256": "87cdceea8b8cf17a8c5dfcaec973eb9f9779ed2cac92fd06d5c1427a53ceea71",
+      "encoded": "HDPortrait_PNNukeGen_L.jpg",
+      "encoded_sha256": "2af93e1d195e05cf776a81730f39393b35108eb0615fdf4a5f909e905958469c",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PNNukeGen_S.tga",
+      "master_sha256": "06297f6d7962742d2f6eec494013134d4440e94beef7c8b0dd9d4cb4eea116f4",
+      "encoded": "HDPortrait_PNNukeGen_S.jpg",
+      "encoded_sha256": "a1f65448147ebf20e39a54ca077524414adc65e6f3c6bb755b3c56a535e16028",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PNNukeGen_W.tga",
+      "master_sha256": "ace6934fb7587b54d2dc7cd421cfa01d15cec3e1c7f3d25c07e55973a67b4cc9",
+      "encoded": "HDPortrait_PNNukeGen_W.jpg",
+      "encoded_sha256": "c9d46e11f07243e2495511f6b76a398d36ff2f40cbc20b96e05104b4247b2e83",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNTankGen.tga",
+      "master_sha256": "c981ab0a9b5fba826e1e70ec61ab48e0c5b2861292975deed1a58d80f9e6802d",
+      "encoded": "HDPortrait_PNTankGen.jpg",
+      "encoded_sha256": "7ceac427f0c6a480290ae9af9164935eaec1c5142217d7c55be1f0a1431c1c98",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PNTankGen_L.tga",
+      "master_sha256": "6528ae3398f307b0ea834599e5e7d266a1b02e348b17dc5d96443c6c72ebc9c0",
+      "encoded": "HDPortrait_PNTankGen_L.jpg",
+      "encoded_sha256": "ef7d6c47c281fbc7d10168b3e5073de2960c0b8a33651050ca8bbffc4e364f8d",
+      "dimensions": [
+        2656,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PNTankGen_S.tga",
+      "master_sha256": "7da006ffa661427865de68f94eecc4587172f656bf3db9799a98a8a2796132b6",
+      "encoded": "HDPortrait_PNTankGen_S.jpg",
+      "encoded_sha256": "9e3ca7a9fadc432def0d4f44fd145163ae21daf197458c9803532ebec665f0bc",
+      "dimensions": [
+        464,
+        456
+      ]
+    },
+    {
+      "master": "HDPortrait_PNTankGen_W.tga",
+      "master_sha256": "8a363ab3add4dcafd5142386ff8078d2ec498b39677312e0019dc3cff4a6d42a",
+      "encoded": "HDPortrait_PNTankGen_W.jpg",
+      "encoded_sha256": "06485b85c3b95c23c457152711f15c2bc205e76f7d6a04f2de84710e00b5439e",
+      "dimensions": [
+        1328,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUDemolGen.tga",
+      "master_sha256": "5b102d0d16760d7df9814c68ff3a2f4930c534a21291d71ae548ec2bbad147af",
+      "encoded": "HDPortrait_PUDemolGen.jpg",
+      "encoded_sha256": "e430524d424d035cefde8f124f35c89afdb517b952b05e3dd6dfece9457d9532",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUDemolGen_L.tga",
+      "master_sha256": "5520813facfb8a1f30a5b6621162ab2df1f8febf27a66f2ad25e09a822a61724",
+      "encoded": "HDPortrait_PUDemolGen_L.jpg",
+      "encoded_sha256": "c44c09ca83321b2f91c47832d0e803e27998dcab7f6c0d221f52b21f3bd63614",
+      "dimensions": [
+        2648,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PUDemolGen_S.tga",
+      "master_sha256": "eac0166a9dfebac99ea39dacbcea2b78e9af46323ed2319ae23022f916762373",
+      "encoded": "HDPortrait_PUDemolGen_S.jpg",
+      "encoded_sha256": "9c6d9486f53f96d6f97e66b86613d348ef05f875ba8dd221513f5e7e6271ff50",
+      "dimensions": [
+        464,
+        460
+      ]
+    },
+    {
+      "master": "HDPortrait_PUDemolGen_W.tga",
+      "master_sha256": "8bd29d52da5e7610972952eea3d18619f3837685e7bd25dd893ad2ca3ac74583",
+      "encoded": "HDPortrait_PUDemolGen_W.jpg",
+      "encoded_sha256": "7c4b7e8c801852b1c0a4c4d79070c1e0c9991c62380c7d9d09fafb3a898b2bda",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUStealth.tga",
+      "master_sha256": "21323d987dace52804ecadb5a982c1f3573bf82c4d7dd3bf41b365e7aa7767e4",
+      "encoded": "HDPortrait_PUStealth.jpg",
+      "encoded_sha256": "75f90012709748b561588413e6be9b345d09a2f3b6bdba344e97e2a7792bdb38",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUStealth_L.tga",
+      "master_sha256": "694eec1649c9ab7c720bcb36c1aaa9a551751e23c7d5b84550d2fc9738d7d11e",
+      "encoded": "HDPortrait_PUStealth_L.jpg",
+      "encoded_sha256": "dd9d2795069b01d260b814bb910f480752e0f86da72c97e02dd48850b7079339",
+      "dimensions": [
+        2648,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PUStealth_S.tga",
+      "master_sha256": "704ff0f427395cc830bba8edcb168b8d34a58560d4e5d2103c639dbe48e399e2",
+      "encoded": "HDPortrait_PUStealth_S.jpg",
+      "encoded_sha256": "834cf50cfc72c7627ae985459c83cef811d934bdd1fa0d835ffe31df6bceb5fb",
+      "dimensions": [
+        464,
+        460
+      ]
+    },
+    {
+      "master": "HDPortrait_PUStealth_W.tga",
+      "master_sha256": "ee7ea9b79c558da3cbd29b584903d1e957813182983a3d5a49d4be8ca1c3cf44",
+      "encoded": "HDPortrait_PUStealth_W.jpg",
+      "encoded_sha256": "6616470854d9c61ba51ccf639656744693643894209333e476af8d6acaab3fa4",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUThraxGen.tga",
+      "master_sha256": "5d7b38fbeff5a354a440f9d2d988ea72bdcb8e6478e8808376ae88297aa2d628",
+      "encoded": "HDPortrait_PUThraxGen.jpg",
+      "encoded_sha256": "326854be3997bf6a5c3cb8688c2abb5e05beade837816808db825ff71aff4d43",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_PUThraxGen_L.tga",
+      "master_sha256": "17792aa6756e977bacbf7776a60dd69f8c9019913cc9d44c7f82882dd82a6e46",
+      "encoded": "HDPortrait_PUThraxGen_L.jpg",
+      "encoded_sha256": "63885c3c3ab20d352bd79083804bcac8aef44517bb5c673a1d77eba28ea9a069",
+      "dimensions": [
+        2648,
+        2616
+      ]
+    },
+    {
+      "master": "HDPortrait_PUThraxGen_S.tga",
+      "master_sha256": "21e8b2d6101a9414de4854fd351c9119f5c2b5f7257e9a9242e7432f352fba2e",
+      "encoded": "HDPortrait_PUThraxGen_S.jpg",
+      "encoded_sha256": "9553a32097e040f87a9782a793820872a02019905bbc32bade378a338a1517c9",
+      "dimensions": [
+        464,
+        460
+      ]
+    },
+    {
+      "master": "HDPortrait_PUThraxGen_W.tga",
+      "master_sha256": "a69664fb2802925c3591b283ae207a73ea7602b056692247947943bf939fa16f",
+      "encoded": "HDPortrait_PUThraxGen_W.jpg",
+      "encoded_sha256": "1991d52a1e360c30d99e905566dcdf643f5368530d257edcec632e0eff46858f",
+      "dimensions": [
+        1324,
+        1308
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank.tga",
+      "master_sha256": "e18245e5a775dd95a7a13bc508c190128a67eeac321a6ace956d4fe9773fcb86",
+      "encoded": "HDPortrait_Rank.jpg",
+      "encoded_sha256": "3d2db648fa53fa2f613a0c7b777cb811222263201f906b46c6ccf893ade87b94",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_BrigadierElite.tga",
+      "master_sha256": "765e0b895d0665d546f4ab52db12651f3d31e66127290c8102c259efb5364d23",
+      "encoded": "HDPortrait_Rank_BrigadierElite.jpg",
+      "encoded_sha256": "ba0a72b0a43d997cdfe5e22f8f6492f066e6b2c1ecab82a080b374de2bc552a1",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Brigadier_China.tga",
+      "master_sha256": "44e1e4e0f2136ba0f6f2d1ce7369f5cb0e6f6afb1fe31b396662825fc07a8780",
+      "encoded": "HDPortrait_Rank_Brigadier_China.jpg",
+      "encoded_sha256": "38557d2358ff605c39907b4474280acdabbfb22c922cf9820743924e7303096a",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Brigadier_GLA.tga",
+      "master_sha256": "38cb9ea3469481bfbd3bd8a23df7a273a6c9d830bdfbb8a5c822afb140780520",
+      "encoded": "HDPortrait_Rank_Brigadier_GLA.jpg",
+      "encoded_sha256": "0e2632a439cd0c29068e1135318718a369f0b2272d8d219acfa5969b7d2c0e2f",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Brigadier_USA.tga",
+      "master_sha256": "d63e637027793f2bfcff7332749f7f145e694fd75d8349cb6b3e5fdefd304a6b",
+      "encoded": "HDPortrait_Rank_Brigadier_USA.jpg",
+      "encoded_sha256": "2de217a3f493f654dca8e2c7abf6c4fe9d1ee47b1808be49a8f13f521696e1da",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_CaptainElite.tga",
+      "master_sha256": "eb92ab9984b75b59d4038e151f8dc25893e62d4e05b86d0bc9598cd1613084a3",
+      "encoded": "HDPortrait_Rank_CaptainElite.jpg",
+      "encoded_sha256": "5f308313cb80f1a3ec1d854df63a356925551b4a8ce1c264372fb31c15483b50",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Captain_China.tga",
+      "master_sha256": "942185342e045ec92eb76432e22b3ae50197e8970209c0b69c590139e58d8da3",
+      "encoded": "HDPortrait_Rank_Captain_China.jpg",
+      "encoded_sha256": "6fba1f694bb4443114b79f22ec83a281d580a3092c843ddf0e09a13b27c57068",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Captain_GLA.tga",
+      "master_sha256": "0c60a2cc58e1465915bf6dbab33d1dcc7dee74aa3230677f2e72f605e80dda35",
+      "encoded": "HDPortrait_Rank_Captain_GLA.jpg",
+      "encoded_sha256": "4fa31b7417c63a0be2faa66f996ab0d75949a1847899bbb14bbc6fc09e6bc227",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Captain_USA.tga",
+      "master_sha256": "0ae6ad72cdf6982d6d3bcda281ae31707f637ad7ad6d4000749431f3812a0326",
+      "encoded": "HDPortrait_Rank_Captain_USA.jpg",
+      "encoded_sha256": "9b7fbbf8ff4fdda542900b3621f56726e9a0f72e4fbd93373c174eb35a483d07",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_ColonelElite.tga",
+      "master_sha256": "38e334e9652d09dac2a13d05e0aa3adc7e64addff60440463ba3c6f1c7754fa1",
+      "encoded": "HDPortrait_Rank_ColonelElite.jpg",
+      "encoded_sha256": "ceed00cad692e34a0cf45888878b20920315c205c346b71ce47746cb2f1d2781",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Colonel_China.tga",
+      "master_sha256": "114e061175db0d2a70757537b8d49f89c562cfda5eafee267e9b804b2358eb4a",
+      "encoded": "HDPortrait_Rank_Colonel_China.jpg",
+      "encoded_sha256": "35f3853f11f33ebf2b73e7771b03c4b499b475c373693fc50edd25ef0a682d56",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Colonel_GLA.tga",
+      "master_sha256": "edb231645d8147430733b73c32535576dea45f9dc9813e1081e909b89388e227",
+      "encoded": "HDPortrait_Rank_Colonel_GLA.jpg",
+      "encoded_sha256": "c238927e1d76cf45c43ffb2cbd0f4a6700a66f5f31f67b1caff55f0ac3d15029",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Colonel_USA.tga",
+      "master_sha256": "527b2b7ead4ffde94cdb48980557ec93eb22fe4286cf6d0a86bab2f63a46eebd",
+      "encoded": "HDPortrait_Rank_Colonel_USA.jpg",
+      "encoded_sha256": "3bccb1f1a404f96f4d0637f8b4dc5e43d9a8d886de170a01bb90da19d574096b",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_CommanderElite.tga",
+      "master_sha256": "347af2e3e4cfb6e9892964db558c1e5c884033aca35295c111e6d2db079d8810",
+      "encoded": "HDPortrait_Rank_CommanderElite.jpg",
+      "encoded_sha256": "8977e79b5e204b6911368db95aa924ffc7a352e43d23f3cc60325d5ae0a2f760",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Commander_China.tga",
+      "master_sha256": "7461a3f922748e7f1abc6fec3d6c934a2d0241132d6c3a2e5da0f52f629e9798",
+      "encoded": "HDPortrait_Rank_Commander_China.jpg",
+      "encoded_sha256": "b0e4849d5ba9136b77e3f1edefa70ade75021b3342d254ca67f1efd7ef6e56b2",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Commander_GLA.tga",
+      "master_sha256": "dbc892a98a261fff0045c7238df2b8fb26bc0ad18326bd93b17123560a671f20",
+      "encoded": "HDPortrait_Rank_Commander_GLA.jpg",
+      "encoded_sha256": "75ae9cfb7d8a9191740fa096987f1a37b94d8b563130faaf7b66f4ecfc653b1c",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Commander_USA.tga",
+      "master_sha256": "73d40209bd1ce6bf0b0bed9de37246303e398a3d6328bcdeb1ff126b65837965",
+      "encoded": "HDPortrait_Rank_Commander_USA.jpg",
+      "encoded_sha256": "1a401cba71b152a6e9ae4ab4b99d8cfeec1007ed9bd6b0f7f8ccf3d5bbafd78e",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_CorporalElite.tga",
+      "master_sha256": "45d713f93f9d5d33e073026008d5d5fd8e6f3eb3f85c4a4b91c4ece5bd2a0f29",
+      "encoded": "HDPortrait_Rank_CorporalElite.jpg",
+      "encoded_sha256": "3527c7027c82784d4c6499e465eb8f9ce4bfe457a090998fa092490311735241",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Corporal_China.tga",
+      "master_sha256": "042d312147711609439f486e4875469dab97ec3431f0b4be0797cad20d0f55e5",
+      "encoded": "HDPortrait_Rank_Corporal_China.jpg",
+      "encoded_sha256": "bf58867fceafd9462ea1bb5510c16d4d81e86a30b2d54c56311a9ffd6e13dae1",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Corporal_GLA.tga",
+      "master_sha256": "6e68e6ee07bc7b31b13992d3cab38cb47365d5812ca5f979a1b239b73618caec",
+      "encoded": "HDPortrait_Rank_Corporal_GLA.jpg",
+      "encoded_sha256": "b6fde36e40d09950af996891d0324dde57694bfff1a441d8236b91c882ce97d6",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Corporal_USA.tga",
+      "master_sha256": "2bfce8c3c4f1f9a750c010b37c99836915b393173c9cd347826cd55f757303fe",
+      "encoded": "HDPortrait_Rank_Corporal_USA.jpg",
+      "encoded_sha256": "21f1c7aaab0688c2bec654fe6d8c11481c556a9667759849d792e874970847f9",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_GeneralElite.tga",
+      "master_sha256": "735c2d653b4495808fd6287a4ad3ee696c171870d26d32e730549968311848ba",
+      "encoded": "HDPortrait_Rank_GeneralElite.jpg",
+      "encoded_sha256": "2535b9e7eff5f110149eaaae58b4128589753b8bdb2070211879905d454f5d16",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_General_China.tga",
+      "master_sha256": "ddb130030d59897cd3119858d8e53ca03d379f29b20f4ac8f6d1581576255915",
+      "encoded": "HDPortrait_Rank_General_China.jpg",
+      "encoded_sha256": "7a3ec7d3261a952ec8fe6d0734e0a99d3e8fa4201114eccabe35078c18954ba2",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_General_GLA.tga",
+      "master_sha256": "4664a80a6843d3342ad728adfae341dfce40e1fe489e669c0e0ab5b3a981e979",
+      "encoded": "HDPortrait_Rank_General_GLA.jpg",
+      "encoded_sha256": "f71699b88f92299888c3ca4999e8c4cb239342a7abb9e903eeb41aa4a0c68df5",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_General_USA.tga",
+      "master_sha256": "830be74ea684e29e5ca6611d3d4e16b915891e58cdf945f2f94db90a88db3882",
+      "encoded": "HDPortrait_Rank_General_USA.jpg",
+      "encoded_sha256": "34e2218f381760cd555f2bd355e84ba3904d0d6b1aa707b5d16917ad3fe3a501",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_LieutenantElite.tga",
+      "master_sha256": "5bcf50955dc91e1abdba410bd139bda0ed0aa2e5af0f68a8996cc4d49bcb4d9d",
+      "encoded": "HDPortrait_Rank_LieutenantElite.jpg",
+      "encoded_sha256": "78129828eb1d4cacfddcd177bf2ce4cbc2dc326aed118e5c65c0ae1f09fde47b",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Lieutenant_China.tga",
+      "master_sha256": "6a903b8ed721ee773bca359d5f546ee0f85d34e0d7bba8de489d4aa4cb193d8e",
+      "encoded": "HDPortrait_Rank_Lieutenant_China.jpg",
+      "encoded_sha256": "33f62fa44928ad3c67039f7cc0472c3d6b0a2c5c89cd081b3fe811eac557a318",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Lieutenant_GLA.tga",
+      "master_sha256": "5b80f55ae7fab113fa498e82fc912ea068bc985d18aff857e44ea917b9990d18",
+      "encoded": "HDPortrait_Rank_Lieutenant_GLA.jpg",
+      "encoded_sha256": "56cc1a15e18ca83569315f4406d2a8d991826de6f15e3a5b9dd20739d4dd2c78",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Lieutenant_USA.tga",
+      "master_sha256": "4228e085fe08392a6c1d42429e762dc07d720078c3ac8a25f452c54aab8c9b0a",
+      "encoded": "HDPortrait_Rank_Lieutenant_USA.jpg",
+      "encoded_sha256": "bd76506b5d7dffc20803f2013125982bb101f0f61ed48a49c6ae6d8d8ea9bf89",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_MajorElite.tga",
+      "master_sha256": "989a378540040020e693006226b08997772ce62ec5df0483703ca7a4f0851794",
+      "encoded": "HDPortrait_Rank_MajorElite.jpg",
+      "encoded_sha256": "325904734ff888c862ad36b31ff346debf1213b5db67f49b5c4031686abc085f",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Major_China.tga",
+      "master_sha256": "682f661e48af44628a963d03926d000c151b26ae5602464786b4721d58598190",
+      "encoded": "HDPortrait_Rank_Major_China.jpg",
+      "encoded_sha256": "d1d3228a501c3528f2f696d5e222ef7ad20313d1f9cb8e37d2f5b01b9d083c98",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Major_GLA.tga",
+      "master_sha256": "7253d857b8a31dcafdb2c1189386860cdf17e23a65a35e8ecd9010ad368fa13a",
+      "encoded": "HDPortrait_Rank_Major_GLA.jpg",
+      "encoded_sha256": "1cb1d46494e8f43a06752243af6d79a294a365ae869bd5fae4ddd91a692f7fc2",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Major_USA.tga",
+      "master_sha256": "91bbcec96aacfa0a65bc6241760d3677da476b2b2723d849c19081263b8c9b17",
+      "encoded": "HDPortrait_Rank_Major_USA.jpg",
+      "encoded_sha256": "0403120e11d693907bb43c4475be136d8c9ae6430a9fa47ffaf07f579620bedb",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Private_China.tga",
+      "master_sha256": "9c152c3f3573f3425f2dbbabf51f44fdd83238b2ec1288c01462e15a48e612c9",
+      "encoded": "HDPortrait_Rank_Private_China.jpg",
+      "encoded_sha256": "ed97afb366505c1d53cb28681875e3d34176dc3699f4287f58cbbc98a1b915b5",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Private_GLA.tga",
+      "master_sha256": "df5c51f4d6f23bcb8548d2a1f92386fd14c1b7c6d6fc182d3f98e10ecc691f35",
+      "encoded": "HDPortrait_Rank_Private_GLA.jpg",
+      "encoded_sha256": "45b38e5d8e0a65c72319f3b948b1606d74aba8642fdba3c00065fd61dd3fed8e",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Private_USA.tga",
+      "master_sha256": "0d0be4abdc5c8493a0c2f3b766d45d8d3fe16655853ec3682f6feba66455c469",
+      "encoded": "HDPortrait_Rank_Private_USA.jpg",
+      "encoded_sha256": "c2d3dd83f630a3c853b3d40e48e4e6ca6dac9efe1d8424cc2aae1f569e20508b",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_SergeantElite.tga",
+      "master_sha256": "c4020d655e11a1fae36222e2002b6bf56baa405042a7161933d26c208b89c9bf",
+      "encoded": "HDPortrait_Rank_SergeantElite.jpg",
+      "encoded_sha256": "f6ed957c859165a9a3ef3233c6a128260c27b114caa238d2822de5c229148dbb",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Sergeant_China.tga",
+      "master_sha256": "9f65bc697faf5b48de0dc48ea176e2f952fd1cf800d3903149a36dae1d410200",
+      "encoded": "HDPortrait_Rank_Sergeant_China.jpg",
+      "encoded_sha256": "1b7b258bce47f3510d06ca9a9b7cb5073ae5de01463100dac8a5ee97dbf49cba",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Sergeant_GLA.tga",
+      "master_sha256": "b02a834a5fcf05556f2ed54f1c4f8982d350ed8c4ef1cdd975ca6b31309c522d",
+      "encoded": "HDPortrait_Rank_Sergeant_GLA.jpg",
+      "encoded_sha256": "7b62afa77d3678b0c94ad8c941d98589b84773270ba1ab2b6e4776df8ed9b698",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_Rank_Sergeant_USA.tga",
+      "master_sha256": "a547bead7753230e503790cfd5a603b0502e5f896e3884bef597da4f581001b8",
+      "encoded": "HDPortrait_Rank_Sergeant_USA.jpg",
+      "encoded_sha256": "c342c34e3692b8b1cdeb18c2f2e951c46158a3c7eefe6e81619ea4d9ce516c66",
+      "dimensions": [
+        640,
+        640
+      ]
+    },
+    {
+      "master": "HDPortrait_RepairBay.tga",
+      "master_sha256": "a6e5c9ee9e2d930206dbd4876f53e52d4dd78750115d495f3257db0a0931ae65",
+      "encoded": "HDPortrait_RepairBay.jpg",
+      "encoded_sha256": "493fe6cf2a6c69c58cb23209c655e351233a91e52b49bf29d134e3dab0706671",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_RepairBay_L.tga",
+      "master_sha256": "cad26a25145d410a3b0969b63a2264ea0caff0579068f2eab7112b1741c4a72f",
+      "encoded": "HDPortrait_RepairBay_L.jpg",
+      "encoded_sha256": "7cea297f86abea580945d3c43c705d51de44ea9acca12f1d829980286c25584f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAACommand.tga",
+      "master_sha256": "0ca37f082eb3bbd70383ea05fc0f175b9412f4bb2e97b464a33c1a437a43e210",
+      "encoded": "HDPortrait_SAACommand.jpg",
+      "encoded_sha256": "ee48063acba6a71eaf9a0a6ef23eaedf13eca8094a259f263c6f29d73e96512d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAACommand_L.tga",
+      "master_sha256": "2f63e73b7bbd03da52739d69c20fe1beadd914a4ce9a95a5b7a36d7b72a85195",
+      "encoded": "HDPortrait_SAACommand_L.jpg",
+      "encoded_sha256": "6e9349d97f1cb0e321fcdb4e3b060e6856aaeaa6b8b8bbce5aa3d2041d3dc494",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAmbulance.tga",
+      "master_sha256": "9d2fa9f50bfdd2bf4c3dffde25ab20fd071c0a22ff88fc02c64bc51544691190",
+      "encoded": "HDPortrait_SAAmbulance.jpg",
+      "encoded_sha256": "c2731f5be1a57fd88951e0810304ce2fb442374550bae7bbd8ee86c95f867d4c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAmbulance_L.tga",
+      "master_sha256": "67fecc8a4cd47b1a008a974703b4ab0b1dea349fae7ac340327c29625d9bf48b",
+      "encoded": "HDPortrait_SAAmbulance_L.jpg",
+      "encoded_sha256": "7532e97994f695f3591226ba03d4e8f8010fd2db94fa9819dc9481db3c433458",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAArtillery.tga",
+      "master_sha256": "456caaaefab716d4f295b9edbaa7ceab04a6842da077ef4d8e24a35a93e3f07a",
+      "encoded": "HDPortrait_SAArtillery.jpg",
+      "encoded_sha256": "9f15d935a73e6d67679673ddc315bb868c321ec4fdd4303e18b6e17697a3d048",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAArtillery_L.tga",
+      "master_sha256": "9d79bb4724ee97f71ec5654c90397d1e65f32a8357d0085fdeaeca65a0e2d1d4",
+      "encoded": "HDPortrait_SAArtillery_L.jpg",
+      "encoded_sha256": "457f15f1b481c781968d994f69722f4788497af5c3b6d959184cdb3c328e7765",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAurora.tga",
+      "master_sha256": "7e316efc12e8c21fdf873cf4dd962b9fb29ada985f6ea9456c08d6a509a80de8",
+      "encoded": "HDPortrait_SAAurora.jpg",
+      "encoded_sha256": "e2def998461799a03409af2cf8a3da5bcb07899a253dda3aec9cd0a3b2e0d9ae",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAurora_L.tga",
+      "master_sha256": "a78e3af0af69d2103384cf5ebe07adf6cc9c4c80ef1b960fc9ebe79af9db8ca4",
+      "encoded": "HDPortrait_SAAurora_L.jpg",
+      "encoded_sha256": "c07f532bdfe5962c92b702ee24ffb0ab505dfb377973c6a886f487310a19f8eb",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAvnger.tga",
+      "master_sha256": "1e8da38967febe321eeaf8c6fa97039493c105035130e0ed1ac2321640373601",
+      "encoded": "HDPortrait_SAAvnger.jpg",
+      "encoded_sha256": "ef4f71e6d6190038472f2473f347a78792d3a938c67ed09d2df96a91c05fd8a7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAAvnger_L.tga",
+      "master_sha256": "06d01384cc83354e1afb59f8f3d84daaa3acc4b2fababdcb24de907ac27a8b95",
+      "encoded": "HDPortrait_SAAvnger_L.jpg",
+      "encoded_sha256": "bede81a580bc13d3a5ecb595bfbd067c6c7d213ccdd1c4832f5db035636f03cf",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAB3Carpet.tga",
+      "master_sha256": "bb3d65abbed83150135435866f6055aad926f8a7ead64d7b3c17f53fdb11733b",
+      "encoded": "HDPortrait_SAB3Carpet.jpg",
+      "encoded_sha256": "009d86bee9781c50ec5ec6437fe5218ff30f84623fd8094ebb1c838f4bb50ad7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SABarracks.tga",
+      "master_sha256": "1458de784914d66e8bb138d7d32768036d2dcd95fbbb7a93b9a3e339ab7fd558",
+      "encoded": "HDPortrait_SABarracks.jpg",
+      "encoded_sha256": "a67694a3cbc487bfe91f51487dab0ab87ff9bbcfc5c53f6f5cb3278076640d75",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SABarracks_L.tga",
+      "master_sha256": "68bcc8185117d3fc4c4183af53cb06d2b804ca31206d85c4ee5442a1fb4ae49a",
+      "encoded": "HDPortrait_SABarracks_L.jpg",
+      "encoded_sha256": "ccea621baca78cb20460fa621ce69bf1a5e1cef856966311580a559ab2d326e7",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SABattleDrone.tga",
+      "master_sha256": "fcb67f635929592291741c6de9fac3684d2e308e03b4eb6968a7baf753ba8377",
+      "encoded": "HDPortrait_SABattleDrone.jpg",
+      "encoded_sha256": "af04654a117f99b90a4493ea98fddc666cd615f369eb78cb9974b80563bf1c90",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SABattleDrone_L.tga",
+      "master_sha256": "4e08dd4f187b3bdcc8f68c23bd9ed8b2afb78ea8e6a1fb841684b66b9b9f7006",
+      "encoded": "HDPortrait_SABattleDrone_L.jpg",
+      "encoded_sha256": "476eaef6b150365f64998d4a75d3e181d48ae9d429a066b51e68a6766ab8ad02",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SABattleship_L.tga",
+      "master_sha256": "201e193ccae0bed109d4393cd6a7d7daaa92c864c6793572a378575dc33c4c2f",
+      "encoded": "HDPortrait_SABattleship_L.jpg",
+      "encoded_sha256": "04da0efe390a102a15a18a24dbccb26191fbf878f8a0d43b6825e5f61fa52680",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SABunkerBust.tga",
+      "master_sha256": "f697e80d21c6b402e3ade61e275cad85a0c202350302f3c22805ac9d3899b545",
+      "encoded": "HDPortrait_SABunkerBust.jpg",
+      "encoded_sha256": "053d4d44908542891b938e33e18276ae5b6015f7e4ce6ed631aa97b8e607d9c6",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SABurton.tga",
+      "master_sha256": "b1490d113f289f6dd6b9e15645de2b0d64d9a5dc7216eba722c25005ed6df7d0",
+      "encoded": "HDPortrait_SABurton.jpg",
+      "encoded_sha256": "ae68a78e57aee82f4d91265ae50d7dd708d7d2d3576db1810c38eb2f29afc6fb",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SABurton_L.tga",
+      "master_sha256": "ac0f7aaebaa7d278548968845c04b10f2e2f6de934dc274ee0188e82cd16faf2",
+      "encoded": "HDPortrait_SABurton_L.jpg",
+      "encoded_sha256": "72163161daeb38de1d3137377ca98237a6b836ba7f2bca1afef6be9ffdb5de5a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACCommanche.tga",
+      "master_sha256": "68f9c15fcaef3a6c2f8389d34a598561c5e83f244c34a484ed8ece373bd3152f",
+      "encoded": "HDPortrait_SACCommanche.jpg",
+      "encoded_sha256": "816569e8c7417b16ab46fc43ec754a6162bb21a6c9935081ade48b6bda328367",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACCommanche_L.tga",
+      "master_sha256": "63d86d83ccbaf18e3254021a214fd2981a909894c4b9f1339729566277058bb6",
+      "encoded": "HDPortrait_SACCommanche_L.jpg",
+      "encoded_sha256": "a703e8e6f5bd1107a2786edded9cb0d8a31c9666b72195eb5f8c49f597a60e12",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACCrusader.tga",
+      "master_sha256": "9f68ce8e4fbc8b25aa387a5dd6c9e50945f3bb981da8dd58bf35cdbe288db66c",
+      "encoded": "HDPortrait_SACCrusader.jpg",
+      "encoded_sha256": "d69c96206738e2be07e4c3f441bce5d8ff8c9764a4b8c8f48383b0cb3da6d2cc",
+      "dimensions": [
+        224,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACDaisyCutter.tga",
+      "master_sha256": "f9c80ce292d1d2fc65b560003456b22b66ed91d6463eb878470a4dd55f96b245",
+      "encoded": "HDPortrait_SACDaisyCutter.jpg",
+      "encoded_sha256": "c42b22166938b99b2e3ee4016ff573b496136789a88218956aa508b26f532909",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACDozer.tga",
+      "master_sha256": "a9706f83b3dbb6304668eff55b16c44126017aaa6f9db2de0090b9a7333a3bb5",
+      "encoded": "HDPortrait_SACDozer.jpg",
+      "encoded_sha256": "cbbb0c21db527d01743e6740e2e0f7446c0d7eb58a6b7bb39c673edc74d84171",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACDozer_L.tga",
+      "master_sha256": "5e52103dd9f87f521f3be8d97684a6219a84dc94a56ed3e24e2a1fd22449a2b7",
+      "encoded": "HDPortrait_SACDozer_L.jpg",
+      "encoded_sha256": "38faf3c2ae3019585628632ed33179651c9e07f7ebdf87d6972584bfb5fd5e26",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACIAOff_L.tga",
+      "master_sha256": "d28f0b1e16549bee16d203a59276db125f8accb0ba4d48e114fca3fdee8b9e58",
+      "encoded": "HDPortrait_SACIAOff_L.jpg",
+      "encoded_sha256": "957a1924b1d11d4a65de91e9618437f8baa211b0e4fb6973d32dec15c3aa082f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACLeopard.tga",
+      "master_sha256": "edb1697a47cc9c559d0017b09af86756cefec6b412ef401c1335a6e73037982a",
+      "encoded": "HDPortrait_SACLeopard.jpg",
+      "encoded_sha256": "cb05664e0a1f37c290d1f5c13a28e201d215fdbd253530baab85bb6dc9342095",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACLeopard_L.tga",
+      "master_sha256": "c0baf9aebf0a2e12c38d4036273bf9d61849f028510545d3e249aeceb2c928f4",
+      "encoded": "HDPortrait_SACLeopard_L.jpg",
+      "encoded_sha256": "e84bbd21b9853d61c571ec6ba9ce5e01d330d9787c00286cd57a6b44893f408c",
+      "dimensions": [
+        864,
+        712
+      ]
+    },
+    {
+      "master": "HDPortrait_SACParatroopers.tga",
+      "master_sha256": "985e03caf3d0fc107680557ce9d372f9a0067599f8752f730e93bef690ad87f0",
+      "encoded": "HDPortrait_SACParatroopers.jpg",
+      "encoded_sha256": "17d2c90eae86c0ce316711376774b6ae85bb35dfa449d475eb8d38c7decfc166",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACParatroopers2.tga",
+      "master_sha256": "b685844908d984eefd6a29436845fec2657f95d2236e776dc33478cc33ccc2f4",
+      "encoded": "HDPortrait_SACParatroopers2.jpg",
+      "encoded_sha256": "631adf8a176c0d984ddd016dc3676c6520c66398633e8877afe12194cc2c56dd",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACParatroopers3.tga",
+      "master_sha256": "d7edc9361f60556da6b30675fc214da27bb134cc61a96b5bedc440db296f44b5",
+      "encoded": "HDPortrait_SACParatroopers3.jpg",
+      "encoded_sha256": "74a2d79a7e777981b99acac72f0ca27b774da6f86c294a66cd3289aecce87268",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACRaptor.tga",
+      "master_sha256": "bc821d3f67a56b2b7b7f00524c1be81012e0af17b0c15e6465b548c406df7173",
+      "encoded": "HDPortrait_SACRaptor.jpg",
+      "encoded_sha256": "a30f0eadf222fd741490a5aa1e35d6a2321883211a7a9e69f31bc5f8deef8b08",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACRaptor_L.tga",
+      "master_sha256": "07e86bd79579d213e686a63001f8f25152d6bb8e24fce3d26e0f54ca675c16b4",
+      "encoded": "HDPortrait_SACRaptor_L.jpg",
+      "encoded_sha256": "a609986af9c5deff87b80ef8a2c44c87b295458b16f107d3e41b23486bf747f8",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACTomahawk.tga",
+      "master_sha256": "2c50e7f846b1a4603326fecfd250fee19126bad829da68771c50459aaeda0f21",
+      "encoded": "HDPortrait_SACTomahawk.jpg",
+      "encoded_sha256": "5a31d48ac19e3657b94084053a69bfe90f669567bd8cc00f14fa51c43f89af0e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACTomahawk_L.tga",
+      "master_sha256": "f600950bc82674a3959fb4c19a34029d75d1a121a95d236e3f59958ea7367be5",
+      "encoded": "HDPortrait_SACTomahawk_L.jpg",
+      "encoded_sha256": "409faeb0c394c9b4615a7f85ec0021c7e66a198f9efe18d8b293110283a13413",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACWeaponsfact.tga",
+      "master_sha256": "e4ac997b3dd004787bd8759aeeacb646ae2b4cbca505ff1de4618b38d469dab8",
+      "encoded": "HDPortrait_SACWeaponsfact.jpg",
+      "encoded_sha256": "07e2a0f2c592a82daca0df403ba9ee71396af531fbb082d8ed1ef6186a87c504",
+      "dimensions": [
+        224,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SACWeaponsfact_L.tga",
+      "master_sha256": "50f99f921d6308be726257fb803d51705609ef2bb76882dba91c42957de789a1",
+      "encoded": "HDPortrait_SACWeaponsfact_L.jpg",
+      "encoded_sha256": "de0d042eb64b96ff623cd8472fcbb17a5f83438708df6121e447b051063e21d1",
+      "dimensions": [
+        864,
+        712
+      ]
+    },
+    {
+      "master": "HDPortrait_SAChinook.tga",
+      "master_sha256": "4d9269c4e4af9dedf90863a551b7bc469d74754e8719bced2e1ef3d4630a3668",
+      "encoded": "HDPortrait_SAChinook.jpg",
+      "encoded_sha256": "a962d4cf0d349c5b21f7118d82c0944f9f178e048bada2fe8684dff29ba71b1f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAChinook_L.tga",
+      "master_sha256": "2fcea801efcafec1498c413a4c81649d2ae3a68172ce11957d09ab0015bc194b",
+      "encoded": "HDPortrait_SAChinook_L.jpg",
+      "encoded_sha256": "7938280c6d1c6f68b4a947fecca61c2f703dbe6af6140170ac84f88ad4c911d6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SACntrlRds.tga",
+      "master_sha256": "3df0546c0460a138500562e9fb530ee50ffdb9235ab2383a20ae88319fe9c398",
+      "encoded": "HDPortrait_SACntrlRds.jpg",
+      "encoded_sha256": "8f347674801dfde70160f9e48821d2dd061faa54c7cc87e1134e973e9b932ca4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAComCentr.tga",
+      "master_sha256": "c2914eac189321cd5e5615105868c9c5895c8b37413172dfcf2194161fed6af6",
+      "encoded": "HDPortrait_SAComCentr.jpg",
+      "encoded_sha256": "1db8aa3967fb24dd7b63ebbe901ca57690cb1233c65fa8ae62a828341cfd6be6",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAComCentr_L.tga",
+      "master_sha256": "f9dd25cf65913a979cdc011319f26c8fa9cdd526457fff3cb76558318b70d985",
+      "encoded": "HDPortrait_SAComCentr_L.jpg",
+      "encoded_sha256": "a44868375739c87efd5e2c7877c37573eebf53d41472570907e301e06b79e7f0",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAComChinok.tga",
+      "master_sha256": "0ba9c873173e74eabd690028d4ab44dd133077ec44d2d91d82ab0e5812007a6d",
+      "encoded": "HDPortrait_SAComChinok.jpg",
+      "encoded_sha256": "4e1a6284e5a39c614e9e4a748c7b482fafc5e3d71298393fbc266affbe3f8675",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAComChinok_L.tga",
+      "master_sha256": "120e872546860c6f1fe19d2963ba1ff1a4a9c838469c41710040ea9958d43faa",
+      "encoded": "HDPortrait_SAComChinok_L.jpg",
+      "encoded_sha256": "587aa8c2a2aa10d22eab9176575bb784d22044c599ffa10ef93b3ec2b92f1c0e",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SADropZone.tga",
+      "master_sha256": "d087dfe73f8a1c7e3c0260ce75f5b0532f34274db4619827bcdc931562bb3118",
+      "encoded": "HDPortrait_SADropZone.jpg",
+      "encoded_sha256": "54fcaff2ae9573c454330a3c40c133993df88c17f02adacdd19245e3631e9bff",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SADropZone_L.tga",
+      "master_sha256": "ac039f44ce5642d1d5509fc81ec38c262712194511486a7f5bab06e73643d19a",
+      "encoded": "HDPortrait_SADropZone_L.jpg",
+      "encoded_sha256": "e1e7730554a31ff70fec0e8548b902ce16d0baed0d985129a65487ea0c093d41",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFence.tga",
+      "master_sha256": "fea31cd079e445ca1374efcf212503a305f8e9dbef3491aecde9f705e190ab04",
+      "encoded": "HDPortrait_SAFence.jpg",
+      "encoded_sha256": "63756df79c9c4919925f94f504c5ba200710ed2325689b5fa65098d0c93beeee",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFence_L.tga",
+      "master_sha256": "2a0dff9f21108df63ebb008821564e6cae108766daaafaad5f47d816ac1a6ccf",
+      "encoded": "HDPortrait_SAFence_L.jpg",
+      "encoded_sha256": "d043a5027453d716346aaee39bc0dae70adcc6417445d79711ec646cf999b686",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFirebase.tga",
+      "master_sha256": "fe8ffb868b3ec8cb792e164b8125521982d5092b8c01d789c88a950c582efd48",
+      "encoded": "HDPortrait_SAFirebase.jpg",
+      "encoded_sha256": "e26271bdd87be6bf8804a1e5cc5ac0549fb5bc1dbeb0f445b3f14a99f417dd13",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFirebase_L.tga",
+      "master_sha256": "61c72397156b0c31154b58eebcda443a528cc0ee54e98202cd50c8f7e0f5435d",
+      "encoded": "HDPortrait_SAFirebase_L.jpg",
+      "encoded_sha256": "d2f2996c659075aff97ad55e4fa37beac77b2a282a96329836d67dd4e3c4c19e",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFlares.tga",
+      "master_sha256": "1ff73b2fe2545312dea4782d20c8685bbb068b8a4a4f442950ebf6371f0adce4",
+      "encoded": "HDPortrait_SAFlares.jpg",
+      "encoded_sha256": "7e8d0ac67e7788a401b363fbe5c6bf51a5175f2d3be962bff94e293506ae8e91",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFulArAurora.tga",
+      "master_sha256": "3841d6c05cc3e466c8a11fa7fe341ead634c2c875367276b998dbc9dc0d6ce43",
+      "encoded": "HDPortrait_SAFulArAurora.jpg",
+      "encoded_sha256": "ffbcc6c68618000a86e7c5cc09e29f8a5d3d35daa39abb7b595e0d575a9617c2",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAFulArAurora_L.tga",
+      "master_sha256": "1fe63b785cb736e18aff93d7c00b98eee1ac744c522f4e8a7f43d321834ec578",
+      "encoded": "HDPortrait_SAFulArAurora_L.jpg",
+      "encoded_sha256": "df3a6a618a4a6e2d6b5973822e2dbff9daaa6f56ca051f5de2ba65905fc7cd86",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAHellfire.tga",
+      "master_sha256": "537f0cb4c183ce86ada17829aa82f172ae0403e7c56da083fc6298d9b4d246ec",
+      "encoded": "HDPortrait_SAHellfire.jpg",
+      "encoded_sha256": "757eaefbadec415febe9ec8cb3a6e85fe4e21d8a09ddf2d84c882cd173ea1e11",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAHellfire_L.tga",
+      "master_sha256": "40a5507570b40315a6c5049aa7a14f3f3797a08f1bd97b943e272bc1c8721daa",
+      "encoded": "HDPortrait_SAHellfire_L.jpg",
+      "encoded_sha256": "352068ad569e79cf53c531b24de937523cf88206472be046372d62caa3ca3b05",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAHummer.tga",
+      "master_sha256": "eaf2665cd0a8cbe295c81dcee9f23b030b4a53406355f5253656a92d2216d4c7",
+      "encoded": "HDPortrait_SAHummer.jpg",
+      "encoded_sha256": "0fababb7e8c9146e6178dec2bed50eaba6e5be5a64541e668b23bebe04f74bd4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAHummer_L.tga",
+      "master_sha256": "c42dc2615c4ef558b2403e8b09cfcb5867f2d97646a92b7a7c7bbfc2633e2e5c",
+      "encoded": "HDPortrait_SAHummer_L.jpg",
+      "encoded_sha256": "3bce217a5ad077736549fdc97e4b862aa0cf945a4caf7676c77e880806207c4b",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAICBM.tga",
+      "master_sha256": "7fbb5c7346b446c11fcf95176c770ebfab000bdbb1b58408e20f33a4875133f5",
+      "encoded": "HDPortrait_SAICBM.jpg",
+      "encoded_sha256": "4f38ea41e853a186649d2ab14a91bd4f31dbe7ccc8fdffb7c4618c12eb228e1b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAICBM_L.tga",
+      "master_sha256": "143be1cf9d69e8f6d2f25d120cc1189b6e0e2bd83879d0437227fcdaa88d6cbf",
+      "encoded": "HDPortrait_SAICBM_L.jpg",
+      "encoded_sha256": "91208ada0304b421d89787bce07db240bb3fd95e55a76fa0018fb1cda66920ca",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAKingRap.tga",
+      "master_sha256": "de9fe5957c2688f44a20b64d64e7a890037d93336f8283bc88ac81d09436f547",
+      "encoded": "HDPortrait_SAKingRap.jpg",
+      "encoded_sha256": "fcb594e6640cb818f383a522031b6fb7f62c3a476eec8fbe90ed34604fca7ae9",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAKingRap_L.tga",
+      "master_sha256": "6bf684ca700dbc14b5c99fe832765b4414a300005cc82e27737a4a847edb6bdc",
+      "encoded": "HDPortrait_SAKingRap_L.jpg",
+      "encoded_sha256": "0d02c3e7d0255b3274545414ded30308984a426847c4c584f5ce5737773da56e",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SALaserPatr.tga",
+      "master_sha256": "7173899bff8faf3b420696f5c5cda68a49186a29e616f5799e3a23f898a66981",
+      "encoded": "HDPortrait_SALaserPatr.jpg",
+      "encoded_sha256": "a05d4106d0e822ca607c33de5f082e332133ad4cee6870a05ef37a9e39267369",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SALaserPatr_L.tga",
+      "master_sha256": "fc88e35ed7c526b198d57a6100feeb12d25c111eaf233e2e3d7ab11b5bf4b61f",
+      "encoded": "HDPortrait_SALaserPatr_L.jpg",
+      "encoded_sha256": "d3bbfa3b323ed0594ec2405c4a9c4909da230c875bbf37326a0904680268404a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SALsrTank.tga",
+      "master_sha256": "8b0b0dbc3887b76f2f2d85409b9b3016048ea10623e0c42852f1607c54faee64",
+      "encoded": "HDPortrait_SALsrTank.jpg",
+      "encoded_sha256": "ba0a5a8489039fac1ae4d0e0a6ea685d5faed14c322e9bb8bcfaf97287ff5c78",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SALsrTank_L.tga",
+      "master_sha256": "7e2128d3b4c8e6313eaa640138e470a974f4df32960769f68726c0866ed733c6",
+      "encoded": "HDPortrait_SALsrTank_L.jpg",
+      "encoded_sha256": "133ab0692c0f6b5e0d1ebf36150fadfbf1100f8ce250e93652b28f312696ab33",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SALwPwrPrtCan.tga",
+      "master_sha256": "b67551016f0af0ef9527fa1c5c6f5901064dec9a86576a510db2be7363e12058",
+      "encoded": "HDPortrait_SALwPwrPrtCan.jpg",
+      "encoded_sha256": "c8b9ebb741bdb97c4dd5a6cd660032c1432e4fab6936a492f4be7eb5d4d8dc0f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAMOAB.tga",
+      "master_sha256": "047e24c1f1dc61cb72fef3ec47ed3a94cb4a32e94c3385bc6b2adff6ceed7ced",
+      "encoded": "HDPortrait_SAMOAB.jpg",
+      "encoded_sha256": "bcf27b3cabfb465264f32a28aa0c3e574433cdf80c1576dad6ecf8f0220f4c4d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAMicroPat.tga",
+      "master_sha256": "d2a6fadb3a998e3cdf169a96c2e68aa6be0192056731fd3de1184df4d41dea83",
+      "encoded": "HDPortrait_SAMicroPat.jpg",
+      "encoded_sha256": "4a1ac803fe91c9c1f18c9999b8b25c5fa8efd4e48215982c927aefc5e7814219",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAMicroPat_L.tga",
+      "master_sha256": "af381db6c5893f6ea6a9f5b2d7a62c846d6fa5ef63b2335c6d7e9d9517ede0ec",
+      "encoded": "HDPortrait_SAMicroPat_L.jpg",
+      "encoded_sha256": "6324ccdaa553122ddbb421db56efbd5a68b9ca2c40d557bb4e4950b62dedca13",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAMissleDefender.tga",
+      "master_sha256": "bf7e65c4687db152735de97b24f46b9189bb235c2e1e4ddb7b13de2dd4876f0c",
+      "encoded": "HDPortrait_SAMissleDefender.jpg",
+      "encoded_sha256": "eb37c235117e45061809061635f559f5262bc56c8a1fd2766fc3877209562270",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAMissleDefender_L.tga",
+      "master_sha256": "ddd3a7d60f7c26d27bdc99c8428838831e43eed2698fb83eff76bd8446e7a319",
+      "encoded": "HDPortrait_SAMissleDefender_L.jpg",
+      "encoded_sha256": "560b8188ffeed25806c27493e19469b2060eb1ef07b14ed97604920463692e67",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPOWTruck.tga",
+      "master_sha256": "55f1b0583dce4eaf81dc40e78f9c4717a9f3c7be292c8628140a5311d8f87d19",
+      "encoded": "HDPortrait_SAPOWTruck.jpg",
+      "encoded_sha256": "7891e003f2ef385223f34f4bbe3ee0cd060a7b0b14aabc2976385e37f1ea418a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPOWTruck_L.tga",
+      "master_sha256": "6246cd18514cba153b871750bc44f9423c70bc25165ee05ffea83a4f4b0545b3",
+      "encoded": "HDPortrait_SAPOWTruck_L.jpg",
+      "encoded_sha256": "bd1de6aee8d08a81158ac67c5b7c1f5db3e8801c05c8dc5a544cb1e159c73f00",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPaladin.tga",
+      "master_sha256": "79a3c2ba5927e5a608b4a4d4413848b16e132352836cdfe56651a99edaf1f292",
+      "encoded": "HDPortrait_SAPaladin.jpg",
+      "encoded_sha256": "4a0e3af0830e815f8986cbbd7f4af04ff8dd4b031b0464d5229c2f8f562b9d72",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPaladin_L.tga",
+      "master_sha256": "c2872c180eb9450ffd992addbd1e4091f4ae00c25a51a124f709cc99522deb55",
+      "encoded": "HDPortrait_SAPaladin_L.jpg",
+      "encoded_sha256": "a870db833699efbe2593926313c97449779c35840146517dbe81834e1d327f20",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPathFinder1.tga",
+      "master_sha256": "0dda3d1196e9ef037fe5164e005c43ecdfd9f80edcf6e5ccb54b8be6b732558b",
+      "encoded": "HDPortrait_SAPathFinder1.jpg",
+      "encoded_sha256": "22922868d669d4ac8f59d4c516e9c857351ca6ebcf659bfb71d1f2705ea311fe",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPathFinder1_L.tga",
+      "master_sha256": "3eb9cc7505d42ef9cbf1e5a2c006d3afbc7045584286162e9c4a78f96935beb3",
+      "encoded": "HDPortrait_SAPathFinder1_L.jpg",
+      "encoded_sha256": "0ba89fe3d1c115521a68bbb0ca47c537c8b9a14d1267fd62dd285301562d621e",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPatriot.tga",
+      "master_sha256": "cf1f0a8f3264c4ade0c9016b76f77e5ddb4bbbdf5e4a7b47fc7a0bb72a7060c9",
+      "encoded": "HDPortrait_SAPatriot.jpg",
+      "encoded_sha256": "7f7af0b5139004a653959decbaa9a4fab8d4a20d8402324946352e5370eb497a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPatriot_L.tga",
+      "master_sha256": "ae5eed944d9534e664e1b2e6196bec89117513157ab1b28c6f6950f73945cabb",
+      "encoded": "HDPortrait_SAPatriot_L.jpg",
+      "encoded_sha256": "f0f19880854c67d7aaf20d008cf451fb98b6c53847ad78610287a5d3d41068ca",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPilot.tga",
+      "master_sha256": "120cee62c96058db475168aaed67bbc1f02f0ca8ddeec00c24e293483572f24f",
+      "encoded": "HDPortrait_SAPilot.jpg",
+      "encoded_sha256": "fd9aab0c42730eab2e3fc23626dad2ad8ce526a3ed0d24937d19288a81114566",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPilot_L.tga",
+      "master_sha256": "919157a6349f386bb3f15873d42872beb88c75cb0d914133d26f86b6b6e191c8",
+      "encoded": "HDPortrait_SAPilot_L.jpg",
+      "encoded_sha256": "a162c9481bd160cc71b792a10b632f8831924b0d2a7db731f4de9d8595162365",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPowerPlant.tga",
+      "master_sha256": "f22305b51317094c3450f4101c7f1c9fd558ac485fc8888da8943afb46e4dd15",
+      "encoded": "HDPortrait_SAPowerPlant.jpg",
+      "encoded_sha256": "f65d57aeb8170d0fcd9f96a390648869d9694e991dcbed485270912683920b84",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPowerPlantSW_L.tga",
+      "master_sha256": "c8b3187d12a81d56aaf758d8da3d8a2d2e53e9d967a2d14bde75d45d6a6448d1",
+      "encoded": "HDPortrait_SAPowerPlantSW_L.jpg",
+      "encoded_sha256": "3a8b14fcdba9c1a9a269b7ab04741798f384ff8706584a64a8fbe3ed66a1e6e9",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPowerPlant_L.tga",
+      "master_sha256": "b6e9e08e027f67cf578a7cb4a483a8988111607de0b3bb1e89db54b61d755bd5",
+      "encoded": "HDPortrait_SAPowerPlant_L.jpg",
+      "encoded_sha256": "e1e34c9e74ab6e0118281acf426cd8bdf4447754cc14a0f944be2c0f441279d6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPrison.tga",
+      "master_sha256": "5092815e9d075c2bb901e9f3d532dbfa18bf5339af2e896ddb8f824b1fd185da",
+      "encoded": "HDPortrait_SAPrison.jpg",
+      "encoded_sha256": "d4c2d401594adb14167e23985d500413b9e8a1373e10f908e6236c1356cd9a8c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAPrison_L.tga",
+      "master_sha256": "e6956efe442f49e6242b4d256748e9c039a1a70be51da894b86d1a91b9799320",
+      "encoded": "HDPortrait_SAPrison_L.jpg",
+      "encoded_sha256": "3ff57a9cda75b475e8844249f96b9e5dc64cf8c3e12f8ec1a95279fa606af375",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SARadarUpgrade.tga",
+      "master_sha256": "3947301e05acf3df5066ecdfb26b717a1a191a6238704b0cdfbae9059e3bd209",
+      "encoded": "HDPortrait_SARadarUpgrade.jpg",
+      "encoded_sha256": "e7377e4b2f11f166930116637beec59c2c36cf9a258c486a300387171090f4a4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SARanger.tga",
+      "master_sha256": "cdff5f8ca38f5da1ceeb13845f06a5e2b16985de9501ca611d0b2b366bb41087",
+      "encoded": "HDPortrait_SARanger.jpg",
+      "encoded_sha256": "2f69c85bcfcb01f8d27dde3ec8f5d3da8f04a403c286f0d97551b4e348d7003e",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SARanger_L.tga",
+      "master_sha256": "196a6912cb72456a4f32d605eb2570207212fc477b8aeab286dffbbb00f8ba85",
+      "encoded": "HDPortrait_SARanger_L.jpg",
+      "encoded_sha256": "5c41a5ac91b6628f5f98e0b2f94991f679bba6b533536d0d0a2d46fcd0424677",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAScout.tga",
+      "master_sha256": "bc8008425f91cc349950bc15353d23df0efb952e0e9f7cb6fb7f91f9830094bd",
+      "encoded": "HDPortrait_SAScout.jpg",
+      "encoded_sha256": "bb4521bd97d98ef72df3fc27081d9f3ab4f2b3dabd8b7f94ef3b2aef5e6812de",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAScout_L.tga",
+      "master_sha256": "4a5768818071df2998b09d7ea61b668f0523129a949e16c8504d174bb094afd5",
+      "encoded": "HDPortrait_SAScout_L.jpg",
+      "encoded_sha256": "b17be324fbbf0752fece6c5edcd3f9254c3b95c1ad6cb885abd4c410eb155f33",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SASentryUpgr.tga",
+      "master_sha256": "459b7887bc94236e08f9d55577ab5430a3df35930f2c9261daa2b5dba6e0d1bb",
+      "encoded": "HDPortrait_SASentryUpgr.jpg",
+      "encoded_sha256": "fb18350511c3138fd88edcc2092114ec390a85755d9f77e6d953e1fa6df22c96",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASoloDrone.tga",
+      "master_sha256": "617bd7bf6c4de09dc53e5b0cb1b52757fc94aa784da0e8b996f55b9ebb2c61b7",
+      "encoded": "HDPortrait_SASoloDrone.jpg",
+      "encoded_sha256": "d8e1fdad4e10aeb61175d446533b0f8c9486ab7e7d3de7759d9b4c585d9ed671",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship.tga",
+      "master_sha256": "dce8f9b7856a5b1518c299498b2084ee585289a5073a2a7b39f71bdfe14e930a",
+      "encoded": "HDPortrait_SASpGunship.jpg",
+      "encoded_sha256": "0e82be04d572bbe6acf6f8e8c988d12ef7ad364929ec6a1a997142b9cbceb1bb",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship2.tga",
+      "master_sha256": "922288fa8e13c98cce8be2cec15dea4d13e6a803fd8a227d8eb99170b12a1412",
+      "encoded": "HDPortrait_SASpGunship2.jpg",
+      "encoded_sha256": "f03c3f554770cd2f292490019b9c197ed705d86dc55851d151b72d0b5cd11180",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship2_L.tga",
+      "master_sha256": "f8b98971c022a46b72f0b9f7ac9d63330e4a37c955b3659a354ba536ca01cf92",
+      "encoded": "HDPortrait_SASpGunship2_L.jpg",
+      "encoded_sha256": "fe6fcc8d0bd89390b58b8b8c4c52182b71421493b46394804132ece75094090a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship3.tga",
+      "master_sha256": "23ea29ecbd0a900961277f5db60904bef5f35f2cd32913c0f51fc147712bffb1",
+      "encoded": "HDPortrait_SASpGunship3.jpg",
+      "encoded_sha256": "2203edfe8ab9f5afb69037664b2044ef4a39b0c7ebe6ca06c49b639a867192c4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship3_L.tga",
+      "master_sha256": "471b46e0f63cc22bd42879f9b817f611f7af9854e745027faab22e5cd727afc6",
+      "encoded": "HDPortrait_SASpGunship3_L.jpg",
+      "encoded_sha256": "6ec9b7eccfd6be0a5662dca82e47b4a7cc3085c103fb965395357012fb5bcd55",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SASpGunship_L.tga",
+      "master_sha256": "567ebb823e0084cf1c8cda9ba1c97afe9f67b33c9f6ee24d616d8851c3582488",
+      "encoded": "HDPortrait_SASpGunship_L.jpg",
+      "encoded_sha256": "fc9bdda9cacb4b1d4ae97c725cff2bbdaa54773f0c6ce15cb84f8e58d983d5ff",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SASteaUpg.tga",
+      "master_sha256": "92111155b7db907acb2e2232d11bf00b31fe2d9037c9b306bd2f520643ef6b0a",
+      "encoded": "HDPortrait_SASteaUpg.jpg",
+      "encoded_sha256": "cfe4df048e1ccc81a945e0ec647c6cc33ab60be76c8c67521498b579ee39d526",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAStealth.tga",
+      "master_sha256": "2d86ac7e58ec5fbcf362984cab1bd7bace846f911e85cabe0b48a8a35c445d41",
+      "encoded": "HDPortrait_SAStealth.jpg",
+      "encoded_sha256": "d23562d7519d2a1b9f06c57c2d5d99b02aa5efa84ed03709734f7fc88992aba8",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAStealth_L.tga",
+      "master_sha256": "6f0390f5aa8fba5bae45cb5074dde7196a94ca1efdd65893244fc4a5061dd4d1",
+      "encoded": "HDPortrait_SAStealth_L.jpg",
+      "encoded_sha256": "28fcb54d7260c0e058a5532c09ef6d4845ec88edbc06a967bec050d5835edbba",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAStrategyCenter.tga",
+      "master_sha256": "8cdc2cea6d6530d51e8c86a6fbea185930a826c6261e792269436c3415496946",
+      "encoded": "HDPortrait_SAStrategyCenter.jpg",
+      "encoded_sha256": "8b3a6028aa8e59bc9d63ef9b6863358a3bb33c1fffabd0cd671a01d1696a1db0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAStrategyCenter_L.tga",
+      "master_sha256": "fedac00240a92a0d6c1a0b65bd12567ee53ed7f058bfd90b6aa315118e74f54f",
+      "encoded": "HDPortrait_SAStrategyCenter_L.jpg",
+      "encoded_sha256": "146c1b4a5d15ed6237bd607ff668e3a6bb6c15846683f7fbbc6dd9e431087003",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SASupplyCntr.tga",
+      "master_sha256": "3785aa9ad184614bb339122a4e922de8cbbcf9b5aef8fa4b1db87faf4336d3f6",
+      "encoded": "HDPortrait_SASupplyCntr.jpg",
+      "encoded_sha256": "bd4772a5e1b253fc0f634758ead05ec02b1cacfad4a474d965d836b06a4cf071",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SASupplyCntr_L.tga",
+      "master_sha256": "ca08ba6e539e4d17c2954878e07b4219b6c446908e436dbaf33a2ab74930ae51",
+      "encoded": "HDPortrait_SASupplyCntr_L.jpg",
+      "encoded_sha256": "c778b4ef2cf3f83b504ab0ac670d1229c139d97220aeeee3431b78788125aee5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAThunderBolt.tga",
+      "master_sha256": "07a385ee4f8105059c79ddec39d9248b4021f6e48f8dde474040efc223b04638",
+      "encoded": "HDPortrait_SAThunderBolt.jpg",
+      "encoded_sha256": "a5b6df68ffbb261186232805c3f1782056463c2f6911172aa4290412427f9759",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAThunderBolt_L.tga",
+      "master_sha256": "c9dc4a6b822270688089a8187eb86439b9ff75f37fc1b23475a55030a9ec2cd5",
+      "encoded": "HDPortrait_SAThunderBolt_L.jpg",
+      "encoded_sha256": "7a650fa8599ff31a3e616f5b25bc746b1fcefb8204cdfb76921dd21c95e7dc11",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAUplink.tga",
+      "master_sha256": "cf5c15447155a8c0da5b28e027b00e32cecf2b778d10ac339a2981e1267410a7",
+      "encoded": "HDPortrait_SAUplink.jpg",
+      "encoded_sha256": "cbbdb43b5eb3d132767a7d82d0a7fabf2741e56e805b5b4c54095bff793ef076",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAUplink_L.tga",
+      "master_sha256": "4af2f93f3a9d3e19ea6382baf8028152e231c5e970e03e6e6c048353276b90ac",
+      "encoded": "HDPortrait_SAUplink_L.jpg",
+      "encoded_sha256": "b97791f430b4bf79be461b278e22df4f07e758934e5159c26e5b950b613ec395",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAWarthog.tga",
+      "master_sha256": "a7efb51b274a9dd1bf8eea2b1ca1fefb1ea7f1fba88cce183e08ef6c41d8e754",
+      "encoded": "HDPortrait_SAWarthog.jpg",
+      "encoded_sha256": "1def9821322df0ae09e59135bf7551621f9eb96b8d78d9fce4eaf844ae3574ab",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAWarthog_L.tga",
+      "master_sha256": "1bd049c82dd5b58764503c111f659235e3194d0160f090b7cad69593f648443c",
+      "encoded": "HDPortrait_SAWarthog_L.jpg",
+      "encoded_sha256": "a3e7e3af1eb1c4a0e763d66dc684923870353e72edd5407461d6897f3c1c92e7",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAcarrier_L.tga",
+      "master_sha256": "0e6928bdb262e8026376def7aa896a716c62f9caee81fccb670c4bc96f675854",
+      "encoded": "HDPortrait_SAcarrier_L.jpg",
+      "encoded_sha256": "ea2acbb92d20defe5d6bfdd9122591556cddcabcbf5291054ff0b3eacf70fd2f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAchemsuit.tga",
+      "master_sha256": "18bc702b62c6d52f82044bb31aea4058b314a282bc216dba1d7bcff1401833a2",
+      "encoded": "HDPortrait_SAchemsuit.jpg",
+      "encoded_sha256": "77d15f6c317f6f0c3ca980cc620dd9303bc6e2e064ee2492d16982aa19715587",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAleaflet.tga",
+      "master_sha256": "73f1e63372c00c738b37a5213c6a6ef31849feba5737d8f632410616e364a5b6",
+      "encoded": "HDPortrait_SAleaflet.jpg",
+      "encoded_sha256": "ac6171616d5f7b61431e57becba6dc07b83d714d8f1621d7955ee3cd37a0757f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAsentry.tga",
+      "master_sha256": "a939d99d658378fa48615573b92be234d3389568c7ad3a135bba39c451102b79",
+      "encoded": "HDPortrait_SAsentry.jpg",
+      "encoded_sha256": "73827ff0b942a73d97c9d622c6f34f448b2e6896c4e5a7377634ce9d8d69e89d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SAsentry_L.tga",
+      "master_sha256": "18b81757be13f31f2dcf5573179ee7457af7c91885bdb3eb5595b98d68172340",
+      "encoded": "HDPortrait_SAsentry_L.jpg",
+      "encoded_sha256": "e171e6482c4ff732e5fc27a48528c1d9944307906de7a6b34ffafb80376e7aaa",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SAsupplyline.tga",
+      "master_sha256": "7e35ea07a8760e91222121618441462622fd6c665647052ea03185304133ceb4",
+      "encoded": "HDPortrait_SAsupplyline.jpg",
+      "encoded_sha256": "049b97e5f47b19c8494960f7237f4e01f5f5412aa29dbf0d8b0649e1e82bbc0c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAdvReactor.tga",
+      "master_sha256": "19fd3846dab9a8eaba49ae346431b44bfc1043ac0446a38cb66f54736ddd224d",
+      "encoded": "HDPortrait_SNAdvReactor.jpg",
+      "encoded_sha256": "b1d1f06e3138242043fbe6b984dd36d7f448034c3a922ebd5c4a4e2d5ce1e74b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAdvReactor_L.tga",
+      "master_sha256": "78b6fb7dfee4474924162f6c394bad1fd36651e711b209027a6efac1ff38986d",
+      "encoded": "HDPortrait_SNAdvReactor_L.jpg",
+      "encoded_sha256": "3cf19c8b34086189ef65854c977a6637bb42f44bb250541318a5b25d069be87d",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAirfield.tga",
+      "master_sha256": "70a393bbab4610f02b69be684c1f2fe91ed531e03b1ea0cb397285e4161ed031",
+      "encoded": "HDPortrait_SNAirfield.jpg",
+      "encoded_sha256": "b5f91488832d0864acbec66b84557bf55f8e329aeab0f74b11cdd06b77976edf",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAirfield_L.tga",
+      "master_sha256": "fe31f8f13aa9ca6bbcc99e4c6c990d6cd562beb7cee8b6c0e997912a2bad2480",
+      "encoded": "HDPortrait_SNAirfield_L.jpg",
+      "encoded_sha256": "61ab27bfd20091ca415a2af22863afa547b8bcffa70b126dead73895e42d74f7",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAsltTroop.tga",
+      "master_sha256": "28d2f47b641ed0fc1406430b039e435ba674226dc413acfa91e5de28fb1482ed",
+      "encoded": "HDPortrait_SNAsltTroop.jpg",
+      "encoded_sha256": "4a459c19cb63ab786d9aff42cf14c10bb4e950268a03c2b965e30975f6b6af0c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNAsltTroop_L.tga",
+      "master_sha256": "6832c4ab71ec64d546767f541b352a843527516014b64e867a86f7d6fb12b396",
+      "encoded": "HDPortrait_SNAsltTroop_L.jpg",
+      "encoded_sha256": "bc99aa13b31ac6048bd25a7b69871c29f77dda868977644af20682b0e8b9d7b5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBLKLotus2.tga",
+      "master_sha256": "418d5f6f68a4dc005a997339475aa1ec893d03bfb946de6f4ef50c67a7e42df7",
+      "encoded": "HDPortrait_SNBLKLotus2.jpg",
+      "encoded_sha256": "e11556663d06aaac6fb8c66eb7d89be60dc53fdb81457002257cb69152db2951",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBLKLotus_L2.tga",
+      "master_sha256": "3d3a88049235bd75012170b2560b5b53bc2e3ca1f9551a3d8a78111c22ff5c95",
+      "encoded": "HDPortrait_SNBLKLotus_L2.jpg",
+      "encoded_sha256": "d4dedc7763f66fa9f22442d0f906e985c6ec145750b3305e6a6aaae62f23148f",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBarracks.tga",
+      "master_sha256": "b19b802bdc1d9bcdd64d8436138243b75fcdcff505989b86850138b1483815b6",
+      "encoded": "HDPortrait_SNBarracks.jpg",
+      "encoded_sha256": "e7b481e082f2567dd28871f4d61a05eb94e44053d8dc00ce741e524fa487f2fd",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBarracks_L.tga",
+      "master_sha256": "bddf5b73cf72b52fc018757655db82900aaa5a693511c59fb57473e9e5fd41b8",
+      "encoded": "HDPortrait_SNBarracks_L.jpg",
+      "encoded_sha256": "41caca4f6943dc4b4d097ef31a0587dc301b9a98453156e40f8879d1fe6132d6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBattleTrain.tga",
+      "master_sha256": "b8db9bb807de83fda4a2910af85ea381f4ddc6c47d0319682ad8e9464f700c81",
+      "encoded": "HDPortrait_SNBattleTrain.jpg",
+      "encoded_sha256": "f25b5b23fe9b0775ce345363975d548adf0e55f74e4308b83f2573b42fac197d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBattlemaster.tga",
+      "master_sha256": "0dfcf042a26d64abfe0d86581539adb079a09b8157c400e20401f7d19241ef7d",
+      "encoded": "HDPortrait_SNBattlemaster.jpg",
+      "encoded_sha256": "0f471f64214f5ac0519d8b62b59a4439c6eb7d9a6e2e33c8da468320b7e46a02",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBattlemaster_L.tga",
+      "master_sha256": "376e43e5ca1d285f5a091c99b924c9490ce15cfbdd11a77b08044eba9ecaed94",
+      "encoded": "HDPortrait_SNBattlemaster_L.jpg",
+      "encoded_sha256": "e437ecd405d182f9892414827fc120062a4d16c2dc1ccbb519340af30cd34766",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBunker.tga",
+      "master_sha256": "d996b959a3e18e3df28136e0d990f7763a3811066dd20c2fcabe6bf8e6a7488c",
+      "encoded": "HDPortrait_SNBunker.jpg",
+      "encoded_sha256": "7f12296d652f0dbec84a1168e34792d5f8a7ee76bfc2de9e1f8c6cf8fb1b5d94",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNBunker_L.tga",
+      "master_sha256": "2b4838051ab370c474913b5603badc21a91a70050e0a774dae44bd5f9e731def",
+      "encoded": "HDPortrait_SNBunker_L.jpg",
+      "encoded_sha256": "547abd8c121aebf14008a46c73bbc554846c7690bad1033e1b7ed6c4f2d7a61c",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNCBomber.tga",
+      "master_sha256": "3d559e2ce6aff772ecdcc90e22484e2e4432c56582d270ecaf95d9544f6bae93",
+      "encoded": "HDPortrait_SNCBomber.jpg",
+      "encoded_sha256": "56a71db7d6517db413376f6f682cb168dd240c4a32ac9a62b22ac307ff05bae9",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNComCentr.tga",
+      "master_sha256": "068b3006c195dbd5d22cb23e23f7260d300f1cfc861b90382b66a43e373faf88",
+      "encoded": "HDPortrait_SNComCentr.jpg",
+      "encoded_sha256": "57d53332fb68ff2650bea6818aecaf98681a2a54e2619fd5e8834a21ed948207",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNComCentr_L.tga",
+      "master_sha256": "ddde479216853143eb9a44e4e8bbc0b7708eeb58c9dd7d3fedc260350d451585",
+      "encoded": "HDPortrait_SNComCentr_L.jpg",
+      "encoded_sha256": "3d48e661dea7c2fe44a7c24bfb3e2d5b834357bbf0288d6bf517506a187bc862",
+      "dimensions": [
+        864,
+        712
+      ]
+    },
+    {
+      "master": "HDPortrait_SNConscript.tga",
+      "master_sha256": "db180d26e2c1a6436de3579076a56f2cf85c491c8650114e94cd3a5f1e7f7b15",
+      "encoded": "HDPortrait_SNConscript.jpg",
+      "encoded_sha256": "3e34d5e019f72ef08426d3dc7d783f7cd5ed1640efe8c4914a7cc8f76126978a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNConscript_L.tga",
+      "master_sha256": "af9884e765f120a54c351863b5c75aeb0b5c0d3a3fec2639a6442a4b1a5e8ab2",
+      "encoded": "HDPortrait_SNConscript_L.jpg",
+      "encoded_sha256": "529e84f1dcfc28077a6d0806dd738624fcd8857ea24677b6252fb95c7ce63327",
+      "dimensions": [
+        864,
+        712
+      ]
+    },
+    {
+      "master": "HDPortrait_SNDozer.tga",
+      "master_sha256": "20682c8ce2cb507c7e122317a1ffc92d21eefd590be410cba2ef78d27fdea20c",
+      "encoded": "HDPortrait_SNDozer.jpg",
+      "encoded_sha256": "b471c91ec2e4822daf7200fc0709c756ddd5751f0fbe4d0241b73f03fdd046cc",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNDozer_L.tga",
+      "master_sha256": "01015a14ab2dcebfffc0054f28ca810803ca7f10453ad69c3de0647f1738958b",
+      "encoded": "HDPortrait_SNDozer_L.jpg",
+      "encoded_sha256": "55a8e4e5acedf8f831c11fd0b9b8fd243ba4f88c9e3a0bf28e030de0a7e38265",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNDragonTank.tga",
+      "master_sha256": "f33b7d8dd08b36a2e90c725c44e875fad95cd01a57983ca0c467253f1ff40aff",
+      "encoded": "HDPortrait_SNDragonTank.jpg",
+      "encoded_sha256": "f4f30eb9229ef46a23fd61aafb7608072b838f346bb62cfc524b2bed4aac5dd7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNDragonTank_L.tga",
+      "master_sha256": "831b43bd8be79b2eac7aeea3ef07c801aea2fb23c72db560ad64bb0a12e72f74",
+      "encoded": "HDPortrait_SNDragonTank_L.jpg",
+      "encoded_sha256": "d35aa03afa792befd5f97a87fe8f30dbd77f2b636dde237e51eae7ac53d97ea6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNEMPMine.tga",
+      "master_sha256": "7fcf55319c85a93ca5204a1b3f0932910bc8cafb61ecd6a9b4c86fb875fb40e8",
+      "encoded": "HDPortrait_SNEMPMine.jpg",
+      "encoded_sha256": "c49ca7dd70d787a7c904c11da9f015e65019e6b77d6f0208199ad53a9ec1eac4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNEmpTank.tga",
+      "master_sha256": "ed84227cffeb23f1bf234d2c03d081a06d138bc335f8c6f63f21c7c5260d828b",
+      "encoded": "HDPortrait_SNEmpTank.jpg",
+      "encoded_sha256": "56ac5b17c83b9f8062681f405beddc2f13f92c84278fe01a7ad3c3dfdc616505",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNEmpTank_L.tga",
+      "master_sha256": "5e546bc3eb0d052b3528ea271fac370276d114d54ee3350c6042b205d04cfd1d",
+      "encoded": "HDPortrait_SNEmpTank_L.jpg",
+      "encoded_sha256": "be2f1c0504e53845205878546ec8ea3615f316fac74f34c9c7a88e71bbb8bec8",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNFirestorm.tga",
+      "master_sha256": "02f62c4d2ce5cb39f4144e975ef0de55262c0d96add14f4738bf8637e22cb10d",
+      "encoded": "HDPortrait_SNFirestorm.jpg",
+      "encoded_sha256": "879a179d81581ce0d010de399663109a8e02f7810c5f5a1f65f8f1b6843b7861",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNFrenzy01.tga",
+      "master_sha256": "2d5a9564364c880a28861382caaebaffcaffc3122d5a994f0c8e7a7d30049ca0",
+      "encoded": "HDPortrait_SNFrenzy01.jpg",
+      "encoded_sha256": "c8e29d85d7c9354877cba50f3fcc6786d4e4eb11f81662076adfbba425fe86be",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNFrenzy02.tga",
+      "master_sha256": "a56e69f2dd33e8d1fb51d6547ac89d625a0f0158107313d1f481465da8539379",
+      "encoded": "HDPortrait_SNFrenzy02.jpg",
+      "encoded_sha256": "af24ad0b53ff4b26fb5bcc07d8f05c3c2645057859de14ecbd1038ed1eae789f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNFrenzy03.tga",
+      "master_sha256": "eec5b353484683bf9f82fb1e2b0b865271845173b49b1537a479c72d7221bfb9",
+      "encoded": "HDPortrait_SNFrenzy03.jpg",
+      "encoded_sha256": "40caf0bce93a5f883e1b92edd3aca77882e8894545ae6dd0757d169d188413a1",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNGatTower.tga",
+      "master_sha256": "191ce8c57f94bf8629678fd47793723d2ea7a4430e0d753931636d261102f63d",
+      "encoded": "HDPortrait_SNGatTower.jpg",
+      "encoded_sha256": "9d4109aa039810370079375831bf04a2e1f3597f05affd932d060667d7066077",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNGatTower_L.tga",
+      "master_sha256": "27a68ecee458f9e984b9fb76b59280c4c871c4ea6156757521479355be54ba37",
+      "encoded": "HDPortrait_SNGatTower_L.jpg",
+      "encoded_sha256": "ad1302f1d2f7d82d1d47488e83a7e0a509de30f46ff61cc6f2814fdeeb59a908",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNGatlingTank.tga",
+      "master_sha256": "05e0cccf86804aae17951fb3d46f07e7ee3bf51d5dd310b643d13b8c2c35520e",
+      "encoded": "HDPortrait_SNGatlingTank.jpg",
+      "encoded_sha256": "e6ced7f2d7bf617a8c8df5c2cfdba5376a0057081ac68404bbc3c65d30811743",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNGatlingTank_L.tga",
+      "master_sha256": "ca2961f9707c660b60d800719b663633dea4490c4e4d97d2e20ade96b8d60e95",
+      "encoded": "HDPortrait_SNGatlingTank_L.jpg",
+      "encoded_sha256": "e129bb557891ae39094f2aaea397bae53904326374314fdccf4fd7ed066c3c8d",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHacker2.tga",
+      "master_sha256": "91251246700a1a3f7558f22aea358911d945aade34dba084d0cad40f7490930d",
+      "encoded": "HDPortrait_SNHacker2.jpg",
+      "encoded_sha256": "85eace8472b014f8f3a8692b6ba6deb14eed45ed10d2a4cdf65f085e0249dd93",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHacker2_L.tga",
+      "master_sha256": "5ac8cc95fe299c95dcc3a27a4c9e220af812122c867b44d99dd5a68525d5365d",
+      "encoded": "HDPortrait_SNHacker2_L.jpg",
+      "encoded_sha256": "67d65e8d4ac709969cc61fe7123b7459e8a0e04721e1741d5c884412abf69aad",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelix.tga",
+      "master_sha256": "77d3ff0459e9ce0ccfce1b9d84e5c9ba7162f69713a852d688bee62d13cee223",
+      "encoded": "HDPortrait_SNHelix.jpg",
+      "encoded_sha256": "8c38cc9095d0552b6b4fa2dad0e4aad835e2b08c1ea60b652fc9d6f07a1281e4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelixUp01.tga",
+      "master_sha256": "93259cdd97d180de758d57f998448bb030c294700a60125e78f7d7d8eb6d7dd1",
+      "encoded": "HDPortrait_SNHelixUp01.jpg",
+      "encoded_sha256": "b641bb5f27d9916dd0e518195a19dc1d5ec20be5fc8e96e58bfd0afc4469f33b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelixUp02.tga",
+      "master_sha256": "e77839f2c2a54a756b28c93db9f3c81414da6f9310fb835098946efb0dc9cf74",
+      "encoded": "HDPortrait_SNHelixUp02.jpg",
+      "encoded_sha256": "64037083bd841fad16bba0eda551013d70653c25d50cdb5649ada1a9839d484e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelixUp03.tga",
+      "master_sha256": "7364899a58ed93a8bcb4ab5f7096c5271cdc4f3f53929c3a29abfe38202b075a",
+      "encoded": "HDPortrait_SNHelixUp03.jpg",
+      "encoded_sha256": "1429df1daa5a7698174a56e7d023188ff72d3059932dd1295169a72a231c845f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelixUp04.tga",
+      "master_sha256": "f540da471055e71e52a10f7e4aa70d9a01c4ae7a550eba93e55e8972c129a735",
+      "encoded": "HDPortrait_SNHelixUp04.jpg",
+      "encoded_sha256": "cce50c3fa4aa51866bd1d9c845b06b075e12cb5cda016f217d0db55ddab39f75",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelixUp05.tga",
+      "master_sha256": "7d990525414fa819147c226932dcc2ef07dd6ec34219213a495c0125545f192c",
+      "encoded": "HDPortrait_SNHelixUp05.jpg",
+      "encoded_sha256": "a911a0956ccbe88eeb52f4c19b0ad848d838c4d226e73d6e5beff20b370a2572",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNHelix_L.tga",
+      "master_sha256": "4eac8c1dc3bbf79e4b0c87ee01e71d91612d9c4c9d8cee8e9fbe6b8d655e3447",
+      "encoded": "HDPortrait_SNHelix_L.jpg",
+      "encoded_sha256": "27bbb70b54ba7aa7bb090b10882c8c20186f44eb5baf94092a654129bcd02706",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNInferno.tga",
+      "master_sha256": "67ae5ec6fecd10aa7cff6211ffd85c18c03a0b78134d9052ae97cb2a0fc64ecb",
+      "encoded": "HDPortrait_SNInferno.jpg",
+      "encoded_sha256": "d2cf3659f63c30b397907194e5033eb6016ac31f60d495e9211d2734d35670ee",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNInferno_L.tga",
+      "master_sha256": "cd7b09472cb00ec18df9bd840f4c8071816e0c44c42ebe4bbb092fd83e254ec7",
+      "encoded": "HDPortrait_SNInferno_L.jpg",
+      "encoded_sha256": "bf18dae672433ff92dbfb57745f1c46799c9ce443be971250bca5edcddcb1dc7",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNIntCnt.tga",
+      "master_sha256": "3f93f500f5301cea3cbf7185134be949ad318478ee4fdc932774474881bed1f3",
+      "encoded": "HDPortrait_SNIntCnt.jpg",
+      "encoded_sha256": "bc715b3b78ecac5f35cd05542640886dd338bf3f3f85b3c1032b1611b2348447",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNIntCnt_L.tga",
+      "master_sha256": "05678a308bb9c34080687c3f2c04a6fc2179d472f959481b8bc3b05b3fb10532",
+      "encoded": "HDPortrait_SNIntCnt_L.jpg",
+      "encoded_sha256": "8ff93fdcf56805694816e80015d00e8edb3afb9e44243ecde330442c5b77eb3a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNIntCntup01.tga",
+      "master_sha256": "3372b70411954c39bc824904fdfa0403eed80cb0575a5fff2305f6860ca871d6",
+      "encoded": "HDPortrait_SNIntCntup01.jpg",
+      "encoded_sha256": "56db472165b11b8b50eae4d7ecb55f6d8973dafa982a64630e860384f11c9749",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNIntCntup02.tga",
+      "master_sha256": "e172b17feb5cb6f59dae95fc068c995447f3f05c8d446b665abfa5ecd62dfca4",
+      "encoded": "HDPortrait_SNIntCntup02.jpg",
+      "encoded_sha256": "b1884998027a78791e2cc59a003db0d5923fcc4468f30f134d318074f387ae7f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNIsoStab.tga",
+      "master_sha256": "d84b6447becb77b47d4b381bb57e99ec789c6ea5927a3d1249145957ff8eded2",
+      "encoded": "HDPortrait_SNIsoStab.jpg",
+      "encoded_sha256": "35c81e33b50b98d1fd9539fdbbdef831bcf4c9333051ec524dbe1528f968c10b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNMig.tga",
+      "master_sha256": "ac95034b1f2cd8fe4aae5330292c604ea59f03f5e239aa45dda54953972b2cf5",
+      "encoded": "HDPortrait_SNMig.jpg",
+      "encoded_sha256": "41cb5a9223572411b4b596b74b5ca37482e5a5a091f40f0e51cea267756da672",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNMig_L.tga",
+      "master_sha256": "eea017a70c31972e42be3c72b8503e0f4c48b11368598bcdbbbb4637357eb04d",
+      "encoded": "HDPortrait_SNMig_L.jpg",
+      "encoded_sha256": "1f94279204d3b62313530ceee8522ff56f6af74f830978204772d25cc3f539e5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNMiniGunner.tga",
+      "master_sha256": "3e0cc9fba22365e4890bd059c1072b9dc17950cee8f14e4ee225f88df0b619e4",
+      "encoded": "HDPortrait_SNMiniGunner.jpg",
+      "encoded_sha256": "a83565194245a13a09a1b1c8c13614aef0bab1c8d04899a76b8c0f4cfb08e2f1",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNMiniGunnerT.tga",
+      "master_sha256": "d0c8513f1e4347463bf45bb8beedd175a812feb997b7ef06b62ec6b9f9f0666e",
+      "encoded": "HDPortrait_SNMiniGunnerT.jpg",
+      "encoded_sha256": "97cc844396bf229959db76d5ee58b1842a34687841c9663f9a7a94c9011ece85",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNMiniGunner_L.tga",
+      "master_sha256": "3691e3b09e8fa86b5ff802f237d68770a2282971ee9c3a257b38210f684d8ab2",
+      "encoded": "HDPortrait_SNMiniGunner_L.jpg",
+      "encoded_sha256": "153b632b08d3916a8603edd54669f3faaa4b64cde2a811b836f90e93a9a0f3b3",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNeutShell.tga",
+      "master_sha256": "79f31f66d79b2cd2083fca3ea83a8d073e8b07a63bca9916630d29b6c490c7ea",
+      "encoded": "HDPortrait_SNNeutShell.jpg",
+      "encoded_sha256": "c9fa8d3337e50d3a1e2444d8d3f18cc032df7bbbed45256563a92cc3891b349d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeBomb.tga",
+      "master_sha256": "f111a02aaee70aa21f2372cf227d51096bd31417cf4d69e43a367bcd708cbe6d",
+      "encoded": "HDPortrait_SNNukeBomb.jpg",
+      "encoded_sha256": "2ace60a537be74143ce2b64c2a019933be587daf8e2eec096c066727b1a0e9c1",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeBtleMstr_L.tga",
+      "master_sha256": "c0b10074a42b814b9ffa10f98dc8649d6adccff982d762db841b80a16d29c342",
+      "encoded": "HDPortrait_SNNukeBtleMstr_L.jpg",
+      "encoded_sha256": "f255769649438020bef5dc8eeddace75536e505cb781ac1fc208186610ff9bf1",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeCannon.tga",
+      "master_sha256": "1ddaae4e4358a7335023e21f4d8ae8a741942f28a76fb3058fe9e16739b5d456",
+      "encoded": "HDPortrait_SNNukeCannon.jpg",
+      "encoded_sha256": "5b0f77aa01eddf16ed12ddd869817de97d9ff22a62f757214b6368f8a727d97f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeCannon_L.tga",
+      "master_sha256": "2928dddb56d3bf15cf6445df187181b84e3852df27a9d8dd3a8eaee1d3e05a32",
+      "encoded": "HDPortrait_SNNukeCannon_L.jpg",
+      "encoded_sha256": "2e7fecb02e4eddaae7f22b0a6c66f91bd0058d93bd10fe661152be916b15b699",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeLaunch.tga",
+      "master_sha256": "5499a43e0bfb6c1bc888cb52a37b089531caebf83de144b95932c7c231bea728",
+      "encoded": "HDPortrait_SNNukeLaunch.jpg",
+      "encoded_sha256": "8c055dd4019e61c0c13c7e539d3a797d2d735a20575d5c42760e44a1bffa0d42",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeMisl.tga",
+      "master_sha256": "cdd2d443b7a552c73e4a636a8718aa4a7013a99e7c08c4a3c5d64e391fca65d6",
+      "encoded": "HDPortrait_SNNukeMisl.jpg",
+      "encoded_sha256": "fc6b94102c727f11c7850ec9b75c8302513a4aafc47cbb88628e124cfeb5d692",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNNukeMisl_L.tga",
+      "master_sha256": "e1e3bb8c5af5a195751f7bdba8714093f72a52918a9b1ead1d7053daa3c05ca3",
+      "encoded": "HDPortrait_SNNukeMisl_L.jpg",
+      "encoded_sha256": "52ea9697b6a977420b2547bdf6b55ee12dfdae67844bfc924dce53b38e52f74a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNOverlord.tga",
+      "master_sha256": "3577a8b68f359a80abf9b6676687abf11c436acdd32b916ff8de963dc28b4781",
+      "encoded": "HDPortrait_SNOverlord.jpg",
+      "encoded_sha256": "d9d6b72e1b5eda3ddaf250d0ec564541db28e6b2a8cdcba3156b9d818e78f980",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNOverlord_L.tga",
+      "master_sha256": "0bf443f63586c46cecb62bc475543cb3b4a81ec7e4fbe668cbd323f9daf3e8ee",
+      "encoded": "HDPortrait_SNOverlord_L.jpg",
+      "encoded_sha256": "ca911a0c6fcd88f5cb2fac91a623e16ec9634225371e36db70dde9299aa28e0c",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPOWTruck.tga",
+      "master_sha256": "229a5a7e74475a0d21613360dfc279597c20f3b15a507268b8610a493c2c945e",
+      "encoded": "HDPortrait_SNPOWTruck.tga",
+      "encoded_sha256": "229a5a7e74475a0d21613360dfc279597c20f3b15a507268b8610a493c2c945e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPOWTruck_L.tga",
+      "master_sha256": "47eba6434aecc5be3701f16716866375d200ba44e1225d40b8d8c83219b86673",
+      "encoded": "HDPortrait_SNPOWTruck_L.tga",
+      "encoded_sha256": "47eba6434aecc5be3701f16716866375d200ba44e1225d40b8d8c83219b86673",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPropCentr.tga",
+      "master_sha256": "6c04dea349f3d51e60542c33820bf1cbc2cd4d8f209618a33bc454dd4c617ce7",
+      "encoded": "HDPortrait_SNPropCentr.jpg",
+      "encoded_sha256": "65664c80c451e71dcb5d992b7a1601ab13bcbecce7c6f32ecd595a5bf0f23045",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPropCentr_L.tga",
+      "master_sha256": "e5f8f172445bf089ce1cdf330f2a0bb5e82cf2ae7a8ec095c66981f56bbe60f0",
+      "encoded": "HDPortrait_SNPropCentr_L.jpg",
+      "encoded_sha256": "f6c0c86a0f74aae97c0ae9cac2a16575ad6231635a156171ccd5b3d6bf256d8d",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPropSpeaker.tga",
+      "master_sha256": "073d0db7f482a907596d24f297784a50fb3aaf364e9375c49dc567066263aac3",
+      "encoded": "HDPortrait_SNPropSpeaker.jpg",
+      "encoded_sha256": "7ccedb1fbb4d8e47252d65a6c5da5e17111eb155105752c6a546d474f4dd16a7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNPropSpeaker_L.tga",
+      "master_sha256": "1c07e8abb0e5c74580bba971046170042dfc3961a7ffdbcc19f78ab437c3d760",
+      "encoded": "HDPortrait_SNPropSpeaker_L.jpg",
+      "encoded_sha256": "4ef891d0fcd8501614a8a27d0ec44927ec55473a9930308bb25e86ade1e800fb",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNReactor.tga",
+      "master_sha256": "625503f59db89a3c8220a26f54a0b9c9cee1bc51726fb7b8d0e1ab048e59b786",
+      "encoded": "HDPortrait_SNReactor.jpg",
+      "encoded_sha256": "643932d46bcb99a59925bae398cc4617c8e6d15ea5fc29036a2cd805135cc5df",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNReactor_L.tga",
+      "master_sha256": "88e13c6d49669a8eace80e580acf11addaa9e7879f944ef61418cf48264e43fb",
+      "encoded": "HDPortrait_SNReactor_L.jpg",
+      "encoded_sha256": "1425b76c40cdde90ca832a6e6032005b5249f6458800930592a533bacb5d3ed5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNRedGuard.tga",
+      "master_sha256": "8abf92dd9e0005d9b657116b1e66ec6b7b8f5ee53257becc50dfd83531167af9",
+      "encoded": "HDPortrait_SNRedGuard.jpg",
+      "encoded_sha256": "ddd034446aa9f530630b90dfca64f726c5abb3facda15f11563329fc9bd4347c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNRedGuard_L.tga",
+      "master_sha256": "14d7ca7b04ce8499a07fd1e333f35e31d0b1dc122dc1957065d8d11ffe49c844",
+      "encoded": "HDPortrait_SNRedGuard_L.jpg",
+      "encoded_sha256": "c3286434fe569e40ba57ad83b471db2bac9977444bd4a5f820210c7a6bfec96b",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSprLotus.tga",
+      "master_sha256": "a199720a4845f166271a6490ec41a90f8030e20aaa2879452f6a7583319fa32b",
+      "encoded": "HDPortrait_SNSprLotus.jpg",
+      "encoded_sha256": "d9ad12df85efdf7987ef975fa48aef6a6ee2aa39b5589d84917acad4cff5eecc",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSprLotus_L.tga",
+      "master_sha256": "25fc07e11ac1563dbd22919b7502c8eed813d96d04aefaf55d25a050dc874a38",
+      "encoded": "HDPortrait_SNSprLotus_L.jpg",
+      "encoded_sha256": "755dacb63ea842e54be7ed0f9d2df307ad2c4f9d0e2c2920ce33c4589a9bd315",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSuperBunk.tga",
+      "master_sha256": "e1c376f07b1a8603b3bec045ac96e34bd94d672f886e81d0ffb9bc7b82dd1df6",
+      "encoded": "HDPortrait_SNSuperBunk.jpg",
+      "encoded_sha256": "5d974c139c9fe1ecc91b8272f3d7c27d95b356c979fcab8504ce4fa2e64a25d0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSuperBunk_L.tga",
+      "master_sha256": "ea6b70d8151f1a793da5ea33750670cefb4a1b9b398e7124673f4d4d7d5cf4c4",
+      "encoded": "HDPortrait_SNSuperBunk_L.jpg",
+      "encoded_sha256": "f33cc8417c92ecf46c2ead73edcfdd770a6c27f21729b2f02b2aaccca63bb5bf",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSupplyCenter.tga",
+      "master_sha256": "3f315b946c5edc6224abfc53638e696480b06ca8614c0e2b4671a893f2f02d1e",
+      "encoded": "HDPortrait_SNSupplyCenter.jpg",
+      "encoded_sha256": "880e8e0dfcef67c079d5b63cdaa1f71feb2121ab3992343324a933255c140d45",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSupplyCenter_L.tga",
+      "master_sha256": "db06591fabe245727d5f09384105667802e0982ea3e7d677041184082c783de1",
+      "encoded": "HDPortrait_SNSupplyCenter_L.jpg",
+      "encoded_sha256": "fbda416830537fc0b25a5ec3e9cc49f30c961bc50a5a9fb42dd410f344110e41",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSupplyTruck.tga",
+      "master_sha256": "31058156e0bbc2beac11210d020c73774abc4a707156d2e95b665af7f68b6762",
+      "encoded": "HDPortrait_SNSupplyTruck.jpg",
+      "encoded_sha256": "298b92734ac22731586ba6339666bad9bb86672a87e20e6df72edf7a0b343269",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNSupplyTruck_L.tga",
+      "master_sha256": "0a345b0cfc7346f35a1962686c8183a9979935943d29c82f09c764300238cda1",
+      "encoded": "HDPortrait_SNSupplyTruck_L.jpg",
+      "encoded_sha256": "67bc0f0b65149cb3ea38563baa5f2e95c6aa6947cfff123778fb358e52f6fc7f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNTankHunter.tga",
+      "master_sha256": "91c12dbc8b25fb1dd44d7643dfda9bed8612265b52f9d9be75e6461935a7fc80",
+      "encoded": "HDPortrait_SNTankHunter.jpg",
+      "encoded_sha256": "579e305232e1fde7aa8531175ecb48c186d6b9f9cac6f54f30d8d6299f230201",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNTankHunter_L.tga",
+      "master_sha256": "055f48910ea7837435957289fb93d8668abbb845ff47b2ad7d49b004d56c5e2f",
+      "encoded": "HDPortrait_SNTankHunter_L.jpg",
+      "encoded_sha256": "d6886cbeecdf08dbde7eaa56f83955510ce3edbaa0eee7bf54d1d82136f3b5de",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNTransport.tga",
+      "master_sha256": "0c1c1d9fc78ab0dc354e8903638272505757a27af3a2b7dfc7b77383a68c9204",
+      "encoded": "HDPortrait_SNTransport.jpg",
+      "encoded_sha256": "7d520b143a8af4ecdbc884263a700f49548fcfac34475455e32a6ddf4b71d1cc",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNTransport_L.tga",
+      "master_sha256": "55a1965b6e6ee001b84293dcec195468fd511ff1e7ee1bc0fc0b13950b1c2f15",
+      "encoded": "HDPortrait_SNTransport_L.jpg",
+      "encoded_sha256": "3aab6b16e4bbad2f7a6ced2a7e5f28cda671461a274e8f0f591c9a045fcc68b6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNUrShells.tga",
+      "master_sha256": "b8835620c18d27cfa7f1780bfd4e7a036e31f729b3fc7db561802288087b5750",
+      "encoded": "HDPortrait_SNUrShells.jpg",
+      "encoded_sha256": "28794ebecc8ebed197654ca816d95605722b6e1a515796d44c7e47bcd1bc561d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNWall.tga",
+      "master_sha256": "4df93f95546c485316b1872f4e09e4366f32be9c1d95fb6118dcb72cf163345d",
+      "encoded": "HDPortrait_SNWall.jpg",
+      "encoded_sha256": "3fd3f6103c4945293efd829fee80558b4ec930d9156ae2089deefefa38e81729",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNWall_L.tga",
+      "master_sha256": "ddb21ffae8508bbbdec139aad9518cad7fdd988b4769fa7a61d08232392c0501",
+      "encoded": "HDPortrait_SNWall_L.jpg",
+      "encoded_sha256": "272ef3386257849f3e452324843e74b097b9d9466bfbf5af364984c618720c6b",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNWarFact.tga",
+      "master_sha256": "2e360fc9140f54c27965412be1bb4364d75cdd6560445a9cf9ee007485e49965",
+      "encoded": "HDPortrait_SNWarFact.jpg",
+      "encoded_sha256": "8a66c0932dc476edef645e2b4d8a1e8f2ae145e0a88cc6fdd4c6bc0dddec32ca",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNWarFact_L.tga",
+      "master_sha256": "bb9f640c427c795ab698a54fba4e1448046a3cb6985f507848c4d5d6b9b16d86",
+      "encoded": "HDPortrait_SNWarFact_L.jpg",
+      "encoded_sha256": "47bf103980ecf65718bed9ab5db12cfef49cf1bfcf4dffc3c4729abe11af817c",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SNbanshee.tga",
+      "master_sha256": "11cdf471693b8086cf8c80740dc43700a685c150021f82a3a430c802971e2390",
+      "encoded": "HDPortrait_SNbanshee.jpg",
+      "encoded_sha256": "a1a5c5e385e72b08b4de0a04240324632cde5a9969457d9a94fd41592c7eef1f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SNbanshee_L.tga",
+      "master_sha256": "64ab8b139b44381919a6da789c3d3151c6c0aadd81f91100629fa0f01eb8ba96",
+      "encoded": "HDPortrait_SNbanshee_L.jpg",
+      "encoded_sha256": "e3c449a432802c45400227a9079bee0dd4be13b72b5d67618a6f47fab1da9cb2",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSA10Attack.tga",
+      "master_sha256": "9ee864937c80f267ebc672b2ebe47a99ae6a0f759cf503350a11d057adfabbb3",
+      "encoded": "HDPortrait_SSA10Attack.jpg",
+      "encoded_sha256": "78689e0f1ee779d80484bad1cf2dabfbbdb343e3fe977f01ae4928e3ae7e44c5",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSA10Attack2.tga",
+      "master_sha256": "62eb93d38d1110adeb2255b7b41f8d3fa61727118aa9b2138387d1bed304b9b3",
+      "encoded": "HDPortrait_SSA10Attack2.jpg",
+      "encoded_sha256": "a143d16d778895e1e15d11fb829794eb8fc7bb09db30b3c0df9e11add1a17896",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAPRockets.tga",
+      "master_sha256": "0ccdae8751f2c1b12121a7b7669cf61a29e5f0c8a44f1c3740279cee01349fbd",
+      "encoded": "HDPortrait_SSAPRockets.jpg",
+      "encoded_sha256": "ff644694a2a51e44f0f94e3391431222e1c372e34cebcdddecb781e2ce0f4791",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAPShells.tga",
+      "master_sha256": "dbb53565136b82dadcecf0ddac005eae72861a5e437259a114215cfc9665b061",
+      "encoded": "HDPortrait_SSAPShells.jpg",
+      "encoded_sha256": "025023fd3abc3b9d4a0e84d6b52e9725c2f874deb3905fa7d3fcd14ec63fbaf2",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAdvancedTraining.tga",
+      "master_sha256": "4b55fc23926c146940393e5c432dc3c033c2e2a168f99ac6a573edca39ba204e",
+      "encoded": "HDPortrait_SSAdvancedTraining.jpg",
+      "encoded_sha256": "7fd082e2f693ed2b3b42f54b1171c888846b8304575fc96c924bbd8838755510",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAnthraxBeta.tga",
+      "master_sha256": "cf86d2b3470e3100f85000415ac852d2f542bfb936c5ecd63f0d3fb3d1d9a5f9",
+      "encoded": "HDPortrait_SSAnthraxBeta.jpg",
+      "encoded_sha256": "81749cbb586f91bc356f8b54f188bffc39a3809f46e59283b79e032cb232fe44",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAnthraxBomb.tga",
+      "master_sha256": "e584ec02d64e90fba8ec967e0a6aa19132e3d7015d41e6ee07b4930c6a22f564",
+      "encoded": "HDPortrait_SSAnthraxBomb.jpg",
+      "encoded_sha256": "1e1b3bc46682f39163d7007d018271b26ca3b1d404b9544a10bead2cd1b7b57a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAnthraxScud.tga",
+      "master_sha256": "e584ec02d64e90fba8ec967e0a6aa19132e3d7015d41e6ee07b4930c6a22f564",
+      "encoded": "HDPortrait_SSAnthraxScud.jpg",
+      "encoded_sha256": "1e1b3bc46682f39163d7007d018271b26ca3b1d404b9544a10bead2cd1b7b57a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSArmMob.tga",
+      "master_sha256": "deb018d7505c542fb0edcc25342bd58d784af00b2c8da5a6c877d03b83c50551",
+      "encoded": "HDPortrait_SSArmMob.jpg",
+      "encoded_sha256": "67b02cf9a9177e133a5abb696bfe5c9f820aaff26a2bdb045aa8bf59ab01a224",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSArtilleryTraining.tga",
+      "master_sha256": "47c47ccd8bea0c931b1433ec2765595ace333a649229da2d607f8960de0edb65",
+      "encoded": "HDPortrait_SSArtilleryTraining.jpg",
+      "encoded_sha256": "78657035d9cf700e50468fc2f85af9b97ce0496e99d73d3807d9e4f38b17578c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAttackMove2.tga",
+      "master_sha256": "47236f1021cb844602882de8ddb28f65f8eb46fdd0f3fee9dccbdc956bb61655",
+      "encoded": "HDPortrait_SSAttackMove2.jpg",
+      "encoded_sha256": "453634030b17f3cd750aadd7823ced3a88947a7a702839312e7c55d368ee81cc",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSAutoLoader.tga",
+      "master_sha256": "c59f728f1595d9668cae598171a5387546145e5ea410195b0446e24009e1745c",
+      "encoded": "HDPortrait_SSAutoLoader.jpg",
+      "encoded_sha256": "d9a198e3edb8160a30701aa0613411cefa1867cf0323b7b339f0112d5dc8d95f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBLCapture.tga",
+      "master_sha256": "3051f775a92f023ab89e89cea53f8783b2f3301c202e27fd176de819855e943d",
+      "encoded": "HDPortrait_SSBLCapture.jpg",
+      "encoded_sha256": "c53b36247fbeb905db36a04dddc17295bb274b6bd7f6bb6940d7740d5ea87973",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBarrage.tga",
+      "master_sha256": "57b18d288f34dc868b374121f3048eaa6edbcf98bf987dac98d323afdc895b77",
+      "encoded": "HDPortrait_SSBarrage.jpg",
+      "encoded_sha256": "516d47974f53c230feae9bf0b7f80c302aad1de496fe35c72ceb3241258cf9e0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBarrage2.tga",
+      "master_sha256": "9c331a6bcd798814d9e4d084b5cee45f80124ff2266b3540ee89feeb3d25d3c4",
+      "encoded": "HDPortrait_SSBarrage2.jpg",
+      "encoded_sha256": "7bdf0f8e58c7f2d9675622f3e24ea64f7ced04a736e52fa58b56f19aeb5314b6",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBarrage3.tga",
+      "master_sha256": "e10bce897253d4bebc4458b4673b1084f23fc1db53f8a491795f25bfd5ef7b6e",
+      "encoded": "HDPortrait_SSBarrage3.jpg",
+      "encoded_sha256": "c915c1dae54dc975a942917cba47f1e211562ed674284b1d9732bbd8d3f81adf",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBayonet.tga",
+      "master_sha256": "e34c981cfbdb43e18e6037d00674dc6641403273153ade9966ff3512640659f3",
+      "encoded": "HDPortrait_SSBayonet.jpg",
+      "encoded_sha256": "8084c2ab3f5be70fcc3a78f92585f2b87ba3166106e5f83330b619822b98d54e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBeacon_L.tga",
+      "master_sha256": "6b7dceb94f3dbf3c601ba7f88f45253cb4e64a9c9325297c51446b430ef48ec1",
+      "encoded": "HDPortrait_SSBeacon_L.jpg",
+      "encoded_sha256": "25710229e14451120eeecf01107dca6588dab888690530f839eae470b4bfdd64",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBioBombTruck.tga",
+      "master_sha256": "f673630b023097f6fe1c795dd8af7f61ab4bcbcae0dfe5e66f2d21daf4e91edc",
+      "encoded": "HDPortrait_SSBioBombTruck.jpg",
+      "encoded_sha256": "7c58b5a5974ae4c54448f7fc587fc9e06662b0cbbf475d6e0ec5c5467accba8c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBlackNapalm.tga",
+      "master_sha256": "b6fedb0188cc24173799f5bdab03f0e8f30e66e1a6edcc02d560b2fc51cf4722",
+      "encoded": "HDPortrait_SSBlackNapalm.jpg",
+      "encoded_sha256": "79cb1109c42771ba258112e34e0760b6495b6a634145c498b570568a9b2d94d7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBombDisguise.tga",
+      "master_sha256": "749ed2800ab747a1a22aa7cae6844c276122a14737bfa1c498a5c263664a0301",
+      "encoded": "HDPortrait_SSBombDisguise.jpg",
+      "encoded_sha256": "a95890898cd1011376aa153ab29245daf4caa2719dd6fa4f9d26f4a84c6a67dc",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBombardment.tga",
+      "master_sha256": "b47801d6388783313decc0168d6c6402122495abd1fc3689b927608c23d2c4b6",
+      "encoded": "HDPortrait_SSBombardment.jpg",
+      "encoded_sha256": "526f3d8b317c096576dea09bb641c3bbed002a0285b9b40948dd0c546aefdc1e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBuggyRockets.tga",
+      "master_sha256": "487379c7aeae9406c20ffe641e6b901ec64539cfd5ac9cd6f7aea8481f04e7f6",
+      "encoded": "HDPortrait_SSBuggyRockets.jpg",
+      "encoded_sha256": "25eee3f334523afe0d420d95389b2f2ab7d37f8f253df5e5de5ee1d5edb0d0dd",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSBuildingHack.tga",
+      "master_sha256": "fb2a1fc56ca29556b8681a7aff5cf9c7b3ce6437b0e9f724b4a8c0615b4e216e",
+      "encoded": "HDPortrait_SSBuildingHack.jpg",
+      "encoded_sha256": "1b70aa1abc0797d87fc015ecfa7a7ce3b3ab21745865a00bfb01118dab40cd37",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCIA.tga",
+      "master_sha256": "acde72d2a631ea088cc8d5f56e99647ce5a96396a1af0fdf38cfc00598aeff53",
+      "encoded": "HDPortrait_SSCIA.jpg",
+      "encoded_sha256": "dcff4d04cd05fe44d17de11f256aa00fa7327e2c2913a476b06e4e3f1cdbbd70",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCamoflage.tga",
+      "master_sha256": "c612ef150fc65933d0f279c4975fcf54215ec171b5c54ba01a53590d7c31f4ab",
+      "encoded": "HDPortrait_SSCamoflage.jpg",
+      "encoded_sha256": "f4b50a448843fe56a9f6a5cdd6686cf9ced999e7d6e24daf0bb61e6a1eb330ae",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCaptureBuilding.tga",
+      "master_sha256": "9d08178c0daf9b278d521c20bf20e61deaabbf25ba954762aab834f287e519f8",
+      "encoded": "HDPortrait_SSCaptureBuilding.jpg",
+      "encoded_sha256": "9eebd3b624048da8e1174ac8430a4d3c8f5be310b5ead70880f01ad461752522",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCarjack.tga",
+      "master_sha256": "e0429e8b100824c0abb83ae327da44a22cf6a8234526234f63fde4caa5d4570f",
+      "encoded": "HDPortrait_SSCarjack.jpg",
+      "encoded_sha256": "9177fa1683c20cb5cba090cb17974b17af21c78f0c7d67dd76c3cd41bcd52810",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCarpetBomb.tga",
+      "master_sha256": "aa1e79329cfe42512b982f34aeebcd6eaa074685952055e2de772117718c774a",
+      "encoded": "HDPortrait_SSCarpetBomb.jpg",
+      "encoded_sha256": "58910b6637205e445d1756ed05084549d28a24c78c1f06a25f590c6838d8dfd0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashBounty.tga",
+      "master_sha256": "7d526905d06753e9c8286b5b5f6d1eaf9f81f1a29623c6997095c816bd813da2",
+      "encoded": "HDPortrait_SSCashBounty.jpg",
+      "encoded_sha256": "7a11974718409dc57c22ff32d731ea5797700ec8344fd0655e2ca49aa11d1188",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashBounty2.tga",
+      "master_sha256": "553540689196fa98247c020877b5638902776957974bd15f616979fcaeac4fe4",
+      "encoded": "HDPortrait_SSCashBounty2.jpg",
+      "encoded_sha256": "c3b4d7164f38bfcecb51f4c21c503d9bb9f61454d5acf9c56dfd36d97e790bad",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashBounty3.tga",
+      "master_sha256": "9f3f1d0e0ca2ea4d2b820ce06d3502d9fcb12cdf97b20c6e2c8b6a043d7d6ec3",
+      "encoded": "HDPortrait_SSCashBounty3.jpg",
+      "encoded_sha256": "be6a121cdb3cab85260f5d7e807d10ca055fd0e55b35f725d62d0444bf0f9990",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashHack.tga",
+      "master_sha256": "8207a5fc5d767eb4600c9338e5775a1172b802f942a086a4ee81139a646d1c7a",
+      "encoded": "HDPortrait_SSCashHack.jpg",
+      "encoded_sha256": "61b47d8b8772d5ccf721d03453a372b19529c269e568b94782e86e6e6d438932",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashHack2.tga",
+      "master_sha256": "2af44ead7fdb6e770f6694490aff705a6bf273432e3e351621fed50cb2cdcba2",
+      "encoded": "HDPortrait_SSCashHack2.jpg",
+      "encoded_sha256": "a3a65cf5e50e1a61f6f9c65baa3cf541290188e1278f81f2e597e944c802709a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCashHack3.tga",
+      "master_sha256": "35f0dff041025a662424e3c0fcd92750caf63e79ba382a33f54def7ac3f05aa4",
+      "encoded": "HDPortrait_SSCashHack3.jpg",
+      "encoded_sha256": "e16473f0acba284b517a0089325f0bad93b38538fc6ef85c31ac34fb7d85de6d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSChemBunk_L.tga",
+      "master_sha256": "fa3cc2dcad66bcd49070a87b7eb73bb6e6a99238adc55866acff36c7a5684f04",
+      "encoded": "HDPortrait_SSChemBunk_L.jpg",
+      "encoded_sha256": "d05fc834dcf013dd1acbc2a99d1a44488dbc16bc7a50023bb78ec3fe7591d7ea",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSChinaSupplyTruck.tga",
+      "master_sha256": "31058156e0bbc2beac11210d020c73774abc4a707156d2e95b665af7f68b6762",
+      "encoded": "HDPortrait_SSChinaSupplyTruck.jpg",
+      "encoded_sha256": "298b92734ac22731586ba6339666bad9bb86672a87e20e6df72edf7a0b343269",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSChinaSupplyTruck_L.tga",
+      "master_sha256": "0a345b0cfc7346f35a1962686c8183a9979935943d29c82f09c764300238cda1",
+      "encoded": "HDPortrait_SSChinaSupplyTruck_L.jpg",
+      "encoded_sha256": "67bc0f0b65149cb3ea38563baa5f2e95c6aa6947cfff123778fb358e52f6fc7f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSChinookDrop.tga",
+      "master_sha256": "61a825ffbcdff2c72701725a0e7e3544a2fa744ffc7747b933f94d5ac44987a7",
+      "encoded": "HDPortrait_SSChinookDrop.jpg",
+      "encoded_sha256": "66d9bc6e999bae0a710bb4e6f4535d886326f3f9a568ad1145a7b8c64f32f1e4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSChinookUnload.tga",
+      "master_sha256": "e1bf1ef1a647065fa83bf61710016464ff85b1bde86b4b8697136b3385c90b49",
+      "encoded": "HDPortrait_SSChinookUnload.jpg",
+      "encoded_sha256": "855787b2b1ff41459a505fbcc0c16135258a4ecbb909dd1694b4de086b8fcce9",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSClearMines.tga",
+      "master_sha256": "e34349c87fd8d6bbbadfe09a05b0ef352ce111f5b2d76ad0782a9f521e8356ea",
+      "encoded": "HDPortrait_SSClearMines.jpg",
+      "encoded_sha256": "9d5ef43e9db9b2050aaf412a67195e71eccce9e3a98a021c58a290fe8f803d73",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSClearMines_L.tga",
+      "master_sha256": "e0f6b56d1bf3b3f048e37a880970ba18d3e69d9ef8fd43cdfb3eb3032a3e4768",
+      "encoded": "HDPortrait_SSClearMines_L.jpg",
+      "encoded_sha256": "bd5fd9074abd1ffec7c46519f586f526151fe843eeab2897668862d5a993c0e3",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSClusterMines.tga",
+      "master_sha256": "20ec169f13e730a86e7ef82f64e304ef2aeebbb3834d25bba48d38baab1b0231",
+      "encoded": "HDPortrait_SSClusterMines.jpg",
+      "encoded_sha256": "57b2bbef94f9abbc00e84c32535bce0438fcbfadebd391644008074a246ffa1b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCommancheMissiles.tga",
+      "master_sha256": "90ada2338461e78cdaa8db687d710d83167b25c09ab73b7f64fe57e38341ce9b",
+      "encoded": "HDPortrait_SSCommancheMissiles.jpg",
+      "encoded_sha256": "086b89cea10633d342c9def1405cd179738fa1f5c670915e2be887c224bd43d7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSCompositeArmor.tga",
+      "master_sha256": "1a65e1037e8f7018b30eda549674a4c6e70d3eed68f43b1b57ea6cf2719557e1",
+      "encoded": "HDPortrait_SSCompositeArmor.jpg",
+      "encoded_sha256": "d2667fd71febdb60e0c68094707968788e975508318cc9650aa832c6258b2a55",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSConstructDemo.tga",
+      "master_sha256": "4f93b822e44232bcda82eb00b3d0dcdaa9b59885b555951e7084bee5617c782e",
+      "encoded": "HDPortrait_SSConstructDemo.jpg",
+      "encoded_sha256": "0ce4d2c31a3eadb2d6427251534d76f4632da067b7c3cca35ff3f230feeee042",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSContaminate.tga",
+      "master_sha256": "d4b277cabf7c2269b898638d7091e2ee956df8fcea7fd496c2005c8f5c790aff",
+      "encoded": "HDPortrait_SSContaminate.jpg",
+      "encoded_sha256": "7b2ee6a3e9f88080a123cc81752fc82d8697997654fce31362a866d8fdbb0ece",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSControlRods.tga",
+      "master_sha256": "acecc5a8df113f800c4e29e96bd4003d06967f685e22db36df75e00d7602545e",
+      "encoded": "HDPortrait_SSControlRods.jpg",
+      "encoded_sha256": "51cff7141ef98fabc66bd1f4f39bfdb126b5e49df526f59ec8b9207cb90a9cb3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSConvoy_L.tga",
+      "master_sha256": "b3f53d209765dabfb7627d17d212367fd0648a5c54b089d7d1030adc02696c80",
+      "encoded": "HDPortrait_SSConvoy_L.jpg",
+      "encoded_sha256": "5b043f8af8fb0a89f8f91fe01411bf26f17a9f4388c2a5c6eb806f9fa713c896",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSDepletedU_Shell.tga",
+      "master_sha256": "b947beaf80be0f34ebce468b0147083414d451dc5cd248a2979483412ab082c7",
+      "encoded": "HDPortrait_SSDepletedU_Shell.jpg",
+      "encoded_sha256": "dbcb7745637a65fb8f84f3747224afddde0a2638249545acd585d44c30e114af",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSDetonate.tga",
+      "master_sha256": "d3b6ea950f659c09c6e8a5921b18e070e7826a5b5005049821bb5cbe4428ca98",
+      "encoded": "HDPortrait_SSDetonate.jpg",
+      "encoded_sha256": "37aedb61593e1b2a998a2256df35814b5ed628c0762f8dadbfb3d5d9e068c3b1",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSDetonateDemo.tga",
+      "master_sha256": "c378c1cf8dc9cd1eeab223ed8724e420fd56643156d35460f84dd90168c01a6b",
+      "encoded": "HDPortrait_SSDetonateDemo.jpg",
+      "encoded_sha256": "d0b06217f897081c76df2a7a495a161562e5ee9910de52a35d0dccb901fd06aa",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSDetox.tga",
+      "master_sha256": "43d79192dadcb42162040e60416d1f8312ff4dfa29d240b69a61d99c1cb67115",
+      "encoded": "HDPortrait_SSDetox.jpg",
+      "encoded_sha256": "055ccc8eda8b7faf3fda88d43ee1e8e76c0d930c9a338b6812283181db290e34",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSEMP.tga",
+      "master_sha256": "722e1e5d34b6cfa57b964921c611b4bb53a2e82b17d8c2a28122a87e59b68fc7",
+      "encoded": "HDPortrait_SSEMP.jpg",
+      "encoded_sha256": "942873dead73bf6b8d9aa10917f2ffb8ad79ae4a7eb983ac6d28388933cd9729",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSEmptyCrawler.tga",
+      "master_sha256": "bc75c6411963da9269514a785134c3cc76a4a2fdf2105dd7674f625699ddf1e2",
+      "encoded": "HDPortrait_SSEmptyCrawler.jpg",
+      "encoded_sha256": "518111a1ec01b4d6af383f54f95fffcafcae14453a4b28e46368b5ef394bd41b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSEvacButton.tga",
+      "master_sha256": "37e8d51ec1d0b80ba86808fdef92171dc6daa9f44774aa994738f51553def6bc",
+      "encoded": "HDPortrait_SSEvacButton.jpg",
+      "encoded_sha256": "ec55141327d63c9b55ded30f1e09301cec6a4c1c2ac2179fd4e2f71dd1cbb15e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSExplosiveBombTruck.tga",
+      "master_sha256": "209ec51837c737cd0b81dc8a2bdb468f11622046cd9f2305a07e1a7deea813f3",
+      "encoded": "HDPortrait_SSExplosiveBombTruck.jpg",
+      "encoded_sha256": "dd38471e03d39ba8f3e1158ee70a0f6557a82d81e5f7dd04f48aa13d6887da86",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSExplosiveScud.tga",
+      "master_sha256": "9afb310749542092c898f052659e681b4e950e63e5adcf0b31e3c827647ea966",
+      "encoded": "HDPortrait_SSExplosiveScud.jpg",
+      "encoded_sha256": "96e32574f298f8f0e968426b13274cd6df1dcb09dd07f8ea1950242464c958dd",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSFerry_L.tga",
+      "master_sha256": "4c3cc6e6ed6b206ca8b642f79a2356395197731c9df87a3affee26a35137d3af",
+      "encoded": "HDPortrait_SSFerry_L.jpg",
+      "encoded_sha256": "e867a931e3b52fba46de84a8515aef7ad9c39e5bec292042185ff18dd1b148b6",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSFireStorm.tga",
+      "master_sha256": "5043ded02d31ac4656a6ccf50e33b4f59f8c69b95eba164eec8e26569f727653",
+      "encoded": "HDPortrait_SSFireStorm.jpg",
+      "encoded_sha256": "4243477ea4e84704dbc44c25f3d0771beeaeb597c625de05de3b2c0e99120580",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSFlashbang.tga",
+      "master_sha256": "bf74b31f1d7c05c0f87911eee65227a82442e8ceb0273d668dbb9954193b8268",
+      "encoded": "HDPortrait_SSFlashbang.jpg",
+      "encoded_sha256": "673c88c6ca79c2264c0689c9f81f9c57a5628eaa129feee771d9e2c7655f40f0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGLAAmbush.tga",
+      "master_sha256": "a1f3131f4685738dbce927a77960ef319d20f4ee2c8fdf625871a211938555ce",
+      "encoded": "HDPortrait_SSGLAAmbush.jpg",
+      "encoded_sha256": "3667fff1c86a9240a6891da2e6e963b7e672055766af0945128645757451fe38",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGLAAmbush2.tga",
+      "master_sha256": "a4a02b13190f6803a19b383b1519f74f599ae695559f44b0e2d2ece010422e31",
+      "encoded": "HDPortrait_SSGLAAmbush2.jpg",
+      "encoded_sha256": "adf057c91c4c773d6228e9f19541bbf86658877d202647f032a8eaab53d3ec72",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGLAAmbush3.tga",
+      "master_sha256": "a1fb75cf513e7cbb9da28e63b82314ae43804a0a4102836f8e3701f2a68238bc",
+      "encoded": "HDPortrait_SSGLAAmbush3.jpg",
+      "encoded_sha256": "be87d10cca626a8f6a75e18dfd41bfb42022313fbf20089c0563c5f1e06f0bbe",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGattling.tga",
+      "master_sha256": "e90197aafcf528d015938182c329c4b0d11607322e2ff1bb89c8a846ce79972d",
+      "encoded": "HDPortrait_SSGattling.jpg",
+      "encoded_sha256": "f51fac4046151c8f93d9268d68127665cbe45e8997ad2dfa968abe4cb774811e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGuard.tga",
+      "master_sha256": "5f155adcad85634181b9fbda2119f8b1a0e6f4f313e0bb945c644fcdf8070011",
+      "encoded": "HDPortrait_SSGuard.jpg",
+      "encoded_sha256": "819f2388323de116354d2ad269779ef2cf3b7ab0e8a100ed26722c096eff9c64",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSGuardAIR.tga",
+      "master_sha256": "c22d4d3edd4c011ffb2216e8d7c5233100364f261e50e2d3f27ba390e46eea31",
+      "encoded": "HDPortrait_SSGuardAIR.jpg",
+      "encoded_sha256": "592170a73500c10873b8db077a01e9c0a8e0ebeafb7327d68e59835bf3979988",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSHideBomb.tga",
+      "master_sha256": "c4b85e2d5f8de1af71b2149e81df1df0168885be1d009e524d809d8273d37eb5",
+      "encoded": "HDPortrait_SSHideBomb.jpg",
+      "encoded_sha256": "cb912d56cbfcf309ebd5158a0a9b25de91c781eb307110771bbb23f500490abe",
+      "dimensions": [
+        276,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSHoldLine.tga",
+      "master_sha256": "06c4e0d42dfd0addf953763045fae1c34de4c28182ee8f2b238bf077714e8d00",
+      "encoded": "HDPortrait_SSHoldLine.jpg",
+      "encoded_sha256": "b7d99f8b21249daad140cb9e72ac2ef55c453046f37711cf1863a5a21d6e1894",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSHordeTraining.tga",
+      "master_sha256": "5838c01df48dd71cb0e7ce8e71a783d62e69f1c5baa5a749215feb43d10e8cfc",
+      "encoded": "HDPortrait_SSHordeTraining.jpg",
+      "encoded_sha256": "dc6d660a484ded2e40e0a22ff2a22f5e880d35451475af35748287f3271ac78b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSJunkRepair.tga",
+      "master_sha256": "179404326399ed76f36c17eb08f4cd6a2eaab4e5557caec7a1b11b72ffad1f01",
+      "encoded": "HDPortrait_SSJunkRepair.jpg",
+      "encoded_sha256": "2b12645ab07bd6dedf95817f78a9851398110427cad7eb6b981c530bfa0c8229",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSKnifeAttack.tga",
+      "master_sha256": "9ec73770647c215511d992ab45c1d842737230cd64f07ada7515b2bfa4485934",
+      "encoded": "HDPortrait_SSKnifeAttack.jpg",
+      "encoded_sha256": "cbddf4fd6e42ed89799d36cb84efc6f3b168297337f63245a3432579edea961d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSLaserMissile.tga",
+      "master_sha256": "3a695c6a3b46a68553d9ec9f4cb8baedcd7ba9d0e012e5791144635a6bca9b73",
+      "encoded": "HDPortrait_SSLaserMissile.jpg",
+      "encoded_sha256": "fd25466c598e09209dad85514fdc354abc1bef228f71f44e52e375b23ff9409c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSLimoDriver.tga",
+      "master_sha256": "f81923ee5f604e6f1ae9eebadf1da375f66c431ec406cd653fc59ffa5071b2d3",
+      "encoded": "HDPortrait_SSLimoDriver.jpg",
+      "encoded_sha256": "c793d430ced04368084d338efab5ce2ea2d960595a07f694b028816835acf65c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSLimoDriver_L.tga",
+      "master_sha256": "eb2c1c8d459b0317bad096d30e6d33fbe9089fa70db65d2917ba3a59e7fa9c40",
+      "encoded": "HDPortrait_SSLimoDriver_L.jpg",
+      "encoded_sha256": "3173e328360a278e83c23cacfa2a2c83c92ccbcac588de81f6cd42b543501d39",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSMachineGun.tga",
+      "master_sha256": "5b448c19b9d4188e746d93f8b3c01aa6cec7cb057cafd5e6e4301acc1b8c4199",
+      "encoded": "HDPortrait_SSMachineGun.jpg",
+      "encoded_sha256": "3bc226ec412df2076e0cb7d3e48a3f3f9e421728d84d691640e2c8e144163c46",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSManualDetonate.tga",
+      "master_sha256": "63637a4f67c15b1b62c02a6251cf1a63ce2bdd2a10ca15312be02f99f926424c",
+      "encoded": "HDPortrait_SSManualDetonate.jpg",
+      "encoded_sha256": "dfa8468704ba8eb6c2bb3ab22b47a28ac236942ce083de6b1fde7b168cfe363f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSMigArmor.tga",
+      "master_sha256": "bdab9cab12dbc7c20a19ae1c8af30b30612cc17544167d4a6a383c1dab02ebf6",
+      "encoded": "HDPortrait_SSMigArmor.jpg",
+      "encoded_sha256": "62698e59b4e17cc376a3217c9dd35ea240691a0c017dbcef1476c965203978f0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSMigNuke.tga",
+      "master_sha256": "a38c947884688e3fba69befd67c77a1ab02c2566991dd7352b756fa746fcd0e6",
+      "encoded": "HDPortrait_SSMigNuke.jpg",
+      "encoded_sha256": "d84d91c7549d782ca461fa2e4753aa917a777b44668fccef810adf09bc4f01b9",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSMineBunker.tga",
+      "master_sha256": "2454dbe31dce73bbf529dbffd9f8cee7a85143a482659ab39287cf762d22f6d0",
+      "encoded": "HDPortrait_SSMineBunker.jpg",
+      "encoded_sha256": "1b7aa89eb3e786bafcde358b48a7688983a26dbb2f4409ab13bdd0cc37f83933",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSNationalism.tga",
+      "master_sha256": "ab217604ad21e85fe2fc234b130d80b37a541eb875cd46549f0b0b39c3303630",
+      "encoded": "HDPortrait_SSNationalism.jpg",
+      "encoded_sha256": "ac24d77042b1e7f3ed0166cef64ca611dd774435dd4c831d2912c6da0f3f25ba",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSNetHack.tga",
+      "master_sha256": "0e2aef51c2af949f07e08610fba06a18d6d4761bd0c7b6cb1121479275a2cec8",
+      "encoded": "HDPortrait_SSNetHack.jpg",
+      "encoded_sha256": "0b370014ebb37ca7f986d694453eec00bb647f4612322433f4134f392aaf2696",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSNkeCrptBmb.tga",
+      "master_sha256": "6b7322d0f2fe1fbe770af0f5b8fa0a893f314f5485ee189c09347bddb9790675",
+      "encoded": "HDPortrait_SSNkeCrptBmb.jpg",
+      "encoded_sha256": "185840223b0911112c68d46f45e7a2bf83226d1553997e7df03714c1f7a775f2",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSNukeTank.tga",
+      "master_sha256": "e73252687c87ca6a771eec350d5e1db7dba6809d6e99486b3380e84299b86d4d",
+      "encoded": "HDPortrait_SSNukeTank.jpg",
+      "encoded_sha256": "e9afc105482c55d452a56720bf54a38ba05debd2cb29cb2d61402015913db74f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSOLBunker.tga",
+      "master_sha256": "abb1c5524ee7abd520d973acdc6c824a7bf3ab8b0e6be4b8eb1985e607efc519",
+      "encoded": "HDPortrait_SSOLBunker.jpg",
+      "encoded_sha256": "3806c2dc360543cf0712dd3343e011a5312f72072dff2596c7c39f0b04cb6515",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSOLGattling.tga",
+      "master_sha256": "2644b944fe8d9708ba5d5c3eae647c66ee5d00743ae8a2d154de3337165452d0",
+      "encoded": "HDPortrait_SSOLGattling.jpg",
+      "encoded_sha256": "35e5f7a0832ba3cc9343c20715c08e00bc3877830a6a4bcbf71bbcdc97ce7236",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSOLSpeaker.tga",
+      "master_sha256": "3452cf12f564a3676871f760fa7e3f624950e888610b4166c638ee062e386a0c",
+      "encoded": "HDPortrait_SSOLSpeaker.jpg",
+      "encoded_sha256": "5e8fc23ed73b0852675ca95925049611a152235f64c09e9a632cd610b31262ea",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSOvercharge.tga",
+      "master_sha256": "f7cb53518de3e0bd14234de9f06d49623774470398c7fc2fe844f90b11920758",
+      "encoded": "HDPortrait_SSOvercharge.jpg",
+      "encoded_sha256": "0a2afce9ae0b3da625502e0a1e476eb224b0ac6758feac89dcc1af039890a174",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSParticleFire.tga",
+      "master_sha256": "316b69edc00e28c9c63d14153f7bbc7ffbda884bb7c0580affec4b3dba418647",
+      "encoded": "HDPortrait_SSParticleFire.jpg",
+      "encoded_sha256": "a67ed0aea9e4dcebc08692a4bf582b8ffaab82d65b6e1432a8720e9f5739035f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSPlaneLaserMissiles.tga",
+      "master_sha256": "e609fb7809d1e1463f6444201fecdd7413d23aad50a1c421cefba59f39cca93f",
+      "encoded": "HDPortrait_SSPlaneLaserMissiles.jpg",
+      "encoded_sha256": "90fb15d7b7d224a6eaed62ba88eebfcad8adada85d6612f1b1355466c7f8ead3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSProximity.tga",
+      "master_sha256": "7f0b67a7d2c5177b6d15e8dcd7c5ff2d15bdcf3dd42153c646f5a31156bd39b0",
+      "encoded": "HDPortrait_SSProximity.jpg",
+      "encoded_sha256": "781dd100427addb1cd0b98605f660fec060347a92c95e51af7fdea6e0d045b8b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRadarJammer.tga",
+      "master_sha256": "bf807c9084665570f9d89ea7cb99ea6aeb2880ab821fa0e0cf3be807c76fbdd9",
+      "encoded": "HDPortrait_SSRadarJammer.jpg",
+      "encoded_sha256": "5543fcb39f4e8ec62bbb9a5aa6379cf0f20c4f95cf21e12664f73f76b23745ef",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRadarVanScan.tga",
+      "master_sha256": "d5fb20647cf9098bd0a6891eee75e669d4745a9fa276eb6ad73d102d28331876",
+      "encoded": "HDPortrait_SSRadarVanScan.jpg",
+      "encoded_sha256": "6c4a233a98504820347d1c5555fdecbffbeda5f6561713419b16932eb03eb6c3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRally.tga",
+      "master_sha256": "9357c4f7aef11ff62d561868c2f18717664ef970d52ebd420bcc44cd5f2522b0",
+      "encoded": "HDPortrait_SSRally.jpg",
+      "encoded_sha256": "dbb478a1f49387bdbf76aa1eeb83f713db24f05d587b07ff71d764d4c7e73ea1",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRemoteDemo.tga",
+      "master_sha256": "63937a8ec8e4b528350fb4946b80644bf5f31835400b71c7fde5e36ca1365b9b",
+      "encoded": "HDPortrait_SSRemoteDemo.jpg",
+      "encoded_sha256": "0286253c01bb471ae764adf2691ec1767297770375e2568ee5e08ce7820dfeb7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRepair.tga",
+      "master_sha256": "00d65adf1f7daa61fcd1f40c525932d6f9cf5d4c82073558b513e408504b7bde",
+      "encoded": "HDPortrait_SSRepair.jpg",
+      "encoded_sha256": "4ed6d7274c923b62b3bb74f67996031a9a19495bbb7abee57dcc4e3097d87a1e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRepair2.tga",
+      "master_sha256": "713db67c740d4d5e0b53b77dac82c350c687ddb02694e9e1c5a7d368c6787270",
+      "encoded": "HDPortrait_SSRepair2.jpg",
+      "encoded_sha256": "afc490e7ea6de020fa0bba50da1bf0e5f323925b8ba1b8c9c4371de74d62fdea",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRepairDrone.tga",
+      "master_sha256": "b3fdada878c214bf2c403c58f99cd40affb1e1a5e0924d4e62461835f446b458",
+      "encoded": "HDPortrait_SSRepairDrone.jpg",
+      "encoded_sha256": "acefd18ae907a045cfe4293f4b885ba73efabd85631a7f826394eead3924d08c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSRocketAttack.tga",
+      "master_sha256": "229c5f808bbca0c770ab6fcdc3ffe1f3dba47ead182e069ca71d0395d729df91",
+      "encoded": "HDPortrait_SSRocketAttack.jpg",
+      "encoded_sha256": "64caca19b2fb0906d699fbe03cd85c29b3fb770036da8a3e81ab34c17c88a96a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSScorpionRocketBuild.tga",
+      "master_sha256": "a0f7975fc82bbaee3e50892c63d22e5db4ebcd9262776942de85da78840d65ec",
+      "encoded": "HDPortrait_SSScorpionRocketBuild.jpg",
+      "encoded_sha256": "4756e0781f3df846ba1762a03610221cdf568371491a39ae8860882787ec541a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSScoutArmor.tga",
+      "master_sha256": "d7a95cf0ecd4275165e52a5b476381da94dbec7fe56841ff67657ff1ad438d17",
+      "encoded": "HDPortrait_SSScoutArmor.jpg",
+      "encoded_sha256": "0703fe31c4810bcbd45ccc1a1a5d9e11a72614ca7903536e203d22b7febe46ce",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSScudStorm.tga",
+      "master_sha256": "5aba0878d6aed2ebf6d5d1a81b6d1430e08d2fbc7578445b8fa538ac8e7d6b19",
+      "encoded": "HDPortrait_SSScudStorm.jpg",
+      "encoded_sha256": "ef507741628cb1837f3de203b1b29d688169d661f035148ca358b5b9f5d2c100",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSSeekDestroy.tga",
+      "master_sha256": "2b23d3ab4bf39b62cc869306f800bde81fcefea10472c85d26600503ce8e7260",
+      "encoded": "HDPortrait_SSSeekDestroy.jpg",
+      "encoded_sha256": "2405c716e129a3519aeda5740e07e6c9ff52f40317cd9574218e33ede90ac142",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSSell2.tga",
+      "master_sha256": "aad58da88c02ccdab3aaf328cef8344e5f3abdffcc38b074a23059bbadea69c6",
+      "encoded": "HDPortrait_SSSell2.jpg",
+      "encoded_sha256": "b0ed2e8deda95f93b4b9b515b807984f6b60548b92e78c7fad6ebbe588077044",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSSniperAttack.tga",
+      "master_sha256": "2482fb54a10c3c3fb0258249e981c0208daeeeb688d3a9bfd4acd45e9f32b016",
+      "encoded": "HDPortrait_SSSniperAttack.jpg",
+      "encoded_sha256": "9b56e258da94e8afe0c62cff88d552ea0637a67850d85ab003eff360450c0928",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSSobMsge.tga",
+      "master_sha256": "6482a43c55092684dd2d135bc40fb6e30fc6ffa4ac3fb6343b53a4486b5c3d30",
+      "encoded": "HDPortrait_SSSobMsge.jpg",
+      "encoded_sha256": "9dd4094720e3982d01286107f9ac8ab17f3ff6d5288d1a0259d45e9c65cda34d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSSpySat.tga",
+      "master_sha256": "77d7a8885e0a24a0bd8b71ee59060b412a35741fafa1664e0cd87efdc833523c",
+      "encoded": "HDPortrait_SSSpySat.jpg",
+      "encoded_sha256": "4991f05955ee9db3c3ef79ccd52374b299899a67d151215a47db7dd3084fda1d",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSStop.tga",
+      "master_sha256": "9b7383fefaee5ab5de5c91eda72535951b923c526c04ac2f4bf33725fc2ff131",
+      "encoded": "HDPortrait_SSStop.jpg",
+      "encoded_sha256": "43afef23abac209b0ecf03d593dff14278ec4b9caf1c6af8de12d44d3c644602",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTNT.tga",
+      "master_sha256": "8ebf3a7043a4cad1111286f00d19208baa5f424cfee9c6a2d1fe196adf442a5b",
+      "encoded": "HDPortrait_SSTNT.jpg",
+      "encoded_sha256": "e818bfdd68136a7e202016d9ddde5ac07e44437deb9c4c4c897a20eae1219c66",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTankDrop.tga",
+      "master_sha256": "edf77843adc123d316a8e708ad1a340134a94c9c7624e8a813406b93b9c912a2",
+      "encoded": "HDPortrait_SSTankDrop.jpg",
+      "encoded_sha256": "90886b365d1b3625f23ce728b49c8fedb7ef5e96d3e87d19b15e219823d6bfe4",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTankDrop2.tga",
+      "master_sha256": "450b8174c69253d015fcbb9a90cd5007b1966b2b1cd1796e880d767fec40567c",
+      "encoded": "HDPortrait_SSTankDrop2.jpg",
+      "encoded_sha256": "8969733a652b6a65d6d2fdaaead2d7cee1749c1d003e8c40a537a7673bfd4bb0",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTankDrop3.tga",
+      "master_sha256": "31a1ae12f0c1d94d284ac3acd4459b776c8c69c0b2fd772e9bde98824fa39a5f",
+      "encoded": "HDPortrait_SSTankDrop3.jpg",
+      "encoded_sha256": "f1952f00ed707e5daa48d4300dd0103dd8c6837920abcf8f1a0785862765e153",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechCave_L.tga",
+      "master_sha256": "aadfb8182fe7811bdd9e12b69f71390e28e83220462d34079997647ce71b6f1f",
+      "encoded": "HDPortrait_SSTechCave_L.jpg",
+      "encoded_sha256": "61203c117f10eb2ac0337e3a7a80566d1052032e98d2caeb85ef9df06900bee4",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechHospital_L.tga",
+      "master_sha256": "3062ef515008a905327a22b4fef9b363f80b08e10ecf2b3fa006df4892171f8b",
+      "encoded": "HDPortrait_SSTechHospital_L.jpg",
+      "encoded_sha256": "f062918a96793e6cc5b60760bd5c91ee27e9296dc9ccc30a56afa8214812df66",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechOilDerrick_L.tga",
+      "master_sha256": "0ef5d4fb485cb3d494f4cc1c724f63267799a56070da97ffaf13d35b18f2ca31",
+      "encoded": "HDPortrait_SSTechOilDerrick_L.jpg",
+      "encoded_sha256": "1f85e5a1183cadcfe6b767e3137702b9a1d1fdf24376b3132205f30a26dab6d9",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechOilRefinery_L.tga",
+      "master_sha256": "1a9df9d7d854226e16111098da93156f89ded3a09ed59170f1b53a57524e4d95",
+      "encoded": "HDPortrait_SSTechOilRefinery_L.jpg",
+      "encoded_sha256": "f06e6429acdff3590a6d6089e74a68c81a9476780207a42086b58d94c27ce36d",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechRadioStation_L.tga",
+      "master_sha256": "b26b9bab8cdcf58ff08453fd3784c7a89f15e82b1c292b1fe0625312bc77ac92",
+      "encoded": "HDPortrait_SSTechRadioStation_L.jpg",
+      "encoded_sha256": "a66ee2cba2cb285990112ca76699c22ae4c36f6e398fdaea6e236ec1049a46fe",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTechTraining.tga",
+      "master_sha256": "facefa3183c67ba3ac1bad5b113bcdfa56af72cd78f123dab4f73375c127d365",
+      "encoded": "HDPortrait_SSTechTraining.jpg",
+      "encoded_sha256": "99d1dd01727aa4e46dc93c50b73b178bc758c7a023e27e7c99c7b68e33442d29",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTerroristCarBomb.tga",
+      "master_sha256": "102927093be64a510c9e02b8987813f9efaf1eac9ffbda5c46df1db9e342862d",
+      "encoded": "HDPortrait_SSTerroristCarBomb.jpg",
+      "encoded_sha256": "5b208cd60b419910d6e1b277bccb3c6e29344ed1a0859279ac20827c3e173076",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTimedDemo.tga",
+      "master_sha256": "d730825e3d3b80a2454e14c714bc8cbd105684be1cf424f1360268e2665a18d9",
+      "encoded": "HDPortrait_SSTimedDemo.jpg",
+      "encoded_sha256": "322744640c735d9a16df04e61af14cb3e0eb93347cbc2c39d271f693859b9503",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSTowMissiles.tga",
+      "master_sha256": "52d937acb460f4c81c319be5f0100d7ccb6470930c95acd65e8f379701cd7313",
+      "encoded": "HDPortrait_SSTowMissiles.jpg",
+      "encoded_sha256": "bc4dde1af49da493b15403c92cd069eb88b1d94beedd846b3aa85c754a6f8593",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSToxinShells.tga",
+      "master_sha256": "24c29cfea6878d79c10eaca38bb151f39b198b91e7a384c953c16764b319b935",
+      "encoded": "HDPortrait_SSToxinShells.jpg",
+      "encoded_sha256": "0e299ee01f7cc0125ff631eb458e6bd097044e512b466ca0f81b74167c23ea45",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSVehicleHack.tga",
+      "master_sha256": "427bfb9cdfb06c26834bd30a9934fda6ca39917b3ca63bdc101186a6901b119b",
+      "encoded": "HDPortrait_SSVehicleHack.jpg",
+      "encoded_sha256": "debf4edfe655f5ab8026575b5d2d0313660e09062c68087fa13e32802ba9e46b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SSViralOutbreak.tga",
+      "master_sha256": "ed77d81d04b25536dc2d03de03ca8299548585827bb5e3e359839a072d73e89d",
+      "encoded": "HDPortrait_SSViralOutbreak.jpg",
+      "encoded_sha256": "f481faf77656615d3b37d98fbf5e690e403aaeb18664bc6075317f53d3c5c112",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUAdvDeTrap.tga",
+      "master_sha256": "c9a9f6e1d48e07692e89678702de8d37fe3edae3fe0eabf32c7a1eb1eb2f0627",
+      "encoded": "HDPortrait_SUAdvDeTrap.jpg",
+      "encoded_sha256": "d7137c6f54dc6844e813709321502c61c9b4774b71d6e7047fb5a14a8f119ef0",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUAdvDeTrap_L.tga",
+      "master_sha256": "b7345755d315e087cdc59c872d4474c86a7ba5235fee223bc1e73c08302a3481",
+      "encoded": "HDPortrait_SUAdvDeTrap_L.jpg",
+      "encoded_sha256": "9bf3a78db2f5ec52627cdb7915ace2c1b3382ac872fb86df13ae1825e068d1a8",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUAngryMob.tga",
+      "master_sha256": "8c38ced26141d23b3853589ba7967382334591b4b3efbea1e024ab8b951c06ca",
+      "encoded": "HDPortrait_SUAngryMob.jpg",
+      "encoded_sha256": "09835c911ff404bc7748ccec2a27d8a31dc79ff09650922fc7ed59758909de5b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUAngryMob_L.tga",
+      "master_sha256": "feb89dd97e17f6403ed859187fa5d15a08f084a96f2340fcaf441903c627fad2",
+      "encoded": "HDPortrait_SUAngryMob_L.jpg",
+      "encoded_sha256": "17aeac4ccdfe7d71c51976248f137ed249b957be24ff5500cadcdd324a8187d9",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUAnthraxGamma.tga",
+      "master_sha256": "fea677f6ebeb4b7efb9b019a45c7446c1ecb5470e291ef72dee9a854a97be214",
+      "encoded": "HDPortrait_SUAnthraxGamma.jpg",
+      "encoded_sha256": "be75452ce6368766e247ef11a36c52e7c9f505caf98cf86e69e3fe5c6b1b878f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUArmsDealer.tga",
+      "master_sha256": "244cd97e78e857b35c5ba1c24320e1d790bd5325fe62796601ad95a8ad0e2088",
+      "encoded": "HDPortrait_SUArmsDealer.jpg",
+      "encoded_sha256": "a7122e2b19051648546dea5a071fd8f1e2d757305352e7c6d28d26b4280c56d8",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUArmsDealer_F.tga",
+      "master_sha256": "864caef45aa5be558538d8dfa4a7ea2a63082ef8ebad195647e613ed2ab162ad",
+      "encoded": "HDPortrait_SUArmsDealer_F.jpg",
+      "encoded_sha256": "676fcb4b6e1baaa82cf4721a85cfc6b308bd5184986e7f33ec93a9405e74773e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUArmsDealer_L.tga",
+      "master_sha256": "39a4a99907a11862fc69a630c1287f568897dd6cec04f76f8d1457f1fe1a7e93",
+      "encoded": "HDPortrait_SUArmsDealer_L.jpg",
+      "encoded_sha256": "19a7fc7f67cb7dcebb320d09ff40334f7fd210bff15fc8a3dc42b6b6d9bb61ef",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBarracks.tga",
+      "master_sha256": "bf0659cbeb202b85af0f22ae19da5199a55059f4aac65d5799ab4596e8178adc",
+      "encoded": "HDPortrait_SUBarracks.jpg",
+      "encoded_sha256": "dea56b17edd5b6145a95412e5ac8443a5d8a680d6c07d9d9e7f666a3a1c5afe9",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBarracks_F.tga",
+      "master_sha256": "60f309c65a11100762e354ddc4d4d34cb266ec22259c2485f40b5784bb60bf77",
+      "encoded": "HDPortrait_SUBarracks_F.jpg",
+      "encoded_sha256": "fc2b7cf48c0180fae775bfbd4b7d2bac4a9790ccd12fe2a5e10f0a0548954024",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBarracks_L.tga",
+      "master_sha256": "48745b11f689f2f5cbe271c9654203fbede1f1627b71a4329ff746d49b266b1d",
+      "encoded": "HDPortrait_SUBarracks_L.jpg",
+      "encoded_sha256": "cff5cff569b7856d677e60686ef1c4989c68f9f4617d32ba6e06fc95380b8c9e",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBarricade.tga",
+      "master_sha256": "f3f05e5451bd61ef0a15c52e6bbaefed0f33285f13b67594a0cf1fa384756d5c",
+      "encoded": "HDPortrait_SUBarricade.jpg",
+      "encoded_sha256": "22d20080d99fd9d90b2c22554580f12fa152c4f2eed739182ae35348e635720b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBarricade_L.tga",
+      "master_sha256": "6d0df6ab38e4133dd1130a9d0ac00bdd711bb3ece23a7f6d6f69eb4aac143bcd",
+      "encoded": "HDPortrait_SUBarricade_L.jpg",
+      "encoded_sha256": "122f3309c35327d0426867bcbe4f1187f9372898e027cc3f7086448adfb68167",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBlackMarket.tga",
+      "master_sha256": "7b9705ddc54f9e575bbf889ab546cdaea81525f35f490d675ce5e35205c21c72",
+      "encoded": "HDPortrait_SUBlackMarket.jpg",
+      "encoded_sha256": "248986abc25c1ff39f8f8931b1c2e37536bb157a09a353a855f5be6a1ca78939",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBlackMarket_L.tga",
+      "master_sha256": "479432737303e8f27817cb98109e88ffcf48e6ed316db776df81ec2ff11ee854",
+      "encoded": "HDPortrait_SUBlackMarket_L.jpg",
+      "encoded_sha256": "60aa0cda5dfa79a3771ff9bde223b1583b60836369b3908eb91d399fbcf63e60",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBlckMarket_F.tga",
+      "master_sha256": "5d4d5f23957a4c5d09a8ec1c07cbbe62d2308f61e2908809978493dda64e28c3",
+      "encoded": "HDPortrait_SUBlckMarket_F.jpg",
+      "encoded_sha256": "61b9f566f49e9a2802ac860fdc0135f9c9442f5f8705cae2f95914a07706897f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBombTruck.tga",
+      "master_sha256": "9905999ad6655ad269218f634620f88346d005b67d5b16d316db45ef02528fa7",
+      "encoded": "HDPortrait_SUBombTruck.jpg",
+      "encoded_sha256": "381e2686a8c7f717850a4d9ed0ab822c8fef8ccea9356929c877e70015a3eaf3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUBombTruck_L.tga",
+      "master_sha256": "b9a5eb769f8b56097b15de68b8b93b6c4b017c85d23bc3d7d07ae5f8b6ea2d5f",
+      "encoded": "HDPortrait_SUBombTruck_L.jpg",
+      "encoded_sha256": "dd6e341d461f0a1c833fe912c5237bc78af2efde09b43c89b2d2b924d64c2354",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUComBike.tga",
+      "master_sha256": "d89408dd5dce821d40506db0b760c65793880827c2ab9c7427dc5da722ad67a2",
+      "encoded": "HDPortrait_SUComBike.jpg",
+      "encoded_sha256": "239ffe7fb264a47db0807011bca49fd6474c87af4bf118054611a74b28a18462",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUComBike_L.tga",
+      "master_sha256": "719afe94c3f63e6e5744c7c273f5c9715f43702208166931d1cf8624b91fe871",
+      "encoded": "HDPortrait_SUComBike_L.jpg",
+      "encoded_sha256": "ffd7687f4ea3f575d2b3fda5fc7eb8492d8d3fa221be3b86981a925b2e74372f",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUEliteGrd.tga",
+      "master_sha256": "d3b0b3e935e08772b7d62824335ec6180f2b9f183edf729c4c1bf40d02396c6d",
+      "encoded": "HDPortrait_SUEliteGrd.jpg",
+      "encoded_sha256": "d70cce1a9106a94c56563b758293d984f8ab4ed5c1c3091950b8e69cd3f3d5af",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUFakeToggle.tga",
+      "master_sha256": "6247a683c62fc52bc0da8c95a50fe65503696b9becc287437f4e06ff322ea361",
+      "encoded": "HDPortrait_SUFakeToggle.jpg",
+      "encoded_sha256": "31b32251a7f1faf001acf9c03dd478e24c030b3ac2a7bc4af670a3b82003a101",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUFakeUpgrade.tga",
+      "master_sha256": "38d88d3c01e21f2f0fad81ddcd8bd2bbe67c9c604905ac02ba23e394a9bfbda1",
+      "encoded": "HDPortrait_SUFakeUpgrade.jpg",
+      "encoded_sha256": "2abe72ba4dad19558c421fe3a9353a8722c52cdf312c926f3b2b126cb8dd6e2f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUGPS01.tga",
+      "master_sha256": "78e47a1774f1e5931ca6bf5507fb7d7ccdf02d92d147f2a4f12c1cfe75e776ea",
+      "encoded": "HDPortrait_SUGPS01.jpg",
+      "encoded_sha256": "84652818c4410774e88a3396e9d9f4cbba1b8be12ec2a61e6a5dae25daef3136",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHeadquarters.tga",
+      "master_sha256": "5cd748cde7b7a4af6ced2068691ee1b40a55ac239c83c98834471150b00f970f",
+      "encoded": "HDPortrait_SUHeadquarters.jpg",
+      "encoded_sha256": "ce902366d2808fb05eb50074b187e93d6d6b858c12d250335170dacb27a04ec8",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHeadquarters_F.tga",
+      "master_sha256": "c930eaf698485ecdd07ec4536e026e3429138fd5ec1bfaa9f88a30e652820126",
+      "encoded": "HDPortrait_SUHeadquarters_F.jpg",
+      "encoded_sha256": "c23181d4a7975a2ac804130a02046d7b75073cb08dbdcaa01c55529940e2c110",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHeadquarters_L.tga",
+      "master_sha256": "256db1658695a4e1c1159a58b5e52928a1d734aebc0d65d1590f28ca8d538a15",
+      "encoded": "HDPortrait_SUHeadquarters_L.jpg",
+      "encoded_sha256": "a9b14a33920a6497722ab81a72b519b29430c8eb08b7e81722bdbc7c0954339a",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHijacker.tga",
+      "master_sha256": "9fe74d2266015ddda28b126be5f01ebea236ebfa6b4530601c70ebd53efaa3e0",
+      "encoded": "HDPortrait_SUHijacker.jpg",
+      "encoded_sha256": "82e134380a96b21dad72af896ede588b62cb3cf5232b5d969b0f7f6567ff8b32",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHijacker_L.tga",
+      "master_sha256": "6f476297e70b0d2f53db346865e2160f1befa7bc405b483e4709146ac5db4883",
+      "encoded": "HDPortrait_SUHijacker_L.jpg",
+      "encoded_sha256": "d0396aa2e931c0b5f316656125e9d5fa7d30f16e8893c91d68d4e4d76c30cfc8",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUHole_L.tga",
+      "master_sha256": "c13677ad44e357bcf372b5ee41400027d0a9cf05b2002c8f0d82fdcea6f859d9",
+      "encoded": "HDPortrait_SUHole_L.jpg",
+      "encoded_sha256": "0d5e10593ed14661e471541d026f36ae3a447e47e0cef61063f81cc0f2b17685",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUJermanKell1.tga",
+      "master_sha256": "b172b641401a85062246712c9b41320fea1d282913642d6433c4d24a9f4799b6",
+      "encoded": "HDPortrait_SUJermanKell1.jpg",
+      "encoded_sha256": "2008215c01b4ab8014cfd4714668f57428d6f606c0e46b033eaa5b537cf2194c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUJermanKell1_L.tga",
+      "master_sha256": "61bfb8541b733bb239eda5d4f07383d81436170b2e81be35cf983af41550f578",
+      "encoded": "HDPortrait_SUJermanKell1_L.jpg",
+      "encoded_sha256": "6d716331005b549562979670ff246ef3f5ab364bfb624134c94d4c4d8d8eba54",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUMarauder.tga",
+      "master_sha256": "637728a2722a9b407044bb1c7ab2aaf9f88c8a90f383ff191af1de7744296aa6",
+      "encoded": "HDPortrait_SUMarauder.jpg",
+      "encoded_sha256": "bf0717913a73955659a075224e65b9bf0362c5c03290b53c2413114d3e6431d7",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUMarauder_L.tga",
+      "master_sha256": "73dbb83af701704247ee720ee67edb47167af892cb65b6b006d390979237d271",
+      "encoded": "HDPortrait_SUMarauder_L.jpg",
+      "encoded_sha256": "f72a450fbedd6daa2d3811dd939eba30ab0d195182f8ffe0b8e8c95c0cf23d82",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPOWTruck.tga",
+      "master_sha256": "5897cacff9ed812164feecd0c3fb9a1cc85b527d7b8b390cb63909f9704cda05",
+      "encoded": "HDPortrait_SUPOWTruck.tga",
+      "encoded_sha256": "5897cacff9ed812164feecd0c3fb9a1cc85b527d7b8b390cb63909f9704cda05",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPOWTruck_L.tga",
+      "master_sha256": "c69bbabbf5939005ae4da86310a0481c03ef8b49acca48322596f9bdf61b7629",
+      "encoded": "HDPortrait_SUPOWTruck_L.tga",
+      "encoded_sha256": "c69bbabbf5939005ae4da86310a0481c03ef8b49acca48322596f9bdf61b7629",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPalace.tga",
+      "master_sha256": "cd1ccf9951f8d64c475cea9b53c66404037a19c066c7aca80794a319f76e8438",
+      "encoded": "HDPortrait_SUPalace.jpg",
+      "encoded_sha256": "5b2f773a86f654f353b8b3b295a356820277e4bec29bd8ede6a9ca8db1ff707a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPalace_L.tga",
+      "master_sha256": "a2912150dc6b669ff0bb1a58736c0835acb654558c9cf5bc5d1d57a99226db33",
+      "encoded": "HDPortrait_SUPalace_L.jpg",
+      "encoded_sha256": "3eb6908a570bc4b6a9da7ff98ad5a9c3246172b1ec84f9c4c57c6270c14831b7",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPrison.tga",
+      "master_sha256": "fa336bf1c7c9ddfe43d8c4ae22a71fd51c51fdbf53d23f767425abab9758c043",
+      "encoded": "HDPortrait_SUPrison.jpg",
+      "encoded_sha256": "8f3aed49b0855f8d2e1dcbd0fe2f5852a023673aa04c192fe828c6a4db58d7d6",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUPrison_L.tga",
+      "master_sha256": "ad64e346c2a379a6c28dfa577decbf6a44c3bfb4cae07105ed3f879ee9e5d7e2",
+      "encoded": "HDPortrait_SUPrison_L.jpg",
+      "encoded_sha256": "136999c8c9aec62384570923bb9204d94fa48f0fb8d0e45d54329bb574a26e49",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SURPG.tga",
+      "master_sha256": "809fc4b8cc1ba1f982b468cec5786339785ef91cda6d1a3807370d76f248cb10",
+      "encoded": "HDPortrait_SURPG.jpg",
+      "encoded_sha256": "04d2e301deeb5f421ffb2515b776e06e1014fe9b158753ec6ad74dd4e483b7be",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SURPG_L.tga",
+      "master_sha256": "4af6a79b163236fe8081e46b73bc7a60b55ef0b282d74fbadd95554931eec248",
+      "encoded": "HDPortrait_SURPG_L.jpg",
+      "encoded_sha256": "788a5f4a7a7379f351bdd9e162851da3d279a56b45ee0a4d2ffd6b88828fdc76",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SURadarVan.tga",
+      "master_sha256": "a2b03c332dea124d53357d4210fe175c78fe835313792ec0373437573665fe62",
+      "encoded": "HDPortrait_SURadarVan.jpg",
+      "encoded_sha256": "f4765eeafe1ee4a4245774dc347a6bf52b9c704150145b7f4277ac882d6c1aef",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SURadarVan_L.tga",
+      "master_sha256": "7b38fdbc18c89d95857ab4025101667e7406bc9f9c5dc0c0c38d70cef33c2c3d",
+      "encoded": "HDPortrait_SURadarVan_L.jpg",
+      "encoded_sha256": "475499c83617bc21f694c14c45f6a744b7dacf7ddaae89b2d8a1adab9e7831d5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SURebel.tga",
+      "master_sha256": "ba6b985fcde1ffc040a903c76686f6a9260910881fe2d88280acc157b92568a0",
+      "encoded": "HDPortrait_SURebel.jpg",
+      "encoded_sha256": "c50d830e4029016b775e9101d01f4352024c84a9e4e40843b9c8be2f6dcaf8a8",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SURebel_L.tga",
+      "master_sha256": "f6d05afecb2efb0d2b4644e623a0a88a6c5f0b273e3f2673b01ce1981d7ef699",
+      "encoded": "HDPortrait_SURebel_L.jpg",
+      "encoded_sha256": "eaf78a0e0240d1e55d50f9de84a19a5650d2607176c421f49ecb71ced3363b2b",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SURocketBuggy.tga",
+      "master_sha256": "6595dacb98dcbd9ca6da6318e16dabcc555352e652529afb2a501a8ef542ae31",
+      "encoded": "HDPortrait_SURocketBuggy.jpg",
+      "encoded_sha256": "982884c70594be0ae93348e2e85e0172bc95c93591ca597a9970f461e58ef609",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SURocketBuggy_L.tga",
+      "master_sha256": "861a28e92f585817bbe26642042414f42e5f5e6adf92f09811b76db038bf1a30",
+      "encoded": "HDPortrait_SURocketBuggy_L.jpg",
+      "encoded_sha256": "27261d165cd3ec5cb3c1d537b14249598b80ef6c8199b3c13f6b0e1ace80a4d0",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSaboteur.tga",
+      "master_sha256": "e6539a8948ffcf3585c8c71c8e94c5fe34412c8231807c69b3e12d166190b07b",
+      "encoded": "HDPortrait_SUSaboteur.jpg",
+      "encoded_sha256": "431af23b68afdcb071d180881da9708731bf5ec008840f52f982ebbce58859f5",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSaboteur_L.tga",
+      "master_sha256": "628bce3fc6ff461b33b24d3e07e7ad49f02bfd6e8b2d17a1030ec2804aa7639f",
+      "encoded": "HDPortrait_SUSaboteur_L.jpg",
+      "encoded_sha256": "8f06de38b1b405179cf2bb04797664ef78c509954f4004c932dd5e3b3bc19afa",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScorpion.tga",
+      "master_sha256": "b14ed6d5476f39445871701e19c846fff6b811173ad45a7c99126532d2c97222",
+      "encoded": "HDPortrait_SUScorpion.jpg",
+      "encoded_sha256": "adc3f858c8a856b436611b91c02f699767a381a2cb69dc09f39d90d3af2770e3",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScorpion_L.tga",
+      "master_sha256": "72c4ed59ce58e3d15d213e4646e32f0ee856572781d7f26c6efead41b9642abc",
+      "encoded": "HDPortrait_SUScorpion_L.jpg",
+      "encoded_sha256": "8298a9f4da5f9c80a874a9ac5d1699df2ec29038f9da1595504035df01cbf1ff",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScudLauncher.tga",
+      "master_sha256": "66553f75c92d782c9345e4b2ea8d031376e7692162214f366e0ebfbf0d65d688",
+      "encoded": "HDPortrait_SUScudLauncher.jpg",
+      "encoded_sha256": "4ebe1bdc59b5ebfa65b279652225d7dead13d1bb84ee90a19b76f2b7b331b95b",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScudLauncher_L.tga",
+      "master_sha256": "ce62a37acae05711d4dbf9dab2059ce6de9aed9b0f2a3da16b14912a5bbdcfca",
+      "encoded": "HDPortrait_SUScudLauncher_L.jpg",
+      "encoded_sha256": "c83456cd5e71f1cdb30199b8040d008b14b422a2c20028d78eb1ad66aadfb778",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScudStorm.tga",
+      "master_sha256": "67f976cba0c4659ba484fabcf077b4fccb0c9b25f1853528a407706a04a9d7e2",
+      "encoded": "HDPortrait_SUScudStorm.jpg",
+      "encoded_sha256": "8f474a139796f21133fedec4ecedd6eccaa2e824120909c3d8153437458ff502",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUScudStorm_L.tga",
+      "master_sha256": "cd52946f0f5634460eb4b4b3899725ad5b67e5e1bd7b73e038f757a9cd02b6bd",
+      "encoded": "HDPortrait_SUScudStorm_L.jpg",
+      "encoded_sha256": "00738280ca99b1942b736b2713b479e84e16520c2a5dedea5a5b90ed819cf7cc",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUShoes.tga",
+      "master_sha256": "0074910d1b2e4cbc37b9f502459d663c8bf5605738e218dadf78bb8530d412ed",
+      "encoded": "HDPortrait_SUShoes.jpg",
+      "encoded_sha256": "479a74611896275ee0e172ce2a6374792912edf40762f7de45cb3baf6d15a376",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSneakAttack.tga",
+      "master_sha256": "223076349bff654fa1839fdf35f9364d7b86b281854b15fdae51684821ead261",
+      "encoded": "HDPortrait_SUSneakAttack.jpg",
+      "encoded_sha256": "145e12a78557e3e992e5c0bc44401412203545dfc13bdb2e189c4cd38515e2ab",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSneakAttack_L.tga",
+      "master_sha256": "339d3882255fcbde2d2cd74c96ae17a8174cd004c01aedb6a45216489c7ba89c",
+      "encoded": "HDPortrait_SUSneakAttack_L.jpg",
+      "encoded_sha256": "9aa96616206c8a6d61d52d3d680df34fd8dc73e6f73d12a7e607569bacecc860",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSnipBull.tga",
+      "master_sha256": "914197fef1f1f3d295ac49c5b20225556bf926ad5ae4353a9e5556b7444d1e7c",
+      "encoded": "HDPortrait_SUSnipBull.jpg",
+      "encoded_sha256": "1274a85a1ca85c745a5be9788da338a75d8c7f822841ff3051811a05b25e97d2",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSpplyCtr_F.tga",
+      "master_sha256": "d4e4e4c783e9ab1d4305b92bb421730461eb02ffe2df60478a30ecd1632637c6",
+      "encoded": "HDPortrait_SUSpplyCtr_F.jpg",
+      "encoded_sha256": "085f88968820ee0c8d2570ced218431f3565beb53e1c7429e7491cc028f8bb6f",
+      "dimensions": [
+        480,
+        384
+      ]
+    },
+    {
+      "master": "HDPortrait_SUStinger.tga",
+      "master_sha256": "d396b7f1caeac7bef6467377527e7c55234b8059c4d898b44cdd1620382f0dd9",
+      "encoded": "HDPortrait_SUStinger.jpg",
+      "encoded_sha256": "5d3bd205b61e1234d41f7d2cec6cab13291fa99667cfd00d440323e51c9b70db",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUStinger_L.tga",
+      "master_sha256": "f4bae0ffb8cdc196751fe39e25400dfa66c6bc2d946a6a6fa8cc13205c1632a4",
+      "encoded": "HDPortrait_SUStinger_L.jpg",
+      "encoded_sha256": "a77dc04679463b0362d844f09e98aad104ffb7d8cc0b3d4a1de27ce1ac2800fd",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSuicideAttk.tga",
+      "master_sha256": "9ef52bd79b6d4c36b74c50e7ccebc310e33f6ff1441837e66be361cc632f478d",
+      "encoded": "HDPortrait_SUSuicideAttk.jpg",
+      "encoded_sha256": "67a63cf2ad460a4cc0587f51e132239df7ee6b0aec1b633a81431f36a81ac121",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSupplyCenter.tga",
+      "master_sha256": "96e50aaffcb47e103a065452b50fa323a64c706a9a143ff5468a154f86a60a30",
+      "encoded": "HDPortrait_SUSupplyCenter.jpg",
+      "encoded_sha256": "b3e9f2a6ac7fb8381276dc6c4aa2ad40b63f76f3503625ad02b2d072b158b458",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUSupplyCenter_L.tga",
+      "master_sha256": "b2966b95273e736c9eff5c8e3520899f95070683582786dad67fc44e58f4ed21",
+      "encoded": "HDPortrait_SUSupplyCenter_L.jpg",
+      "encoded_sha256": "1856de15848d07868628492d1f47fbd4b2b4fc5bc2b7b01ceebe41864bb48694",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTechnical.tga",
+      "master_sha256": "b64836fc8cdd1a2f318800afc23eaf674fd922aeb95d31eec88163b6724bee44",
+      "encoded": "HDPortrait_SUTechnical.jpg",
+      "encoded_sha256": "72dd6dade073e63b7f4ad4dc29f223787a8a1b68509bb4351384562b3c923d5a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTechnical_L.tga",
+      "master_sha256": "47306702bf121535becfc454b7f957c38c26e119a72ddf1462d84c6415db246a",
+      "encoded": "HDPortrait_SUTechnical_L.jpg",
+      "encoded_sha256": "058313b9c6e459c804d722beb8e4019e5661f61d4b16782d7e0277b9d004d519",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTerrorist.tga",
+      "master_sha256": "f973a00e9c77ddef270bc7252372f1010bf8e2f404db74909c80d197789a31a3",
+      "encoded": "HDPortrait_SUTerrorist.jpg",
+      "encoded_sha256": "dbb1d464825ec3b13818dd539c9d5feef63bd0286aac4d27ac52bc08e30b3630",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTerrorist_L.tga",
+      "master_sha256": "24e31ada8902948cb3675cd5dd7a15dff2b566060f221102410732e90bd9edc0",
+      "encoded": "HDPortrait_SUTerrorist_L.jpg",
+      "encoded_sha256": "ace7d5fc289399b9e7a911dfd5f9978c4e8c4c8ea0db900ef182b480b6f0e9f9",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxAmbsh1.tga",
+      "master_sha256": "000e194e12831c473e7d2db02c9bafde05eb23e7ba359eb36942fb8e21e789cb",
+      "encoded": "HDPortrait_SUToxAmbsh1.jpg",
+      "encoded_sha256": "82e38c29899307ce5abb17c12664443f2c083932949972275a1607e503bd4073",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxAmbsh2.tga",
+      "master_sha256": "d3ea9dbf9aa4258b99988644ddd65713be4cbb9b8f45f11c532679a0b523042c",
+      "encoded": "HDPortrait_SUToxAmbsh2.jpg",
+      "encoded_sha256": "9c4cbdd57ecaa5a4e28380f3a0b19426c542c4fc8818ac2126bba481b0933877",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxAmbsh3.tga",
+      "master_sha256": "0f3d3f8952879b5621d74036c65820b3e4709569d6a8dc8d8732f72fe8e2da27",
+      "encoded": "HDPortrait_SUToxAmbsh3.jpg",
+      "encoded_sha256": "a360832e27564b08d5f90804f447795ccfd4e69a7d4f94858b9dd0a0ce787d67",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxicTunnel.tga",
+      "master_sha256": "e5f3d4aa2019006b9fe4604f4ed614f7fca0675644a454748a6e03c7862e4b80",
+      "encoded": "HDPortrait_SUToxicTunnel.jpg",
+      "encoded_sha256": "9b7ce7985c5a959dc26fc212546396dd2616161668443c0de5fc7c7cb66c0872",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxicTunnel_L.tga",
+      "master_sha256": "0fa8d079c2ddc57be46c4cf801950abcfddb7c4399a6207f36280af475d766c2",
+      "encoded": "HDPortrait_SUToxicTunnel_L.jpg",
+      "encoded_sha256": "ceddd28b2e942aa9bdb4ca32bbafa1ce5a50b707c03f225fa43f76355c828b05",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinRPG.tga",
+      "master_sha256": "515241d73a4240dfb8f545f06523ca6f91b3e0e24e97268db28b75402531a402",
+      "encoded": "HDPortrait_SUToxinRPG.jpg",
+      "encoded_sha256": "3d2ca087d60fcc31e7ab0f9fb1f51356ef0903a2e303d178d8ea23a1730f2a95",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinRPG_L.tga",
+      "master_sha256": "9496244f2f6f942b0d9c3aa04fda63171d9337a31e72af2ce5d0ca0c4205f54f",
+      "encoded": "HDPortrait_SUToxinRPG_L.jpg",
+      "encoded_sha256": "fc9ee547482bdf476f2b8a76ae2518aaad07808c2460d822c9dbb757e071dfde",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinRebel.tga",
+      "master_sha256": "189e15915ed2917dd2e91fe3853dfa2069cf2ce7997043088f1ac20dacbd1a5d",
+      "encoded": "HDPortrait_SUToxinRebel.jpg",
+      "encoded_sha256": "d1c9fe81d40dad0767a5ed33cd546e16edfa4a60cce2d7c97916119025ce1d8f",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinRebel_L.tga",
+      "master_sha256": "873f5cdc82f3b4b8e344d0f673e587913d0df6dace168c5a7ee80c856757731f",
+      "encoded": "HDPortrait_SUToxinRebel_L.jpg",
+      "encoded_sha256": "afb5c05d14dcc002eb9da2483de2a1d4bf9a90ca24b0b3d7af7232e429e615ed",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinTractor.tga",
+      "master_sha256": "c5f311c6ed79d7954fa3eaaffe29c504cbee9b5c2956d1b256333c5752e028d3",
+      "encoded": "HDPortrait_SUToxinTractor.jpg",
+      "encoded_sha256": "4cbfef93868e8041e2e1da714c8fbbaf7e7a04c09df21731606b2a22823c1b5c",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUToxinTractor_L.tga",
+      "master_sha256": "ea5d8225945585831479034f359c8db3f5149e16f5bd438430566dfb965a68b1",
+      "encoded": "HDPortrait_SUToxinTractor_L.jpg",
+      "encoded_sha256": "3897d33038579ab957de9bd9992a7c0e67e97467ec5058085238a792c5981ca2",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTunnel.tga",
+      "master_sha256": "79d00bcec0139264c50c4ab691c2c8ac3791cf0618c93ea9e3d0762d1e288ee1",
+      "encoded": "HDPortrait_SUTunnel.jpg",
+      "encoded_sha256": "28af9d4f004bb3611c332caf82d9c53c65563cedd8d7c27f97f580bcb8a9ba5a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUTunnel_L.tga",
+      "master_sha256": "97391404883698f8e877721ee0ed74787644e360ae591c7e327b7a40d7d23d7f",
+      "encoded": "HDPortrait_SUTunnel_L.jpg",
+      "encoded_sha256": "f3867f8936f9fc177a4b34b3bc06d35443fe36f624f0c32fa67545a3da3ae8da",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUVan.tga",
+      "master_sha256": "61aa1a1f92ed8291f5be22f565c2c680c1be3a6ec1275d035b950a97e2b8d7ce",
+      "encoded": "HDPortrait_SUVan.jpg",
+      "encoded_sha256": "31da874409262f920add01eb2e3dae791b097f8cc4abd523bab58ae3c6bcd1f4",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUVan_L.tga",
+      "master_sha256": "885df8ed173b4fe17c706d41018b3363a621a5ca758fbe665885bf6a60e98687",
+      "encoded": "HDPortrait_SUVan_L.jpg",
+      "encoded_sha256": "24eea8dd1d7a28b9a94a452dda87506cffc40a420f3387271cdc98869626d46d",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUWorker.tga",
+      "master_sha256": "270e5e4647f68e4727ae04762ed298095a176339504d6f91e4d77b47657e6987",
+      "encoded": "HDPortrait_SUWorker.jpg",
+      "encoded_sha256": "c25674a195a1c58f32da0f690950dc328a121cacbd6ddf3bc2ffbc1851583860",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUWorker_L.tga",
+      "master_sha256": "ce7a6de138cfead43b741c3730f782a685d9e5ea52635465fb1ef534d89ffda3",
+      "encoded": "HDPortrait_SUWorker_L.jpg",
+      "encoded_sha256": "60e1d934df709a5630705f2b497bae466e58e25bfa037553ac2461acecb50d0b",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUbattlebus.tga",
+      "master_sha256": "aec859d13761e255706909c7413928ccb5f57552a351e2120b59f2d2dc4762b9",
+      "encoded": "HDPortrait_SUbattlebus.jpg",
+      "encoded_sha256": "380f508bab4d8b257a6a7dfef2ca1a2bcbeeb111e3c5d6fab17c626a25bd79e8",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SUbattlebus_L.tga",
+      "master_sha256": "38a0a653c0b9e29bf181213511d8ab66038136ded15e391d7b4748a971f42fa5",
+      "encoded": "HDPortrait_SUbattlebus_L.jpg",
+      "encoded_sha256": "5afc5e430a8ba12beea6aff8346260438d9dd1a8d63ebac8bb7163234efc47a5",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SUcamo.tga",
+      "master_sha256": "0106132f72b46875df3a56715671845419bfdf73ee2490a3070f18070ee933d5",
+      "encoded": "HDPortrait_SUcamo.jpg",
+      "encoded_sha256": "9c77bcf2f9f5f8c2e39648cb783d6e4679747f7fd532360b1d30748011b3c63e",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SuQuadCannon.tga",
+      "master_sha256": "14b3ae9dbb9182441814f4350de25652d7a8795adc5ddeb29fd7c514d930fa02",
+      "encoded": "HDPortrait_SuQuadCannon.jpg",
+      "encoded_sha256": "e6792c75ce697756a55f8dd155f8073e12fa9ab30aaea7ee7f2ddd70d4246650",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_SuQuadCannon_L.tga",
+      "master_sha256": "a805a723ebd7c9dc74fa266f69cdbf318769b4f0842839e2047aaeead63c6736",
+      "encoded": "HDPortrait_SuQuadCannon_L.jpg",
+      "encoded_sha256": "483b83d6f091df7b8ab0ce71d23f1c7210563c480d57ba231710afe9a4e6f75c",
+      "dimensions": [
+        960,
+        768
+      ]
+    },
+    {
+      "master": "HDPortrait_SuppliesCollected.tga",
+      "master_sha256": "9f3e6af4bd6e5b2b7982dedff6b391855c192c3c4cea882df8b36e2ce725d709",
+      "encoded": "HDPortrait_SuppliesCollected.jpg",
+      "encoded_sha256": "2dd956db6c0fe2aba6fa5dcffa0449f4c1e0d61d7cb1940ba494a99ccf69b413",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_UnitCreated.tga",
+      "master_sha256": "872edbfcee59c9ef0a28360a94ddfd66740bcf1e28cebd6ae9dc2497ca300b61",
+      "encoded": "HDPortrait_UnitCreated.jpg",
+      "encoded_sha256": "b08067ccf720da0559461d749cc0bde998796a91c31fc6dd48bbfafa5a2e0f73",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_UnitDestroyed.tga",
+      "master_sha256": "59bd9b90555ff1946e3d8925ba3057e0d5c1169a30d1926a3c5570fff201228a",
+      "encoded": "HDPortrait_UnitDestroyed.jpg",
+      "encoded_sha256": "ef474ff70e630367bfbac39f3782f42713c4fcbcd94c9403f9dae440af357d2a",
+      "dimensions": [
+        240,
+        192
+      ]
+    },
+    {
+      "master": "HDPortrait_UnitLost.tga",
+      "master_sha256": "7312db5c9fd8bb43644403b186e79aa0b402b8893460fe4a22faf4cdfee9bcef",
+      "encoded": "HDPortrait_UnitLost.jpg",
+      "encoded_sha256": "3aabe0fe447b65fed26f06af1a88d37bfe1740a647b41a3576305e03883241e1",
+      "dimensions": [
+        240,
+        192
+      ]
+    }
+  ]
+}

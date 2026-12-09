@@ -57,6 +57,8 @@
 #include "Common/AsciiString.h"
 #include "Common/FileSystem.h" // for typedefs, etc.
 #include "Common/STLTypedefs.h"
+#include <mutex>
+#include <vector>
 
 //----------------------------------------------------------------------------
 //           Forward References
@@ -197,6 +199,8 @@ class ArchiveFileSystem : public SubsystemInterface
 	static Bool isHDPortraitFile(const char *filename);
 	File *openHDPortraitFile(const char *filename);
 	Bool getHDPortraitFileInfo(const char *filename, FileInfo *info) const;
+	/// Validate standalone art once, without decoding a JPEG again for texture metadata.
+	Bool getHDPortraitDimensions(const char *filename, Int &width, Int &height);
 	Bool hasHDPortraitArchive() const { return m_hdPortraitArchive != NULL; }
 
 	/// Stable ordering for already-selected packs: base art first, then models by basename.
@@ -221,6 +225,19 @@ class ArchiveFileSystem : public SubsystemInterface
 protected:
 	void mountHDPortraitArchive(ArchiveFile *archive, const AsciiString& filename);
 	ArchiveFile *m_hdPortraitArchive;
+private:
+	struct HDPortraitMetadata {
+		Int width = 0, height = 0;
+		Bool valid = FALSE, decoded = FALSE;
+	};
+	mutable std::mutex m_hdPortraitLock;
+	mutable std::map<AsciiString, HDPortraitMetadata> m_hdPortraitMetadata;
+	// One raster bridges Image validation and the texture loader. Never retain a full CPU pack.
+	AsciiString m_hdPortraitPendingMember;
+	std::vector<unsigned char> m_hdPortraitPendingTGA;
+	Bool getHDPortraitJPEGMetadata(const AsciiString &member, HDPortraitMetadata &metadata) const;
+	Bool decodeHDPortraitJPEG(const AsciiString &member, HDPortraitMetadata &metadata, std::vector<unsigned char> &tga);
+protected:
 	/// Run once the retail archives are in and before the Reforged ones go over them: every path under
 	/// Art\Textures or Data\<language>\Art\Textures that EA's archives ship goes back to EA's copy, and a
 	/// stray archive's file under a retail texture name is dropped, whatever its extension.  Remembers

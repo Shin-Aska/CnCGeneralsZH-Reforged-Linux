@@ -240,23 +240,14 @@ const Image *ImageCollection::resolveHDPortrait(const Image *original)
 			(*p >= '0' && *p <= '9') || *p == '_' || *p == '-' || *p == '.')) return original;
 	AsciiString filename;
 	filename.format("__modernized_portrait__%s.tga", name.str());
-	File *file = TheArchiveFileSystem->openHDPortraitFile(filename.str());
-	if (!file) return original;
-	unsigned char header[18];
-	const Int bytes = file->size();
-	const Int read = file->read(header, sizeof(header));
-	file->close();
-	if (read != sizeof(header) || header[1] != 0 || header[2] != 2 ||
-		(header[16] != 24 && header[16] != 32) || (header[17] & 0xc0) ||
-		(header[17] & 15) > header[16] - 24) return original;
-	const Int width = header[12] | (header[13] << 8), height = header[14] | (header[15] << 8);
+	Int width = 0, height = 0;
+	if (!TheArchiveFileSystem->getHDPortraitDimensions(filename.str(), width, height)) return original;
 	const ICoord2D *logical = original->getImageSize();
 	const long long aspectDifference = (long long)width * logical->y - (long long)height * logical->x;
 	const Int aspectTolerance = logical->x > logical->y ? logical->x : logical->y;
 	if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
 		logical->x <= 0 || logical->y <= 0 || width <= logical->x || height <= logical->y ||
-		aspectDifference > aspectTolerance || aspectDifference < -aspectTolerance ||
-		bytes < 18 + header[0] + width * height * (header[16] / 8)) return original;
+		aspectDifference > aspectTolerance || aspectDifference < -aspectTolerance) return original;
 	Image *replacement = newInstance(Image);
 	replacement->m_name = name;
 	replacement->m_filename = filename;

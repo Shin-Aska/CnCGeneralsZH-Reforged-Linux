@@ -32029,10 +32029,17 @@ class PortraitTestArchive : public ServingArchive
 {
 public:
     int opens = 0;
+    int unstreamedJPEGOpens = 0;
     PortraitTestArchive(const char *const *paths, const std::string *data) : ServingArchive(paths, data) {
         for (int i=0; paths[i]; ++i) sizes[normalized(paths[i])] = data[i].size();
     }
-    File *openFile(const Char *name, Int access) override { ++opens; return ServingArchive::openFile(name, access); }
+    File *openFile(const Char *name, Int access) override {
+        ++opens;
+        const std::string normalizedName=normalized(name);
+        if (normalizedName.size() >= 4 && normalizedName.substr(normalizedName.size()-4)==".jpg" && !(access & File::STREAMING))
+            ++unstreamedJPEGOpens;
+        return ServingArchive::openFile(name, access);
+    }
     Bool getFileInfo(const AsciiString& name, FileInfo *info) const override {
         const auto found=sizes.find(normalized(name.str()));
         if (!info || found==sizes.end()) return FALSE;
@@ -32169,6 +32176,141 @@ TEST(hd_portrait_invalid_or_absent_entries_fall_back_without_runtime_filters)
     {
         MountOrderFileSystem fs; fs.mountPortraits(new PortraitTestArchive(paths,&rounded)); TheArchiveFileSystem=&fs;
         PortraitTestImages images; CHECK(images.resolveHDPortrait(portraitTestImage(images,"TestPortrait"))!=images.findImageByName("TestPortrait"));
+    }
+    delete TheWritableGlobalData; TheWritableGlobalData=savedData; TheArchiveFileSystem=savedFS;
+}
+
+#include "TARGA.H"
+#include "ffactory.h"
+#include "wwfile.h"
+namespace {
+#include "test_portrait_jpeg.inc"
+std::string portraitTestJPEG()
+{
+    return std::string(reinterpret_cast<const char *>(portraitTestJPEGBytes), sizeof(portraitTestJPEGBytes));
+}
+// Exercise Targa's actual row handling with the same File interface the renderer receives.
+class PortraitTestFileClass : public FileClass
+{
+public:
+    explicit PortraitTestFileClass(const char *name) : name(name) {}
+    ~PortraitTestFileClass() override { Close(); }
+    const char *File_Name() const override { return name.c_str(); }
+    const char *Set_Name(const char *value) override { name=value; return name.c_str(); }
+    int Create() override { return 0; }
+    int Delete() override { return 0; }
+    bool Is_Available(int = false) override { return TheFileSystem->doesFileExist(name.c_str()); }
+    bool Is_Open() const override { return file != NULL; }
+    int Open(const char *value, int rights = READ) override { Set_Name(value); return Open(rights); }
+    int Open(int rights = READ) override {
+        if (rights != READ) return 0;
+        file=TheFileSystem->openFile(name.c_str(),File::READ|File::BINARY); return file != NULL;
+    }
+    int Read(void *buffer, int size) override { return file ? file->read(buffer,size) : 0; }
+    int Seek(int pos, int dir = SEEK_CUR) override {
+        return file ? file->seek(pos,dir==SEEK_SET ? File::START : dir==SEEK_END ? File::END : File::CURRENT) : -1;
+    }
+    int Size() override { return file ? file->size() : 0; }
+    int Write(const void *, int) override { return 0; }
+    void Close() override { if (file) file->close(); file=NULL; }
+private:
+    std::string name;
+    File *file = NULL;
+};
+class PortraitTestFactory : public FileFactoryClass
+{
+public:
+    FileClass *Get_File(const char *name) override { return new PortraitTestFileClass(name); }
+    void Return_File(FileClass *file) override { delete file; }
+};
+}
+
+TEST(hd_portrait_jpeg_metadata_handoff_and_targa_rows_are_compatible)
+{
+    CHECK(bootOnce());
+    static const char *const paths[]={"Art\\Textures\\HDPortrait_TestPortrait.jpg", NULL};
+    const std::string payload=portraitTestJPEG();
+    MountOrderFileSystem fs; auto archive=new PortraitTestArchive(paths,&payload); fs.mountPortraits(archive);
+    ArchiveFileSystem *savedFS=TheArchiveFileSystem; FileSystem *savedVFS=TheFileSystem;
+    GlobalData *savedData=TheWritableGlobalData; FileFactoryClass *savedFactory=_TheFileFactory;
+    TheArchiveFileSystem=&fs; FileSystem vfs; TheFileSystem=&vfs; TheWritableGlobalData=NEW GlobalData;
+    PortraitTestFactory factory; _TheFileFactory=&factory;
+    const char *alias="__modernized_portrait__TestPortrait.tga";
+    {
+        FileInfo info;
+        CHECK(fs.getHDPortraitFileInfo(alias,&info)); CHECK_EQ(info.sizeLow,18+10*8*3);
+        CHECK_EQ(archive->opens,1);
+        CHECK(vfs.doesFileExist(alias)); CHECK(vfs.getFileInfo(alias,&info)); CHECK_EQ(archive->opens,1);
+        CHECK(!vfs.doesFileExist("__modernized_portrait__TestPortrait.dds"));
+        CHECK(!vfs.doesFileExist(paths[0])); CHECK(vfs.openFile(paths[0])==NULL);
+        PortraitTestImages images; Image *original=portraitTestImage(images,"TestPortrait");
+        const Image *hd=images.resolveHDPortrait(original);
+        CHECK(hd!=original); CHECK_EQ(hd->getTextureSize()->x,10); CHECK_EQ(hd->getTextureSize()->y,8);
+        CHECK_EQ(archive->opens,2); // one header parse, one validation decode; never decode for metadata
+        CHECK(images.resolveHDPortrait(original)==hd); CHECK_EQ(archive->opens,2);
+        CHECK_EQ(archive->unstreamedJPEGOpens,0);
+        const std::string tga=readAllAndClose(vfs.openFile(alias,File::READ|File::BINARY));
+        CHECK_EQ(tga.size(),(size_t)info.sizeLow); CHECK_EQ(archive->opens,2); // consumes the one staged raster
+        CHECK_EQ((unsigned char)tga[2],2); CHECK_EQ((unsigned char)tga[16],24); CHECK_EQ((unsigned char)tga[17],0x20);
+        CHECK((unsigned char)tga[18+2]>245); CHECK((unsigned char)tga[18]<10);
+        CHECK((unsigned char)tga[tga.size()-3]>245); CHECK((unsigned char)tga[tga.size()-1]<10);
+        // These are the exact Targa operations TextureLoader uses, including the origin XOR.
+        Targa loader;
+        CHECK_EQ(loader.Open(alias,TGA_READMODE),0L);
+        loader.Header.ImageDescriptor ^= TGAIDF_YORIGIN;
+        CHECK_EQ(loader.Load(alias,TGAF_IMAGE,false),0L);
+        CHECK_EQ(loader.Header.Width,10); CHECK_EQ(loader.Header.Height,8);
+        const unsigned char *pixels=reinterpret_cast<const unsigned char *>(loader.GetImage());
+        CHECK(pixels[2]>245); CHECK(pixels[0]<10);
+        CHECK(pixels[(8*10-1)*3]>245); CHECK(pixels[(8*10-1)*3+2]<10);
+        TheWritableGlobalData->m_hdPortraits=FALSE; CHECK(images.resolveHDPortrait(original)==original);
+        TheWritableGlobalData->m_hdPortraits=TRUE; CHECK(images.resolveHDPortrait(original)==hd);
+    }
+    _TheFileFactory=savedFactory; delete TheWritableGlobalData; TheWritableGlobalData=savedData;
+    TheArchiveFileSystem=savedFS; TheFileSystem=savedVFS;
+}
+
+TEST(hd_portrait_jpeg_invalid_payloads_and_wrong_framing_fall_back)
+{
+    CHECK(bootOnce());
+    static const char *const paths[]={"Art\\Textures\\HDPortrait_TestPortrait.jpg", NULL};
+    const std::string good=portraitTestJPEG();
+    std::vector<std::string> bad={"not a JPEG",good.substr(0,30),good.substr(0,good.size()-2),good+"trailing"};
+    const size_t sof=good.find(std::string("\xff\xc0",2)); CHECK(sof!=std::string::npos);
+    for (const auto change : {std::make_pair(1,0xc2),std::make_pair(4,12),std::make_pair(5,0x20),std::make_pair(7,0x20)}) {
+        std::string value=good; value[sof+change.first]=(char)change.second; bad.push_back(value);
+    }
+    // A syntactically bounded JPEG with a corrupt quantization table must fail actual decoding.
+    std::string corrupt=good; const size_t dqt=corrupt.find(std::string("\xff\xdb",2));
+    CHECK(dqt!=std::string::npos); corrupt[dqt+4]=(char)0xff; bad.push_back(corrupt);
+    ArchiveFileSystem *savedFS=TheArchiveFileSystem; GlobalData *savedData=TheWritableGlobalData;
+    TheWritableGlobalData=NEW GlobalData;
+    for (const std::string &payload : bad) {
+        MountOrderFileSystem fs; auto archive=new PortraitTestArchive(paths,&payload); fs.mountPortraits(archive);
+        TheArchiveFileSystem=&fs; PortraitTestImages images; Image *original=portraitTestImage(images,"TestPortrait");
+        CHECK(images.resolveHDPortrait(original)==original);
+        const int opens=archive->opens;
+        CHECK(images.resolveHDPortrait(original)==original); CHECK_EQ(archive->opens,opens);
+        CHECK(fs.openHDPortraitFile("__modernized_portrait__TestPortrait.tga")==NULL);
+    }
+    {
+        MountOrderFileSystem fs; fs.mountPortraits(new PortraitTestArchive(paths,&good)); TheArchiveFileSystem=&fs;
+        PortraitTestImages images; Image *original=portraitTestImage(images,"TestPortrait");
+        ICoord2D square; square.x=4; square.y=4; original->setImageSize(&square);
+        CHECK(images.resolveHDPortrait(original)==original);
+    }
+    {
+        class OversizePortraitArchive : public PortraitTestArchive {
+        public:
+            using PortraitTestArchive::PortraitTestArchive;
+            Bool getFileInfo(const AsciiString &name, FileInfo *info) const override {
+                if (!PortraitTestArchive::getFileInfo(name,info)) return FALSE;
+                info->sizeLow=64*1024*1024+1; return TRUE;
+            }
+        };
+        MountOrderFileSystem fs; auto archive=new OversizePortraitArchive(paths,&good); fs.mountPortraits(archive);
+        CHECK(fs.openHDPortraitFile("__modernized_portrait__TestPortrait.tga")==NULL);
+        CHECK_EQ(archive->opens,0); // reject before BIG/RAMFile can allocate the claimed payload
     }
     delete TheWritableGlobalData; TheWritableGlobalData=savedData; TheArchiveFileSystem=savedFS;
 }
