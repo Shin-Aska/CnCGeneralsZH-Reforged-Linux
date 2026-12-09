@@ -471,7 +471,7 @@ class LinuxReleaseTests(unittest.TestCase):
         edit = next(call for call in calls if call[:2] == ["release", "edit"])
         self.assertIn("--notes-file", edit)
         self.assertIn("--draft=false", edit)
-        self.assertIn("--latest=false", edit)
+        self.assertIn("--latest=true", edit)
         self.assertEqual(len(list(packages.iterdir())), 12)
 
     def test_release_publishes_custom_notes_with_only_package_assets(self):
@@ -482,6 +482,9 @@ class LinuxReleaseTests(unittest.TestCase):
         self.assertEqual(set(release.verify_checksums(metadata)), {"release-context.txt", "release-notes.md"})
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        create = next(call for call in self.gh_calls() if call[:2] == ["release", "create"])
+        self.assertEqual(create[create.index("--title") + 1],
+                         "Command & Conquer Generals Modernized v3.2.0-classic — Windows x64 and Linux x86_64")
         upload = next(call for call in self.gh_calls() if call[:2] == ["release", "upload"])
         self.assertEqual(set(upload[3:-1]), set(release.verify_checksums(packages)) | {"SHA256SUMS"})
         self.assertEqual((self.work / "sent-notes.md").read_bytes(), source_notes.read_bytes())

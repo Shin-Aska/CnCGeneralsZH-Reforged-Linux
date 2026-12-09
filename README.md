@@ -8,7 +8,13 @@ campaigns from Generals and Zero Hour, Generals’ Challenge, skirmish and multi
 
 ## Downloads
 
-Get the Windows and Linux packages from the [Classic release](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases/tag/v1.0.0-classic).
+Get the Windows and Linux packages from [Command & Conquer Generals Modernized 1.1.0](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/tag/v1.1.0-classic).
+
+![Command & Conquer Generals Modernized 1.1.0 release highlights](.github/media/releases/v1.1.0-classic-launch.png)
+
+This release adds retouched HD portraits and widescreen HUD placement, corrects the stretching in
+1.0.0, and fixes idle-worker selection, incomplete Advanced lobby options on first display,
+post-game screen lockouts and ragdoll impacts. [Read the release notes](docs/releases/v1.1.0-classic.md).
 
 ## Play
 
@@ -26,7 +32,7 @@ The game finds both Steam installs automatically, even if they are in different 
 
 ### Linux x86_64
 
-- Choose the standard AppImage for HD portraits or the one ending in `-original-portraits.AppImage` for the smaller download. Make it executable and run it.
+- Choose `zero-hour-reforged-1.1.0-x86_64.AppImage` for HD portraits or `zero-hour-reforged-1.1.0-x86_64-original-portraits.AppImage` for the smaller download. Make it executable and run it.
 - For the portable ZIP or tarball, extract it and run `sh ./zero-hour-reforged.sh` from the extracted folder.
 
 DEB, RPM, Arch and Flatpak packages are also available. Native packages require glibc 2.31 or newer
@@ -58,6 +64,7 @@ and still needs a playtest.
 - Turn off **Options → Graphics → Original Graphics** and restart to use the modern effects.
   [Water](docs/linux.md#modern-water-options) · [Weather](docs/linux.md#weather) · [Ray tracing](docs/linux.md#hardware-ray-tracing-and-lighting)
 - Clear **Options → Interface → Menus → Original Main Menu** to switch to the Zero Hour menu.
+- **Options → Interface → HUD Placement** offers **Centered** and **Split**. Split places the minimap on the left, commands in the center and the selection portrait on the right. Choose **Full** HUD Width to dock the outer panels to the screen edges. Both layouts keep the HUD in proportion on widescreen displays.
 - **Options → Graphics → More... → HD Portraits** enables the 525 bundled portraits and command cards in the full downloads.
   It starts enabled. Press **Accept** and restart to apply a change. The smaller downloads always use the portraits from your installed games. [Portrait options](docs/linux.md#options-navigation)
 
@@ -71,8 +78,8 @@ and still needs a playtest.
 
 ## Build
 
-For packaged development builds, look for `classic-x86_64-packages` in a successful `feat/classic-mode` run.
-[Build workflow](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml?query=branch%3Afeat%2Fclassic-mode)
+For packaged development builds, look for `classic-x86_64-packages` in a successful `main` run.
+[Build workflow](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/actions/workflows/linux-release.yml?query=branch%3Amain)
 
 ### Windows build
 
@@ -84,14 +91,16 @@ The Windows x64 build uses MinGW-w64 GCC 16 and Ninja. After configuring the bui
 Install the build dependencies for your distribution. [Linux build prerequisites](PORTING.md#linux)
 
 ```sh
-git clone --branch feat/classic-mode https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux.git
-cd CnCGeneralsZH-Reforged-Linux
+git clone --branch main https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized.git
+cd Command-and-Conquer-Generals-Modernized
 ./build-linux.sh Release
 ./build-linux/ZeroHourReforged/bin/generals
 ```
 
 [CLion run configurations](.run/) · [VS Code setup](docs/linux.md#vs-code-launch-setup) ·
 [Linux test guide](docs/linux.md#checks-with-game-data)
+
+The earlier Reforged Linux development is preserved on [feat/reforged-linux](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/tree/feat/reforged-linux).
 
 ## Contributing and credits
 

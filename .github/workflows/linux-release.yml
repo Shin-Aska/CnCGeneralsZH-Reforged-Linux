@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feat/classic-mode
+      - main
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+-classic'
 
@@ -577,9 +577,9 @@ jobs:
             fi
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "Zero Hour Reforged $RELEASE_TAG — Linux x86_64" \
+              --title "Command & Conquer Generals Modernized $RELEASE_TAG — Windows x64 and Linux x86_64" \
               --notes-file "$RUNNER_TEMP/release-metadata/release-notes.md"
           fi
           # Re-running an interrupted draft can replace only this pipeline's files.
           gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
-          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-metadata/release-notes.md" --draft=false --latest=false
+          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-metadata/release-notes.md" --draft=false --latest=true
