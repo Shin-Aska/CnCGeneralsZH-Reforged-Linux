@@ -10356,7 +10356,19 @@ GUI:SPOlder
 END
 
 GUI:SPOlderLine
-"Older: recorded by another version, it may not play back right"
+"Older replays use a different version or game data and may go out of sync."
+END
+
+GUI:ReplayCompatibilityTitle
+"Replay Compatibility"
+END
+
+GUI:ReplayCompatibilityWarning
+"This replay uses a different version or game data. It may go out of sync. Play it anyway?"
+END
+
+GUI:ReplayCannotLoad
+"This replay could not be opened. The file may be missing, damaged or incompatible with this version."
 END
 
 GUI:SPSpeed
@@ -10369,10 +10381,6 @@ END
 
 GUI:SPEnded
 "Ended"
-END
-
-GUI:SPThisBuild
-", this build"
 END
 
 GUI:SPOlderBuild

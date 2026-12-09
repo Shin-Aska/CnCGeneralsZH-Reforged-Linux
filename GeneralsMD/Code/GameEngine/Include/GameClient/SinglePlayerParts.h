@@ -395,7 +395,7 @@ struct ReplayRowInfo
 	AsciiString mapName;
 	UnicodeString version;
 	UnicodeString teams;				///< "4 v 4"
-	Bool older;									///< another version or CRC recorded it
+	Bool compatibilityWarning;	///< the recorded engine version or game data differs
 	Int seconds;
 	Int speedPercent;
 	Bool multiplayer, quitEarly, desync;
@@ -407,7 +407,7 @@ struct ReplayRowInfo
 const ReplayRowInfo *GetReplayRowInfo( GameWindow *listbox, Int row );
 void ClearReplayRows( GameWindow *listbox );
 /// a replay list's rows over EA's gadget: kinds names each column's field (SinglePlayerLayout's
-/// ReplayColumn), columns where each stands at 1080; a replay another build recorded is MUTED
+/// ReplayColumn), columns where each stands at 1080; a replay with a compatibility warning is MUTED
 void DrawReplayRows( GameWindow *listbox, MenuBox::TextPool &pool, const SinglePlayerLayout::Column *columns,
 	const Int *kinds, Int count, Int rowRight1080 );
 

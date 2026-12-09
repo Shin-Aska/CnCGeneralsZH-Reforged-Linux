@@ -43,6 +43,7 @@ public:
 	UnsignedInt getVersionNumber( void );						///< Return a 4-byte integer suitable for WOLAPI
 	AsciiString getAsciiVersion( void );						///< Return a human-readable version number
 	AsciiString getReleaseVersion( void );					///< The fork's release number as the tags write it, "v2.6.0"
+	AsciiString getClassicReleaseVersion( void );		///< Classic release label recorded in replays, e.g. "1.0.0-classic"
 	AsciiString getPlayerVisibleVersion( void );              ///< Menu/console branding, independent of engine compatibility
 	UnicodeString getUnicodeVersion( void );				///< Return a human-readable version number
 	UnicodeString getFullUnicodeVersion( void );		///< Return a human-readable version number

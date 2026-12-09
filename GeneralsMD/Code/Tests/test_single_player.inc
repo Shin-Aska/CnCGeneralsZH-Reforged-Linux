@@ -130,6 +130,28 @@ TEST( single_player_lists_hold_whole_rows_and_their_columns )
 	CHECK( MISSION_TILES_TOP + MISSION_TILE_HEIGHT < SAVE_PREVIEW.lo.y );
 }
 
+TEST( replay_compatibility_ignores_build_metadata_and_recognizes_legacy_classic_labels )
+{
+	const UnsignedInt engineVersion = (4U << 16) | 5U;
+	const UnsignedInt gameDataCRC = 0x9CEFA565U;
+	RecorderClass::ReplayHeader header{};
+	header.versionNumber = engineVersion;
+	header.versionString = UnicodeString(u"Version 4.05");
+	header.versionTimeString = UnicodeString(u"Older build timestamp");
+	header.exeCRC = 0xC85BF694U;
+	header.iniCRC = gameDataCRC;
+
+	CHECK(!header.needsCompatibilityWarning(engineVersion, gameDataCRC));
+	CHECK(header.getDisplayVersion(gameDataCRC) == UnicodeString(u"1.0.0-classic"));
+	CHECK(header.needsCompatibilityWarning(engineVersion + 1, gameDataCRC));
+	CHECK(header.needsCompatibilityWarning(engineVersion, gameDataCRC + 1));
+	CHECK(header.getDisplayVersion(gameDataCRC + 1) == header.versionString);
+
+	header.versionString = UnicodeString(u"1.2.0-classic");
+	CHECK(!header.needsCompatibilityWarning(engineVersion, gameDataCRC));
+	CHECK(header.getDisplayVersion(gameDataCRC) == header.versionString);
+}
+
 TEST( single_player_boxes_stand_where_the_design_draws_them )
 {
 	using namespace SinglePlayerLayout;

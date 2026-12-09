@@ -32,6 +32,10 @@
 #include "GameClient/GameText.h"
 #include "Common/version.h"
 
+#ifndef ZH_CLASSIC_VERSION
+#define ZH_CLASSIC_VERSION "1.0.0"
+#endif
+
 Version *TheVersion = NULL;	///< The Version singleton
 
 Version::Version()
@@ -90,6 +94,11 @@ AsciiString Version::getReleaseVersion( void )
 	AsciiString version;
 	version.format("v%d.%d.%d", m_major, m_minor, m_buildNum);
 	return version;
+}
+
+AsciiString Version::getClassicReleaseVersion( void )
+{
+	return AsciiString(ZH_CLASSIC_VERSION "-classic");
 }
 
 AsciiString Version::getPlayerVisibleVersion( void )

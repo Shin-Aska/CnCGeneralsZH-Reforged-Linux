@@ -149,7 +149,8 @@ public:
 	// Methods dealing with playback.
 	void updatePlayback();														///< The update function for playing back a file.
 	Bool playbackFile(AsciiString filename);					///< Starts playback of the specified file.
-	Bool testVersionPlayback(AsciiString filename);   ///< Returns if the playback is a valid playback file for this version or not.
+	enum class PlaybackCheck { Compatible, CompatibilityWarning, Unreadable };
+	PlaybackCheck checkPlayback(AsciiString filename);
 	AsciiString getCurrentReplayFilename( void );			///< valid during playback only
 	UnsignedInt getPlaybackFrameDuration( void );			///< the replay's length in logic frames, from its header; 0 when not playing back
 
@@ -232,6 +233,9 @@ public:
 		AsciiString gameOptions;
 		Int localPlayerIndex;
 		Int gameSpeedPercent;			///< "GS=", the match's game speed; 0 when the replay wrote none
+
+		Bool needsCompatibilityWarning(UnsignedInt currentVersion, UnsignedInt currentIniCRC) const;
+		UnicodeString getDisplayVersion(UnsignedInt currentIniCRC) const;
 	};
 	Bool readReplayHeader( ReplayHeader& header );
 

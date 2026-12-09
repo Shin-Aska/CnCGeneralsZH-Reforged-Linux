@@ -692,7 +692,8 @@ void RecorderClass::startRecording(GameDifficulty diff, Int originalGameMode, In
 	replayWrite(systemTime);
 
 	// write out version info
-	UnicodeString versionString = TheVersion->getUnicodeVersion();
+	UnicodeString versionString;
+	versionString.translate(TheVersion->getClassicReleaseVersion());
 	UnicodeString versionTimeString = TheVersion->getUnicodeBuildTime();
 	UnsignedInt versionNumber = TheVersion->getVersionNumber();
 	replayWriteWideString(versionString.str());
@@ -976,10 +977,8 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header)
 	}
 
 	// Read the GENREP header.
-	char genrep[7];
-	fread(&genrep, sizeof(char), 6, m_file);
-	genrep[6] = 0;
-	if (strncmp(genrep, "GENREP", 6)) {
+	char genrep[6];
+	if (fread(genrep, 1, sizeof(genrep), m_file) != sizeof(genrep) || memcmp(genrep, "GENREP", sizeof(genrep)) != 0) {
 		DEBUG_LOG(("RecorderClass::readReplayHeader - replay file did not have GENREP at the start.\n"));
 		fclose(m_file);
 		m_file = NULL;
@@ -1244,36 +1243,31 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 	//DEBUG_LOG(("RecorderClass::handleCRCMessage() - Skipping CRC of %8.8X from %d (our index is %d)\n", newCRC, playerIndex, localPlayerIndex));
 }
 
-/**
- * Return true if this version of the file is the same as our version of the game
- */
-Bool RecorderClass::testVersionPlayback(AsciiString filename)
+Bool RecorderClass::ReplayHeader::needsCompatibilityWarning(UnsignedInt currentVersion, UnsignedInt currentIniCRC) const
 {
+	// The label and build time are display metadata. The EXE CRC covers the entire source tree for LAN and rejoin.
+	return versionNumber != currentVersion || iniCRC != currentIniCRC;
+}
 
-	ReplayHeader header;
-	header.forPlayback = TRUE;
+UnicodeString RecorderClass::ReplayHeader::getDisplayVersion(UnsignedInt currentIniCRC) const
+{
+	// The first Classic release recorded the Reforged 4.5 engine label. Use its release label on
+	// matching data and preserve labels that were already recorded as a Classic release.
+	const UnsignedInt firstClassicEngineVersion = (4U << 16) | 5U;
+	if (versionNumber == firstClassicEngineVersion && iniCRC == currentIniCRC &&
+		!WideCharStr(versionString.str(), u"-classic"))
+		return UnicodeString(u"1.0.0-classic");
+	return versionString;
+}
+
+RecorderClass::PlaybackCheck RecorderClass::checkPlayback(AsciiString filename)
+{
+	ReplayHeader header{};
 	header.filename = filename;
-	Bool success = readReplayHeader( header );
-	if (!success)
-	{
-		// A header we cannot read used to answer "compatible", and the caller then went straight
-		// into playback on a file it had already failed to parse. Warn instead: the prompt is the
-		// same one a version difference gets, which is at least true - we do not know what this is.
-		return TRUE;
-	}
-	Bool versionStringDiff = header.versionString != TheVersion->getUnicodeVersion();
-	Bool versionTimeStringDiff = header.versionTimeString != TheVersion->getUnicodeBuildTime();
-	Bool versionNumberDiff = header.versionNumber != TheVersion->getVersionNumber();
-	Bool exeCRCDiff = header.exeCRC != TheGlobalData->m_exeCRC;
-	Bool exeDifferent = versionStringDiff || versionTimeStringDiff || versionNumberDiff || exeCRCDiff;
-	Bool iniDifferent = header.iniCRC != TheGlobalData->m_iniCRC;
-
-	if(exeDifferent || iniDifferent)
-	{
-		return TRUE;
-	}
-	return FALSE;
-
+	if (!readReplayHeader(header))
+		return PlaybackCheck::Unreadable;
+	return header.needsCompatibilityWarning(TheVersion->getVersionNumber(), TheGlobalData->m_iniCRC)
+		? PlaybackCheck::CompatibilityWarning : PlaybackCheck::Compatible;
 }
 
 /**
@@ -1366,7 +1360,7 @@ Bool RecorderClass::openPlayback(AsciiString filename, Int &difficulty, Int &ran
 	const RecorderModeType modeBefore = m_mode;
 	m_mode = RECORDERMODETYPE_PLAYBACK;
 
-	ReplayHeader header;
+	ReplayHeader header{};
 	header.forPlayback = TRUE;
 	header.filename = filename;
 	Bool success = readReplayHeader( header );
@@ -1380,47 +1374,13 @@ Bool RecorderClass::openPlayback(AsciiString filename, Int &difficulty, Int &ran
 	m_playbackFrameDuration = header.frameDuration;
 	gameSpeedPercent = header.gameSpeedPercent;
 #ifdef DEBUG_LOGGING
-
-	Bool versionStringDiff = header.versionString != TheVersion->getUnicodeVersion();
-	Bool versionTimeStringDiff = header.versionTimeString != TheVersion->getUnicodeBuildTime();
-	Bool versionNumberDiff = header.versionNumber != TheVersion->getVersionNumber();
-	Bool exeCRCDiff = header.exeCRC != TheGlobalData->m_exeCRC;
-	Bool exeDifferent = versionStringDiff || versionTimeStringDiff || versionNumberDiff || exeCRCDiff;
-	Bool iniDifferent = header.iniCRC != TheGlobalData->m_iniCRC;
-
-	AsciiString debugString;
-	AsciiString tempStr;
-	if (exeDifferent)
+	const UnsignedInt currentVersion = TheVersion->getVersionNumber();
+	const UnsignedInt currentIniCRC = TheGlobalData->m_iniCRC;
+	if (header.needsCompatibilityWarning(currentVersion, currentIniCRC))
 	{
-		debugString = "EXE is different:\n";
-		if (versionStringDiff)
-		{
-			tempStr.format("   Version [%s] vs [%s]\n", WideCharAsUtf8( TheVersion->getUnicodeVersion().str() ).str(), WideCharAsUtf8( header.versionString.str() ).str());
-			debugString.concat(tempStr);
-		}
-		if (versionTimeStringDiff)
-		{
-			tempStr.format("   Build Time [%s] vs [%s]\n", WideCharAsUtf8( TheVersion->getUnicodeBuildTime().str() ).str(), WideCharAsUtf8( header.versionTimeString.str() ).str());
-			debugString.concat(tempStr);
-		}
-		if (versionNumberDiff)
-		{
-			tempStr.format("   Version Number %8.8X vs %8.8X\n", TheVersion->getVersionNumber(), header.versionNumber);
-			debugString.concat(tempStr);
-		}
-		if (exeCRCDiff)
-		{
-			tempStr.format("   CRC %8.8X vs %8.8X\n", TheGlobalData->m_exeCRC, header.exeCRC);
-			debugString.concat(tempStr);
-		}
+		DEBUG_LOG(("Replay compatibility warning: version %08X vs %08X, game data CRC %08X vs %08X\n",
+			header.versionNumber, currentVersion, header.iniCRC, currentIniCRC));
 	}
-	if (iniDifferent)
-	{
-		debugString.concat("INIs are different:\n");
-		tempStr.format("   CRC %8.8X vs %8.8X\n", TheGlobalData->m_iniCRC, header.iniCRC);
-		debugString.concat(tempStr);
-	}
-	DEBUG_ASSERTCRASH(!exeDifferent && !iniDifferent, (debugString.str()));
 #endif
 
 	TheWritableGlobalData->m_pendingFile = m_gameInfo.getMap();
