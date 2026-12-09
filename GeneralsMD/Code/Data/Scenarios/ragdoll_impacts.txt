@@ -1,0 +1,19 @@
+# A Particle Cannon strike, followed by Pathfinder shots outside the beam's sweep.
+# The trail remnant at frame 480 isolates the lingering beam damage from the direct hit.
+
+10    spawn  1  AmericaParticleCannonUplink     1   start1:0:200
+10    spawn  1  AmericaPowerPlant               3   start1:-260:40  90
+20    spawn  0  GLAInfantryRebel                 1   1135 3696
+60    power  1  AmericaParticleCannonUplink         1135 3696
+470   tally  0  GLAInfantryRebel
+
+480   spawn  0  GLAInfantryRebel                 1   1200 3560
+480   health 0  GLAInfantryRebel                     5
+480   spawn  1  ParticleUplinkCannonTrailRemnant 1   1200 3560
+530   tally  0  GLAInfantryRebel
+
+540   spawn  0  GLAInfantryTerrorist             1   1230 3510
+540   spawn  1  AmericaInfantryPathfinder        1   1100 3510
+660   tally  0  GLAInfantryTerrorist
+670   spawn  0  GLAInfantryRebel                 1   1240 3510
+790   tally  0  GLAInfantryRebel

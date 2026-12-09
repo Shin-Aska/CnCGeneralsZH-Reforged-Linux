@@ -109,6 +109,7 @@ static const Real BLAST_SPEED = 70.0f;						///< units/s at the blast's middle
 static const Real BLAST_LIFT = 4.0f;							///< the blast centre taken this far lower, so the push lifts
 static const Real BLAST_REACH_PAD = 10.0f;
 static const Real BLAST_MIN_FALLOFF = 0.25f;
+static const Real SNIPER_SPEED = 12.0f;					///< a sniper hit tips the body with a smaller kick
 static const Real BULLET_SPEED = 30.0f;						///< units/s at the top of the body, nothing at the hips
 static const Real IDLE_PUSH_SPEED = 8.0f;					///< a death with no hit to go by still tips over
 static const Real JITTER_SPEED = 3.0f;
@@ -639,22 +640,24 @@ const char *W3DRagdoll::build( RenderObjClass *robj, const RagdollImpact &impact
 	const Real span = WWMath::Max( topZ - pelvisZ, 1.0f );
 
 	const Bool fresh = impact.valid && WW3D::Get_Sync_Time() - impact.syncTime <= IMPACT_MAX_AGE_MS;
+	const Bool blast = fresh && impact.radius > 0.0f;
+	const Bool sniper = fresh && !blast && impact.sniper;
 	const Vector3 impactPos( impact.pos.x, impact.pos.y, impact.pos.z );
 	Vector3 shotDir( 0.0f, 0.0f, 0.0f );
-	if( fresh && impact.radius <= 0.0f )
+	if( fresh && !blast )
 	{
 		const Vector3 from = impact.hasSource ? Vector3( impact.source.x, impact.source.y, impact.source.z ) : impactPos;
 		shotDir = impact.hasSource ? impactPos - from : m_bone[ bodyRoot ].x - impactPos;
 		shotDir.Z = 0.0f;
 	}
-	if( !fresh || ( impact.radius <= 0.0f && shotDir.Length2() < 1.0e-6f ) )
+	if( !blast && shotDir.Length2() < 1.0e-6f )
 	{
 		const Real angle = GameClientRandomValueReal( 0.0f, 6.2831853f );
 		shotDir.Set( cosf( angle ), sinf( angle ), 0.0f );
 	}
 	if( shotDir.Length2() > 0.0f )
 		shotDir.Normalize();
-	const Real shotSpeed = fresh ? BULLET_SPEED : IDLE_PUSH_SPEED;
+	const Real shotSpeed = sniper ? SNIPER_SPEED : ( fresh ? BULLET_SPEED : IDLE_PUSH_SPEED );
 
 	for( Int i = 1; i < n; ++i )
 	{
@@ -664,7 +667,7 @@ const char *W3DRagdoll::build( RenderObjClass *robj, const RagdollImpact &impact
 		Vector3 v( GameClientRandomValueReal( -JITTER_SPEED, JITTER_SPEED ),
 							 GameClientRandomValueReal( -JITTER_SPEED, JITTER_SPEED ),
 							 GameClientRandomValueReal( -JITTER_SPEED, JITTER_SPEED ) );
-		if( fresh && impact.radius > 0.0f )
+		if( blast )
 		{
 			Vector3 away = b.x - impactPos;
 			const Real dist = away.Length();
@@ -714,7 +717,7 @@ const char *W3DRagdoll::build( RenderObjClass *robj, const RagdollImpact &impact
 	pose( robj, 0.0f );
 	DEBUG_LOG(( "RAGDOLL: start %s, skeleton %s, %d bones, %d particles (%d loose), %d constraints, body %s, push %s, lifted %.2f, %d vehicles and buildings near (%.1f us), carried: %s\n",
 		templateName, tree->Get_Name(), n, numParticles, numParticles - numFrame, m_numConstraints, tree->Get_Bone_Name( bodyRoot ),
-		!fresh ? "none" : impact.radius > 0.0f ? "blast" : "shot", -lowest, m_numObstacles, gatherUs, carriedLog[ 0 ] ? carriedLog : "nothing" ));
+		!fresh ? "none" : blast ? "blast" : sniper ? "sniper" : "shot", -lowest, m_numObstacles, gatherUs, carriedLog[ 0 ] ? carriedLog : "nothing" ));
 	logPose( robj, "start", 0.0f );
 	return NULL;
 }

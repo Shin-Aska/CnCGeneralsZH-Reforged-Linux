@@ -43,11 +43,12 @@ class ThingTemplate;
 /** The last hit that took health off the soldier, as reactToImpact hands it over. */
 struct RagdollImpact
 {
-	RagdollImpact() : radius( 0.0f ), hasSource( FALSE ), valid( FALSE ), syncTime( 0 ) { pos.zero(); source.zero(); }
+	RagdollImpact() : radius( 0.0f ), hasSource( FALSE ), sniper( FALSE ), valid( FALSE ), syncTime( 0 ) { pos.zero(); source.zero(); }
 	Coord3D pos;					///< where it landed
 	Coord3D source;				///< where the shooter stood, when hasSource
 	Real radius;					///< the blast's radius, 0 for a direct hit
 	Bool hasSource;
+	Bool sniper;
 	Bool valid;
 	UnsignedInt syncTime;	///< WW3D::Get_Sync_Time when it arrived; an old hit pushes nothing
 };

@@ -1,5 +1,7 @@
 # Command & Conquer Generals Modernized
 
+![Command & Conquer Generals Modernized logo from the Zero Hour menu](.github/media/readme/zero-hour-modernized-logo.png)
+
 Generals Modernized is a fork of Zero Hour Reforged for Windows and Linux. It restores the original
 balance, armies and in-game interface, with optional modern water, shadows and weather. Play the
 campaigns from Generals and Zero Hour, Generals’ Challenge, skirmish and multiplayer.

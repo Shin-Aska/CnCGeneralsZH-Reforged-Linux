@@ -32,7 +32,7 @@ status=0
 (
     cd "$work"
     export ZH_UNATTENDED=1 ZH_USER_DATA_DIR="$work/user" ZH_AUDIO_BACKEND=null ZH_OFFSCREEN_HZ=0
-    game=(./generals -offscreen -root "$work/root" -overlay "$work/overlay" -quickstart -noshellmap
+    game=(./generals -offscreen -win -root "$work/root" -overlay "$work/overlay" -quickstart -noshellmap
           -multiInstance -noaudio -noFPSLimit -turbo -xres 960 -yres 600 -seed 7)
     "${game[@]}" -logPrefix powers_ -camera 1470 3710 \
         -map 'Maps\Twilight Flame\Twilight Flame.map' -autoskirmish 3 -takeover -observer \
@@ -65,6 +65,23 @@ if not enemy_spawn or not re.search(r"^HEADLESS SCENARIO: (\d+) actions, \1 ran,
     sys.exit("FAIL: the paradrop scenario did not complete both the landing and combat phases")
 
 failures = []
+
+
+def infantry_events(log, unit):
+    dead = set()
+    combat_ragdolls = []
+    living_ragdolls = []
+    # Pair each ragdoll with the death of its own unit, including overlapping deaths and landings.
+    for event, drawable in re.findall(rf"^RAGDOLL (DEATH|START): {unit} drawable (\d+)$", log, re.M):
+        if event == "DEATH":
+            dead.add(drawable)
+        elif drawable in dead:
+            combat_ragdolls.append(drawable)
+        else:
+            living_ragdolls.append(drawable)
+    return dead, combat_ragdolls, living_ragdolls
+
+
 for slot, unit, power in (
     (0, "AmericaInfantryRanger", "SuperweaponParadropAmerica"),
     (1, "Infa_ChinaInfantryMiniGunner", "Infa_SuperweaponInfantryParadrop"),
@@ -84,25 +101,20 @@ for slot, unit, power in (
 
     start = f"RAGDOLL: start {unit},"
     early = live.count(start)
-    deaths = len(re.findall(rf"^KILLXP frame=\d+ victim={unit} .* killer=GLAVehicleQuadCannon:", combat, re.M))
-    late = combat.count(start)
-    print(f"{unit}: {early} ragdolls before combat, {deaths} combat deaths, {late} combat ragdolls")
-    if early != 0 or deaths != 5 or late != deaths:
+    deaths, combat_ragdolls, living_ragdolls = infantry_events(combat, unit)
+    print(f"{unit}: {early} ragdolls before combat, {len(deaths)} combat deaths, {len(combat_ragdolls)} combat ragdolls")
+    if early or living_ragdolls or len(deaths) != 5 or len(combat_ragdolls) != 5 or set(combat_ragdolls) != deaths:
         failures.append(f"{unit}: expected zero ragdolls while alive and one for each of five combat deaths")
 
 mission = Path(sys.argv[2]).read_text(errors="replace")
 if "HEADLESS RESULT: frame limit reached" not in mission:
     failures.append("USA 2: the opening did not play through")
 for unit in ("AmericaInfantryRanger", "AmericaInfantryMissileDefender", "AmericaInfantryPathfinder"):
-    # The first wave is already under fire as it lands. Compare each type to its own first death.
-    death = re.search(rf"^KILLXP frame=\d+ victim={unit} ", mission, re.M)
-    first_death = death.start() if death else len(mission)
-    start = f"RAGDOLL: start {unit},"
-    early = mission.count(start, 0, first_death)
-    print(f"USA 2 {unit}: {early} ragdolls before its first recorded death")
-    if early:
-        failures.append(f"USA 2: {early} living {unit} started a ragdoll in the opening wave")
-    if unit != "AmericaInfantryPathfinder" and start not in mission[first_death:]:
+    _, combat_ragdolls, living_ragdolls = infantry_events(mission, unit)
+    print(f"USA 2 {unit}: {len(living_ragdolls)} ragdolls while alive, {len(combat_ragdolls)} after death")
+    if living_ragdolls:
+        failures.append(f"USA 2: {len(living_ragdolls)} living {unit} started a ragdoll in the opening wave")
+    if unit != "AmericaInfantryPathfinder" and not combat_ragdolls:
         failures.append(f"USA 2: expected to see a {unit} ragdoll after a real combat death")
 
 if failures:

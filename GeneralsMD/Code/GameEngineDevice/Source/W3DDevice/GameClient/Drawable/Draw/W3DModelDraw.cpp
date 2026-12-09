@@ -2746,10 +2746,18 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::reactToImpact( const Coord3D &pos, Real radius, const Coord3D *source, DamageType damageType )
 {
-	if (!m_ragdollWanted || radius < 0.0f)
-		return;		// below zero: a kill with no point of impact (poison, a nuke's blast), which pushes no body
+	if (!m_ragdollWanted)
+		return;
+	// The Particle Cannon's trail deals damage in a radius, which would give it a blast impulse.
+	// Beam damage and kills without an impact also clear any push saved from an earlier hit.
+	if (damageType == DAMAGE_PARTICLE_BEAM || radius < 0.0f)
+	{
+		m_ragdollImpact.valid = FALSE;
+		return;
+	}
 	m_ragdollImpact.pos = pos;
 	m_ragdollImpact.radius = radius;
+	m_ragdollImpact.sniper = damageType == DAMAGE_SNIPER;
 	m_ragdollImpact.hasSource = source != NULL;
 	if (source)
 		m_ragdollImpact.source = *source;
@@ -2783,6 +2791,10 @@ void W3DModelDraw::updateRagdoll()
 			m_ragdollRefused = TRUE;
 			return;
 		}
+#ifdef DEBUG_LOGGING
+		if (TheGlobalData->m_autoSkirmishPlayers > 0)
+			DEBUG_LOG(("RAGDOLL START: %s drawable %u\n", getDrawable()->getTemplate()->getName().str(), (UnsignedInt)getDrawable()->getID()));
+#endif
 	}
 	if (!m_ragdoll->update(m_renderObject))
 		dropRagdoll();

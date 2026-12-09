@@ -29,6 +29,9 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- The Particle Cannon's burning trail now makes infantry ragdolls tip over with a small push.
+  Pathfinder shots give ragdolls a smaller jolt.
+
 - The lobby's Advanced button sits beside Limit Superweapons. Match rules, gameplay options,
   and per-player settings have separate tabs with visible checkmarks and named player seats.
 

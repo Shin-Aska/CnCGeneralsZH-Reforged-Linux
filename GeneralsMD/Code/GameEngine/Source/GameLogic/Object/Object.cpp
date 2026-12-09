@@ -5383,6 +5383,14 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
 {
+#ifdef DEBUG_LOGGING
+	if (TheGlobalData && TheGlobalData->m_autoSkirmishPlayers > 0 && isKindOf(KINDOF_INFANTRY))
+	{
+		const Drawable* draw = getDrawable();
+		if (draw)
+			DEBUG_LOG(("RAGDOLL DEATH: %s drawable %u\n", getTemplate()->getName().str(), (UnsignedInt)draw->getID()));
+	}
+#endif
 
 	checkAndDetonateBoobyTrap(NULL);// Already dying, so no need to handle death case of explosion
 
