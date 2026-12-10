@@ -55,12 +55,12 @@ if [ -z "$T" ] || [ ! -d "$T" ]; then
 fi
 trap 'rm -rf -- "$T"' EXIT
 PB="$BUILD_DIR/portable-build"
-OUT="$T/ZeroHourReforged-linux-x86_64"
+OUT="$T/generals-modernized-linux-x86_64"
 
 # 1. the folder
 out="$(bash "$CODE/Tools/linux-portable.sh" --build "$PB" --out "$OUT" --cmake "$ZH_PORTABLE_CMAKE" --no-art --no-tar 2>&1)"; status=$?
 check '[ $status -eq 0 ]' "linux-portable.sh makes the folder (exit $status: $(printf '%s' "$out" | tail -3))"
-check '[ -x "$OUT/zero-hour-reforged.sh" ] && [ -x "$OUT/bin/generals" ] && [ -s "$OUT/bin/generals.debug" ]' \
+check '[ -x "$OUT/generals-modernized.sh" ] && [ -x "$OUT/bin/generals" ] && [ -s "$OUT/bin/generals.debug" ]' \
 	"the launcher, generals and its debug file"
 check 'readelf -S "$OUT/bin/generals" | grep -q "\.gnu_debuglink" && ! readelf -S "$OUT/bin/generals" | grep -q "\.debug_info"' \
 	"generals is stripped and names its debug file"
@@ -74,7 +74,7 @@ check 'grep -q "this notice may not be removed or altered" "$OUT/share/zero-hour
 	"LZH-Light's notice, and FreeType's GPLv2-or-later option with its GPLv2 text"
 check 'python3 -c "import struct,sys; d=open(sys.argv[1],\"rb\").read(); sys.exit(0 if d[:8]==b\"\\x89PNG\\r\\n\\x1a\\n\" and struct.unpack(\">II\", d[16:24])==(48,48) else 1)" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png"' \
 	"the icon, a 48 px PNG"
-check 'grep -q "^Exec=" "$OUT/share/applications/zero-hour-reforged.desktop" && grep -q -- "-root" "$OUT/README.txt"' \
+check 'grep -Fxq "Exec=generals-modernized.sh" "$OUT/share/applications/zero-hour-reforged.desktop" && grep -q -- "-root" "$OUT/README.txt"' \
 	"the .desktop file, and README.txt with the launch-option line"
 head_commit="$(git -C "$CODE" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
 check 'grep -q "^commit $head_commit" "$OUT/VERSION" && grep -q "^built [0-9-]*T[0-9:]*Z$" "$OUT/VERSION"' \

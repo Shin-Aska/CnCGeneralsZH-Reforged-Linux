@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The Flatpak's AppStream data (Tools/linux-packages/io.github.olcayseygan.ZeroHourReforged.yml). -->
+<!-- The Flatpak's AppStream data (Tools/linux-packages/io.github.shin_aska.GeneralsModernized.yml). -->
 <component type="desktop-application">
-  <id>io.github.olcayseygan.ZeroHourReforged</id>
+  <id>io.github.shin_aska.GeneralsModernized</id>
   <name>Generals Modernized</name>
   <summary>Command &amp; Conquer Generals Zero Hour engine (needs your own copy of the game)</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -13,8 +13,8 @@
       Zero Hour folder, and for the original Generals folder when that is not inside it.
     </p>
   </description>
-  <launchable type="desktop-id">io.github.olcayseygan.ZeroHourReforged.desktop</launchable>
-  <url type="homepage">https://github.com/olcayseygan/CnCGeneralsZH-Reforged</url>
+  <launchable type="desktop-id">io.github.shin_aska.GeneralsModernized.desktop</launchable>
+  <url type="homepage">https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized</url>
   <content_rating type="oars-1.1">
     <content_attribute id="violence-realistic">moderate</content_attribute>
     <content_attribute id="social-chat">intense</content_attribute>

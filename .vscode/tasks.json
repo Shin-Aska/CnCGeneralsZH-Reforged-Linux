@@ -67,7 +67,7 @@
         "--build",
         "${workspaceFolder}/build-linux/release-build",
         "--out",
-        "${workspaceFolder}/build-linux/release/ZeroHourReforged-linux-x86_64"
+        "${workspaceFolder}/build-linux/release/generals-modernized-linux-x86_64"
       ],
       "options": {
         "cwd": "${workspaceFolder}",

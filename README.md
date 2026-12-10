@@ -8,12 +8,13 @@ campaigns from Generals and Zero Hour, Generals’ Challenge, skirmish and multi
 
 ## Downloads
 
-Get the Windows and Linux packages from [Command & Conquer Generals Modernized 1.1.0](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/tag/v1.1.0-classic).
+Get the Windows and Linux packages from [Command & Conquer Generals Modernized 1.1.1](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/tag/v1.1.1-classic).
+Version 1.1.1 updates Linux download and launcher names. [Read the release notes](docs/releases/v1.1.1-classic.md).
 
 ![Command & Conquer Generals Modernized 1.1.0 release highlights](.github/media/releases/v1.1.0-classic-launch.png)
 
-This release adds retouched HD portraits and widescreen HUD placement, corrects the stretching in
-1.0.0, and fixes idle-worker selection, incomplete Advanced lobby options on first display,
+Version 1.1.0 added retouched HD portraits and widescreen HUD placement, corrected the stretching in
+1.0.0, and fixed idle-worker selection, incomplete Advanced lobby options on first display,
 post-game screen lockouts and ragdoll impacts. [Read the release notes](docs/releases/v1.1.0-classic.md).
 
 ## Play
@@ -32,8 +33,8 @@ The game finds both Steam installs automatically, even if they are in different 
 
 ### Linux x86_64
 
-- Choose `zero-hour-reforged-1.1.0-x86_64.AppImage` for HD portraits or `zero-hour-reforged-1.1.0-x86_64-original-portraits.AppImage` for the smaller download. Make it executable and run it.
-- For the portable ZIP or tarball, extract it and run `sh ./zero-hour-reforged.sh` from the extracted folder.
+- Choose `generals-modernized-1.1.1-x86_64.AppImage` for HD portraits or `generals-modernized-1.1.1-x86_64-original-portraits.AppImage` for the smaller download. Make it executable and run it.
+- For the portable ZIP or tarball, extract it and run `sh ./generals-modernized.sh` from the extracted folder.
 
 DEB, RPM, Arch and Flatpak packages are also available. Native packages require glibc 2.31 or newer
 and fontconfig. [Linux package details](PORTING.md#linux-packages)

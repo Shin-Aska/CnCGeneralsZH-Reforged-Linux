@@ -36,10 +36,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from portrait_pack import CANONICAL_SOURCE, LINUX_PACK, require_identical
 
 
-ROOT = "ZeroHourReforged-linux-x86_64"
+ROOT = "generals-modernized-linux-x86_64"
 TARBALL = ROOT + ".tar.zst"
-FLATPAK = "io.github.olcayseygan.ZeroHourReforged.flatpak"
-TOP_LEVEL = {"bin", "share", "UserData", "zero-hour-reforged.sh", "README.txt", "VERSION"}
+FLATPAK = "generals-modernized-x86_64.flatpak"
+LAUNCHER = "generals-modernized.sh"
+LEGACY_ROOT = "ZeroHourReforged-linux-x86_64"
+LEGACY_LAUNCHER = "zero-hour-reforged.sh"
+TOP_LEVEL = {"bin", "share", "UserData", "README.txt", "VERSION"}
 GPU_TESTS = {
     "sdl_gpu_frame_selfcheck", "sdl_program_cache_selfcheck",
     "sdl_pipeline_state_selfcheck", "posix_gpu_draw_selfcheck",
@@ -65,13 +68,13 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def safe_member(name):
+def safe_member(name, root=ROOT, launcher=LAUNCHER):
     path = PurePosixPath(name)
     require(not path.is_absolute() and ".." not in path.parts, f"unsafe path: {name}")
-    require(path.parts and path.parts[0] == ROOT, f"unexpected archive root: {name}")
+    require(path.parts and path.parts[0] == root, f"unexpected archive root: {name}")
     relative = path.parts[1:]
     if relative:
-        require(relative[0] in TOP_LEVEL, f"unexpected portable content: {name}")
+        require(relative[0] in TOP_LEVEL or relative[0] == launcher, f"unexpected portable content: {name}")
     lower = tuple(part.lower() for part in relative)
     require(not {"gamedata", "zh_generals"}.intersection(lower), f"game data forbidden: {name}")
     require(PurePosixPath(*relative) == PurePosixPath(LINUX_PACK.as_posix())
@@ -83,18 +86,18 @@ def safe_member(name):
     return path
 
 
-def audit_portable(folder):
+def audit_portable(folder, launcher=LAUNCHER):
     folder = Path(folder)
     require(folder.is_dir() and not folder.is_symlink(), f"not a portable directory: {folder}")
     for item in folder.rglob("*"):
-        safe_member(str(PurePosixPath(ROOT, *item.relative_to(folder).parts)))
+        safe_member(str(PurePosixPath(ROOT, *item.relative_to(folder).parts)), launcher=launcher)
         mode = item.lstat().st_mode
         require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), f"links/special files forbidden: {item}")
-    for name in ("bin/generals", "bin/generals.debug", "zero-hour-reforged.sh", "VERSION", "README.txt",
+    for name in ("bin/generals", "bin/generals.debug", launcher, "VERSION", "README.txt",
                  "share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md"):
         require((folder / name).is_file() and (folder / name).stat().st_size > 0,
                 f"missing portable file: {name}")
-    for name in ("bin/generals", "zero-hour-reforged.sh"):
+    for name in ("bin/generals", launcher):
         require(os.access(folder / name, os.X_OK), f"not executable: {name}")
     overlay = folder / "share/zero-hour-reforged/overlay"
     require(overlay.is_dir() and any(overlay.iterdir()), "missing/empty overlay")
@@ -102,19 +105,22 @@ def audit_portable(folder):
     version_from_text((folder / "VERSION").read_text())
 
 
-def extract_portable(archive, destination):
+def extract_portable(archive, destination, allow_legacy=False):
     """Stream zstd without temporary decompressed copies; reject links and traversal."""
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     require(not (destination / ROOT).exists(), f"destination already exists: {destination / ROOT}")
     with tempfile.TemporaryDirectory(prefix=".portable-", dir=destination) as temporary:
+        root, launcher = ROOT, LAUNCHER
         seen = set()
         total_size = 0
         with subprocess.Popen(["zstd", "-q", "-d", "-c", "--", str(archive)], stdout=subprocess.PIPE) as process:
             try:
                 with tarfile.open(fileobj=process.stdout, mode="r|") as source:
                     for member in source:
-                        path = safe_member(member.name)
+                        if allow_legacy and not seen and PurePosixPath(member.name).parts[:1] == (LEGACY_ROOT,):
+                            root, launcher = LEGACY_ROOT, LEGACY_LAUNCHER
+                        path = safe_member(member.name, root, launcher)
                         require(str(path) not in seen, f"duplicate archive member: {path}")
                         seen.add(str(path))
                         require(member.isdir() or member.isfile(), f"links/special files forbidden: {path}")
@@ -136,8 +142,15 @@ def extract_portable(archive, destination):
                 process.kill()
                 process.wait()
                 raise
-        audit_portable(Path(temporary) / ROOT)
-        (Path(temporary) / ROOT).rename(destination / ROOT)
+        folder = Path(temporary) / root
+        audit_portable(folder, launcher=launcher)
+        if launcher == LEGACY_LAUNCHER:
+            (folder / launcher).rename(folder / LAUNCHER)
+            for name in ("README.txt", "share/applications/zero-hour-reforged.desktop"):
+                path = folder / name
+                if path.is_file():
+                    path.write_bytes(path.read_bytes().replace(launcher.encode(), LAUNCHER.encode()))
+        folder.rename(destination / ROOT)
 
 
 def version_from_text(text):
@@ -249,10 +262,10 @@ def assemble(native, flatpak, output, windows=None, linux_zip=None):
         extract_portable(native / TARBALL, temporary)
         version = version_from_text((Path(temporary) / ROOT / "VERSION").read_text())
     expected_native = {
-        TARBALL, f"zero-hour-reforged-{version}-x86_64.AppImage",
-        f"zero-hour-reforged-{version}-x86_64-original-portraits.AppImage",
-        f"zero-hour-reforged_{version}_amd64.deb", f"zero-hour-reforged-{version}-1.x86_64.rpm",
-        f"zero-hour-reforged-{version}-1-x86_64.pkg.tar.zst",
+        TARBALL, f"generals-modernized-{version}-x86_64.AppImage",
+        f"generals-modernized-{version}-x86_64-original-portraits.AppImage",
+        f"generals-modernized_{version}_amd64.deb", f"generals-modernized-{version}-1.x86_64.rpm",
+        f"generals-modernized-{version}-1-x86_64.pkg.tar.zst",
     }
     require(set(native_entries) == expected_native, "native package inventory is incomplete or unexpected")
     output.mkdir(parents=True, exist_ok=True)
@@ -330,6 +343,9 @@ def main():
         if command == "assemble":
             command_parser.add_argument("--windows")
             command_parser.add_argument("--linux-zip")
+        if command == "extract-portable":
+            command_parser.add_argument("--allow-legacy", action="store_true",
+                                        help="stage an older portable archive for repackaging")
         if command == "preflight-metadata":
             command_parser.add_argument("tag", nargs="?", default="")
     options = vars(parser.parse_args())

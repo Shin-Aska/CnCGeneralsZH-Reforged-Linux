@@ -24,7 +24,8 @@ defaults:
 env:
   ZH_UNATTENDED: '1'
   ZH_AUDIO_BACKEND: 'null'
-  ZH_PACKAGE_MAINTAINER: 'Zero Hour Reforged Linux maintainers <8596711+Shin-Aska@users.noreply.github.com>'
+  ZH_PACKAGE_MAINTAINER: 'Generals Modernized maintainers <8596711+Shin-Aska@users.noreply.github.com>'
+  LINUX_PORTABLE_ROOT: generals-modernized-linux-x86_64
   SNIPER_IMAGE: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
 
 jobs:
@@ -122,10 +123,10 @@ jobs:
         run: |
           bash GeneralsMD/Code/Tools/linux-portable.sh \
             --build "$RUNNER_TEMP/build" \
-            --out "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64" \
+            --out "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT" \
             --cmake "$ZH_CMAKE" --image "$ZH_SNIPER_SDK" --jobs "$ZH_BUILD_JOBS" --no-art --no-tar
           python3 GeneralsMD/Code/Tools/linux-release.py audit-portable \
-            "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64"
+            "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT"
 
       - name: Check candidate version and release notes without publishing
         env:
@@ -135,7 +136,7 @@ jobs:
           # their suffix and must match that same version before metadata is staged.
           python3 GeneralsMD/Code/Tools/linux-release.py preflight-metadata \
             "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" \
-            "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64/VERSION" "$RUNNER_TEMP/release-metadata" "$RELEASE_TAG"
+            "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT/VERSION" "$RUNNER_TEMP/release-metadata" "$RELEASE_TAG"
       - name: Keep candidate release notes for review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -210,13 +211,13 @@ jobs:
         run: |
           bash GeneralsMD/Code/Tools/linux-portable.sh \
             --build "$RUNNER_TEMP/build" \
-            --out "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64" \
+            --out "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT" \
             --image "$ZH_SNIPER_SDK" --no-build --no-art --zip
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-portable-zip
-          path: ${{ runner.temp }}/portable/ZeroHourReforged-linux-x86_64.zip
+          path: ${{ runner.temp }}/portable/${{ env.LINUX_PORTABLE_ROOT }}.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -225,7 +226,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x86_64-portable
-          path: ${{ runner.temp }}/portable/ZeroHourReforged-linux-x86_64.tar.zst
+          path: ${{ runner.temp }}/portable/${{ env.LINUX_PORTABLE_ROOT }}.tar.zst
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -257,11 +258,11 @@ jobs:
       - name: Repackage the checked binary without compiling it again
         run: |
           bash GeneralsMD/Code/Tools/linux-packages.sh \
-            --portable "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64.tar.zst" \
+            --portable "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT.tar.zst" \
             --build "$RUNNER_TEMP/package-build" --out "$RUNNER_TEMP/packages" \
             --formats 'appimage deb rpm arch' --appimagetool "$ZH_APPIMAGETOOL" --runtime "$ZH_APPIMAGE_RUNTIME"
           python3 GeneralsMD/Code/Tools/linux-release.py verify-checksums "$RUNNER_TEMP/packages"
-          base="$RUNNER_TEMP/packages/zero-hour-reforged-$(cat CLASSIC_VERSION)-x86_64"
+          base="$RUNNER_TEMP/packages/generals-modernized-$(cat CLASSIC_VERSION)-x86_64"
           inspect="$RUNNER_TEMP/appimage-inspection"
           for suffix in '' '-original-portraits'; do
             appimage="$base$suffix.AppImage"
@@ -288,7 +289,7 @@ jobs:
             ${{ runner.temp }}/packages/*.deb
             ${{ runner.temp }}/packages/*.rpm
             ${{ runner.temp }}/packages/*.pkg.tar.zst
-            ${{ runner.temp }}/packages/ZeroHourReforged-linux-x86_64.tar.zst
+            ${{ runner.temp }}/packages/${{ env.LINUX_PORTABLE_ROOT }}.tar.zst
             ${{ runner.temp }}/packages/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -323,13 +324,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/package-build/flatpak-cache
-          key: linux-flatpak-x86_64-v1-${{ steps.cache-key.outputs.month }}-${{ hashFiles('GeneralsMD/Code/Tools/linux-packages/io.github.olcayseygan.ZeroHourReforged.yml') }}
+          key: linux-flatpak-x86_64-v1-${{ steps.cache-key.outputs.month }}-${{ hashFiles('GeneralsMD/Code/Tools/linux-packages/io.github.shin_aska.GeneralsModernized.yml') }}
       - name: Build the Flatpak from the same portable archive
         run: |
           # linux-packages.sh uses a privileged throwaway Fedora container for
           # Flatpak/bubblewrap. No SDK/compiler image or game data is mounted.
           bash GeneralsMD/Code/Tools/linux-packages.sh \
-            --portable "$RUNNER_TEMP/portable/ZeroHourReforged-linux-x86_64.tar.zst" \
+            --portable "$RUNNER_TEMP/portable/$LINUX_PORTABLE_ROOT.tar.zst" \
             --build "$RUNNER_TEMP/package-build" --out "$RUNNER_TEMP/packages" --formats flatpak
           python3 GeneralsMD/Code/Tools/linux-release.py verify-checksums "$RUNNER_TEMP/packages"
       - name: Bound the persistent runtime cache
@@ -359,8 +360,8 @@ jobs:
         with:
           name: linux-flatpak-package
           path: |
-            ${{ runner.temp }}/packages/io.github.olcayseygan.ZeroHourReforged.flatpak
-            ${{ runner.temp }}/packages/ZeroHourReforged-linux-x86_64.tar.zst
+            ${{ runner.temp }}/packages/generals-modernized-x86_64.flatpak
+            ${{ runner.temp }}/packages/${{ env.LINUX_PORTABLE_ROOT }}.tar.zst
             ${{ runner.temp }}/packages/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -459,7 +460,7 @@ jobs:
             ${{ runner.temp }}/release/*.rpm
             ${{ runner.temp }}/release/*.pkg.tar.zst
             ${{ runner.temp }}/release/*.flatpak
-            ${{ runner.temp }}/release/ZeroHourReforged-linux-x86_64.tar.zst
+            ${{ runner.temp }}/release/${{ env.LINUX_PORTABLE_ROOT }}.tar.zst
             ${{ runner.temp }}/release/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -532,11 +533,12 @@ jobs:
           version = match[1]
           expected_packages = {
               'GeneralsModernized.exe', 'GeneralsModernized-OriginalPortraits.exe',
-              'GeneralsModernized-windows-x64.zip', 'ZeroHourReforged-linux-x86_64.zip',
-              'ZeroHourReforged-linux-x86_64.tar.zst', 'io.github.olcayseygan.ZeroHourReforged.flatpak',
-              f'zero-hour-reforged-{version}-x86_64.AppImage', f'zero-hour-reforged-{version}-x86_64-original-portraits.AppImage',
-              f'zero-hour-reforged_{version}_amd64.deb',
-              f'zero-hour-reforged-{version}-1.x86_64.rpm', f'zero-hour-reforged-{version}-1-x86_64.pkg.tar.zst',
+              'GeneralsModernized-windows-x64.zip', 'generals-modernized-linux-x86_64.zip',
+              'generals-modernized-linux-x86_64.tar.zst', 'generals-modernized-x86_64.flatpak',
+              f'generals-modernized-{version}-x86_64.AppImage',
+              f'generals-modernized-{version}-x86_64-original-portraits.AppImage',
+              f'generals-modernized_{version}_amd64.deb',
+              f'generals-modernized-{version}-1.x86_64.rpm', f'generals-modernized-{version}-1-x86_64.pkg.tar.zst',
           }
           require(not packages.is_symlink() and {entry.name for entry in packages.iterdir()} == expected_packages | {'SHA256SUMS'}, 'Unexpected package inventory')
           require(all(entry.is_file() and not entry.is_symlink() for entry in packages.iterdir()), 'Nonregular package handoff')

@@ -1,4 +1,4 @@
-# The .deb and .rpm of Zero Hour Reforged (Tools/linux-packages.sh): CPack over install rules that install the
+# The .deb and .rpm of Generals Modernized (Tools/linux-packages.sh): CPack over install rules that install the
 # portable folder Tools/linux-portable.sh made and checked (glibc 2.31, libstdc++ and every library static but
 # glibc's and fontconfig, the licences against the link line), so every package carries the same binary.  Not a
 # part of the game's own build: a distribution's compiler would give a binary none of those checks were run on.
@@ -15,7 +15,11 @@
 cmake_minimum_required(VERSION 3.25)
 project(zero-hour-reforged-packages NONE)
 
-if(NOT IS_DIRECTORY "${ZH_PORTABLE_DIR}/bin" OR NOT EXISTS "${ZH_PORTABLE_DIR}/zero-hour-reforged.sh")
+set(_zh_launcher generals-modernized.sh)
+if(NOT EXISTS "${ZH_PORTABLE_DIR}/${_zh_launcher}")
+  set(_zh_launcher zero-hour-reforged.sh)
+endif()
+if(NOT IS_DIRECTORY "${ZH_PORTABLE_DIR}/bin" OR NOT EXISTS "${ZH_PORTABLE_DIR}/${_zh_launcher}")
   message(FATAL_ERROR "ZH_PORTABLE_DIR must name the folder Tools/linux-portable.sh made")
 endif()
 if(NOT ZH_PACKAGE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
@@ -50,7 +54,7 @@ set(_zh_lib lib/zero-hour-reforged)
 install(DIRECTORY "${ZH_PORTABLE_DIR}/" DESTINATION ${_zh_lib} USE_SOURCE_PERMISSIONS
   PATTERN "generals.debug" EXCLUDE PATTERN "README.txt" EXCLUDE
   PATTERN "share/applications" EXCLUDE PATTERN "share/icons" EXCLUDE)
-file(CREATE_LINK ../${_zh_lib}/zero-hour-reforged.sh "${CMAKE_CURRENT_BINARY_DIR}/zero-hour-reforged" SYMBOLIC)
+file(CREATE_LINK ../${_zh_lib}/${_zh_launcher} "${CMAKE_CURRENT_BINARY_DIR}/zero-hour-reforged" SYMBOLIC)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/zero-hour-reforged" DESTINATION bin)
 # the menu entry: the portable folder's template names its launcher by path; installed, it is on PATH
 file(READ "${ZH_PORTABLE_DIR}/share/applications/zero-hour-reforged.desktop" _zh_desktop)

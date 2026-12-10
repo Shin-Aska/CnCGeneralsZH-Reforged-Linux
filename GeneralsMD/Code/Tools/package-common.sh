@@ -74,7 +74,7 @@ package_make_appimage() (
 	pack="$appdir/share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big"
 	[ -s "$pack" ] || { echo "missing HD portrait archive in $folder" >&2; return 1; }
 	rm -f "$appdir/bin/generals.debug" || return 1 # the debug file stays in the portable tarball
-	if ! { cp "$folder/zero-hour-reforged.sh" "$appdir/AppRun" && cp "$folder/share/applications/zero-hour-reforged.desktop" "$appdir/" \
+	if ! { cp "$folder/generals-modernized.sh" "$appdir/AppRun" && cp "$folder/share/applications/zero-hour-reforged.desktop" "$appdir/" \
 		&& cp "$folder/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" "$appdir/zero-hour-reforged.png" \
 		&& ln -s zero-hour-reforged.png "$appdir/.DirIcon"; }; then
 		echo "cannot complete $appdir" >&2; return 1

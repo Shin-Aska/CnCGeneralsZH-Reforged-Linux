@@ -18,7 +18,7 @@
 # linux-portable.sh: the portable Linux build (P3) - one folder that runs
 # on the Steam Deck's SteamOS and any desktop Linux of the last five years, with nothing installed.
 #
-#   <out>/zero-hour-reforged.sh                   the launcher: runs bin/generals with the player's arguments (a .sh:
+#   <out>/generals-modernized.sh                  the launcher: runs bin/generals with the player's arguments (a .sh:
 #                                                 Steam's Add a Non-Steam Game picker takes .sh, .exe, .application
 #                                                 or an AppImage, never a bare executable).  While <out>/UserData
 #                                                 is there it holds the settings, saves and Registry.ini (the
@@ -55,7 +55,7 @@
 #          [--image <sdk image>] [--jobs <n>] [--no-art|--with-art] [--no-tar] [--no-build] [--zip] [--host]
 #          [--appimage <appimagetool> --runtime <type-2 runtime>]
 #   --build     the build folder (made if missing); kept between runs, so a second build is incremental
-#   --out       the folder to make; its name is the package's (e.g. .../ZeroHourReforged-linux-x86_64)
+#   --out       the folder to make; its name is the package's (e.g. .../generals-modernized-linux-x86_64)
 #   --cmake     a Linux CMake of 3.29 or later that runs inside the container: the SDK's own 3.25 cannot
 #               configure this project, and a distribution's CMake needs its distribution's glibc.
 #               Kitware's release tarball (cmake-3.31.6-linux-x86_64, or -aarch64 on arm64) is what P3 uses
@@ -203,7 +203,7 @@ for e in $ENTRIES; do
 	license_entry "$e" "$S/licenses" || fail "cannot write the licence entry '$e'"
 done
 
-cat > "$OUT/zero-hour-reforged.sh" <<'LAUNCHER'
+cat > "$OUT/generals-modernized.sh" <<'LAUNCHER'
 #!/bin/sh
 # Generals Modernized's launcher (P3): the game finds its overlay beside it and the player's Zero Hour by itself
 # (Registry.ini, then ~/Games, the Steam libraries and the rest; see README.txt).  Arguments pass through,
@@ -227,7 +227,7 @@ if [ -f "$beside/GameData/INIZH.big" ]; then
 fi
 exec "$here/bin/generals" "$@"
 LAUNCHER
-chmod +x "$OUT/zero-hour-reforged.sh"
+chmod +x "$OUT/generals-modernized.sh"
 
 python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png" 48 \
 	&& python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" 128 \
@@ -247,7 +247,7 @@ cat > "$OUT/share/applications/zero-hour-reforged.desktop" <<'DESKTOP'
 Type=Application
 Name=Generals Modernized
 Comment=Play Command & Conquer Generals and Zero Hour
-Exec=zero-hour-reforged.sh
+Exec=generals-modernized.sh
 Icon=zero-hour-reforged
 # a template: to use it, put the folder's path in Exec and copy this file to ~/.local/share/applications
 Categories=Game;StrategyGame;
@@ -286,11 +286,11 @@ NEEDS
   A 64-bit Linux with glibc @GLIBC@ or newer, fontconfig, and a Vulkan driver.
 
 INSTALL
-  Unpack the folder anywhere you can write, e.g. ~/Games/ZeroHourReforged. To start it, run
-  zero-hour-reforged.sh in the folder. If your archive manager lost the files' permissions, run
-  it as: sh zero-hour-reforged.sh
+  Unpack the folder anywhere you can write, e.g. ~/Games/GeneralsModernized. To start it, run
+  generals-modernized.sh in the folder. If your archive manager lost the files' permissions, run
+  it as: sh generals-modernized.sh
 
-  In Steam: Games > Add a Non-Steam Game to My Library > Browse, choose zero-hour-reforged.sh.
+  In Steam: Games > Add a Non-Steam Game to My Library > Browse, choose generals-modernized.sh.
 
 WHERE YOUR ZERO HOUR IS
   The game finds it by itself when it is in one of these places:

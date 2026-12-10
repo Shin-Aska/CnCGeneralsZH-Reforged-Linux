@@ -31,7 +31,7 @@
       "--build",
       "$ZED_WORKTREE_ROOT/build-linux/release-build",
       "--out",
-      "$ZED_WORKTREE_ROOT/build-linux/release/ZeroHourReforged-linux-x86_64"
+      "$ZED_WORKTREE_ROOT/build-linux/release/generals-modernized-linux-x86_64"
     ],
     "cwd": "$ZED_WORKTREE_ROOT",
     "env": {

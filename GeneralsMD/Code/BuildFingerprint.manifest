@@ -7239,8 +7239,8 @@ Tools/linux-packages-check.sh
 Tools/linux-packages.sh
 Tools/linux-packages/CMakeLists.txt
 Tools/linux-packages/PKGBUILD
-Tools/linux-packages/io.github.olcayseygan.ZeroHourReforged.metainfo.xml
-Tools/linux-packages/io.github.olcayseygan.ZeroHourReforged.yml
+Tools/linux-packages/io.github.shin_aska.GeneralsModernized.metainfo.xml
+Tools/linux-packages/io.github.shin_aska.GeneralsModernized.yml
 Tools/linux-portable.sh
 Tools/linux-release.py
 Tools/lobby_spot.py

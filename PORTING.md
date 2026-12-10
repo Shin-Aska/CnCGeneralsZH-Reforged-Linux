@@ -110,7 +110,7 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
   is recommended, not required.
 - **Layout.** The `.deb`, `.rpm` and Arch package install the folder unchanged in `/usr/lib/zero-hour-reforged`,
   with `/usr/bin/zero-hour-reforged`, a menu entry, icons and the licences. The Flatpak
-  (`io.github.olcayseygan.ZeroHourReforged`, on org.freedesktop.Platform 25.08) has no filesystem permission.
+  (`io.github.shin_aska.GeneralsModernized`, on org.freedesktop.Platform 25.08) has no filesystem permission.
 - **No game files.** The first start finds the player's Zero Hour or asks for it. In the Flatpak it asks through
   the desktop portal's folder chooser, which shares only the folder chosen. A Zero Hour whose Generals is not
   inside or beside it is followed by a second question, for the Generals folder. That covers CD and First
@@ -589,8 +589,7 @@ MSVC's own casts on Windows), `license-headers.py --check`, `fingerprint-manifes
   textures unless the `Reforged*.big` are copied into `ReforgedArt/` in the user data folder by hand.
 - **The Flatpak in the Steam Deck's Game Mode**: there is no folder dialog there, and `-root` names a folder the
   sandbox cannot see. Start it once in Desktop Mode to choose the folder, or grant it:
-  `flatpak override --user --filesystem=<folder> io.github.olcayseygan.ZeroHourReforged`. The app ID is a default,
-  open to the maintainers' choice, as the macOS bundle identifier is.
+  `flatpak override --user --filesystem=<folder> io.github.shin_aska.GeneralsModernized`.
 - **The portal's folder dialog itself is untested**: it needs a person to click it. The chooser logic behind it
   is tested headless, the Generals question included.
 - **An `_INTERNAL` build has not been built.** A Windows x64 Debug build compiles and passes ctest and E1 (seed 0

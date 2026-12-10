@@ -69,7 +69,7 @@ class LinuxReleaseTests(unittest.TestCase):
         self.files = {
             "bin/generals": b"#!/bin/sh\nexit 0\n",
             "bin/generals.debug": b"synthetic debug marker\n",
-            "zero-hour-reforged.sh": b"#!/bin/sh\nexit 0\n",
+            "generals-modernized.sh": b"#!/bin/sh\nexit 0\n",
             "VERSION": ("Generals Modernized 3.2.0 for Linux (x86_64)\n"
                         "needs glibc GLIBC_2.31 or newer, and fontconfig; art left out\n").encode(),
             "README.txt": b"synthetic engine-only fixture\n",
@@ -82,13 +82,13 @@ class LinuxReleaseTests(unittest.TestCase):
             path = self.portable / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        for name in ("bin/generals", "zero-hour-reforged.sh"):
+        for name in ("bin/generals", "generals-modernized.sh"):
             (self.portable / name).chmod(0o755)
 
-    def archive(self, name="portable", extra=None):
+    def archive(self, name="portable", extra=None, root=release.ROOT):
         raw = self.work / (name + ".tar")
         with tarfile.open(raw, "w") as archive:
-            archive.add(self.portable, arcname=release.ROOT)
+            archive.add(self.portable, arcname=root)
             if extra is not None:
                 member, payload = extra
                 archive.addfile(member, io.BytesIO(payload) if member.isfile() else None)
@@ -118,11 +118,11 @@ class LinuxReleaseTests(unittest.TestCase):
         for folder in (native, flatpak):
             shutil.copyfile(archive, folder / release.TARBALL)
         for name in (
-            "zero-hour-reforged-3.2.0-x86_64.AppImage",
-            "zero-hour-reforged-3.2.0-x86_64-original-portraits.AppImage",
-            "zero-hour-reforged_3.2.0_amd64.deb",
-            "zero-hour-reforged-3.2.0-1.x86_64.rpm",
-            "zero-hour-reforged-3.2.0-1-x86_64.pkg.tar.zst",
+            "generals-modernized-3.2.0-x86_64.AppImage",
+            "generals-modernized-3.2.0-x86_64-original-portraits.AppImage",
+            "generals-modernized_3.2.0_amd64.deb",
+            "generals-modernized-3.2.0-1.x86_64.rpm",
+            "generals-modernized-3.2.0-1-x86_64.pkg.tar.zst",
         ):
             (native / name).write_text("synthetic package fixture: " + name)
         (flatpak / release.FLATPAK).write_text("synthetic Flatpak fixture")
@@ -164,10 +164,24 @@ class LinuxReleaseTests(unittest.TestCase):
         for name, data in self.files.items():
             self.assertEqual((result / name).read_bytes(), data)
         self.assertTrue(os.access(result / "bin/generals", os.X_OK))
-        self.assertTrue(os.access(result / "zero-hour-reforged.sh", os.X_OK))
+        self.assertTrue(os.access(result / "generals-modernized.sh", os.X_OK))
         self.assertEqual(list(destination.iterdir()), [result])
         with self.assertRaisesRegex(ValueError, "destination already exists"):
             release.extract_portable(archive, destination)
+
+    def test_legacy_archive_can_be_imported_for_repackaging(self):
+        (self.portable / "generals-modernized.sh").rename(self.portable / "zero-hour-reforged.sh")
+        desktop = Path("share/applications/zero-hour-reforged.desktop")
+        (self.portable / desktop).parent.mkdir(parents=True)
+        (self.portable / desktop).write_text("Exec=zero-hour-reforged.sh\n")
+        archive = self.archive(root="ZeroHourReforged-linux-x86_64")
+        destination = self.work / "imported"
+        with self.assertRaisesRegex(ValueError, "unexpected archive root"):
+            release.extract_portable(archive, destination)
+        release.extract_portable(archive, destination, allow_legacy=True)
+        result = destination / release.ROOT
+        release.audit_portable(result)
+        self.assertEqual((result / desktop).read_text(), "Exec=generals-modernized.sh\n")
 
     def test_digest_streams_files_without_python311_helpers(self):
         # Jammy's Python 3.10 lacks file_digest. Also cross multiple read boundaries
@@ -267,7 +281,7 @@ class LinuxReleaseTests(unittest.TestCase):
 
     def test_assembly_refuses_missing_and_unexpected_native_formats(self):
         native, flatpak = self.package_jobs()
-        for name in ("zero-hour-reforged_3.2.0_amd64.deb", "zero-hour-reforged-3.2.0-x86_64-original-portraits.AppImage"):
+        for name in ("generals-modernized_3.2.0_amd64.deb", "generals-modernized-3.2.0-x86_64-original-portraits.AppImage"):
             package = native / name
             saved = package.read_bytes()
             package.unlink()

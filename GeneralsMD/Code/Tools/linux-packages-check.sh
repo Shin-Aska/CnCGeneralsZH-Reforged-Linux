@@ -73,9 +73,14 @@ fi
 [ -n "$PKGS" ] && [ -d "$PKGS" ] || { echo "linux-packages-check: --packages must name linux-packages.sh's --out" >&2; exit 2; }
 CODE="$(cd "$(dirname "$0")/.." && pwd)"
 PKGS="$(cd "$PKGS" && pwd -P)"
-file_of() { ls "$PKGS"/$1 2>/dev/null | head -1; }
-DEB="$(file_of 'zero-hour-reforged_*_amd64.deb')"; RPM="$(file_of 'zero-hour-reforged-*.x86_64.rpm')"
-ARCHPKG="$(file_of 'zero-hour-reforged-*-x86_64.pkg.tar.zst')"; APPIMAGE="$(file_of 'zero-hour-reforged-*-x86_64.AppImage')"
+file_of() {
+	local package
+	for package in "$PKGS"/generals-modernized$1 "$PKGS"/zero-hour-reforged$1; do
+		if [ -f "$package" ]; then printf '%s\n' "$package"; return; fi
+	done
+}
+DEB="$(file_of '_*_amd64.deb')"; RPM="$(file_of '-*.x86_64.rpm')"
+ARCHPKG="$(file_of '-*-x86_64.pkg.tar.zst')"; APPIMAGE="$(file_of '-*-x86_64.AppImage')"
 # E1 runs 40 s and 400 s of game time, in logic frames at the rate the engine's own header names
 LOGIC_FPS="$(sed -n 's/^[[:space:]]*LOGICFRAMES_PER_SECOND[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CODE/GameEngine/Include/Common/GameCommon.h")"
 [ -n "$LOGIC_FPS" ] || { echo "linux-packages-check: no LOGICFRAMES_PER_SECOND in GameCommon.h" >&2; exit 2; }

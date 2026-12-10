@@ -134,3 +134,21 @@ echo 'ok: default staging excludes existing archives; explicit staging accepts o
 bash "$fixture/Tools/vendor.sh" --help | grep -q -- '--no-art' \
   || fail '--help does not document --no-art'
 echo 'ok: --help documents the CI option'
+
+# Rehearse a fresh SDL3 ZIP extraction with the tools available in Windows CI.
+if command -v cmake >/dev/null 2>&1; then
+  zip_cache="$temporary/ZIP cache"
+  without_unzip="$temporary/without-unzip"
+  mkdir -p "$zip_cache/zhr-vendor" "$without_unzip" "$sources/SDL3/include/SDL3"
+  printf 'synthetic SDL GPU header\n' > "$sources/SDL3/include/SDL3/SDL_gpu.h"
+  (cd "$sources" && cmake -E tar cf "$zip_cache/zhr-vendor/SDL3-3.4.16.zip" --format=zip SDL3)
+  mv "$sources/SDL3" "$temporary/SDL3-before"
+  for tool in awk bash cmake cp dirname git grep mkdir mktemp mv rm; do
+    ln -s "$(command -v "$tool")" "$without_unzip/$tool"
+  done
+  PATH="$without_unzip:$temporary/bin" TMPDIR="$zip_cache" \
+    bash "$fixture/Tools/vendor.sh" --sdl-gpu-only > "$temporary/zip-fallback.log" 2>&1 \
+    || { cat "$temporary/zip-fallback.log"; fail 'CMake could not unpack SDL3 without unzip'; }
+  cmp "$sources/SDL3/include/SDL3/SDL_gpu.h" "$temporary/SDL3-before/include/SDL3/SDL_gpu.h"
+  echo 'ok: CMake unpacks SDL3 without unzip'
+fi

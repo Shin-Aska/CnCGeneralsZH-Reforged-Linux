@@ -68,7 +68,7 @@ step() { echo "[vendor] $1" >&2; }
 
 # --- the same three helpers vendor.ps1 has, in the same order ------------------------------------
 
-# Both of these run inside $( ), where bash does not carry set -e, so a failed curl or unzip used to
+# Both of these run inside $( ), where bash does not carry set -e, so a failed download or extraction used to
 # be ignored: the function printed its result anyway, the caller copied an empty folder over the
 # library and the run ended with "everything the build needs is in place" (measured with a bogus
 # commit, 2026-09-25). They return failure explicitly now, which the caller's assignment turns into
@@ -97,9 +97,18 @@ expand_source() { # archive name -> prints the unpacked root
   mkdir -p "$target"
   step "unpacking $name"
   case "$archive" in
-    *.tar.gz|*.tar.bz2) tar -xf "$archive" -C "$target" || { echo "[vendor] ERROR: could not unpack $archive" >&2; return 1; } ;;
-    *)        unzip -qo "$archive" -d "$target" || { echo "[vendor] ERROR: could not unpack $archive" >&2; return 1; } ;;
-  esac
+    *.tar.gz|*.tar.bz2) tar -xf "$archive" -C "$target" ;;
+    *)
+      if command -v unzip >/dev/null 2>&1; then
+        unzip -qo "$archive" -d "$target"
+      else
+        # Git Bash can omit unzip. CMake is already available on the Windows build runner.
+        step "using CMake for ZIP extraction"
+        local archive_dir
+        archive_dir=$(cd "$(dirname "$archive")" && pwd) || return 1
+        (cd "$target" && cmake -E tar xf "$archive_dir/${archive##*/}")
+      fi ;;
+  esac || { echo "[vendor] ERROR: could not unpack $archive" >&2; return 1; }
   local entry count=0 only=
   for entry in "$target"/*; do
     [ -e "$entry" ] || continue
