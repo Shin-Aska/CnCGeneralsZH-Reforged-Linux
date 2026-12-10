@@ -1,0 +1,39 @@
+name: Windows ZIP fallback check
+
+on:
+  push:
+    branches:
+      - ci/1-1-1-windows-zip-check
+
+permissions:
+  contents: read
+
+jobs:
+  zip-fallback:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Force Git Bash to use the candidate's CMake fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          source <(sed -n '/^expand_source() {/,/^}/p' GeneralsMD/Code/Tools/vendor.sh)
+          step() { printf '%s\n' "$*" >&2; }
+          command() {
+            if [[ $# == 2 && $1 == -v && $2 == unzip ]]; then return 1; fi
+            builtin command "$@"
+          }
+          unzip() { return 127; }
+
+          fixture=$(mktemp -d)
+          run="$fixture/extracted archives"
+          mkdir -p "$fixture/SDL3/include/SDL3"
+          header=include/SDL3/SDL_gpu.h
+          printf 'synthetic GPU header\n' > "$fixture/SDL3/$header"
+          (cd "$fixture" && cmake -E tar cf 'SDL3 source.zip' --format=zip SDL3)
+          result=$(expand_source "$fixture/SDL3 source.zip" SDL3)
+          cmp "$fixture/SDL3/$header" "$result/$header"
+          printf '%s\n' 'Windows Git Bash extracted SDL3 with the CMake fallback.'
