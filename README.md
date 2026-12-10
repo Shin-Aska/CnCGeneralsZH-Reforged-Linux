@@ -1,14 +1,20 @@
 # Command & Conquer Generals Modernized
 
-![Command & Conquer Generals Modernized logo from the Zero Hour menu](.github/media/readme/zero-hour-modernized-logo.png)
+Generals Modernized is a native 64-bit source port of **Command & Conquer: Generals and Zero Hour**
+for **Windows and Linux**. It restores the original factions, balance, and interface, with optional
+modern water, shadows, weather, HD portraits, and widescreen HUD layouts. Play the campaigns from
+both games, Generals’ Challenge, skirmish, and multiplayer.
 
-Generals Modernized is a fork of Zero Hour Reforged for Windows and Linux. It restores the original
-balance, armies and in-game interface, with optional modern water, shadows and weather. Play the
-campaigns from Generals and Zero Hour, Generals’ Challenge, skirmish and multiplayer.
+Both builds use Vulkan through SDL3 and require the original game files from Generals and
+Zero Hour. The Steam editions are the tested setup.
+
+![Command & Conquer Generals Modernized logo from the Zero Hour menu](.github/media/readme/zero-hour-modernized-logo.png)
 
 ## Downloads
 
-Get the Windows and Linux packages from [Command & Conquer Generals Modernized 1.1.1](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/tag/v1.1.1-classic).
+[Download the latest Windows or Linux release](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/latest) ·
+[Modernized on ModDB](https://www.moddb.com/mods/command-conquer-generals-modernized)
+
 Version 1.1.1 updates Linux download and launcher names. [Read the release notes](docs/releases/v1.1.1-classic.md).
 
 ![Command & Conquer Generals Modernized 1.1.0 release highlights](.github/media/releases/v1.1.0-classic-launch.png)
@@ -59,6 +65,30 @@ and still needs a playtest.
 4. Open PowerShell in the extracted folder and run `.\Play.cmd -multiInstance`.
 
 [Windows startup](GeneralsMD/Code/Main/WinMain.cpp) · [Windows archive lookup](GeneralsMD/Code/GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp)
+
+## FAQ
+
+**How do I play C&C Generals and Zero Hour on Linux?** Install both original games, then make the
+Modernized AppImage executable and run it. See [Linux x86_64](#linux-x86_64) for other packages and
+manual game folder selection.
+
+**Which Windows or Linux build should I download?** Use the Windows x64 executable or the Linux
+x86_64 AppImage from the [latest release](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases/latest).
+Choose the original-portraits variant for a smaller download. The [Play section](#play)
+covers portable archives and distribution packages.
+
+**Do I need both original games?** Yes. Modernized reads game data from both Generals and
+Zero Hour. Steam is the tested setup. The [Play section](#play) also covers other editions.
+
+**How does Modernized relate to Zero Hour Reforged?** Modernized is a fork of
+[Zero Hour Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged) focused on the
+original factions and balance. This repository was previously published as
+`CnCGeneralsZH-Reforged-Linux`. See [credits](#contributing-and-credits) for its lineage.
+
+**Which multiplayer builds are compatible?** For multiplayer testing, start with the same
+Modernized build on every machine. The published determinism checks used the same build on one
+machine. Remote multiplayer and compatibility across platforms or releases remain unverified.
+[Linux test notes](docs/linux.md#upstream-integration-validation-2026-11-16)
 
 ## Graphics and menus
 
