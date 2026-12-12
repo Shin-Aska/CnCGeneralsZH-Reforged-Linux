@@ -3448,6 +3448,7 @@ GameEngineDevice/Include/W3DDevice/Common/W3DRadar.h
 GameEngineDevice/Include/W3DDevice/Common/W3DThingFactory.h
 GameEngineDevice/Include/W3DDevice/GameClient/BaseHeightMap.h
 GameEngineDevice/Include/W3DDevice/GameClient/BridgeTilt.h
+GameEngineDevice/Include/W3DDevice/GameClient/CarrierRaptorGear.h
 GameEngineDevice/Include/W3DDevice/GameClient/CloudShadowBake.h
 GameEngineDevice/Include/W3DDevice/GameClient/FireLights.h
 GameEngineDevice/Include/W3DDevice/GameClient/FlatHeightMap.h
@@ -6147,6 +6148,7 @@ Tests/test_bigfilesystem_stubs.cpp
 Tests/test_binkvideo.cpp
 Tests/test_camera_behavior.inc
 Tests/test_campaign_briefing.inc
+Tests/test_carrier_gear.cpp
 Tests/test_cinema.inc
 Tests/test_cinematic_camera.cpp
 Tests/test_cinematic_camera.inc
