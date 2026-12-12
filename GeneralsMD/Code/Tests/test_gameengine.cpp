@@ -23930,11 +23930,11 @@ TEST(gameplay_conveniences_are_forced_on_and_left_the_catalog)
 		CHECK_EQ( def->get(), 0 );
 	}
 
-	/* The snaps, grid placement and the opening zoom are Controls check boxes, off by default, under
+	/* The snaps, grid placement and zoom to cursor are Controls check boxes, off by default, under
 		 keys of their own: the old ones are a "yes" in every Options.ini saved while they defaulted on. */
 	static const char *const menu[] =
 	{
-		"CameraSnapTo45", "BuildGrid", "BuildSnapTo45", "BuildSnapToNeighbour", "OpenAtMaxZoom",
+		"CameraSnapTo45", "BuildGrid", "BuildSnapTo45", "BuildSnapToNeighbour",
 		"WheelZoomToCursor", "BuildNudge", NULL
 	};
 	for( Int i = 0; menu[ i ] != NULL; ++i )
@@ -24959,7 +24959,7 @@ TEST(texture_filter_defaults_to_bilinear)
 /* Two rows on the Controls page.  The camera's near and far limits are not among them: they are
 	 fixed in View.cpp and W3DView.cpp for everyone, because Options.ini is outside the mismatch
 	 check and the far one is how much of the map a player sees. */
-TEST(start_zoom_and_drag_threshold_are_rows_that_change_nothing_until_asked)
+TEST(controls_default_to_max_start_zoom_and_the_original_drag_threshold)
 {
 	const OptionDef *start = findOptionDef( "OpenAtMaxZoom" );
 	const OptionDef *drag = findOptionDef( "DragTolerance" );
@@ -24976,13 +24976,13 @@ TEST(start_zoom_and_drag_threshold_are_rows_that_change_nothing_until_asked)
 	GlobalData *scratch = NEW GlobalData;
 	TheWritableGlobalData = scratch;
 
-	// an Options.ini with neither key opens close in and drags at Mouse.ini's tolerance
-	CHECK_EQ( start->get(), 0 );
+	// With neither key saved, matches open fully zoomed out and use Mouse.ini's drag tolerance.
+	CHECK_EQ( start->get(), 1 );
 	CHECK_EQ( drag->get(), 25 );	// DragTolerance in INIZH.big's Mouse.ini
 	CHECK( drag->lo > 0 && drag->lo <= 25 && drag->hi >= 25 );
 
-	start->set( 1 );
-	CHECK_EQ( (Int)scratch->m_startAtMaxZoom, 1 );
+	start->set( 0 );
+	CHECK_EQ( (Int)scratch->m_startAtMaxZoom, 0 );
 	drag->set( 8 );
 	CHECK_EQ( scratch->m_dragTolerance, 8 );
 
@@ -25365,10 +25365,8 @@ TEST(a_preset_in_the_file_turns_on_no_row_without_a_line)
 	TheWritableGlobalData = saved;
 }
 
-/* The owner's rule of 2026-10-31: no Options.ini is the Classic game with everything the fork added
-	 off.  These rows are the ones whose first run value differs from an on/off reading of the name:
-	 LegacySound's on is retail, and the volumes and levels sit at retail's number. */
-TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
+/* First-run defaults before a player saves Options.ini. */
+TEST(no_options_file_uses_classic_graphics_and_maximum_start_zoom)
 {
 	GlobalData *saved = TheWritableGlobalData;
 	TheWritableGlobalData = NEW GlobalData;
@@ -25376,7 +25374,7 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 	static const char *const off[] =
 	{
 		"CameraBoundaryMargin", "EdgeScrollInWindowedMode", "CameraSnapTo45", "BuildGrid", "BuildSnapTo45",
-		"BuildSnapToNeighbour", "BuildNudge", "WheelZoomToCursor", "IsometricCamera", "OpenAtMaxZoom",
+		"BuildSnapToNeighbour", "BuildNudge", "WheelZoomToCursor", "IsometricCamera",
 		"DynamicMusic", "FormationDrag", "BuildWithoutWorker", "ChromaLighting", "TextureFilter", "Bloom", "MSAA",
 		"VSync", "WaterStyle", "CloudStyle", "LightingStyle", "OrderLines", "ShowNetBox", "UseShadowVolumesForSkins",
 		"ShadowsForProjectiles", "ShadowsForProps", "ShadowsForParticles", "VolumetricSmokeShadows", "SmokeFireLighting",
@@ -25392,6 +25390,7 @@ TEST(no_options_file_is_the_classic_game_with_every_added_row_off)
 	CHECK_EQ( findOptionDef( "SmoothMotion" )->get(), LOGICFRAMES_PER_SECOND < 60 ? 1 : 0 );
 
 	CHECK_EQ( findOptionDef( "ClassicGraphics" )->get(), 1 );
+	CHECK_EQ( findOptionDef( "OpenAtMaxZoom" )->get(), 1 );
 	CHECK( findOptionDef( "HDPackTextures" ) == NULL );
 	CHECK( findOptionDef( "HDPackUnits" ) == NULL );
 	CHECK( findOptionDef( "HDPackMaps" ) == NULL );

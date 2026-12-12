@@ -701,7 +701,7 @@ GlobalData::GlobalData()
 	m_useShadowVolumesForSkins = FALSE;	//the fork's; retail infantry wear their round decal until a box says otherwise
 	m_useShadowDecals = FALSE;
 	m_shadowsForProjectiles = FALSE;
-	m_startAtMaxZoom = FALSE;		//off, a match opens at START_CAMERA_HEIGHT (View.cpp); on, as far out as the wheel goes
+	m_startAtMaxZoom = TRUE;		// Open matches at the mouse wheel's zoom-out limit.
 	m_missionGameSpeedPercent = PLAYER_GAME_SPEED_PERCENT_DEFAULT;	//a mission runs at the native tick
 	m_shadowsForProps = FALSE;			//on, scenery with no shadow of its own gets one
 	m_shadowsForParticles = FALSE;

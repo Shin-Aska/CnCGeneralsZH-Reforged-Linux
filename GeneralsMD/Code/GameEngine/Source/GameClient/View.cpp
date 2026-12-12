@@ -174,11 +174,8 @@ View *View::prependViewToList( View *list )
 #define ZOOM_STEP_HEIGHT (60.0f)
 
 //-------------------------------------------------------------------------------------------------
-/** The zoom a match opens at: START_CAMERA_HEIGHT over the ground in either interface, a little
-	* inside GameData.ini's MaxCameraHeight of 310, the map default Classic Graphics opens at as EA's
-	* did.  StartAtMaxZoom opens it as far out as the wheel itself may go instead.  The shell map behind
-	* the menus keeps the map's framing.  Here rather than in GameLogic, which calls it, because both
-	* answers are client settings. */
+/** Matches open at the wheel's zoom-out limit by default. With Start Max Zoom off, Classic uses
+	* the map's framing and Modern uses START_CAMERA_HEIGHT. The menu always keeps the map's framing. */
 //-------------------------------------------------------------------------------------------------
 #define START_CAMERA_HEIGHT (300.0f)
 void View::setZoomToStart( Bool shellMap )

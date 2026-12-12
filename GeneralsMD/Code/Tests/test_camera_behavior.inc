@@ -458,15 +458,33 @@ TEST(arrow_keys_scroll_the_camera_and_w_a_s_d_stay_grid_keys)
 	CHECK(!f.ui->scrolling);
 }
 
-TEST(a_match_opens_300_over_the_ground_in_both_interfaces)
+TEST(matches_open_fully_zoomed_out_by_default_but_the_menu_keeps_its_framing)
 {
 	CHECK(bootOnce());
 	CameraInputFixture f;
-	CHECK(!f.global->m_startAtMaxZoom);
+	CHECK(f.global->m_startAtMaxZoom);
 	for (Int style = 0; style < 2; ++style)
 	{
 		f.global->m_mouseStyle = style ? MOUSE_STYLE_CLASSIC : MOUSE_STYLE_REFORGED;
-		f.global->m_startAtMaxZoom = FALSE;
+		for (Int classic = 0; classic < 2; ++classic)
+		{
+			f.global->m_classicGraphics = classic != 0;
+			f.view.setZoomToStart(FALSE);
+			CHECK_NEAR(f.view.getHeightAboveGround(), -2.0f, 0.001f);
+			f.view.setZoomToStart(TRUE);
+			CHECK_NEAR(f.view.getHeightAboveGround(), -1.0f, 0.001f);
+		}
+	}
+}
+
+TEST(disabling_start_max_zoom_restores_the_classic_and_modern_opening_views)
+{
+	CHECK(bootOnce());
+	CameraInputFixture f;
+	f.global->m_startAtMaxZoom = FALSE;
+	for (Int style = 0; style < 2; ++style)
+	{
+		f.global->m_mouseStyle = style ? MOUSE_STYLE_CLASSIC : MOUSE_STYLE_REFORGED;
 		f.global->m_classicGraphics = FALSE;
 		f.view.setZoomToStart(FALSE);
 		CHECK_NEAR(f.view.getHeightAboveGround(), 300.0f, 0.001f);
@@ -477,10 +495,6 @@ TEST(a_match_opens_300_over_the_ground_in_both_interfaces)
 		// the shell map behind the menus keeps its own framing
 		f.view.setZoomToStart(TRUE);
 		CHECK_NEAR(f.view.getHeightAboveGround(), -1.0f, 0.001f);
-		// the box ticked opens it as far out as the wheel goes, Classic too
-		f.global->m_startAtMaxZoom = TRUE;
-		f.view.setZoomToStart(FALSE);
-		CHECK_NEAR(f.view.getHeightAboveGround(), -2.0f, 0.001f);
 	}
 }
 
