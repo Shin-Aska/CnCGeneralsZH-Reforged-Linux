@@ -90,8 +90,8 @@ atmosphere and weather, heat and blast distortion, range overlays, battle marks,
 clouds, Classic-water foam and splashes, and Modern-water reflection modes. Underwater fire and tree
 sway handling, asset preloading, briefing audio and cinematic smoothing are carried through the merge.
 EA's four unit veterancy levels remain, and mod support stays removed; general talent ranks are separate.
-Classic water reuses and reprojects its mirror between 30 Hz refreshes when coverage permits. Modern
-water retains Clean FFT and Legacy/SSR/Hybrid/Path Traced reflections. The overlay now includes the
+Classic water keeps sparkles and wakes without reflecting scene objects. Modern water retains Clean
+FFT and Legacy/SSR/Hybrid/Path Traced reflections. The overlay now includes the
 incoming loose audio and W3D models alongside textures, with INI CRLF conversion preserved.
 
 ## Release preflight on GitHub

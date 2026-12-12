@@ -27,8 +27,8 @@
  * Microsoft's d3d8types.h, the header the reference pages name; they are written here as this file's own
  * constants, and Tools/ffprogram-values-check.sh static_asserts them against MinGW-w64's d3d8types.h.
  *
- * SCOPE: exactly what the game ships (the census, 2026-09-26: 16 programs in ShadersZH.big and
- * shaders.big, 4 ps.1.1 text programs in W3DWater.cpp).
+ * SCOPE: the 16 programs in ShadersZH.big and shaders.big, the three ps.1.1 text programs in
+ * W3DWater.cpp and the former Classic mirror's range-cap test.
  *   ps_1_1: tex, texbem, mov, mul, mad, add, dp3, lrp, def; registers r, v, c, t; the complement source
  *           modifier; the _x2 result shift; write masks; the alpha-replicate source swizzle; co-issue.
  *   vs_1_1: mov, add, mad, mul, dp4, m4x4, rcp; registers r, v, c (relative through a0.x), a0; the

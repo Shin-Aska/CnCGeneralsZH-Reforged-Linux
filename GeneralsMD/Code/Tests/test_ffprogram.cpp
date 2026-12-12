@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -476,9 +477,9 @@ TEST(ffprogram_assembles_the_waters_text)
 {
 	const std::vector<std::string> programs = pixelProgramsIn(
 		std::string( ZH_CODE_DIR ) + "/GameEngineDevice/Source/W3DDevice/GameClient/Water/W3DWater.cpp" );
-	CHECK_EQ( programs.size(), (size_t)4 );		// river, environment, trapezoid, mirror (2026-09-26)
-	const size_t instructions[ 4 ] = { 11, 6, 7, 9 };
-	for (size_t k = 0; k < programs.size() && k < 4; ++k)
+	const std::array<size_t, 3> instructions = { 11, 6, 7 }; // river, environment, trapezoid
+	CHECK_EQ( programs.size(), instructions.size() );
+	for (size_t k = 0; k < programs.size() && k < instructions.size(); ++k)
 	{
 		std::vector<uint32_t> tokens;
 		std::string error;
@@ -503,28 +504,33 @@ TEST(ffprogram_assembles_the_waters_text)
 	CHECK( tokens == expect );
 	CHECK( !assemblePixelProgram( "ps.1.1\n cnd r0, r0.a, t0, t1\n", tokens, error ) );
 	CHECK( !assemblePixelProgram( "ps.1.4\n texld r0, t0\n", tokens, error ) );
+}
 
-	// The mirror program (the fork's own) "four times and clamped": that clamp is the range cap (P4).
-	// Over a mid-grey object, (1 - .5) * 4 = 2 is clamped to 1 at the documented minimum cap, so the water
-	// darkens by the strength c0; a device whose cap is higher does not clamp, and darkens twice as much.
-	if (programs.size() == 4)
-	{
-		CHECK( assemblePixelProgram( programs[3], tokens, error ) );
-		Program mirror;
-		CHECK( decodeProgram( &tokens[0], tokens.size(), mirror ) );
-		Sampled sampled;
-		memset( &sampled, 0, sizeof( sampled ) );
-		for (int ch = 0; ch < 3; ++ch)
-			sampled.colour[0][ch] = 0.5;
-		PixelInputs in = pixelInputs( sampled );
-		for (int ch = 0; ch < 4; ++ch)
-			in.constants[0][ch] = 0.25;		// the strength
-		Interval4 out;
-		runPixelProgram( mirror, in, out );
-		CHECK_NEAR( out.nominal[0], 0.75, 1e-9 );		// clamped at cap 1: 1 - 1 * .25
-		CHECK( out.lo[0] <= 0.5 + 1e-9 );				// uncapped: 1 - 2 * .25
-		printf( "  mirror water over mid grey: %.3f at the minimum cap, down to %.3f without it\n", out.nominal[0], out.lo[0] );
-	}
+TEST(ffprogram_pixel_range_cap_on_repeated_doubling)
+{
+	// Keep the former Classic mirror's range-cap case independent of the live water shaders.
+	const char *source = "ps.1.1\n"
+		"def c1, 0.333333, 0.333333, 0.333333, 0\n"
+		"tex t0\ndp3 r1.rgb, t0, c1\nmov r1.rgb, 1-r1\n"
+		"add r1.rgb, r1, r1\nadd r1.rgb, r1, r1\n"
+		"mul r0.rgb, r1, c0\nmov r0.rgb, 1-r0\n+mov r0.a, c0\n";
+	std::vector<uint32_t> tokens;
+	std::string error;
+	Program mirror;
+	const bool decoded = assemblePixelProgram( source, tokens, error ) && decodes( tokens, mirror );
+	CHECK( decoded );
+	if (!decoded) return;
+	CHECK_EQ( mirror.code.size(), (size_t)9 );
+	Sampled sampled = {};
+	for (int ch = 0; ch < 3; ++ch)
+		sampled.colour[0][ch] = 0.5;
+	PixelInputs in = pixelInputs( sampled );
+	for (int ch = 0; ch < 4; ++ch)
+		in.constants[0][ch] = 0.25;
+	Interval4 out;
+	runPixelProgram( mirror, in, out );
+	CHECK_NEAR( out.nominal[0], 0.75, 1e-9 ); // clamped at cap 1: 1 - 1 * .25
+	CHECK( out.lo[0] <= 0.5 + 1e-9 );         // uncapped: 1 - 2 * .25
 }
 
 // ---- the programs inside FFReference's draw -------------------------------------------------------

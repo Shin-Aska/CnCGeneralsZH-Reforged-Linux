@@ -20,7 +20,7 @@
 // source text in a comment (capture v2's description: the version token the first word names, then
 // 0xFFFE | (N << 16), the tag "ZHSR", the text's length L, the text zero-padded to whole words, N = 2 +
 // ceil(L / 4), then 0x0000FFFF), and the device picks a transcription by the registered name.  This
-// pins that each of the game's four water texts (read from W3DWater.cpp) arrives exactly, through the
+// pins that each of the game's water texts (read from W3DWater.cpp) arrives exactly, through the
 // public entry point Bind_D3DX9_Runtime binds.  Microsoft's tokens for the same texts are pinned by
 // d3dx_assemble_oracle; this test cannot see what the device does with the text.
 
@@ -112,7 +112,7 @@ int main()
 	}
 	const std::vector<std::string> programs = pixelProgramsIn(
 		std::string( ZH_CODE_DIR ) + "/GameEngineDevice/Source/W3DDevice/GameClient/Water/W3DWater.cpp" );
-	check( programs.size() == 4, "W3DWater.cpp does not hold the census's four ps.1.1 texts", 0 );
+	check( programs.size() == 3, "expected three ps.1.1 water programs", 0 );
 	std::vector<uint32_t> first;
 	for (size_t k = 0; k < programs.size(); ++k)
 	{

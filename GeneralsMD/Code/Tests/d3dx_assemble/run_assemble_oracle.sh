@@ -15,7 +15,7 @@
 #	You should have received a copy of the GNU General Public License
 #	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# A3e-asm: Microsoft's own D3DXAssembleShader against FFReference's ps.1.1 assembler, on the game's four
+# A3e-asm: Microsoft's own D3DXAssembleShader against FFReference's ps.1.1 assembler, on the game's
 # water programs.  assemble_oracle.cpp explains the mechanism and its one departure (three C-runtime
 # sites that read the Windows thread block); this file says what it is worth.
 #

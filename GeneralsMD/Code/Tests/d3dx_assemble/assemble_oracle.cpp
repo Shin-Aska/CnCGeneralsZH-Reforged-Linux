@@ -23,7 +23,7 @@
  * and D3DCompiler_43.dll (the June 2010 redistributable every Steam install of the game carries; both
  * sha256-pinned by the script) as PE images: the sections mapped, the base relocations applied, every
  * import bound to a small Microsoft-x64-ABI stub over the C library or, for anything not listed here, to
- * a trap that names the import and stops.  Then both DLLs' own entry points run, and the game's four
+ * a trap that names the import and stops.  Then both DLLs' own entry points run, and the game's
  * water programs (read out of W3DWater.cpp) go through d3dx9_43's D3DXAssembleShader exactly as the game
  * calls it on Windows.  It loads D3DCompiler_43 itself (LoadLibraryA, answered with the image loaded
  * here) and forwards to its D3DAssemble.
@@ -724,9 +724,9 @@ int main( int argc, char **argv )
 
 	const std::vector<std::string> programs = pixelProgramsIn( argv[3] );
 	int failures = 0;
-	if (programs.size() != 4)
+	if (programs.size() != 3)
 	{
-		printf( "[assemble-oracle] FAIL: W3DWater.cpp holds %zu ps.1.1 texts, not the census's 4\n", programs.size() );
+		printf( "[assemble-oracle] FAIL: expected three ps.1.1 water programs, found %zu\n", programs.size() );
 		++failures;
 	}
 	std::vector<uint32_t> firstOurs;

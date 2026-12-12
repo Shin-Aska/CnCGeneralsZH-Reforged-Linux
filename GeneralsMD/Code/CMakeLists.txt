@@ -3716,7 +3716,7 @@ if(ZH_PLATFORM_POSIX)
   set_tests_properties(d3dx_oracle PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 # A3e-asm: Microsoft's own D3DXAssembleShader (d3dx9_43 and the D3DCompiler_43 it loads, run as PE images
-# under Rosetta) against FFReference's ps.1.1 assembler on the water's four programs.  Opt-in like
+# under Rosetta) against FFReference's ps.1.1 assembler on the water programs.  Opt-in like
 # d3dx_oracle: ZH_D3DX9_X64 at run time, skipped without it.  Tests/d3dx_assemble/run_assemble_oracle.sh.
 if(ZH_PLATFORM_POSIX)
   add_test(NAME d3dx_assemble_oracle

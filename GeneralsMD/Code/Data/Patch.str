@@ -2031,7 +2031,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Original uses the original water, sparkles, reflections and wakes. Modern adds waves, shoreline detail and hull foam. Applied when you Accept."
+"Original keeps sparkles and wakes. Modern adds waves, scene reflections, shoreline detail and hull foam. Applied when you Accept."
 END
 
 GUI:WaterReflectionEnabled

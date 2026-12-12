@@ -16930,7 +16930,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Original utilise l'eau, les reflets scintillants, les réflexions et les sillages d'origine. Moderne ajoute des vagues, des détails sur les rives et de l'écume autour des coques. Appliqué quand vous cliquez sur Accepter."
+"Original conserve les scintillements de l'eau et les sillages. Moderne ajoute des vagues, des reflets du décor, des détails sur les rives et de l'écume autour des coques. Appliqué quand vous cliquez sur Accepter."
 END
 
 GUI:CloudStyle

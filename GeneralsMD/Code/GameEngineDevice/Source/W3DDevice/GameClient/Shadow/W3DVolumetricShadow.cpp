@@ -4206,6 +4206,8 @@ static Bool waterMirrorReadsTheMap()
 		return FALSE;
 	if (TheGlobalData->m_waterType != WaterRenderObjClass::WATER_TYPE_0_TRANSLUCENT)
 		return TRUE;
+	if (!TheWaterRenderObj->usesModernMapWater())
+		return FALSE;
 	for (PolygonTrigger *area = PolygonTrigger::getFirstPolygonTrigger(); area; area = area->getNext())
 	{
 		if (area->isWaterArea() && area->getNumPoints() >= 3)
@@ -4819,20 +4821,7 @@ void W3DVolumetricShadowManager::renderShadowMap( CameraClass &sceneCamera )
 	Real mirrorLevel = 0.0f;
 	const Bool mirrorReads = toSun.Z > 0.01f && waterMirrorReadsTheMap();
 	const Bool cullToFrame = toSun.Z > 0.01f && (!mirrorReads || TheWaterRenderObj->getMirrorLevel(&mirrorLevel));
-	// the mirror's view may reach past this one's sides, so the view turned over is first widened as far
-	FrustumClass mirrorSeen = seen;
-	if (mirrorReads)
-	{
-		Vector2 planeMin, planeMax;
-		Real sceneNear, sceneFar;
-		sceneCamera.Get_View_Plane(planeMin, planeMax);
-		sceneCamera.Get_Clip_Planes(sceneNear, sceneFar);
-		const Vector2 centre = (planeMin + planeMax) * 0.5f;
-		const Vector2 half = (planeMax - planeMin) * (0.5f * TheWaterRenderObj->getMirrorAreaLimit());
-		FrustumClass widened;
-		widened.Init(sceneCamera.Get_Transform(), centre - half, centre + half, -sceneNear, -sceneFar);
-		mirrorSeen = SunShadowMirroredFrustum(widened, mirrorLevel);
-	}
+	const FrustumClass mirrorSeen = mirrorReads ? SunShadowMirroredFrustum(seen, mirrorLevel) : seen;
 	const SunShadowCasterCull casterCull={seen,toSun,lowestReceiver,SHADOW_MAP_CASTER_PAD,filterReach,SHADOW_MAP_OVERLAY_REACH,cullToFrame,
 		mirrorReads ? &mirrorSeen : NULL};
 

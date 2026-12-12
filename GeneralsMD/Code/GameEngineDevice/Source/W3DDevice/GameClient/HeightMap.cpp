@@ -2263,7 +2263,7 @@ static void drawGroundOverlays(Bool modernFullMirror, Bool shadeByShroud)
 	ShaderClass::Invalidate();
 	TheInGameUI->drawBuildGrid(shadeByShroud);
 	// the slot grid of each Direct Strike build plot, which its units stand on; it is there all the time,
-	// so it stays out of the classic water's mirror, which draws no ground under it
+	// so it stays out of the selective mirror, which draws no ground under it
 	if (!ShaderClass::Is_Backface_Culling_Inverted())
 	TheInGameUI->drawAttackCircleFill(shadeByShroud);
 	// the pool of an ally's colour under their cursor, light falling on the map
@@ -2514,9 +2514,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (drawGround)
 			drawSkirt(rinfo);
 
-		// Classic water leaves the ground out: its mirror darkens the water wherever anything
-		// stands in it, so the banks would lay a dark band along every shore. Modern needs the
-		// coloured ground, including its third blend layer, but not the feather painted over water.
+		// Full reflections include the ground and its third blend layer. The feather
+		// painted over the water belongs only in the main view.
 		if (!ShaderClass::Is_Backface_Culling_Inverted())
 		{
 			//Draw feathered shorelines

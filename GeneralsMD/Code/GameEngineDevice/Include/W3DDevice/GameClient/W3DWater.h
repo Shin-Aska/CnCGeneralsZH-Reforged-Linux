@@ -186,12 +186,9 @@ public:
 		*level = m_reflectionLevel;
 		return !m_reflectionLevelsDiffer;
 	}
-	/// how far past the screen's edge, -1 to 1, the mirror's view may reach: Classic map water's a little,
-	/// so a texture kept while the camera scrolls still holds the strip coming in
-	static constexpr Real CLASSIC_MIRROR_AREA_LIMIT = 1.15f;
-	Real getMirrorAreaLimit() const { return (m_waterType == WATER_TYPE_0_TRANSLUCENT && !m_useModernWater) ? CLASSIC_MIRROR_AREA_LIMIT : 1.0f; }
+	Bool usesModernMapWater() const { return m_waterType == WATER_TYPE_0_TRANSLUCENT && m_useModernWater; }
 	Bool isModernWaterMirrorForOwner(UnsignedInt objectID) const; ///< owner's surface foam must not reflect back into the same water plane
-	Bool isModernFullMirror() const; ///< Modern map water reflects the scene, rather than just objects marked for Classic water
+	Bool isModernFullMirror() const; ///< Hybrid and path tracing fallback include terrain and ordinary scene models
 
 protected:
 	std::vector<TerrainSkirt::Trail> m_skirtRivers;	///< addSkirtRivers's, empty on a build that draws none past the edge
@@ -264,13 +261,7 @@ protected:
 	Int m_waterPathAdmissionReason=-1;
 	uint64_t m_waterPathAdmissionReportMs=0;
 #endif
-	long long m_reflectionDrawnTicks = 0;	///<Clock_Ticks when Classic map water's mirror was last drawn
-	Bool m_reflectionFresh = FALSE;	///<the mirror was drawn this frame, so its draw takes this frame's view
-	Bool m_reflectionViewKept = FALSE;	///<m_reflectionView and m_reflectionProjection hold a drawn mirror's
-	Matrix4x4 m_reflectionView;	///<the device's view on the frame the mirror was drawn
-	Matrix4x4 m_reflectionProjection;	///<and its projection
 	Bool m_reflectionLevelsDiffer = FALSE;	///<the map water in view this frame stands at more than one height
-	Bool keptReflectionCovers(CameraClass *cam, const Vector2 &shownMin, const Vector2 &shownMax, Real level) const;
 	RenderObjClass	*m_skyBox;		///<box around level
 	WaterTracksRenderSystem *m_waterTrackSystem;	///<object responsible for rendering water wakes
 
@@ -523,7 +514,6 @@ protected:
 	IDirect3DPixelShader9 *	m_waterPixelShader;		///<D3D pixel shader.
 	IDirect3DPixelShader9 *	m_riverWaterPixelShader;		///<D3D pixel shader.
 	IDirect3DPixelShader9 *	m_trapezoidWaterPixelShader;	///<D3D pixel shader
-	IDirect3DPixelShader9 *	m_reflectionPixelShader;	///<darkens water where the reflection texture holds something
 	IDirect3DPixelShader9 *	m_riverWaterFoamPixelShader;	///<the river's bytecode again, named for the D3D11 foam program (WaterFoam)
 	IDirect3DPixelShader9 *	m_trapezoidWaterFoamPixelShader;	///<the trapezoid's bytecode again, named for the D3D11 foam program
 	TextureClass *m_waterSparklesTexture;
@@ -565,7 +555,6 @@ protected:
 	void renderWaterMesh(void);			///<draw the water surface mesh (deformed 3d mesh).
 	RenderResult initBumpMap(LPDIRECT3DTEXTURE9 *pTex, TextureClass *pBumpSource);	///<copies data into bump-map format.
 	void renderMirror(CameraClass *cam, Real level);	///< Draw reflected scene into texture
-	void drawReflection(Int triangleCount, Int vertexCount);	///< Lay the reflection over the water just drawn
 	void drawSea(RenderInfoClass & rinfo);	///< Draw the surface of the water
 	///bounding box of frustum clipped polygon plane
 	Bool getClippedWaterPlane(CameraClass *cam, AABoxClass *box);
@@ -575,6 +564,7 @@ protected:
 	void synchronizeWaterStyle(void);
 	Int mapReflectionTargetSize() const;
 	void ensureMapReflectionTarget(void);
+	void releaseMapReflectionTarget(void);
 #if ZH_VULKAN_WATER
 	void invalidateWaterPathCapture(void);
 	Bool admitWaterPathCapture(CameraClass *cam, uint64_t nowMs);

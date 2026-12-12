@@ -85,7 +85,6 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/ObserverCamera.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -161,10 +160,6 @@
 #define PATCH_SCALE (4.0f * MAP_XY_FACTOR)	//horizontal scale factor. Adjust this and size to get desired vertex density.
 #define SEA_REFLECTION_SIZE 256		//dimensions of reflection texture
 #define WATER_REFLECTION_AREA_MARGIN 0.05f	//slack around the water's screen area, so filtering at its edge reads inside it
-#define WATER_REFLECTION_STRENGTH 0.55f	//how far a reflected object darkens the water under it
-#define WATER_REFLECTION_SKY_COLOR Vector3(1.0f,1.0f,1.0f)	//white, so where nothing stands the water keeps its own colour
-#define WATER_REFLECTION_HZ 30	//most times a second Classic map water's mirror is drawn again
-#define WATER_REFLECTION_JUMP 50.0f	//a camera moved further than this since the mirror draws it again at once
 #define SEA_BUMP_SCALE		(0.06f)		//scales the du/dv offsets stored in bump map (~ amount to perturb)
 #define BUMP_SIZE (50.f)
 #define REFLECTION_FACTOR 0.1f
@@ -534,8 +529,6 @@ void WaterRenderObjClass::setupJbaWaterShader(Bool aircraftHeight)
 	}
 }
 
-// SDL's map water composites the coloured mirror in its surface shader. Windows retains the
-// original assembly and its separate reflection pass. No texture assets or game data are changed.
 namespace {
 struct WaterHullMesh : WaterHullPoseCache::Mesh {
 	MeshModelClass *model;
@@ -651,7 +644,7 @@ Bool WaterRenderObjClass::isModernFullMirror() const
 #if ZH_VULKAN_WATER
 	// The original reflection mode keeps the selective, object-only mirror. Hybrid,
 	// also used if path tracing fails, admits ordinary scene models and terrain.
-	return m_renderingMirror && m_useModernWater && m_waterType==WATER_TYPE_0_TRANSLUCENT
+	return m_renderingMirror && usesModernMapWater()
 		&& (m_waterReflectionMode==WaterScreenReflection::Hybrid
 			|| WaterScreenReflection::IsPathTraced(m_waterReflectionMode));
 #else
@@ -2210,30 +2203,44 @@ void WaterRenderObjClass::synchronizeWaterStyle(void)
 	m_modernProfile = ModernWaterProfile();
 	m_modernProfileEnabled = FALSE;
 
-	// Classic clears the mirror to white; Modern clears it transparent. Bypass the
-	// stationary-camera reuse once, so neither style samples the other's background.
+	// Classic draws the surface directly. Release the previous capture without
+	// changing the player's reflection settings, and refresh on return to Modern.
+	if (!modern && m_waterType == WATER_TYPE_0_TRANSLUCENT)
+	{
+		releaseMapReflectionTarget();
+#if ZH_VULKAN_WATER
+		invalidateWaterPathCapture();
+#endif
+	}
 	m_reflectionReused = TRUE;
-	m_reflectionViewKept = FALSE;
 	// Keep wave time, capture/pause clock, gameplay levels and water-grid motion intact.
 #endif
+}
+
+void WaterRenderObjClass::releaseMapReflectionTarget(void)
+{
+	REF_PTR_RELEASE(m_pReflectionTexture);
+	m_reflectionTargetRequestSize = 0;
+	m_reflectionAreaMin.Set(0.0f,0.0f);
+	m_reflectionAreaMax.Set(0.0f,0.0f);
 }
 
 Int WaterRenderObjClass::mapReflectionTargetSize() const
 {
 #if ZH_VULKAN_WATER
-	if (m_useModernWater)
-		return WaterScreenReflection::MirrorSize(m_waterReflectionMode,
-			WaterPerformanceSettings::Applied().reflectionDetail);
-#endif
+	return WaterScreenReflection::MirrorSize(m_waterReflectionMode,
+		WaterPerformanceSettings::Applied().reflectionDetail);
+#else
 	return WaterScreenReflection::LegacyMirrorSize;
+#endif
 }
 
 void WaterRenderObjClass::ensureMapReflectionTarget(void)
 {
-	if (m_waterType!=WATER_TYPE_0_TRANSLUCENT)
+	if (!usesModernMapWater())
 		return;
 #if ZH_VULKAN_WATER
-	if (m_useModernWater && !WaterScreenReflection::UsesMirror(m_waterReflectionMode)
+	if (!WaterScreenReflection::UsesMirror(m_waterReflectionMode)
 		&& !WaterScreenReflection::IsPathTraced(m_waterReflectionMode))
 		return;
 #endif
@@ -2246,7 +2253,7 @@ void WaterRenderObjClass::ensureMapReflectionTarget(void)
 	// that usable reflection; initial Hybrid allocation can fall back to the original size.
 	Int fallbackSize=WaterScreenReflection::LegacyMirrorSize;
 #if ZH_VULKAN_WATER
-	if(m_useModernWater) fallbackSize=WaterScreenReflection::MirrorSize(WaterScreenReflection::Mirror,
+	fallbackSize=WaterScreenReflection::MirrorSize(WaterScreenReflection::Mirror,
 		WaterPerformanceSettings::Applied().reflectionDetail);
 #endif
 	TextureClass *replacement=DX8Wrapper::Create_Render_Target(size,size);
@@ -2257,7 +2264,6 @@ void WaterRenderObjClass::ensureMapReflectionTarget(void)
 	REF_PTR_RELEASE(m_pReflectionTexture);
 	m_pReflectionTexture=replacement;
 	m_reflectionReused=TRUE; // a newly allocated target must be rendered even at a stationary camera
-	m_reflectionViewKept=FALSE;
 }
 
 void WaterRenderObjClass::setupModernWaterShader(Bool river, Bool heightCorrection, Bool waveCage, Bool rotorHeight)
@@ -3308,7 +3314,6 @@ WaterRenderObjClass::WaterRenderObjClass(void)
 	m_waterPixelShader=0;		///<D3D handle to pixel shader.
 	m_riverWaterPixelShader=0;		///<D3D handle to pixel shader.
 	m_trapezoidWaterPixelShader=0;		///<D3D handle to pixel shader.
-	m_reflectionPixelShader=0;
 	m_riverWaterFoamPixelShader=0;
 	m_trapezoidWaterFoamPixelShader=0;
 	m_waterSparklesTexture=0;
@@ -3828,9 +3833,6 @@ void WaterRenderObjClass::ReleaseResources(void)
 	if (m_trapezoidWaterPixelShader)
 		m_trapezoidWaterPixelShader->Release();
 
-	if (m_reflectionPixelShader)
-		m_reflectionPixelShader->Release();
-
 	if (m_riverWaterPixelShader)
 		m_riverWaterPixelShader->Release();
 
@@ -3844,7 +3846,6 @@ void WaterRenderObjClass::ReleaseResources(void)
 	m_dwWaveVertexShader=0;
 	m_waterPixelShader = 0;
 	m_trapezoidWaterPixelShader=0;
-	m_reflectionPixelShader=0;
 	m_riverWaterPixelShader=0;
 	m_riverWaterFoamPixelShader=0;
 	m_trapezoidWaterFoamPixelShader=0;
@@ -3928,11 +3929,7 @@ void WaterRenderObjClass::ReAcquireResources(void)
 		m_pReflectionTexture = DX8Wrapper::Create_Render_Target (SEA_REFLECTION_SIZE, SEA_REFLECTION_SIZE);
 	}
 
-	if (m_waterType == WATER_TYPE_0_TRANSLUCENT)
-	{
-		ensureMapReflectionTarget();
-		m_reflectionViewKept = FALSE;
-	}
+	ensureMapReflectionTarget();
 
 	if (m_waterTrackSystem)
 		m_waterTrackSystem->ReAcquireResources();
@@ -3991,23 +3988,6 @@ void WaterRenderObjClass::ReAcquireResources(void)
 			DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_trapezoidWaterFoamPixelShader);
 			Register_Engine_Shader(m_trapezoidWaterFoamPixelShader, "trapezoid water foam ps.1.1");
 			compiledShader->Release();
-		}
-		shader =
-			"ps.1.1\n \
-			def c1, 0.333333, 0.333333, 0.333333, 0\n\
-			tex t0 ; the mirrored scene, looked up through the projected stage, white where nothing stands\n\
-			dp3 r1.rgb, t0, c1 ; how bright the mirror is here\n\
-			mov r1.rgb, 1-r1 ; how far that is from the white it was cleared to\n\
-			add r1.rgb, r1, r1\n\
-			add r1.rgb, r1, r1 ; four times and clamped, so anything standing there counts in full whatever its colour\n\
-			mul r0.rgb, r1, c0 ; darkened by the strength\n\
-			mov r0.rgb, 1-r0 ; multiplied into the water, so white leaves it as it was\n\
-			+mov r0.a, c0\n";
-		hr = D3DXAssembleShader( shader, (UINT)strlen(shader), NULL, NULL, 0, &compiledShader, NULL);
-		if (hr==0) {
-			hr = 	DX8Wrapper::_Get_D3D_Device()->CreatePixelShader((RenderUInt32*)compiledShader->GetBufferPointer(), &m_reflectionPixelShader);
-			compiledShader->Release();
-			Register_Engine_Shader(m_reflectionPixelShader, "water reflection ps.1.1");
 		}
 	}
 
@@ -4683,13 +4663,8 @@ void WaterRenderObjClass::synchronizeWaterReflection(void)
 			m_reflectionReused = TRUE;
 		m_waterReflectionMode = mode;
 	}
-	if (m_useModernWater && mode==WaterScreenReflection::SkyOnly && m_waterType==WATER_TYPE_0_TRANSLUCENT)
-	{
-		REF_PTR_RELEASE(m_pReflectionTexture);
-		m_reflectionTargetRequestSize=0;
-		m_reflectionAreaMin.Set(0.0f,0.0f);
-		m_reflectionAreaMax.Set(0.0f,0.0f);
-	}
+	if (usesModernMapWater() && mode==WaterScreenReflection::SkyOnly)
+		releaseMapReflectionTarget();
 	const Bool pathTracing = m_useModernWater && (WaterScreenReflection::IsPathTraced(mode) ||
         (WaterPathTracing::HardwareRequested() && WaterPerformanceSettings::Applied().sceneReflections &&
             WaterPathTracing::HardwareAvailable(DX8Wrapper::_Get_D3D_Device())));
@@ -4704,43 +4679,6 @@ void WaterRenderObjClass::synchronizeWaterReflection(void)
 	m_waterPathReproject = FALSE;
 }
 #endif
-
-//-------------------------------------------------------------------------------------------------
-/** Whether the kept mirror texture holds all the water this camera shows between shownMin and
-	* shownMax (its screen, -1 to 1).  Each corner of that rectangle goes down its ray to the water
-	* plane and back up through the view and projection the texture was drawn with; the four land in
-	* a convex quad, which is inside the texture's area when they all are.  A corner over the horizon
-	* says no. */
-//-------------------------------------------------------------------------------------------------
-Bool WaterRenderObjClass::keptReflectionCovers(CameraClass *cam, const Vector2 &shownMin, const Vector2 &shownMax, Real level) const
-{
-	const Vector3 eye = cam->Get_Position();
-	const float *view = (const float *)&m_reflectionView;
-	const float *projection = (const float *)&m_reflectionProjection;
-	for (Int corner = 0; corner < 4; ++corner)
-	{
-		Vector3 through;
-		cam->Un_Project(through, Vector2((corner & 1) ? shownMax.X : shownMin.X, (corner & 2) ? shownMax.Y : shownMin.Y));
-		const Vector3 ray = through - eye;
-		if (ray.Z > -0.0001f || eye.Z <= level)
-			return FALSE;
-		const Vector3 water = eye + ray * ((level - eye.Z) / ray.Z);
-		// row vectors, D3D's order: world, then view, then projection
-		const float point[4] = { water.X, water.Y, water.Z, 1.0f };
-		float camera[4], clip[4];
-		for (Int column = 0; column < 4; ++column)
-			camera[column] = point[0]*view[column] + point[1]*view[4+column] + point[2]*view[8+column] + point[3]*view[12+column];
-		for (Int column = 0; column < 4; ++column)
-			clip[column] = camera[0]*projection[column] + camera[1]*projection[4+column] + camera[2]*projection[8+column] + camera[3]*projection[12+column];
-		if (clip[3] <= 0.0f)
-			return FALSE;
-		const Real x = clip[0] / clip[3];
-		const Real y = clip[1] / clip[3];
-		if (x < m_reflectionAreaMin.X || x > m_reflectionAreaMax.X || y < m_reflectionAreaMin.Y || y > m_reflectionAreaMax.Y)
-			return FALSE;
-	}
-	return TRUE;
-}
 
 //-------------------------------------------------------------------------------------------------
 /** Our water may use effects that require run-time rendered textures.  These
@@ -4782,7 +4720,6 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 	// before held-capture reuse, scene export, or native capture work.
 	if (pathTracing && m_waterType == WATER_TYPE_0_TRANSLUCENT && !admitWaterPathCapture(cam,nowMs)) {
 		invalidateWaterPathCapture();
-		m_reflectionFresh = FALSE;
 		m_reflectionAreaMax = m_reflectionAreaMin;
 		return;
 	}
@@ -4795,17 +4732,15 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 		renderMirror(cam, m_level);	//generate texture containing reflected scene
 	}
 
-	if (m_waterType != WATER_TYPE_0_TRANSLUCENT)
+	// Classic has no scene reflection. Modern's Legacy mode still needs its mirror.
+	if (!usesModernMapWater())
 		return;
 #if ZH_VULKAN_WATER
 	// Screen-space and sky-only reflection draw no mirror; the shader then reads none.
-	if (m_useModernWater && !WaterScreenReflection::UsesMirror(mode) && !pathTracing)
+	if (!WaterScreenReflection::UsesMirror(mode) && !pathTracing)
 		return;
 #endif
-	// Mode/style changes resize only at a real mirror render boundary. SSR does not
-	// allocate an unused replacement, and Legacy/Classic restore their original density.
 	ensureMapReflectionTarget();
-	m_reflectionFresh = FALSE;
 	if (!m_pReflectionTexture && !pathTracing)
 		return;
 
@@ -4834,7 +4769,7 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 
 		Real rotorVertical=0;
 #if ZH_VULKAN_WATER
-		if (m_useModernWater && !pTrig->isRiver()) {
+		if (!pTrig->isRiver()) {
 			const auto &surface=AircraftEffects_waterSurface();
 			if (surface.count) for (Int k=1;k<pTrig->getNumPoints()-1;k+=2) {
 				const Int corner[4]={k+2<pTrig->getNumPoints()?k+2:k+1,k+1,k,0};
@@ -4890,9 +4825,7 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 		return;
 	}
 
-	// Classic's texture reaches a little past the screen, so a kept one still has the strip a
-	// scrolling camera brings in (below).  Modern's shader reads the area as part of the screen.
-	const Real limit = getMirrorAreaLimit();
+	const Real limit = 1.0f;
 	if (waterBehindCamera)
 	{	//a corner the camera cannot project says nothing about where the rest lands
 		areaMin.Set(-limit, -limit);
@@ -4918,27 +4851,6 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 		return;
 	}
 
-	// Classic's mirror is a second draw of the scene, and the frame it was costing was the gap between
-	// a water map and a dry one.  Its overlay looks the texture up through the view it was drawn with
-	// (drawReflection), so a texture kept while the camera moves still lands on the right water and
-	// only its content is late: drawn at most WATER_REFLECTION_HZ times a second, the rate retail drew
-	// the whole game at.  It is drawn at once when the water on screen now is not all inside what the
-	// kept one was drawn for, or lies at another level, or the camera jumped.  -directorrecord's corner
-	// window draws through a camera of its own and a film's pictures are not on the wall clock, so
-	// neither keeps one.
-	if (!m_useModernWater && m_reflectionViewKept && !TheObserverCamera.isWindowDrawn()
-		&& !GameEngine_isVideoFrame())
-	{
-		const long long perSecond = Clock_Ticks_Per_Second();
-		const long long now = Clock_Ticks();
-		const Bool due = perSecond <= 0 || (now - m_reflectionDrawnTicks) * WATER_REFLECTION_HZ >= perSecond;
-		const Bool jumped = (cam->Get_Transform().Get_Translation()
-			- m_reflectionCameraTransform.Get_Translation()).Length2() > WATER_REFLECTION_JUMP * WATER_REFLECTION_JUMP;
-		const Vector2 shownMin(max(areaMin.X, -1.0f), max(areaMin.Y, -1.0f));
-		const Vector2 shownMax(min(areaMax.X, 1.0f), min(areaMax.Y, 1.0f));
-		if (!due && !jumped && level == m_reflectionLevel && keptReflectionCovers(cam, shownMin, shownMax, level))
-			return;
-	}
 	m_reflectionReused = FALSE;
 	m_reflectionCameraTransform = cam->Get_Transform();
 	m_reflectionLevel = level;
@@ -4950,14 +4862,11 @@ void WaterRenderObjClass::updateRenderTargetTextures(CameraClass *cam)
 		return;
     // A refused hardware override retains the selected SSR/Sky behavior. Mirror/Hybrid
     // retain their planar capture, and PathTraced already retried its software tracer.
-    if (m_useModernWater && !WaterScreenReflection::UsesMirror(mode) && !WaterScreenReflection::IsPathTraced(mode))
+    if (!WaterScreenReflection::UsesMirror(mode) && !WaterScreenReflection::IsPathTraced(mode))
         return;
 #endif
 	if (!m_pReflectionTexture) return;
 	renderMirror(cam, m_reflectionLevel);
-	m_reflectionDrawnTicks = Clock_Ticks();
-	m_reflectionFresh = TRUE;
-	m_reflectionViewKept = FALSE;	// until this frame's water draw takes the view it was drawn for
 }
 
 #if ZH_VULKAN_WATER
@@ -5175,18 +5084,8 @@ void WaterRenderObjClass::renderMirror(CameraClass *cam, Real level)
 		PosixWaterMarkTimingMirror(DX8Wrapper::_Get_D3D_Device());
 #endif
 
-	// Clear the backbuffer
-	// The sea's cloud plane fills its background; map water has no such plane, so its target is
-	// cleared to white, which the overlay multiplies in as no change at all.
-#if !ZH_MODERN_WATER
-	WW3D::Begin_Render(m_waterType == WATER_TYPE_0_TRANSLUCENT,true,WATER_REFLECTION_SKY_COLOR);
-#else
-	// Modern water supplies its own sky. Classic multiplies a white-background mirror.
-	if (m_useModernWater)
-		WW3D::Begin_Render(m_waterType == WATER_TYPE_0_TRANSLUCENT,true,Vector3(0,0,0),0.0f);
-	else
-		WW3D::Begin_Render(m_waterType == WATER_TYPE_0_TRANSLUCENT,true,WATER_REFLECTION_SKY_COLOR);
-#endif
+	// Modern map water supplies its own sky. The sea renderer fills its background.
+	WW3D::Begin_Render(m_waterType == WATER_TYPE_0_TRANSLUCENT,true,Vector3(0,0,0),0.0f);
 
 	cam->Set_Transform( reflectedTransform );
 
@@ -8453,97 +8352,10 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	if (TheWaterTransparency->m_additiveBlend)
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_ONE );
 
-	drawReflection(rectangleCount*2, (rectangleCount+1)*2);
-
 	// the shroud is in the vertex colour now - see applyShroudToRiverDiffuse.  The second pass that
 	// used to apply it here darkened the banks twice.
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, cull);
 
-}
-
-//-------------------------------------------------------------------------------------------------
-/** Lays the reflection over water geometry still bound from the draw before.  The texture was
-	* rendered from a camera mirrored in the water plane, and a point on that plane lands on the
-	* same screen position in both views, so the ordinary camera's projection is the whole lookup. */
-//-------------------------------------------------------------------------------------------------
-void WaterRenderObjClass::drawReflection(Int triangleCount, Int vertexCount)
-{
-#if ZH_MODERN_WATER
-	if (m_useModernWater) return; // Modern water samples the mirror in its surface shader.
-#endif
-	if (!m_pReflectionTexture || !m_reflectionPixelShader)
-		return;	//the card refused a render target or a pixel shader
-
-	// multiplied into the water, so it keeps the colour it was drawn with and the shroud already on it
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetMultiplicativeShader);
-	DX8Wrapper::Set_Texture(0, NULL);
-	DX8Wrapper::Apply_Render_State_Changes();
-
-	// camera space -> clip space -> 0..1 texture space, divided by w in the projected stage
-	D3DXMATRIX projection;
-	DX8Wrapper::_Get_DX8_Transform(D3DTS_PROJECTION, *(Matrix4x4*)&projection);
-	// A texture kept from an earlier frame was drawn for that frame's view, so the lookup goes from
-	// this camera's space back to the world and through the view and projection it was drawn with.
-	// The water plane's points land where they did then, which is all the overlay needs.
-	if (m_reflectionFresh)
-	{
-		DX8Wrapper::_Get_DX8_Transform(D3DTS_VIEW, m_reflectionView);
-		m_reflectionProjection = *(Matrix4x4*)&projection;
-		m_reflectionViewKept = TRUE;
-		m_reflectionFresh = FALSE;	// a later water area this frame takes the same view back out
-	}
-	else if (m_reflectionViewKept)
-	{
-		Matrix4x4 view;
-		DX8Wrapper::_Get_DX8_Transform(D3DTS_VIEW, view);
-		D3DXMATRIX cameraToWorld;
-		float det;
-		D3DXMatrixInverse(&cameraToWorld, &det, (D3DXMATRIX*)&view);
-		projection = cameraToWorld * *(D3DXMATRIX*)&m_reflectionView * *(D3DXMATRIX*)&m_reflectionProjection;
-	}
-	D3DXMATRIX clipToTexture;
-	memset(&clipToTexture, 0, sizeof(D3DXMATRIX));
-	clipToTexture._11 = 0.5f;
-	clipToTexture._22 = -0.5f;
-	clipToTexture._41 = 0.5f;
-	clipToTexture._42 = 0.5f;
-	clipToTexture._43 = 1.0f;
-	// then from the whole screen onto the slice of it the texture was rendered for, still before
-	// the divide, so the offsets are scaled by w
-	const Real areaWidth = m_reflectionAreaMax.X - m_reflectionAreaMin.X;
-	const Real areaHeight = m_reflectionAreaMax.Y - m_reflectionAreaMin.Y;
-	D3DXMATRIX screenToArea;
-	D3DXMatrixIdentity(&screenToArea);
-	screenToArea._11 = 2.0f / areaWidth;
-	screenToArea._31 = -(1.0f + m_reflectionAreaMin.X) / areaWidth;
-	screenToArea._22 = 2.0f / areaHeight;
-	screenToArea._32 = (m_reflectionAreaMax.Y - 1.0f) / areaHeight;
-	D3DXMATRIX viewToTexture = projection * clipToTexture * screenToArea;
-	DX8Wrapper::_Set_DX8_Transform(D3DTS_TEXTURE0, *(Matrix4x4*)&viewToTexture);
-
-	DX8Wrapper::Set_DX8_Texture(0, m_pReflectionTexture->Peek_D3D_Texture());
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT3 | D3DTTFF_PROJECTED);
-
-	// D3D9 reads the strength from c0 and the D3D11 transcription from the texture factor's alpha
-	DX8Wrapper::_Get_D3D_Device()->SetPixelShaderConstantF(0, D3DXVECTOR4(WATER_REFLECTION_STRENGTH, WATER_REFLECTION_STRENGTH, WATER_REFLECTION_STRENGTH, WATER_REFLECTION_STRENGTH), 1);
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, REAL_TO_INT(WATER_REFLECTION_STRENGTH * 255.0f) << 24);
-	DX8Wrapper::Set_Pixel_Shader(m_reflectionPixelShader);
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, D3DCULL_NONE);
-
-	DX8Wrapper::Draw_Triangles(0, triangleCount, 0, vertexCount);
-
-	DX8Wrapper::Set_Pixel_Shader(NULL);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_PASSTHRU|0);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture(0, NULL);
-	ShaderClass::Invalidate();	//everything above was set behind the shader's back
 }
 
 void WaterRenderObjClass::setupFlatWaterShader(Bool heightCorrection,Bool waveCage,Bool rotorHeight)
@@ -8973,8 +8785,6 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 			W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
 		}
 	}
-
-	drawReflection(rectangleCount*2, (rectangleCount+1)*2);
 
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, cull);
 }

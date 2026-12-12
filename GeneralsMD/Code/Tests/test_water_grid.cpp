@@ -6555,7 +6555,7 @@ public:
         CHECK(m_modernHullObjectIDs.empty() && m_modernFoamDrawObjectIDs.empty());
         CHECK(!m_modernShoreReady && !m_modernCoastalReady && !m_modernCoastalViewReady);
         CHECK(m_modernCoastalRevision==0 && m_modernProfile.frames==0);
-        CHECK(m_reflectionReused); // force the new clear colour even with a stationary camera
+        CHECK(m_reflectionReused); // refresh on return to Modern even with a stationary camera
         CHECK_EQ(m_modernWaveTime,37.5f);CHECK_EQ(m_level,7);CHECK(m_drawnMotionEnabled);
         const auto clock=m_modernCaptureClock.Update(90,true);
         CHECK(!clock.restarted && clock.elapsed==0 && clock.seconds==90.0/LOGICFRAMES_PER_SECOND);
@@ -6587,6 +6587,28 @@ public:
             m_reflectionReused=FALSE;checkUnchanged();
             updateRenderTargetTextures(NULL);checkUnchanged();
             CHECK_EQ(m_modernWaveTime,37.5f);CHECK_EQ(m_level,7);CHECK(m_drawnMotionEnabled);
+        }
+    }
+    void checkClassicReflectionTargets() {
+        using namespace WaterScreenReflection;
+        // Exercise both the water selector and Original Graphics with a saved Modern style.
+        for (int setting : {0,1,2,3}) {
+            TheWritableGlobalData->m_waterReflection=setting;
+            const Mode mode=ResolveRuntime(setting);
+            for (bool originalGraphics : {false,true}) {
+                TheWritableGlobalData->m_waterStyle=originalGraphics ? 1 : 0;
+                TheWritableGlobalData->m_classicGraphics=originalGraphics;
+                updateRenderTargetTextures(NULL);
+                CHECK(!m_useModernWater && !m_pReflectionTexture && !m_reflectionTargetRequestSize);
+                CHECK(!ensureReflectionTarget()); // device reset must also skip Classic
+                CHECK(TheGlobalData->m_waterReflectionEnabled && TheGlobalData->m_waterReflection==setting);
+
+                TheWritableGlobalData->m_classicGraphics=FALSE;
+                TheWritableGlobalData->m_waterStyle=1;
+                updateRenderTargetTextures(NULL);
+                CHECK(m_useModernWater && m_waterReflectionMode==mode);
+                CHECK(bool(ensureReflectionTarget())==(UsesMirror(mode) || IsPathTraced(mode)));
+            }
         }
     }
 #endif
@@ -6999,6 +7021,7 @@ TEST(water_style_changes_at_render_boundary_without_advancing_paused_time_or_rel
 #if defined(__linux__)
             water.checkReflectionChanges();
             water.checkPerformanceChanges();
+            water.checkClassicReflectionTargets();
             water.checkMovementChanges(device);
 #endif
             TheWritableGlobalData=NULL;water.seedPresentation();

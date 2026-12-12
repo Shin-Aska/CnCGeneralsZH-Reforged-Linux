@@ -16773,7 +16773,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Orijinal, orijinal suyu, parıltıları, yansımaları ve dümen sularını kullanır. Modern; dalgalar, kıyı ayrıntısı ve gövde köpüğü ekler. Kabul Et'e basınca uygulanır."
+"Orijinal stil, suyun parıltısını ve dümen suyunu korur. Modern stil dalgalar, yansımalar, kıyı ayrıntıları ve gövde çevresinde köpük ekler. Kabul Et'e basınca uygulanır."
 END
 
 GUI:CloudStyle

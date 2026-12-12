@@ -48,10 +48,7 @@ inline float SunBoxMiddle( float lo, float hi, float halfWidth )
 /** The view mirrored in a level water plane at height level.  A camera reflected in the water sees a
 		point exactly when the unreflected one sees the point's reflection, so the mirror's frustum is the
 		frame's own with every plane turned over: N.p = D becomes (Nx, Ny, -Nz).p = D - 2 level Nz, the
-		inside staying inside.  Hand it the view as wide as the mirror's view plane may reach: Classic
-		map water's runs a little past the screen (WaterRenderObjClass::getMirrorAreaLimit), and within
-		that the water's part of the screen only narrows it.  Only the four sides are turned, the ones
-		the caster test reads. */
+		inside staying inside. Only the four sides read by the caster test are turned. */
 inline FrustumClass SunShadowMirroredFrustum( const FrustumClass &view, float level )
 {
 	FrustumClass mirrored = view;

@@ -15154,7 +15154,7 @@ GUI:WaterStyle1
 END
 
 TOOLTIP:WaterStyle
-"Original nutzt das Wasser des Originals mit Glitzern, Spiegelungen und Kielwasser. Modern fügt Wellen, Details am Ufer und Schaum am Rumpf hinzu. Gilt, sobald du Annehmen drückst."
+"Original behält das Glitzern auf dem Wasser und das Kielwasser bei. Modern fügt Wellen, Spiegelungen, Details am Ufer und Schaum am Rumpf hinzu. Gilt, sobald du Annehmen drückst."
 END
 
 GUI:CloudStyle
