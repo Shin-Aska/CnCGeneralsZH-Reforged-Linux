@@ -14,7 +14,7 @@ from bigfile import _read_index, write_archive, archive_digest
 PACK_RELATIVE = Path("Portraits/modernizedimageportraits.big")
 SOURCE_RELATIVE = Path("Portraits/Art/Textures")
 CANONICAL_SOURCE = Path(__file__).resolve().parents[1] / SOURCE_RELATIVE
-LINUX_PACK = Path("share/zero-hour-reforged/overlay") / PACK_RELATIVE
+LINUX_PACK = Path("share/generals-modernized/overlay") / PACK_RELATIVE
 MEMBER = re.compile(r"Art/Textures/HDPortrait_([A-Za-z0-9_.-]+)\.(tga|jpg)\Z", re.IGNORECASE)
 COMPACT_RELATIVE = Path("Compact/Art/Textures")
 COMPACT_MANIFEST = "compact-manifest.json"

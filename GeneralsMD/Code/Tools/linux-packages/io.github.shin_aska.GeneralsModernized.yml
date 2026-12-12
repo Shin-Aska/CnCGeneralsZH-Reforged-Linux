@@ -36,10 +36,10 @@ modules:
           /app/lib/generals-modernized/share/icons
       - ln -s ../lib/generals-modernized/generals-modernized.sh /app/bin/generals-modernized
       - sed -e 's/^Exec=.*/Exec=generals-modernized/' -e "s/^Icon=.*/Icon=${FLATPAK_ID}/"
-          -e '/^# a template/d' folder/share/applications/zero-hour-reforged.desktop
+          -e '/^# a template/d' folder/share/applications/generals-modernized.desktop
           > "/app/share/applications/${FLATPAK_ID}.desktop"
-      - install -m 644 folder/share/icons/hicolor/48x48/apps/zero-hour-reforged.png
+      - install -m 644 folder/share/icons/hicolor/48x48/apps/generals-modernized.png
           "/app/share/icons/hicolor/48x48/apps/${FLATPAK_ID}.png"
-      - install -m 644 folder/share/icons/hicolor/128x128/apps/zero-hour-reforged.png
+      - install -m 644 folder/share/icons/hicolor/128x128/apps/generals-modernized.png
           "/app/share/icons/hicolor/128x128/apps/${FLATPAK_ID}.png"
       - install -m 644 "${FLATPAK_ID}.metainfo.xml" /app/share/metainfo/

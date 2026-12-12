@@ -25,8 +25,8 @@
 #                                                 portable mode); a Zero Hour in <out>/GameData is used as -root
 #   <out>/UserData/                               the portable settings folder, shipped empty but for its README
 #   <out>/bin/generals                            stripped; bin/generals.debug beside it (a GNU debuglink)
-#   <out>/share/zero-hour-reforged/overlay/       the small engine overlay (optional HD archives excluded)
-#   <out>/share/zero-hour-reforged/licenses/      from macos-app-licenses.txt, checked against the link line
+#   <out>/share/generals-modernized/overlay/       the small engine overlay (optional HD archives excluded)
+#   <out>/share/generals-modernized/licenses/      from macos-app-licenses.txt, checked against the link line
 #   <out>/share/applications/, share/icons/       a .desktop file and the icon (Main/Generals.ico's 48 px, and 128 px)
 #   <out>/VERSION, <out>/README.txt               which build this is; how to install it and point it at Zero Hour
 #   <out>.tar.zst                                 the folder, packed (not with --no-tar)
@@ -169,7 +169,7 @@ STARTED=1
 mkdir -p "$OUT" || fail "cannot create $OUT"
 OUT="$(cd "$OUT" && pwd)"
 mounts+=( -v "$(dirname "$OUT"):$(dirname "$OUT")" )
-S="$OUT/share/zero-hour-reforged"
+S="$OUT/share/generals-modernized"
 mkdir -p "$OUT/bin" "$OUT/UserData" "$S/overlay" "$S/licenses" "$OUT/share/applications" "$OUT/share/icons/hicolor/48x48/apps" \
 	"$OUT/share/icons/hicolor/128x128/apps" \
 	|| fail "cannot create $OUT"
@@ -229,8 +229,8 @@ exec "$here/bin/generals" "$@"
 LAUNCHER
 chmod +x "$OUT/generals-modernized.sh"
 
-python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png" 48 \
-	&& python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" 128 \
+python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/48x48/apps/generals-modernized.png" 48 \
+	&& python3 "$CODE/Tools/generals-icon.py" png "$CODE/Main/Generals.ico" "$OUT/share/icons/hicolor/128x128/apps/generals-modernized.png" 128 \
 	|| fail "cannot make the icon"
 
 cat > "$OUT/UserData/README.txt" <<'USERDATA'
@@ -242,13 +242,13 @@ Registry.ini here remembers where your Zero Hour is. The upscaled art, if you ha
 ReforgedArt folder here.
 USERDATA
 
-cat > "$OUT/share/applications/zero-hour-reforged.desktop" <<'DESKTOP'
+cat > "$OUT/share/applications/generals-modernized.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Generals Modernized
 Comment=Play Command & Conquer Generals and Zero Hour
 Exec=generals-modernized.sh
-Icon=zero-hour-reforged
+Icon=generals-modernized
 # a template: to use it, put the folder's path in Exec and copy this file to ~/.local/share/applications
 Categories=Game;StrategyGame;
 Terminal=false
@@ -322,7 +322,7 @@ FILES
                                      use ~/.local/share/Command and Conquer Generals Zero Hour Data/
                                      ($XDG_DATA_HOME's, when that is set) instead.
   Which build this is:               VERSION
-  Licences:                          share/zero-hour-reforged/licenses/
+  Licences:                          share/generals-modernized/licenses/
 
 UPDATE
   Unpack the new version, then move this folder's UserData (and GameData, if you made one) into it.

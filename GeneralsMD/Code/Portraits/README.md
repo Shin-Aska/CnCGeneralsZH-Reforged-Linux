@@ -10,7 +10,7 @@ resized. The JPEG conversion is lossy; the TGA masters remain the editing source
 The shared Linux and Windows stager assembles these tracked bytes into
 `Portraits/modernizedimageportraits.big` inside the game overlay. The Windows
 portable ZIP and HD standalone carry the same BIG bytes; on Linux its path is
-`share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big`.
+`share/generals-modernized/overlay/Portraits/modernizedimageportraits.big`.
 The smaller Original Portraits AppImage and Windows executable omit the archive
 and use the portraits from the player's installed games.
 

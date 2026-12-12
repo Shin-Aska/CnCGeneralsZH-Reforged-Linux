@@ -319,7 +319,7 @@ class PortraitPackTests(unittest.TestCase):
         if sys.platform != "win32":
             self.assertEqual((self.out / PACK_RELATIVE).stat().st_mode & 0o777, 0o644)
         audit_overlay(self.out, self.source)
-        linux_overlay = self.root / "linux/share/zero-hour-reforged/overlay"
+        linux_overlay = self.root / "linux/share/generals-modernized/overlay"
         stage(self.data, linux_overlay, require_portraits=True)
         self.assertEqual((linux_overlay / PACK_RELATIVE).read_bytes(), (self.out / PACK_RELATIVE).read_bytes())
         archive = self.root / "portable.zip"

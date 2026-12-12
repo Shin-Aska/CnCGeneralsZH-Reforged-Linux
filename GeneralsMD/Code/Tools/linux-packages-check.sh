@@ -18,7 +18,7 @@
 # distribution.  Per distribution, two containers:
 #
 #   minimal   the package installed with only what it Depends/Requires (no recommended or weak dependencies),
-#             then cut off the network: E1 (Tools/replay-check.sh --installed) through /usr/bin/zero-hour-reforged,
+#             then cut off the network: E1 (Tools/replay-check.sh --installed) through /usr/bin/generals-modernized,
 #             its launcher and its own overlay discovery, at the pins: seed 0 at 40 s of game time, seeds 0
 #             and 1 at 400 s.  The game data is mounted read-only (rule 9 as ever: the runs root at a farm of it);
 #   drawn     the package installed as a player gets it (recommended dependencies on; on Arch, the Vulkan and
@@ -75,7 +75,7 @@ CODE="$(cd "$(dirname "$0")/.." && pwd)"
 PKGS="$(cd "$PKGS" && pwd -P)"
 file_of() {
 	local package
-	for package in "$PKGS"/generals-modernized$1 "$PKGS"/zero-hour-reforged$1; do
+	for package in "$PKGS"/generals-modernized$1; do
 		if [ -f "$package" ]; then printf '%s\n' "$package"; return; fi
 	done
 }
@@ -159,8 +159,8 @@ check_without_data() {	# check_without_data <container> <format> <work>: the eng
 		-e APPIMAGE_EXTRACT_AND_RUN=1 -w "$work" "$name" bash -s -- "$format" "$APPIMAGE" "$work" <<'SMOKE'
 set -eu
 format="$1" appimage="$2" work="$3"
-folder=/usr/lib/zero-hour-reforged
-launcher=/usr/bin/zero-hour-reforged
+folder=/usr/lib/generals-modernized
+launcher=/usr/bin/generals-modernized
 if [ "$format" = appimage ]; then
 	# Artifact downloads need not preserve executable bits. Copy into the writable work directory;
 	# the package input stays read-only. Extract once for layout/ldd, then exercise the actual runtime.
@@ -169,12 +169,23 @@ if [ "$format" = appimage ]; then
 	launcher="$work/engine.AppImage"
 	env -u APPIMAGE_EXTRACT_AND_RUN timeout 90 "$launcher" --appimage-extract > "$work/appimage-extract.log"
 	folder="$work/squashfs-root"
+else
+	# The download filename alone does not establish the installed package's identity.
+	case "$format" in
+		deb) dpkg-query -W -f='${Package}\n' generals-modernized ;;
+		rpm) rpm -q --qf '%{NAME}\n' generals-modernized ;;
+		arch) pacman -Qq generals-modernized ;;
+	esac | grep -Fxq generals-modernized
+	desktop=/usr/share/applications/generals-modernized.desktop
+	grep -Fxq 'Exec=generals-modernized' "$desktop"
+	grep -Fxq 'Icon=generals-modernized' "$desktop"
+	test -s /usr/share/icons/hicolor/128x128/apps/generals-modernized.png
 fi
 test -x "$launcher"
 test -x "$folder/bin/generals"
 test -s "$folder/VERSION"
-test -d "$folder/share/zero-hour-reforged/overlay"
-test -s "$folder/share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md"
+test -d "$folder/share/generals-modernized/overlay"
+test -s "$folder/share/generals-modernized/licenses/Generals-Modernized-LICENSE.md"
 ldd "$folder/bin/generals" > "$work/ldd.log" 2>&1
 cat "$work/ldd.log"
 if grep -q 'not found' "$work/ldd.log"; then
@@ -214,7 +225,7 @@ check_distribution() {	# check_distribution <label> <image> <format>
 exec docker exec -i -u $(id -u):$(id -g) -e HOME -e ZH_USER_DATA_DIR -e ZH_UNATTENDED -e APPIMAGE_EXTRACT_AND_RUN=1 -e TMPDIR=$T/tmp -w "\$PWD" $name timeout 900 "\$@"
 RUNNER
 	chmod +x "$T/runner"
-	local target=( --installed /usr/bin/zero-hour-reforged ) e1a e1b
+	local target=( --installed /usr/bin/generals-modernized ) e1a e1b
 	[ "$format" = appimage ] && target=( --appimage "$APPIMAGE" )
 	e1a="$(TMPDIR="$T/tmp" REPLAY_CHECK_RUNNER="$T/runner" bash "$CODE/Tools/replay-check.sh" "${target[@]}" --data "$DATA" --seeds 0 --maxframes $SHORT 2>&1)"
 	e1b="$(TMPDIR="$T/tmp" REPLAY_CHECK_RUNNER="$T/runner" bash "$CODE/Tools/replay-check.sh" "${target[@]}" --data "$DATA" --seeds "0 1" --maxframes $LONG 2>&1)"
@@ -233,7 +244,7 @@ RUNNER
 		if ! as_root "$name" "$(install_cmd "$label" drawn)" > "$T/install-drawn.log" 2>&1; then
 			say "$label: the default install failed:"; cat "$T/install-drawn.log"; docker rm -f "$name" > /dev/null; return 1
 		fi
-		local run=/usr/bin/zero-hour-reforged shot
+		local run=/usr/bin/generals-modernized shot
 		[ "$format" = appimage ] && run="$APPIMAGE"
 		mkdir -p "$T/draw-user" "$T/draw-home"
 		docker exec -u "$(id -u):$(id -g)" -e HOME="$T/draw-home" -e ZH_USER_DATA_DIR="$T/draw-user/" -e ZH_UNATTENDED=1 \

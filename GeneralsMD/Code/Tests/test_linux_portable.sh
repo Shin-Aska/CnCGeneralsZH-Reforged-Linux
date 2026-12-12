@@ -64,17 +64,17 @@ check '[ -x "$OUT/generals-modernized.sh" ] && [ -x "$OUT/bin/generals" ] && [ -
 	"the launcher, generals and its debug file"
 check 'readelf -S "$OUT/bin/generals" | grep -q "\.gnu_debuglink" && ! readelf -S "$OUT/bin/generals" | grep -q "\.debug_info"' \
 	"generals is stripped and names its debug file"
-check '[ -d "$OUT/share/zero-hour-reforged/overlay" ] && [ -n "$(ls "$OUT/share/zero-hour-reforged/overlay")" ]' "the overlay"
+check '[ -d "$OUT/share/generals-modernized/overlay" ] && [ -n "$(ls "$OUT/share/generals-modernized/overlay")" ]' "the overlay"
 check '[ -z "$(find "$OUT" -name "Reforged*.big")" ]' "--no-art: no Reforged*.big in the folder"
-check 'python3 "$CODE/Tools/portrait_pack.py" audit-overlay "$OUT/share/zero-hour-reforged/overlay"' \
+check 'python3 "$CODE/Tools/portrait_pack.py" audit-overlay "$OUT/share/generals-modernized/overlay"' \
     "finished project-owned portraits match canonical bytes; unrelated archives stay excluded"
-check '[ -f "$OUT/share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md" ] && [ -f "$OUT/share/zero-hour-reforged/licenses/SDL3-LICENSE.txt" ]' \
+check '[ -f "$OUT/share/generals-modernized/licenses/Generals-Modernized-LICENSE.md" ] && [ -f "$OUT/share/generals-modernized/licenses/SDL3-LICENSE.txt" ]' \
 	"the licences"
-check 'grep -q "this notice may not be removed or altered" "$OUT/share/zero-hour-reforged/licenses/LZH-Light-LICENSE.txt" && grep -q "GNU GPL option, version 2 or later" "$OUT/share/zero-hour-reforged/licenses/FreeType-OPTION.txt" && [ -f "$OUT/share/zero-hour-reforged/licenses/FreeType-GPLv2.txt" ]' \
+check 'grep -q "this notice may not be removed or altered" "$OUT/share/generals-modernized/licenses/LZH-Light-LICENSE.txt" && grep -q "GNU GPL option, version 2 or later" "$OUT/share/generals-modernized/licenses/FreeType-OPTION.txt" && [ -f "$OUT/share/generals-modernized/licenses/FreeType-GPLv2.txt" ]' \
 	"LZH-Light's notice, and FreeType's GPLv2-or-later option with its GPLv2 text"
-check 'python3 -c "import struct,sys; d=open(sys.argv[1],\"rb\").read(); sys.exit(0 if d[:8]==b\"\\x89PNG\\r\\n\\x1a\\n\" and struct.unpack(\">II\", d[16:24])==(48,48) else 1)" "$OUT/share/icons/hicolor/48x48/apps/zero-hour-reforged.png"' \
+check 'python3 -c "import struct,sys; d=open(sys.argv[1],\"rb\").read(); sys.exit(0 if d[:8]==b\"\\x89PNG\\r\\n\\x1a\\n\" and struct.unpack(\">II\", d[16:24])==(48,48) else 1)" "$OUT/share/icons/hicolor/48x48/apps/generals-modernized.png"' \
 	"the icon, a 48 px PNG"
-check 'grep -Fxq "Exec=generals-modernized.sh" "$OUT/share/applications/zero-hour-reforged.desktop" && grep -q -- "-root" "$OUT/README.txt"' \
+check 'grep -Fxq "Exec=generals-modernized.sh" "$OUT/share/applications/generals-modernized.desktop" && grep -q -- "-root" "$OUT/README.txt"' \
 	"the .desktop file, and README.txt with the launch-option line"
 head_commit="$(git -C "$CODE" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)"
 check 'grep -q "^commit $head_commit" "$OUT/VERSION" && grep -q "^built [0-9-]*T[0-9:]*Z$" "$OUT/VERSION"' \

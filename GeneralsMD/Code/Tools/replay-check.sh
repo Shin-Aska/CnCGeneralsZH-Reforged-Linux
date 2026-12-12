@@ -71,7 +71,7 @@
 #                     before the log is removed (Tests/run_locomotor_check.sh reads port defect 33's check)
 #   --package <folder>  the same for a Linux package (P3, Tools/linux-portable.sh): its launcher
 #                     generals-modernized.sh runs with no -root and no -overlay; the overlay it must report is
-#                     <folder>/share/zero-hour-reforged/overlay, the install is found through Registry.ini
+#                     <folder>/share/generals-modernized/overlay, the install is found through Registry.ini
 #   --appimage <file>  the same for the package as one AppImage: the file itself runs, mounted through FUSE; the
 #                     overlay it must report is under its own mount point, which is new every run
 #   --installed <command> [--overlay-pattern <glob>]
@@ -79,7 +79,7 @@
 #                     only where REPLAY_CHECK_RUNNER runs it (a container the package is installed in, or
 #                     "flatpak run" with the app's ID as <command>), so nothing of it is looked for here.  It
 #                     runs with no -root and no -overlay, as --package; the overlay it must report matches
-#                     <glob> (default */share/zero-hour-reforged/overlay).  Needs REPLAY_CHECK_RUNNER
+#                     <glob> (default */share/generals-modernized/overlay).  Needs REPLAY_CHECK_RUNNER
 #   REPLAY_CHECK_RUNNER  (environment) a command every run is started through, e.g. a script that runs
 #                     its arguments inside a container (P3's clean-environment E1); unset, none
 #   --app <.app>      E1 on the bundle itself, "tests what ships" (P1 step 5): its Contents/MacOS/generals
@@ -132,11 +132,12 @@ while [ $# -gt 0 ]; do
 			APP="$(cd "$2" && pwd -P)"
 			GENERALS="$APP/generals-modernized.sh"
 			[ -f "$GENERALS" ] || GENERALS="$APP/zero-hour-reforged.sh"
-			PACKAGED_OVERLAY="$APP/share/zero-hour-reforged/overlay"
+			PACKAGED_OVERLAY="$APP/share/generals-modernized/overlay"
+			[ -d "$PACKAGED_OVERLAY" ] || PACKAGED_OVERLAY="$APP/share/zero-hour-reforged/overlay"
 			shift 2;;
-		--appimage) APP="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; GENERALS="$APP"; PACKAGED_OVERLAY="*/share/zero-hour-reforged/overlay"; shift 2;;
+		--appimage) APP="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; GENERALS="$APP"; PACKAGED_OVERLAY="*/share/generals-modernized/overlay"; shift 2;;
 		--installed) APP="$2"; GENERALS="$2"; INSTALLED=1
-			[ -n "$PACKAGED_OVERLAY" ] || PACKAGED_OVERLAY="*/share/zero-hour-reforged/overlay"; shift 2;;
+			[ -n "$PACKAGED_OVERLAY" ] || PACKAGED_OVERLAY="*/share/generals-modernized/overlay"; shift 2;;
 		--overlay-pattern) PACKAGED_OVERLAY="$2"; shift 2;;
 		--data) DATA="$2"; shift 2;;
 		--seeds) SEEDS="$2"; shift 2;;

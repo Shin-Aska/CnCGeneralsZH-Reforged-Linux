@@ -74,8 +74,11 @@ class LinuxReleaseTests(unittest.TestCase):
                         "needs glibc GLIBC_2.31 or newer, and fontconfig; art left out\n").encode(),
             "README.txt": b"synthetic engine-only fixture\n",
             "UserData/README.txt": b"empty user folder description\n",
-            "share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md": b"synthetic licence marker\n",
-            "share/zero-hour-reforged/overlay/Data/INI/CiFixture.ini": b"synthetic overlay fixture\n",
+            "share/applications/generals-modernized.desktop": b"Exec=generals-modernized.sh\nIcon=generals-modernized\n",
+            "share/icons/hicolor/48x48/apps/generals-modernized.png": b"small icon\n",
+            "share/icons/hicolor/128x128/apps/generals-modernized.png": b"large icon\n",
+            "share/generals-modernized/licenses/Generals-Modernized-LICENSE.md": b"synthetic licence marker\n",
+            "share/generals-modernized/overlay/Data/INI/CiFixture.ini": b"synthetic overlay fixture\n",
             release.LINUX_PACK.as_posix(): source_pack.read_bytes(),
         }
         for name, data in self.files.items():
@@ -169,19 +172,44 @@ class LinuxReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "destination already exists"):
             release.extract_portable(archive, destination)
 
-    def test_legacy_archive_can_be_imported_for_repackaging(self):
-        (self.portable / "generals-modernized.sh").rename(self.portable / "zero-hour-reforged.sh")
-        desktop = Path("share/applications/zero-hour-reforged.desktop")
-        (self.portable / desktop).parent.mkdir(parents=True)
-        (self.portable / desktop).write_text("Exec=zero-hour-reforged.sh\n")
-        archive = self.archive(root="ZeroHourReforged-linux-x86_64")
+    def check_legacy_import(self, root, launcher):
+        if launcher != release.LAUNCHER:
+            (self.portable / release.LAUNCHER).rename(self.portable / launcher)
+        share = self.portable / "share"
+        (share / "generals-modernized").rename(share / "zero-hour-reforged")
+        licenses = share / "zero-hour-reforged/licenses"
+        (licenses / "Generals-Modernized-LICENSE.md").rename(licenses / "Zero-Hour-Reforged-LICENSE.md")
+        for icon in share.glob("icons/hicolor/*/apps/generals-modernized.png"):
+            icon.rename(icon.with_name("zero-hour-reforged.png"))
+        desktop = share / "applications/generals-modernized.desktop"
+        desktop.write_text(f"Exec={launcher}\nIcon=zero-hour-reforged\n")
+        desktop.rename(desktop.with_name("zero-hour-reforged.desktop"))
+        archive = self.archive(root=root)
         destination = self.work / "imported"
-        with self.assertRaisesRegex(ValueError, "unexpected archive root"):
+        with self.assertRaises(ValueError):
             release.extract_portable(archive, destination)
         release.extract_portable(archive, destination, allow_legacy=True)
         result = destination / release.ROOT
-        release.audit_portable(result)
-        self.assertEqual((result / desktop).read_text(), "Exec=generals-modernized.sh\n")
+        for name, data in self.files.items():
+            self.assertEqual((result / name).read_bytes(), data)
+        self.assertTrue((result / release.LEGACY_PACK).samefile(result / release.LINUX_PACK))
+
+    def test_legacy_archive_can_be_imported_for_repackaging(self):
+        self.check_legacy_import("ZeroHourReforged-linux-x86_64", "zero-hour-reforged.sh")
+
+    def test_modernized_111_archive_with_old_data_paths_can_be_imported(self):
+        self.check_legacy_import(release.ROOT, release.LAUNCHER)
+
+    def test_import_rejects_ambiguous_overlays(self):
+        (self.portable / release.LEGACY_SHARE / "overlay").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "mixed portable data directories"):
+            release.extract_portable(self.archive(), self.work / "mixed", allow_legacy=True)
+
+    def test_wrong_desktop_identity_fails_audit(self):
+        desktop = self.portable / "share/applications/generals-modernized.desktop"
+        desktop.write_text("Exec=generals-modernized.sh\nIcon=zero-hour-reforged\n")
+        with self.assertRaisesRegex(ValueError, "desktop entry"):
+            release.audit_portable(self.portable)
 
     def test_digest_streams_files_without_python311_helpers(self):
         # Jammy's Python 3.10 lacks file_digest. Also cross multiple read boundaries
@@ -195,11 +223,11 @@ class LinuxReleaseTests(unittest.TestCase):
 
     def test_forbidden_game_and_player_files_are_refused_without_partial_output(self):
         names = (
-            "share/zero-hour-reforged/overlay/INIZH.BIG",
-            "share/zero-hour-reforged/overlay/intro.bik",
-            "share/zero-hour-reforged/overlay/audio.wbank",
-            "share/zero-hour-reforged/overlay/GameData/README.txt",
-            "share/zero-hour-reforged/overlay/ZH_Generals/data.txt",
+            "share/generals-modernized/overlay/INIZH.BIG",
+            "share/generals-modernized/overlay/intro.bik",
+            "share/generals-modernized/overlay/audio.wbank",
+            "share/generals-modernized/overlay/GameData/README.txt",
+            "share/generals-modernized/overlay/ZH_Generals/data.txt",
             "UserData/Registry.ini",
             "UserData/Save/player.sav",
         )

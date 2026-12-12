@@ -86,6 +86,7 @@ case "$MAINTAINER" in *"<>"*|" <"*) fail "set ZH_PACKAGE_MAINTAINER, or a git id
 file_prefix=generals-modernized
 F="$W/$file_prefix-linux-x86_64"
 if [ -n "$PORTABLE" ]; then
+	# Extraction audits the staged folder before adding any compatibility link for old engines.
 	python3 "$CODE/Tools/linux-release.py" extract-portable "$PORTABLE" "$W" --allow-legacy || fail "unsafe or invalid portable archive"
 	glibc="$(package_check_linux_abi "$F/bin/generals" 0 x86_64)" || fail "the imported binary failed the portable ABI/dependency checks"
 	grep -Eq '^(Generals Modernized|Zero Hour Reforged) [0-9]+\.[0-9]+\.[0-9]+ for Linux \(x86_64\)$' "$F/VERSION" \
@@ -105,14 +106,13 @@ else
 	[ -n "$CMAKE" ] && portable+=( --cmake "$CMAKE" )
 	[ -n "$JOBS" ] && portable+=( --jobs "$JOBS" )
 	bash "$CODE/Tools/linux-portable.sh" "${portable[@]}" || fail "linux-portable.sh failed"
+	python3 "$CODE/Tools/linux-release.py" audit-portable "$F" || fail "the engine-only folder contains unexpected files"
 fi
-python3 "$CODE/Tools/linux-release.py" audit-portable "$F" || fail "the engine-only folder contains unexpected files"
 if wants appimage; then
 	package_make_appimage "$F" "$APPIMAGETOOL" "$RUNTIME" x86_64 || fail "AppImage creation failed"
 fi
 VERSION="$(sed -En 's/^(Generals Modernized|Zero Hour Reforged) ([0-9]+\.[0-9]+\.[0-9]+) for Linux \(x86_64\)$/\2/p' "$F/VERSION")"
 [ -n "$VERSION" ] || fail "no version in $F/VERSION"
-TARBALL_SHA="$(sha256sum "$F.tar.zst" | cut -d ' ' -f 1)"
 cp "$F.tar.zst" "$OUT/" || fail "cannot copy the tarball"
 if wants appimage; then
 	for suffix in '' '-original-portraits'; do
@@ -133,22 +133,30 @@ if wants deb || wants rpm; then
 		&& cd '$W/cpack' && cpack -G '$gens' >> '$W/cpack.log' 2>&1; status=\$?; chown -R $owner '$W'; exit \$status" \
 		|| { tail -n 20 "$W/cpack.log" >&2; fail "CPack failed (the log: $W/cpack.log)"; }
 	if wants deb; then
-		cp "$W/cpack/zero-hour-reforged_${VERSION}_amd64.deb" "$OUT/${file_prefix}_${VERSION}_amd64.deb" || fail "no .deb"
+		cp "$W/cpack/${file_prefix}_${VERSION}_amd64.deb" "$OUT/" || fail "no .deb"
 	fi
 	if wants rpm; then
-		cp "$W/cpack/zero-hour-reforged-$VERSION-1.x86_64.rpm" "$OUT/$file_prefix-$VERSION-1.x86_64.rpm" || fail "no .rpm"
+		cp "$W/cpack/$file_prefix-$VERSION-1.x86_64.rpm" "$OUT/" || fail "no .rpm"
 	fi
 fi
 
 # ---- 3. Arch: makepkg over the PKGBUILD, as an unprivileged user (makepkg refuses root) ------------------
 if wants arch; then
-	mkdir -p "$W/arch" && cp "$P/PKGBUILD" "$F.tar.zst" "$W/arch/" || fail "cannot stage the PKGBUILD"
+	mkdir -p "$W/arch" && cp "$P/PKGBUILD" "$W/arch/" || fail "cannot stage the PKGBUILD"
+	arch_source="$W/arch/$(basename "$F").tar.zst"
+	if [ -L "$F/share/zero-hour-reforged" ]; then
+		# makepkg extracts its own input. Give it the same normalized tree as the other formats.
+		tar -C "$W" --zstd -cf "$arch_source" "$(basename "$F")" || fail "cannot stage the older portable build"
+	else
+		cp "$F.tar.zst" "$arch_source" || fail "cannot stage the Arch source"
+	fi
+	TARBALL_SHA="$(sha256sum "$arch_source" | cut -d ' ' -f 1)"
 	in_image archlinux:latest "" "pacman -Sy --noconfirm --needed base-devel > '$W/arch-deps.log' 2>&1 \
 		&& useradd -m builder && chown -R builder '$W/arch' \
 		&& su builder -c 'cd $W/arch && ZH_PACKAGE_VERSION=$VERSION ZH_TARBALL_SHA256=$TARBALL_SHA PKGDEST=$W/arch makepkg --nodeps --noconfirm' \
 			> '$W/makepkg.log' 2>&1; status=\$?; chown -R $owner '$W'; exit \$status" \
 		|| { tail -n 20 "$W/makepkg.log" >&2; fail "makepkg failed (the log: $W/makepkg.log)"; }
-	cp "$W/arch/zero-hour-reforged-$VERSION-1-x86_64.pkg.tar.zst" "$OUT/$file_prefix-$VERSION-1-x86_64.pkg.tar.zst" || fail "no Arch package"
+	cp "$W/arch/$file_prefix-$VERSION-1-x86_64.pkg.tar.zst" "$OUT/" || fail "no Arch package"
 fi
 
 # ---- 4. Flatpak: flatpak-builder in a privileged container, its runtime cached in the build folder -------

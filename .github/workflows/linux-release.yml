@@ -269,7 +269,7 @@ jobs:
             offset="$("$appimage" --appimage-offset)"
             unsquashfs -o "$offset" -d "$inspect$suffix" "$appimage"
           done
-          overlay=share/zero-hour-reforged/overlay
+          overlay=share/generals-modernized/overlay
           python3 GeneralsMD/Code/Tools/portrait_pack.py audit-overlay "$inspect/$overlay"
           python3 GeneralsMD/Code/Tools/portrait_pack.py audit-original-overlay "$inspect-original-portraits/$overlay"
           cmp "$inspect/bin/generals" "$inspect-original-portraits/bin/generals"

@@ -71,12 +71,12 @@ package_make_appimage() (
 		rm -rf -- "$appdir"
 		cp -R "$folder" "$appdir" || { echo "cannot make $appdir" >&2; return 1; }
 	fi
-	pack="$appdir/share/zero-hour-reforged/overlay/Portraits/modernizedimageportraits.big"
+	pack="$appdir/share/generals-modernized/overlay/Portraits/modernizedimageportraits.big"
 	[ -s "$pack" ] || { echo "missing HD portrait archive in $folder" >&2; return 1; }
 	rm -f "$appdir/bin/generals.debug" || return 1 # the debug file stays in the portable tarball
-	if ! { cp "$folder/generals-modernized.sh" "$appdir/AppRun" && cp "$folder/share/applications/zero-hour-reforged.desktop" "$appdir/" \
-		&& cp "$folder/share/icons/hicolor/128x128/apps/zero-hour-reforged.png" "$appdir/zero-hour-reforged.png" \
-		&& ln -s zero-hour-reforged.png "$appdir/.DirIcon"; }; then
+	if ! { cp "$folder/generals-modernized.sh" "$appdir/AppRun" && cp "$folder/share/applications/generals-modernized.desktop" "$appdir/" \
+		&& cp "$folder/share/icons/hicolor/128x128/apps/generals-modernized.png" "$appdir/generals-modernized.png" \
+		&& ln -s generals-modernized.png "$appdir/.DirIcon"; }; then
 		echo "cannot complete $appdir" >&2; return 1
 	fi
 	for suffix in '' '-original-portraits'; do
@@ -124,7 +124,7 @@ package_license_entries() {
 license_entry() {
 	local L="$2" s="$CODE/Libraries/Source"
 	case "$1" in
-		game) cp "$REPO/LICENSE.md" "$L/Zero-Hour-Reforged-LICENSE.md";;
+		game) cp "$REPO/LICENSE.md" "$L/Generals-Modernized-LICENSE.md";;
 		ffmpeg)
 			cp "$BUILD/ffmpeg/LICENSE.txt" "$L/FFmpeg-LICENSE.txt" || return 1
 			local v; v="$(awk -F= '/^version=/ {print $2; exit}' "$CODE/Tools/ffmpeg-build-posix.sh")"
@@ -133,7 +133,7 @@ license_entry() {
 				"GeneralsMD/Code/Libraries/Source/FFmpeg/ffmpeg-$v.tar.xz, configured by" \
 				"GeneralsMD/Code/Tools/ffmpeg-build-posix.sh (its configure line is the build's)." \
 				"To relink the game against another FFmpeg, build it from this game's source:" \
-				"https://github.com/olcayseygan/CnCGeneralsZH-Reforged" > "$L/FFmpeg-SOURCE.txt";;
+				"https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized" > "$L/FFmpeg-SOURCE.txt";;
 		sdl3) cp "$s/SDL3/LICENSE.txt" "$L/SDL3-LICENSE.txt";;
 		shadercross) cp "$s/SDL_shadercross/LICENSE.txt" "$L/SDL_shadercross-LICENSE.txt";;
 		freetype)		# dual-licensed; this game takes the GNU GPL (version 2 or later) option, as NOTICE.md says

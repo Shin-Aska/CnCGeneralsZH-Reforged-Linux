@@ -33,7 +33,7 @@ import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from portrait_pack import CANONICAL_SOURCE, LINUX_PACK, require_identical
+from portrait_pack import CANONICAL_SOURCE, LINUX_PACK, PACK_RELATIVE, require_identical
 
 
 ROOT = "generals-modernized-linux-x86_64"
@@ -42,6 +42,8 @@ FLATPAK = "generals-modernized-x86_64.flatpak"
 LAUNCHER = "generals-modernized.sh"
 LEGACY_ROOT = "ZeroHourReforged-linux-x86_64"
 LEGACY_LAUNCHER = "zero-hour-reforged.sh"
+LEGACY_SHARE = Path("share/zero-hour-reforged")
+LEGACY_PACK = LEGACY_SHARE / "overlay" / PACK_RELATIVE
 TOP_LEVEL = {"bin", "share", "UserData", "README.txt", "VERSION"}
 GPU_TESTS = {
     "sdl_gpu_frame_selfcheck", "sdl_program_cache_selfcheck",
@@ -68,7 +70,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def safe_member(name, root=ROOT, launcher=LAUNCHER):
+def safe_member(name, root=ROOT, launcher=LAUNCHER, allow_legacy=False):
     path = PurePosixPath(name)
     require(not path.is_absolute() and ".." not in path.parts, f"unsafe path: {name}")
     require(path.parts and path.parts[0] == root, f"unexpected archive root: {name}")
@@ -77,7 +79,7 @@ def safe_member(name, root=ROOT, launcher=LAUNCHER):
         require(relative[0] in TOP_LEVEL or relative[0] == launcher, f"unexpected portable content: {name}")
     lower = tuple(part.lower() for part in relative)
     require(not {"gamedata", "zh_generals"}.intersection(lower), f"game data forbidden: {name}")
-    require(PurePosixPath(*relative) == PurePosixPath(LINUX_PACK.as_posix())
+    require(relative == LINUX_PACK.parts or (allow_legacy and relative == LEGACY_PACK.parts)
             or not path.name.lower().endswith((".big", ".bik", ".wbank")),
             f"game archive, movie or captured scene forbidden: {name}")
     if relative and relative[0] == "UserData":
@@ -86,23 +88,54 @@ def safe_member(name, root=ROOT, launcher=LAUNCHER):
     return path
 
 
-def audit_portable(folder, launcher=LAUNCHER):
+def audit_portable(folder):
     folder = Path(folder)
     require(folder.is_dir() and not folder.is_symlink(), f"not a portable directory: {folder}")
     for item in folder.rglob("*"):
-        safe_member(str(PurePosixPath(ROOT, *item.relative_to(folder).parts)), launcher=launcher)
+        safe_member(str(PurePosixPath(ROOT, *item.relative_to(folder).parts)))
         mode = item.lstat().st_mode
         require(stat.S_ISDIR(mode) or stat.S_ISREG(mode), f"links/special files forbidden: {item}")
-    for name in ("bin/generals", "bin/generals.debug", launcher, "VERSION", "README.txt",
-                 "share/zero-hour-reforged/licenses/Zero-Hour-Reforged-LICENSE.md"):
+    for name in ("bin/generals", "bin/generals.debug", LAUNCHER, "VERSION", "README.txt",
+                 "share/generals-modernized/licenses/Generals-Modernized-LICENSE.md",
+                 "share/applications/generals-modernized.desktop",
+                 "share/icons/hicolor/48x48/apps/generals-modernized.png",
+                 "share/icons/hicolor/128x128/apps/generals-modernized.png"):
         require((folder / name).is_file() and (folder / name).stat().st_size > 0,
                 f"missing portable file: {name}")
-    for name in ("bin/generals", launcher):
+    for name in ("bin/generals", LAUNCHER):
         require(os.access(folder / name, os.X_OK), f"not executable: {name}")
-    overlay = folder / "share/zero-hour-reforged/overlay"
+    desktop = (folder / "share/applications/generals-modernized.desktop").read_text().splitlines()
+    require(f"Exec={LAUNCHER}" in desktop and "Icon=generals-modernized" in desktop,
+            "desktop entry must use the Generals Modernized launcher and icon")
+    overlay = folder / "share/generals-modernized/overlay"
     require(overlay.is_dir() and any(overlay.iterdir()), "missing/empty overlay")
     require_identical(folder / LINUX_PACK, CANONICAL_SOURCE)
     version_from_text((folder / "VERSION").read_text())
+
+
+def normalize_legacy_layout(folder, launcher):
+    """Convert pre-1.1.1 archives and 1.1.1's mixed layout in the isolated staging directory."""
+    old_data = (folder / LEGACY_SHARE).is_dir()
+    if launcher != LEGACY_LAUNCHER and not old_data:
+        return False
+    if launcher == LEGACY_LAUNCHER:
+        (folder / launcher).rename(folder / LAUNCHER)
+    if old_data:
+        current = folder / "share/generals-modernized"
+        require(not current.exists(), "mixed portable data directories")
+        (folder / LEGACY_SHARE).rename(current)
+        (current / "licenses/Zero-Hour-Reforged-LICENSE.md").rename(
+            current / "licenses/Generals-Modernized-LICENSE.md")
+    desktop = folder / "share/applications/generals-modernized.desktop"
+    for path in (desktop, *(folder / f"share/icons/hicolor/{size}x{size}/apps/generals-modernized.png"
+                            for size in (48, 128))):
+        old = path.with_name("zero-hour-reforged" + path.suffix)
+        if old.is_file():
+            require(not path.exists(), f"duplicate desktop asset: {path.name}")
+            old.rename(path)
+    for path in (folder / "README.txt", desktop):
+        path.write_bytes(path.read_bytes().replace(b"zero-hour-reforged", b"generals-modernized"))
+    return old_data
 
 
 def extract_portable(archive, destination, allow_legacy=False):
@@ -120,7 +153,7 @@ def extract_portable(archive, destination, allow_legacy=False):
                     for member in source:
                         if allow_legacy and not seen and PurePosixPath(member.name).parts[:1] == (LEGACY_ROOT,):
                             root, launcher = LEGACY_ROOT, LEGACY_LAUNCHER
-                        path = safe_member(member.name, root, launcher)
+                        path = safe_member(member.name, root, launcher, allow_legacy)
                         require(str(path) not in seen, f"duplicate archive member: {path}")
                         seen.add(str(path))
                         require(member.isdir() or member.isfile(), f"links/special files forbidden: {path}")
@@ -143,13 +176,12 @@ def extract_portable(archive, destination, allow_legacy=False):
                 process.wait()
                 raise
         folder = Path(temporary) / root
-        audit_portable(folder, launcher=launcher)
-        if launcher == LEGACY_LAUNCHER:
-            (folder / launcher).rename(folder / LAUNCHER)
-            for name in ("README.txt", "share/applications/zero-hour-reforged.desktop"):
-                path = folder / name
-                if path.is_file():
-                    path.write_bytes(path.read_bytes().replace(launcher.encode(), LAUNCHER.encode()))
+        legacy_engine = allow_legacy and normalize_legacy_layout(folder, launcher)
+        audit_portable(folder)
+        if legacy_engine:
+            # Only this fixed relative link is generated, after validating all archive members.
+            # Older executables can only find the overlay under the previous directory name.
+            (folder / LEGACY_SHARE).symlink_to("generals-modernized", target_is_directory=True)
         folder.rename(destination / ROOT)
 
 
