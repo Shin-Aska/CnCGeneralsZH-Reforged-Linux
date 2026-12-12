@@ -2845,6 +2845,9 @@ target_include_directories(test_smooth_motion PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 add_lib_test(test_model_preview wwmath wwlib wwsaveload wwdebug)
 target_include_directories(test_model_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include ${WW}/WWLib)
 
+add_lib_test(test_carrier_gear)
+target_include_directories(test_carrier_gear PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/GameEngineDevice/Include)
+
 add_lib_test(test_wwlib wwlib wwmath wwsaveload wwdebug)
 target_include_directories(test_wwlib PRIVATE ${WW}/WWLib ${WW}/WWMath ${WW}/WWSaveLoad ${WW}/Wwutil)
 # generals.exe is linked /LARGEADDRESSAWARE, and that flag changes what

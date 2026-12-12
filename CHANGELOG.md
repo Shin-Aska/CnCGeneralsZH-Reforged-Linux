@@ -29,6 +29,9 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- In Zero Hour's second USA mission, parked Raptors now rest on their wheels
+  instead of hovering above the carrier deck.
+
 - The Particle Cannon's burning trail now makes infantry ragdolls tip over with a small push.
   Pathfinder shots give ragdolls a smaller jolt.
 

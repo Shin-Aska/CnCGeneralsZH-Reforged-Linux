@@ -76,6 +76,7 @@
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
+#include "W3DDevice/GameClient/CarrierRaptorGear.h"
 #include "W3DDevice/GameClient/SubObjectBoneWalk.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/W3DTerrainTracks.h"
@@ -2530,6 +2531,20 @@ void W3DModelDraw::adjustTransformMtx(Matrix3D& mtx) const
 }
 
 //-------------------------------------------------------------------------------------------------
+static RenderObjClass *createCarrierRaptorGear()
+{
+	DynamicMeshClass *gear = NEW_REF(DynamicMeshClass, (CarrierRaptorGear::triangles, CarrierRaptorGear::vertices));
+	VertexMaterialClass *material = VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+	gear->Set_Vertex_Material(material);
+	material->Release_Ref();
+	ShaderClass shader = ShaderClass::_PresetOpaqueSolidShader;
+	shader.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	gear->Set_Shader(shader);
+	CarrierRaptorGear::build(*gear);
+	gear->Set_Hidden(TRUE);
+	return gear;
+}
+
 // A feathered shell in model space follows the same bank and interpolated pose as the wings.
 static RenderObjClass *createAuroraVapourCone()
 {
@@ -2668,6 +2683,16 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
                                           // IT REPOSITIONS PARTICLESYSTEMS TO TSTAY IN SYNC WITH ANIMATED BONES
 
   handleClientRecoil();
+
+	if (m_carrierGear)
+	{
+		// Compare the pose supplied by Drawable::draw with the position from the same tick.
+		// The next tick can already be changing the jet's instance matrix during overlap.
+		const Drawable *draw = getDrawable();
+		const Coord3D *pos = LogicThread::isInsideWindow() ? draw->getPositionForDraw() : draw->getPosition();
+		m_carrierGear->Set_Hidden(!CarrierRaptorGear::deployed(transformMtx->Get_Z_Translation(), pos->z)
+			|| draw->isAircraftCrashEffectForDraw());
+	}
 
 	// A jet's wheels are down while it is off air locomotion (parked or taxiing: a state without
 	// JETEXHAUST), and on air locomotion while it is less than LandingGearUpHeight over the ground.
@@ -3882,6 +3907,7 @@ void W3DModelDraw::setTerrainDecalOpacity(Real o)
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::nukeCurrentRender(Matrix3D* xform)
 {
+	REF_PTR_RELEASE(m_carrierGear);
 	REF_PTR_RELEASE(m_vapourCone);
 	// this needs to be "dirtied" so that the new pausing of the animation will be triggered.
 	m_pauseAnimation = false;
@@ -4587,6 +4613,13 @@ void W3DModelDraw::setModelState(const ModelConditionInfo* newState)
 			// the patch under a structure; nukeCurrentRender took the old model's, so this one is sized
 			// to the new box, and it reads the hidden state just set
 			allocateContactShadow();
+
+			if (draw->isKindOf(KINDOF_AIRCRAFT) && m_renderObject->Class_ID() == RenderObjClass::CLASSID_HLOD
+				&& CarrierRaptorGear::needsGear(newState->m_modelName.str(), getW3DModelDrawModuleData()->m_landingGearSubObject.isNotEmpty()))
+			{
+				m_carrierGear = createCarrierRaptorGear();
+				m_renderObject->Add_Sub_Object(m_carrierGear);
+			}
 
 			//
 			// set the transform for the new model to that we saved before, we do this so that the

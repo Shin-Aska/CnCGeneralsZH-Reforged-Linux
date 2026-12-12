@@ -576,6 +576,7 @@ private:
 	Bool													m_shadowEnabled;	///< cached state of shadow.  Used to determine if shadows should be enabled via options screen.
 	Bool													m_hasModelShadow;	///< this drawable's shape is being cast by the tree buffer, so it wants no decal of its own
 	RenderObjClass*								m_renderObject;										///< W3D Render object for this drawable
+	RenderObjClass* m_carrierGear = NULL;	///< Wheels attached to a carrier Raptor until the model changes.
 	RenderObjClass* m_vapourCone = NULL;	///< Translucent shell attached to this Aurora during its attack run.
 	Shadow*												m_shadow;													///< Updates/Renders shadows of this object
 	Shadow*												m_contactShadow;									///< the soft patch under a structure's footprint, which is what makes it stand on the ground rather than sit on it
