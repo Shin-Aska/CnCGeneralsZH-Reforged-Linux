@@ -353,7 +353,7 @@ static Bool chooseInstallRoot( int argc, char *argv[], const std::vector<std::st
 /** The fork's overlay (P1, decision 9): read roots searched before the install for every relative path
 	* that is read.  "-overlay <dir>", repeatable, in the order given; with none, the one a package puts
 	* beside the executable: "<exe>/../Resources/Overlay" in a macOS app bundle, or
-	* "<exe>/../share/zero-hour-reforged/overlay" in a Linux package. Optional user artwork is registered
+	* "<exe>/../share/generals-modernized/overlay" in a Linux package. Optional user artwork is registered
 	* separately as selected archive paths, after the manager holds its live-instance lock on Linux.
 	* Overlay directories are resolved to real paths here, before the chdir to the root,
 	* so a relative -overlay means what it meant where the command was typed.  FALSE for an -overlay
@@ -377,20 +377,19 @@ static Bool chooseOverlays( int argc, char *argv[], std::vector<std::string> &ov
 	if (!overlays.empty())
 		return TRUE;
 
-	char exe[ 4096 ];
-	getExecutableDirectory( exe, sizeof( exe ), FALSE );
-	static const char *const packaged[] = { "/../Resources/Overlay", "/../share/zero-hour-reforged/overlay" };
-	for (size_t i = 0; exe[0] != 0 && i < sizeof( packaged ) / sizeof( packaged[0] ); ++i)
+	char candidate[ 4096 ];
+	if (isExecutableInAppBundle())
 	{
-		const std::string candidate = std::string( exe ) + packaged[i];
-		char real[ PATH_MAX ];
-		struct stat status;
-		if (realpath( candidate.c_str(), real ) != NULL && stat( real, &status ) == 0 && S_ISDIR( status.st_mode ))
-		{
-			overlays.push_back( real );
-			break;
-		}
+		getExecutableDirectory( candidate, sizeof( candidate ), FALSE );
+		if (strlcat( candidate, "/../Resources/Overlay", sizeof( candidate ) ) >= sizeof( candidate ))
+			return TRUE;
 	}
+	else if (!getLinuxPackageOverlay( candidate, sizeof( candidate ) ))
+		return TRUE;
+	char real[ PATH_MAX ];
+	struct stat status;
+	if (realpath( candidate, real ) != NULL && stat( real, &status ) == 0 && S_ISDIR( status.st_mode ))
+		overlays.push_back( real );
 	return TRUE;
 }
 
@@ -442,7 +441,7 @@ int main( int argc, char *argv[] )
 	// default is the executable's name, generals, which no .desktop file has.  The Flatpak's is its id.
 	const char *flatpakId = getenv( "FLATPAK_ID" );
 	SDL_SetAppMetadata( "Generals Modernized", VERSION_STRING,
-		flatpakId != NULL && flatpakId[0] != 0 ? flatpakId : "zero-hour-reforged" );
+		flatpakId != NULL && flatpakId[0] != 0 ? flatpakId : "generals-modernized" );
 #endif
 
 	try {

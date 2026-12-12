@@ -9,7 +9,7 @@ trap 'rm -rf -- "$temporary"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 fixture="$temporary/source tree/GeneralsMD/Code"
 package="$temporary/installed game"
-overlay="$package/share/zero-hour-reforged/overlay"
+overlay="$package/share/generals-modernized/overlay"
 mkdir -p "$fixture/Tools" "$fixture/Data/INI" "$fixture/Data/Window" "$fixture/Data/Audio/Speech" \
   "$package/bin" "$overlay/Data/INI" "$overlay/Data/Custom" "$overlay/Window" "$overlay/Art/Custom" \
   "$overlay/Data/Audio/Speech"
@@ -62,9 +62,9 @@ done
 backups=("$package"/.thin-publish-backup.*)
 [ "${#backups[@]}" -eq 1 ] && [ -d "${backups[0]}" ] || fail "missing recovery directory"
 cmp "$temporary/previous-generals" "${backups[0]}/previous/bin/generals" || fail "previous executable not recoverable"
-[ -f "${backups[0]}/previous/share/zero-hour-reforged/overlay/Window/Removed.wnd" ] \
+[ -f "${backups[0]}/previous/share/generals-modernized/overlay/Window/Removed.wnd" ] \
   || fail "previous overlay not recoverable"
-cmp "$fixture/Data/Audio/Speech/retired.wav" "${backups[0]}/previous/share/zero-hour-reforged/overlay/Data/Audio/Speech/retired.wav" \
+cmp "$fixture/Data/Audio/Speech/retired.wav" "${backups[0]}/previous/share/generals-modernized/overlay/Data/Audio/Speech/retired.wav" \
   || fail "retired voice not recoverable"
 echo "ok: executable and required runtime data publish together; obsolete files removed, custom files/art preserved, recovery retained"
 
@@ -93,7 +93,7 @@ WRAPPER
 chmod +x "$temporary/failing-tools/mv"
 printf 'changed window\n' > "$fixture/Data/Window/Current.wnd"
 rm "$fixture/Data/INI/ClassicCommands.ini"
-for target in "$overlay" "$temporary/expected-package/share/zero-hour-reforged/overlay"; do
+for target in "$overlay" "$temporary/expected-package/share/generals-modernized/overlay"; do
   cp "$fixture/Data/Audio/Speech/retired.wav" "$target/Data/Audio/Speech/retired.wav"
 done
 if PATH="$temporary/failing-tools:$PATH" PUBLISH_TEST_REAL_MV="$real_mv" \
@@ -133,3 +133,18 @@ CC="${CC:-cc}" bash "$publisher" --build "$package/bin/generals" --play -maxfram
 [ "$(tail -n 5 "$temporary/play.log")" = "$(printf '%s\n' -nosizzle -noshellmap -multiInstance -maxframes 5)" ] \
   || fail "play did not start the newly built executable with its launch arguments"
 echo "ok: failed builds cannot publish stale binaries; a successful build can publish and start the game"
+
+fresh="$temporary/new install"
+legacy="$temporary/older install"
+old_overlay="$legacy/share/zero-hour-reforged/overlay"
+mkdir -p "$old_overlay"
+printf 'custom data\n' > "$old_overlay/keep.txt"
+for dest in "$fresh" "$legacy"; do
+  bash "$publisher" "$temporary/built-generals" "$dest/bin/generals" >/dev/null
+done
+test -s "$fresh/share/generals-modernized/overlay/Data/INI/ClassicVisuals.ini"
+test ! -e "$fresh/share/zero-hour-reforged"
+test -s "$old_overlay/Data/INI/ClassicVisuals.ini"
+test -s "$old_overlay/keep.txt"
+test ! -e "$legacy/share/generals-modernized"
+echo "ok: new installs use Generals Modernized and existing portable overlays stay usable"

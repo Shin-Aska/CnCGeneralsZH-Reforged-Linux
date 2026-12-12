@@ -50,9 +50,9 @@ void getLogDirectory( char *buf, size_t size, Bool keepTrailingSeparator );
 /* Whether the running executable is inside a macOS app bundle (its directory ends ".app/Contents/MacOS"). */
 Bool isExecutableInAppBundle( void );
 
-/* Whether the running executable is in a Linux package (P3): <package>/bin/generals, with the overlay at
-	 <package>/share/zero-hour-reforged/overlay. */
-Bool isExecutableInLinuxPackage( void );
+/* Locate the Linux package's overlay beside bin/generals. Package detection and file lookup
+	 must agree even when a new executable is published into an older portable folder. */
+Bool getLinuxPackageOverlay( char *buf, size_t size );
 
 /* Either of the two: what decides where the logs go and whether PosixMain may look for the player's
 	 install and ask for it (P1, P3).  An unpacked build is neither, and runs where it is, as always. */

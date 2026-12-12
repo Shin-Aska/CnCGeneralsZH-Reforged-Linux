@@ -31,14 +31,20 @@ bin="$(cd "$(dirname "$destination_exe")" && pwd -P)"
 [ "$(basename "$bin")" = bin ] || fail "destination must be in a package's bin directory"
 package="$(dirname "$bin")"
 executable="bin/$(basename "$destination_exe")"
-overlay="share/zero-hour-reforged/overlay"
-
-# Both editors can publish to this package. Keep their replacements and backups together.
+# Editors can publish to the same package. Keep their replacements and backups together.
 exec {package_lock}<"$package"
 flock --exclusive "$package_lock"
 
+# Match the engine's search order. Keep local art and custom data in an existing
+# portable install, and always create the Modernized layout for a fresh publish.
+resources=share/generals-modernized
+if [ ! -e "$package/$resources/overlay" ] && [ -d "$package/share/zero-hour-reforged/overlay" ]; then
+  resources=share/zero-hour-reforged
+fi
+overlay="$resources/overlay"
+
 # Do not follow an installed overlay or its parents back into another checkout.
-for parent in share share/zero-hour-reforged "$overlay" "$overlay/Data" "$overlay/Art"; do
+for parent in share "$resources" "$overlay" "$overlay/Data" "$overlay/Art"; do
   [ ! -L "$package/$parent" ] || fail "cannot publish through symbolic link $package/$parent"
   [ ! -e "$package/$parent" ] || [ -d "$package/$parent" ] \
     || fail "not a directory: $package/$parent"

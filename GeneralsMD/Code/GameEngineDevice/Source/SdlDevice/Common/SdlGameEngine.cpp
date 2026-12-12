@@ -239,7 +239,7 @@ void SdlGameEngine::createWindow( void )
 	}
 #ifdef ZH_WINDOW_ICON
 	// a Linux executable carries no icon, so the window brings its own for the taskbar and alt-tab;
-	// GNOME on Wayland ignores it and takes zero-hour-reforged.desktop's, by the app id (PosixMain.cpp)
+	// GNOME on Wayland ignores it and takes generals-modernized.desktop's, by the app id (PosixMain.cpp)
 	SDL_Surface *icon = SDL_CreateSurfaceFrom( ZH_WINDOW_ICON_SIZE, ZH_WINDOW_ICON_SIZE, SDL_PIXELFORMAT_RGBA32,
 		const_cast<unsigned char *>( ZH_WINDOW_ICON_RGBA ), ZH_WINDOW_ICON_SIZE * 4 );
 	if (icon != NULL)

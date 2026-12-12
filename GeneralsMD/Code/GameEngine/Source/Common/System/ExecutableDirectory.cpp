@@ -101,19 +101,30 @@ Bool isExecutableInAppBundle( void )
 	return length >= tail && strcmp( exe + length - tail, bundled ) == 0;
 }
 
-Bool isExecutableInLinuxPackage( void )
+Bool getLinuxPackageOverlay( char *buf, size_t size )
 {
-	char exe[ 4096 ];
-	getExecutableDirectory( exe, sizeof( exe ), FALSE );
-	if (exe[0] == 0 || strlcat( exe, "/../share/zero-hour-reforged/overlay", sizeof( exe ) ) >= sizeof( exe ))
-		return FALSE;
-	struct stat status;
-	return stat( exe, &status ) == 0 && S_ISDIR( status.st_mode );
+	// The second path is for existing portable installs that received only a new executable.
+	static const char *const paths[] = {
+		"/../share/generals-modernized/overlay",
+		"/../share/zero-hour-reforged/overlay"
+	};
+	getExecutableDirectory( buf, size, FALSE );
+	const size_t base = strlen( buf );
+	for (const char *path : paths)
+	{
+		struct stat status;
+		if (base && strlcpy( buf + base, path, size - base ) < size - base
+				&& stat( buf, &status ) == 0 && S_ISDIR( status.st_mode ))
+			return TRUE;
+	}
+	buf[0] = 0;
+	return FALSE;
 }
 
 Bool isExecutablePackaged( void )
 {
-	return isExecutableInAppBundle() || isExecutableInLinuxPackage();
+	char overlay[ 4096 ];
+	return isExecutableInAppBundle() || getLinuxPackageOverlay( overlay, sizeof( overlay ) );
 }
 
 void getLogDirectory( char *buf, size_t size, Bool keepTrailingSeparator )
