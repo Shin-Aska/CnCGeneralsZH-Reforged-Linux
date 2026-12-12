@@ -1,25 +1,21 @@
-# Zero Hour Reforged on macOS, Linux and Windows on ARM64
+# Command & Conquer Generals Modernized platform guide
 
-This document retains the upstream port's architecture and cross-platform history. This fork
-focuses on Linux: start with [README.md](README.md) for setup and [docs/linux.md](docs/linux.md)
-for the Ubuntu 26.04.1, GCC 16 and NVIDIA RTX 4060 validation record. Platform and packaging
-results below describe upstream work unless the Linux validation record explicitly confirms them.
-The [GitHub Actions section](#github-actions-builds-and-releases) documents this fork's automated release
-gates; it is not a record of a completed GitHub run.
+Generals Modernized ships Windows x64 and Linux x86_64 builds using SDL3 GPU and Vulkan.
+Start with the [README](README.md) for setup. See the [Linux validation guide](docs/linux.md),
+[Windows build instructions](#sdl-gpu-renderer-and-windows-x64-gcc-build) and
+[GitHub Actions release checks](#github-actions-builds-and-releases) for development.
 
-This branch ports the Zero Hour engine off Windows without changing what the game computes. A match
-recorded on one platform plays back to the same world checksum on every other, and the Windows x64 build
-keeps its own renderer and platform layer. This file covers what the port adds, how to build and run it,
-how it works, how it is tested, and what is still open. Every change a Windows build sees is listed,
-with its verification status, in [docs/porting/windows-impact.md](docs/porting/windows-impact.md).
+The macOS and ARM64 sections preserve work from [Zero Hour Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged),
+the upstream project. The [Windows impact log](docs/porting/windows-impact.md)
+records the port's changes and verification history.
 
 ## What the port adds
 
 | Platform | Toolchain | Renderer | Status |
 |:--|:--|:--|:--|
-| macOS arm64 (Apple silicon) | AppleClang, macOS 13 or later | the port's D3D9-shaped device on SDL3 GPU, Metal underneath | playable; packaged as `Zero Hour Reforged.app` |
+| macOS arm64 (Apple silicon) | AppleClang, macOS 13 or later | the port's D3D9-shaped device on SDL3 GPU, Metal underneath | upstream bundle `Zero Hour Reforged.app` |
 | macOS x86_64 | AppleClang (Intel Macs, or Rosetta) | the same, on Metal | builds and runs; a universal2 app can be made at release time |
-| Linux x86_64, including the Steam Deck | GCC or Clang, glibc 2.31 or later for the portable package | the same device, Vulkan underneath | playable; engine-only AppImage, `.deb`, `.rpm`, Arch package and Flatpak, and a portable folder |
+| Linux x86_64, including the Steam Deck | GCC or Clang, glibc 2.31 or later for the portable package | SDL3 GPU on Vulkan | playable; engine-only AppImage, `.deb`, `.rpm`, Arch package and Flatpak, and a portable folder |
 | Linux arm64 | GCC or Clang | Vulkan | builds and passes ctest; no packaging yet |
 | Windows x64 | native MinGW-w64 GCC 16, Ninja | SDL3 GPU on Vulkan | menu and stock skirmish verified with Original Graphics enabled and disabled |
 | Windows ARM64 | MSVC | native Direct3D 11 by default, or Direct3D 9 with `-d3d9` (Windows' Direct3D 9 on 12). The engine supplies the D3DX texture helpers and uses `d3dcompiler_47.dll` for shaders. | builds; the portable D3DX implementation was compared with the DLL on x64 using `ZH_D3DX_PORTABLE=1` |
@@ -41,8 +37,8 @@ and a second run does nothing. The build scripts call them for you.
 is missing, runs `vendor.sh`, configures with Ninja, builds, runs ctest when asked and stages the game.
 
 ```sh
-./build-macos.sh                    # Release into build-mac/, then build-mac/Zero Hour Reforged.app
-./build-linux.sh                    # Release into build-linux/, then build-linux/ZeroHourReforged/bin/generals
+./build-macos.sh                    # Inherited macOS target with the upstream bundle name
+./build-linux.sh                    # Release into build-linux/, then build-linux/GeneralsModernized/bin/generals
 ./build-linux.sh Release test       # the same, with ctest before the staging
 ./build-linux.sh Debug              # another configuration (Release, RelWithDebInfo, Debug)
 ./build-linux.sh Release generals   # one target and nothing else
@@ -75,8 +71,8 @@ sudo apt-get install cmake ninja-build g++ git curl unzip xz-utils make pkg-conf
 `spirv-tools` is optional: `test_shader_sdl` validates every generated program with `spirv-val` and says
 SKIPPED without it.
 
-`build-linux/ZeroHourReforged/` has the Linux package's layout: `bin/generals` and the staged overlay at
-`share/zero-hour-reforged/overlay`, a copy, so the whole folder can be moved; `bin/generals` moved alone is an
+`build-linux/GeneralsModernized/` has the Linux package's layout: `bin/generals` and the staged overlay at
+`share/generals-modernized/overlay`, a copy, so the whole folder can be moved; `bin/generals` moved alone is an
 unpacked build, which takes its own folder for the install. It links against this machine's libraries, so it
 is not a folder to hand to anyone: `linux-portable.sh` below makes that one.
 `GeneralsMD/Code/Tools/linux-check.sh` builds and tests the tree in containers ({gcc,
@@ -108,8 +104,11 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
   and the rest static; the licences checked against the link line. The `.deb` and `.rpm` depend only on glibc
   and fontconfig. What SDL and miniaudio load at run time (Vulkan, X11 or Wayland, ALSA or PulseAudio, D-Bus)
   is recommended, not required.
-- **Layout.** The `.deb`, `.rpm` and Arch package install the folder unchanged in `/usr/lib/zero-hour-reforged`,
-  with `/usr/bin/zero-hour-reforged`, a menu entry, icons and the licences. The Flatpak
+- **Native packages.** Debian, RPM and Arch use the package name `generals-modernized`.
+  The launcher at `/usr/bin/generals-modernized` runs the game from `/usr/lib/generals-modernized`.
+  The desktop entry, icons and licence directory use the same name. Older builds shared a
+  package name with upstream, so installing Modernized leaves that package in place.
+- **Flatpak.** The Flatpak
   (`io.github.shin_aska.GeneralsModernized`, on org.freedesktop.Platform 25.08) has no filesystem permission.
 - **No game files.** The first start finds the player's Zero Hour or asks for it. In the Flatpak it asks through
   the desktop portal's folder chooser, which shares only the folder chosen. A Zero Hour whose Generals is not
@@ -123,7 +122,7 @@ GeneralsMD/Code/Tools/linux-packages.sh --build <build folder> --out <out folder
 With locally supplied original game data, `Tools/linux-packages-check.sh --data <folder>` checks the
 files on clean containers:
 
-- **E1 at the three pins**, through the installed `/usr/bin/zero-hour-reforged`, on an install with only the
+- **E1 at the three pins**, through the installed `/usr/bin/generals-modernized`, on an install with only the
   required dependencies and no network;
 - **one software-rendered frame** (Xvfb and Mesa's lavapipe) on a default install.
 
@@ -139,15 +138,15 @@ checks use `ubuntu-24.04` runners with the target distributions in containers. I
 
 | Trigger | Result |
 |:--|:--|
-| A push to `feat/classic-mode` | Build and check the current baseline; download packages from the run's artifacts. |
+| A push to `main` | Build and check Generals Modernized for Windows and Linux. Download packages from the run’s artifacts. |
 | `pull_request` | Validate the proposed source, build packages and run the checks; no release publication. |
 | `workflow_dispatch` | Build the selected ref on demand; download the packages from the run's artifacts. |
 | A pushed Classic tag such as `v1.0.0-classic` | Validate the version, build and check packages, then publish them to the existing tag's GitHub Release. |
 
-Classic release tags use `vMAJOR.MINOR.PATCH-classic`. The numeric version comes from
-`CLASSIC_VERSION`; the Linux portable package also records the underlying engine version.
-Main releases use tags such as `v4.5.2`. This branch's workflow only publishes Classic tags
-and preserves GitHub's Latest designation for the main release. A manual run builds artifacts.
+Generals Modernized release tags use `vMAJOR.MINOR.PATCH-classic`. The numeric version comes
+from [`CLASSIC_VERSION`](CLASSIC_VERSION). The Linux portable package also records the
+upstream engine version. The tag workflow marks the Modernized release as Latest on GitHub.
+A manual run only builds artifacts.
 
 The workflow has read-only repository permissions by default. Only the final release job receives
 `contents: write`; it runs after the required build, packaging and distribution-check jobs have passed.
@@ -244,8 +243,8 @@ checks. Windows/Rosetta oracles require their own platforms and tooling. Softwar
 physical GPU drivers, Steam Deck hardware/Game Mode, audio devices and the interactive folder chooser
 untested. A successful workflow establishes the checks named in that run, not those unavailable checks.
 
-Download tagged packages from [GitHub Releases](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/releases),
-or PR/manual artifacts from the [workflow's runs](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/workflows/linux-release.yml).
+Download tagged packages from [GitHub Releases](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases),
+or PR/manual artifacts from the [workflow's runs](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/actions/workflows/linux-release.yml).
 After downloading the files listed in the checksum manifest, run `sha256sum --check SHA256SUMS`.
 
 ### Windows
@@ -328,9 +327,11 @@ cmake -S GeneralsMD/Code -B build-win-gcc16 -G Ninja -DCMAKE_BUILD_TYPE=Release 
 cmake --build build-win-gcc16 --target generals --parallel 4
 ```
 
-For the Windows IDE commands, point `windows-game.local.json` in the repository root at your
-configured build, a private package folder, and a writable profile. Publishing can create the
-package folder on first use. On Windows, the executable finds the Steam client in the registry
+The Windows IDE commands stage builds in `$HOME/Games/GeneralsModernized`. They use
+`%LOCALAPPDATA%/GeneralsModernized/ide-profile` for new profiles and reuse an existing
+profile under the former project name if the new profile is absent. To override these
+paths or the build directory, create `windows-game.local.json` in the repository root.
+Publishing can create the package folder on first use. On Windows, the executable finds the Steam client in the registry
 and reads its library list and the app manifests for Generals (2229870) and Zero Hour (2732960).
 The games can be installed in different Steam libraries. Stock archives and loose data are read
 from the installs. Package overlays take precedence, and writes stay in the package or profile.
@@ -343,8 +344,8 @@ the repository root. For example:
 ```json
 {
   "buildDir": "build-win-gcc16",
-  "runDir": "D:/Games/ZeroHourReforged",
-  "profileDir": "D:/Games/ZeroHourProfiles/development"
+  "runDir": "D:/Games/GeneralsModernized",
+  "profileDir": "D:/Games/GeneralsModernizedProfiles/development"
 }
 ```
 

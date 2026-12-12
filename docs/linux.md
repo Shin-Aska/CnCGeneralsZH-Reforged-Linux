@@ -1,7 +1,8 @@
-# Linux play and validation
+# Generals Modernized on Linux
 
-This guide covers launching the game and repeating this fork's Linux checks. The wider platform history in
-[PORTING.md](../PORTING.md) and [CHANGELOG.md](../CHANGELOG.md) is inherited from upstream.
+This guide covers playing Generals Modernized and repeating its Linux validation checks.
+See the [platform guide](../PORTING.md) for other builds and the [changelog](../CHANGELOG.md)
+for release history.
 
 ## Linux rendering
 
@@ -21,7 +22,7 @@ values migrate to `2`; their incompatible layout selector is no longer offered.
 Open a terminal in the repository root. After building with `./build-linux.sh Release`, launch:
 
 ```sh
-./build-linux/ZeroHourReforged/bin/generals
+./build-linux/GeneralsModernized/bin/generals
 ```
 
 If asked for game files, select the installed Zero Hour folder containing `INIZH.big`, with the
@@ -33,7 +34,7 @@ For an existing development checkout with `build-linux/play-root` prepared, laun
 file-link farm:
 
 ```sh
-./build-linux/ZeroHourReforged/bin/generals -root "$PWD/build-linux/play-root"
+./build-linux/GeneralsModernized/bin/generals -root "$PWD/build-linux/play-root"
 ```
 
 The `./build-linux/play.sh` helper, when present in a local checkout, wraps this command. It is
@@ -624,15 +625,18 @@ to run the native executable directly. They need neither the C/C++ extension nor
 JavaScript debugger bundled with VS Code supplies the terminal launcher.
 
 1. Open the repository root folder in VS Code.
-2. Make sure `build-linux/play-root` contains the prepared file-link farm. It is already present
-   in the local checkout used for this validation.
-3. In **Run and Debug**, select **Zero Hour: Play (no debugger)** and press **F5** or click the
-   green play button. Select **Zero Hour: AI skirmish (no debugger)** to watch an AI match instead.
-4. For debugging, have the C/C++ extension and GDB available, then select **Zero Hour: Play (Linux)**
-   in **Run and Debug** and press **F5**. **Zero Hour: AI skirmish (Linux)** runs the AI match under GDB.
+2. Prepare `build-linux/play-root` as described below or set `-root` to your game data folder.
+3. In **Run and Debug**, select **Generals Modernized: Play (no debugger)** and press **F5** or click the
+   green play button. Select **Generals Modernized: AI skirmish (no debugger)** to watch an AI match instead.
+4. For debugging, have the C/C++ extension and GDB available, then select **Generals Modernized: Play (Linux)**
+   in **Run and Debug** and press **F5**. **Generals Modernized: AI skirmish (Linux)** runs the AI match under GDB.
 
 The two normal launches are also available under **Terminal → Run Task** with the **Linux:** prefix.
 **Run and Debug** also lists the Linux Release builds and both thin-publish profiles by their CLion names.
+VS Code, CLion and Zed publish to `~/Games/GeneralsModernized/bin/generals`. Copies in other
+folders stay in place. To update an existing copy elsewhere, pass its executable path to
+`bash GeneralsMD/Code/Tools/publish-linux-executable.sh --build`.
+
 The Play and AI skirmish profiles and tasks run `CC=gcc-16 CXX=g++-16 ./build-linux.sh Release`
 before launching. The AI entries use seed 0, the `brutal` AI command-line setting, an observer
 camera and a 12,000-frame limit.
@@ -823,7 +827,7 @@ mkdir -p build-linux/render-check/user
 ZH_UNATTENDED=1 \
 ZH_USER_DATA_DIR="$PWD/build-linux/render-check/user" \
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json \
-  ./build-linux/ZeroHourReforged/bin/generals \
+  ./build-linux/GeneralsModernized/bin/generals \
     -offscreen -root "$play_root" -quickstart -noshellmap -multiInstance \
     -noFPSLimit -randommap 0 2 -autoskirmish 2 -gamespeed 150 -aidiff brutal -seed 0 \
     -observer -autocamera 10 -screenshot 900 -maxframes 1000 -logPrefix rendercheck

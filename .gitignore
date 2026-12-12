@@ -23,7 +23,9 @@ build.local.sh
 /windows-game.local.json
 
 CLAUDE.md
+# Share the project's root guidance and keep per-directory instructions local.
 AGENTS.md
+!/AGENTS.md
 
 # graphify knowledge-graph output + extraction cache (derived, ~230 MB)
 **/graphify-out/

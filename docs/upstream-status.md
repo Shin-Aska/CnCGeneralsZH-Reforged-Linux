@@ -1,8 +1,8 @@
-# Upstream status of this fork's features
+# Generals Modernized contributions to upstream
 
-This Linux-only experimental fork of [Zero Hour Reforged / zerohour.gg](https://zerohour.gg)
-develops graphics work before offering selected changes to the
-[upstream repository](https://github.com/olcayseygan/CnCGeneralsZH-Reforged).
+This page tracks features from the earlier Linux fork. It shows which changes
+the upstream project, [Zero Hour Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged),
+has adopted and which remain specific to Generals Modernized.
 
 The [4.1.0 upstream submission plan](upstream-submission-plan-4.1.0.md) records the PR order,
 worktree branch names and acceptance checks for that submission.
@@ -27,10 +27,10 @@ Direct3D 11; Linux retains the existing sinking animation.
 
 | Feature | Status | In upstream v4.5.2 | Still carried by the fork |
 |---|---|---|---|
-| Airborne infantry ragdoll fix | **Fixed independently upstream** | Upstream uses the actual `DYING` model-condition flag to keep living paratroopers and rappelling infantry out of ragdolls. [Upstream fix `2b8373f87`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/2b8373f8760c5903af7a56ec22b5a252622e2534) | Linux now uses the upstream runtime fix. The original Linux fix used a death snapshot from the render sync point. Its paradrop regression scenario and test script remain in the fork. [Fork fix and tests `f785c75a8`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/f785c75a860b42b118d7246cf626f52fab90a1a3) |
-| Modern-water optimization | **Partially upstream** | Static mesh and shoreline caching and load-time preparation landed in [#173](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/173). The optional Clean FFT water mode landed in [#283](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/283). | Linux skips redundant CPU vertex work in open areas of Clean FFT water. It also skips inactive shoreline and hull-contact shading and selects compute FFT on supported Vulkan GPUs with automatic raster fallback. [CPU optimization `9ab3b716a`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/9ab3b716a96c6e234c2fb521f6ded52d8a6d1991) · [Vulkan changes `dbe9021e5`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) · [Benchmarks](#vulkan-water-update-2026-11-28) |
-| Ground Relief on SDL3/Vulkan | **Linux port still fork-only** | Ground Relief runs on Direct3D 11. [Upstream implementation `27da5a42b`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/27da5a42b549fa1e7b83b0af99d209e9fead3a93) | The Linux renderer exposes the option, uploads the relief atlas and samples it in the native terrain shader. [Fork port `29434fe94`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/29434fe9476e877673897e717f50b4fb421739a5) |
-| Aircraft waves and impacts on Modern water | **Fork-only** | Upstream has jet spray, helicopter spray and rotor-tip condensation over water. Classic-water splashes landed in [#247](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/247). [Upstream aircraft effects](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.2/GeneralsMD/Code/GameEngine/Source/GameClient/AircraftEffects.cpp) | Emitting water spray from hovering helicopters drives surface pressure on Modern ponds and seas. Rotors share a wave field, so waves overlap, reflect off shorelines and linger with foam. Spray events share the sixteen-source displacement cap with qualifying jets. All spraying helicopters and qualifying jet passes can contribute bounded foam beyond that cap. Directed jet foam also reaches valid river and fixed-grid receivers. Low jets leave trails and crashes send out rings. Water Splashes adds directional spray and foam on both water styles. [Aircraft ripple and crash effects](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/2c22791479054df081edaf4bc763bf960fa6fec4) · [Downwash simulation](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/7b859593872ec73b8a64898115f46d9b7ebe3cca) |
+| Airborne infantry ragdoll fix | **Fixed independently upstream** | Upstream uses the actual `DYING` model-condition flag to keep living paratroopers and rappelling infantry out of ragdolls. [Upstream fix `2b8373f87`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/2b8373f8760c5903af7a56ec22b5a252622e2534) | Linux now uses the upstream runtime fix. The original Linux fix used a death snapshot from the render sync point. Its paradrop regression scenario and test script remain in the fork. [Fork fix and tests `f785c75a8`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/f785c75a860b42b118d7246cf626f52fab90a1a3) |
+| Modern-water optimization | **Partially upstream** | Static mesh and shoreline caching and load-time preparation landed in [#173](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/173). The optional Clean FFT water mode landed in [#283](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/283). | Linux skips redundant CPU vertex work in open areas of Clean FFT water. It also skips inactive shoreline and hull-contact shading and selects compute FFT on supported Vulkan GPUs with automatic raster fallback. [CPU optimization `9ab3b716a`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/9ab3b716a96c6e234c2fb521f6ded52d8a6d1991) · [Vulkan changes `dbe9021e5`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) · [Benchmarks](#vulkan-water-update-2026-11-28) |
+| Ground Relief on SDL3/Vulkan | **Linux port still fork-only** | Ground Relief runs on Direct3D 11. [Upstream implementation `27da5a42b`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/commit/27da5a42b549fa1e7b83b0af99d209e9fead3a93) | The Linux renderer exposes the option, uploads the relief atlas and samples it in the native terrain shader. [Fork port `29434fe94`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/29434fe9476e877673897e717f50b4fb421739a5) |
+| Aircraft waves and impacts on Modern water | **Fork-only** | Upstream has jet spray, helicopter spray and rotor-tip condensation over water. Classic-water splashes landed in [#247](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/pull/247). [Upstream aircraft effects](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/v4.5.2/GeneralsMD/Code/GameEngine/Source/GameClient/AircraftEffects.cpp) | Emitting water spray from hovering helicopters drives surface pressure on Modern ponds and seas. Rotors share a wave field, so waves overlap, reflect off shorelines and linger with foam. Spray events share the sixteen-source displacement cap with qualifying jets. All spraying helicopters and qualifying jet passes can contribute bounded foam beyond that cap. Directed jet foam also reaches valid river and fixed-grid receivers. Low jets leave trails and crashes send out rings. Water Splashes adds directional spray and foam on both water styles. [Aircraft ripple and crash effects](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/2c22791479054df081edaf4bc763bf960fa6fec4) · [Downwash simulation](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/7b859593872ec73b8a64898115f46d9b7ebe3cca) |
 
 ## Earlier integrations
 
@@ -49,7 +49,7 @@ matches, and ranked ELO displays. [Upstream release](https://github.com/olcaysey
 
 In this release, experimental path-traced water skips hidden captures and reuses scene data.
 The Vulkan path updates moving geometry between acceleration-structure rebuilds. Mapped
-sun shadows batch repeated opaque models into fewer draws. [Linux renderer PR #7](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/pull/7)
+sun shadows batch repeated opaque models into fewer draws. [Linux renderer PR #7](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/pull/7)
 
 ## Accepted
 
@@ -214,7 +214,7 @@ attempts and unchanged-fixture evidence alongside final affected reruns.
 Linux v4.5.1 selects compute FFT by default on supported Vulkan GPUs. The renderer uses the
 selected wave resolution and recovers through the raster path if a compute update fails.
 At 256 × 256, a full wave update takes 14 passes with compute and 26 with raster.
-[Fork commit `dbe9021e5`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) ·
+[Fork commit `dbe9021e5`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/dbe9021e5e0042b2f64f3664a4a34c77c3ddb4ad) ·
 [Runtime options](linux.md#modern-water-options)
 
 On an RTX 4060 at 1920 × 1080, both paths reproduced every RGB pixel in the frozen carrier
@@ -228,8 +228,8 @@ The Steam Runtime build passed the Ubuntu 22.04 Lavapipe checks, including the c
 regression test. CTest recorded 201 passes, 24 skips and zero failures. All eight package
 installation and startup checks passed. The workflow verified all six package formats and
 their checksums before uploading `linux-x86_64-packages`.
-[GitHub build and test results](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/runs/46159280485/job/141022742631) ·
-[Packaging run](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/actions/runs/46159280485)
+[GitHub build and test results](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/actions/runs/46159280485/job/141022742631) ·
+[Packaging run](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/actions/runs/46159280485)
 
 ### SDL GPU upload cleanup on Vulkan (2026-11-22)
 
@@ -237,7 +237,7 @@ The Linux 4.2.1 AppImage and the fork both retained GPU upload memory after pann
 In `SdlGpuFrame::Submit_Flush`, the fork now calls `SDL_WaitForGPUFences` after a fence signals
 completion and before releasing it. This lets SDL retire completed command buffers and reuse
 their upload memory while pending work continues asynchronously.
-[Fork fix `428e6a376`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/428e6a376b3cf43c474bbfb1bdc848be23e1aa07) ·
+[Fork fix `428e6a376`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/428e6a376b3cf43c474bbfb1bdc848be23e1aa07) ·
 [Upstream flush path at `aa37ddbaa`](https://github.com/olcayseygan/CnCGeneralsZH-Reforged/blob/aa37ddbaaf696f1389b69788c9a9c4c6229fd0f7/GeneralsMD/Code/GameEngineDevice/Source/PosixDevice/Render/SdlGpuFrame.cpp#L851-L856)
 
 On an RTX 4060 at 1920 × 1080 with all 14 HD archives, each run loaded the manual USA 2 save,
@@ -280,7 +280,7 @@ The SDL GPU frame, water GPU path and water-grid checks passed. Local measuremen
 
 ### Toxic-water materials and production-water preview (2026-11-16)
 
-Fork commit [`6e49914d`](https://github.com/Shin-Aska/CnCGeneralsZH-Reforged-Linux/commit/6e49914d62aeb85f84a89abfeb286bbdabc79b54)
+Fork commit [`6e49914d`](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/commit/6e49914d62aeb85f84a89abfeb286bbdabc79b54)
 adds independent `Turbidity`, `SurfaceRoughness`, `RippleDamping` and
 `WindResistance` material controls to the game, shared INI parser and native water preview. Wind
 resistance scales wind-wave displacement, chop and glint response by `(1 - resistance)^2`.

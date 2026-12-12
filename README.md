@@ -125,7 +125,7 @@ Install the build dependencies for your distribution. [Linux build prerequisites
 git clone --branch main https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized.git
 cd Command-and-Conquer-Generals-Modernized
 ./build-linux.sh Release
-./build-linux/ZeroHourReforged/bin/generals
+./build-linux/GeneralsModernized/bin/generals
 ```
 
 [CLion run configurations](.run/) · [VS Code setup](docs/linux.md#vs-code-launch-setup) ·

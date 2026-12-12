@@ -1,33 +1,17 @@
-# Zero Hour Reforged Linux changelog
+# Command & Conquer Generals Modernized changelog
 
-Linux release entries describe this fork's changes. The earlier gameplay, interface and
-platform history below is retained from [upstream Zero Hour Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged).
-See [upstream status](docs/upstream-status.md) for which Linux features have been accepted there.
+See the [Modernized releases](https://github.com/Shin-Aska/Command-and-Conquer-Generals-Modernized/releases)
+for Windows and Linux. The earlier Linux releases and [upstream Zero Hour Reforged](https://github.com/olcayseygan/CnCGeneralsZH-Reforged)
+entries below document the project's history. [Upstream status](docs/upstream-status.md)
+tracks which Linux features were accepted upstream.
 
 ---
 
-## Linux 4.5.2
-
-Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
-[Linux 4.5.2 integration notes](docs/releases/v4.5.2.md)
-
-- Rotor spray/dust and jet water spray follow upstream's cadence: full through 20,
-  half at 40 and none from 60. Rotor updates create at most one puff; particle sizes
-  and templates are unchanged. Modern jet spray uses the same 60 cutoff.
-- Emitting wet rotor spray now drives both helicopter water pressure and fresh
-  foam at the emitted patch. Up to sixteen spraying helicopters push water,
-  while every spraying helicopter can build foam. Cruise-height helicopters
-  without spray claim no pressure slots and create no fresh pressure or foam.
-  Existing waves and foam settle naturally. Jet surface effects retain their
-  speed-dependent 140–220 envelope. **Air Wash/Crash** controls these visuals
-  without changing simulation.
-- Carries rivers and roads past the map edge with the terrain extension. Turning
-  **Terrain Extension** off also hides the extra water and road geometry.
-- Includes upstream's mode announcers, Turkiye updates, Art of Defense retuning,
-  allied-camera controls and other 4.5.2 gameplay/interface changes. Corpse dissolve
-  remains Direct3D 11-only upstream; Linux keeps the existing sinking fallback.
-
 ## Linux unreleased
+
+- Debian, RPM and Arch packages now register as `generals-modernized`. The launcher,
+  desktop entry and icons use the same name. The game still reads the data folder
+  in older portable installations.
 
 - With Heat Effects on, the ground around an idle Microwave Tank shimmers again
   in both Classic and Modern graphics. The orange glow behind the dish also
@@ -88,6 +72,27 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
   refilled an empty dock.
 - Improved rendering performance on Linux Vulkan in crowded helicopter scenes over Modern
   water, including the 100-helicopter test scene.
+
+## Linux 4.5.2
+
+Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
+[Linux 4.5.2 integration notes](docs/releases/v4.5.2.md)
+
+- Rotor spray/dust and jet water spray follow upstream's cadence: full through 20,
+  half at 40 and none from 60. Rotor updates create at most one puff; particle sizes
+  and templates are unchanged. Modern jet spray uses the same 60 cutoff.
+- Emitting wet rotor spray now drives both helicopter water pressure and fresh
+  foam at the emitted patch. Up to sixteen spraying helicopters push water,
+  while every spraying helicopter can build foam. Cruise-height helicopters
+  without spray claim no pressure slots and create no fresh pressure or foam.
+  Existing waves and foam settle naturally. Jet surface effects retain their
+  speed-dependent 140–220 envelope. **Air Wash/Crash** controls these visuals
+  without changing simulation.
+- Carries rivers and roads past the map edge with the terrain extension. Turning
+  **Terrain Extension** off also hides the extra water and road geometry.
+- Includes upstream's mode announcers, Turkiye updates, Art of Defense retuning,
+  allied-camera controls and other 4.5.2 gameplay/interface changes. Corpse dissolve
+  remains Direct3D 11-only upstream; Linux keeps the existing sinking fallback.
 
 ## Linux 4.5.1
 

@@ -1,8 +1,9 @@
 # Contributing
 
-This fork focuses on native Linux. Include the distribution, compiler, GPU and driver versions
-with Linux build or graphics reports. [README.md](README.md) covers setup and
-[docs/linux.md](docs/linux.md) records the verified Ubuntu/NVIDIA environment and remaining checks.
+Generals Modernized targets Windows and Linux. Include the operating system,
+compiler, GPU and driver versions with build or graphics reports.
+[README.md](README.md) covers setup for both platforms. [docs/linux.md](docs/linux.md)
+records the verified Ubuntu/NVIDIA environment and remaining checks.
 
 Pull requests are welcome. These are the things that decide whether one goes in as it is, goes in
 in pieces, or waits for a question to be answered.
