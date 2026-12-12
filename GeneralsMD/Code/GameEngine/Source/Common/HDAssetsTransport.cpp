@@ -248,7 +248,7 @@ static bool fetchAt(const URL &url, uint64_t total, int output,
         if (!retry(r) || !waitIO(tls.fd, r == MBEDTLS_ERR_SSL_WANT_WRITE ? POLLOUT : POLLIN, deadline, proceed)) { error = "TLS certificate/hostname verification or handshake failed."; return false; }
     }
     if (mbedtls_ssl_get_verify_result(&tls.ssl) != 0 || !proceed()) return false;
-    std::string request = "GET " + url.path + " HTTP/1.1\r\nHost: " + url.host + (url.port == "443" ? "" : ":" + url.port) + "\r\nUser-Agent: ZeroHourReforged-HD/4.2.0\r\nAccept-Encoding: identity\r\nConnection: close\r\n";
+    std::string request = "GET " + url.path + " HTTP/1.1\r\nHost: " + url.host + (url.port == "443" ? "" : ":" + url.port) + "\r\nUser-Agent: GeneralsModernized-HD\r\nAccept-Encoding: identity\r\nConnection: close\r\n";
     if (offset) request += "Range: bytes=" + std::to_string(offset) + "-\r\n";
     request += "\r\n";
     deadline = Clock::now() + std::chrono::seconds(30);

@@ -77,7 +77,7 @@ namespace UIStyle
 	extern const Color MUTED;						///< what is secondary
 	extern const Color ACTIVE;					///< the layouts' green: section headings, the open tab, chip labels
 	extern const Color GOLD;						///< results only: the winner, a column's best
-	extern const Color WORDMARK_BLUE;		///< "Reforged" in the wordmark, nowhere else
+	extern const Color WORDMARK_BLUE;		///< "Modernized" in the wordmark, nowhere else
 	extern const Color SHADOW;
 	extern const Color SHELL_DIM;				///< the staging rooms' dimming of what stands behind their panel
 
@@ -137,7 +137,7 @@ namespace UIStyle
 	/// the player's colour down the edge of his row or card, stripeWidth() wide
 	void stripe( Int x, Int y, Int height, Color player );
 	Int stripeWidth( void );
-	/// "Zero Hour Reforged" with its right edge at right; words are "Zero Hour" and " Reforged"
+	/// Right-align the two parts of the Generals Modernized wordmark.
 	void wordmark( DisplayString *words[ 2 ], Int right, Int y );
 	/// a code screen's header line, the load board's and the score screen's alike: the title (the
 	/// "Generals" face, capitals) from x, the subtitle in subtitleFont and MUTED headerGap after it,

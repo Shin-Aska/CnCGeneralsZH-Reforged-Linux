@@ -1227,8 +1227,8 @@ void LoadScreenBoard::prepare( const UnicodeString &titleInCapitals, const Unico
 	GameFont *subtitleFont = font( BOARD_SUBTITLE );
 	GameFont *wordmarkFont = font( BOARD_NAME, TRUE );
 	m_showWordmark = m_kind != BOARD_MISSION;	// a mission's picture is the game's own logo art
-	m_wordmark[ 0 ] = text( UnicodeString( u"Zero Hour" ), wordmarkFont );
-	m_wordmark[ 1 ] = text( UnicodeString( u" Reforged" ), wordmarkFont );
+	m_wordmark[ 0 ] = text( UnicodeString( u"Generals" ), wordmarkFont );
+	m_wordmark[ 1 ] = text( UnicodeString( u" Modernized" ), wordmarkFont );
 	m_subtitle = text( subtitle, subtitleFont );
 
 	Int right = X( (Real)LOAD_RIGHT );
