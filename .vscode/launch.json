@@ -2,13 +2,13 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Zero Hour: Play (Linux)",
+      "name": "Generals Modernized: Play (Linux)",
       "type": "cppdbg",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
-      "program": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
+      "program": "${workspaceFolder}/build-linux/GeneralsModernized/bin/generals",
       "args": [
         "-root",
         "${workspaceFolder}/build-linux/play-root",
@@ -34,16 +34,16 @@
           "ignoreFailures": true
         }
       ],
-      "preLaunchTask": "Zero Hour: Build Release"
+      "preLaunchTask": "Generals Modernized: Build Release"
     },
     {
-      "name": "Zero Hour: AI skirmish (Linux)",
+      "name": "Generals Modernized: AI skirmish (Linux)",
       "type": "cppdbg",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
-      "program": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
+      "program": "${workspaceFolder}/build-linux/GeneralsModernized/bin/generals",
       "args": [
         "-root",
         "${workspaceFolder}/build-linux/play-root",
@@ -84,17 +84,17 @@
           "ignoreFailures": true
         }
       ],
-      "preLaunchTask": "Zero Hour: Build Release"
+      "preLaunchTask": "Generals Modernized: Build Release"
     },
     {
-      "name": "Zero Hour: Publish thin executable (only)",
+      "name": "Generals Modernized: Publish thin executable (only)",
       "type": "node-terminal",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/ZeroHourReforged/bin/generals\"",
+      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/GeneralsModernized/bin/generals\"",
       "cwd": "${workspaceFolder}",
       "env": {
         "CC": "gcc-16",
@@ -103,14 +103,14 @@
       }
     },
     {
-      "name": "Zero Hour: Publish and Play (thin executable)",
+      "name": "Generals Modernized: Publish and Play (thin executable)",
       "type": "node-terminal",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/ZeroHourReforged/bin/generals\" --play",
+      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/GeneralsModernized/bin/generals\" --play",
       "cwd": "${workspaceFolder}",
       "env": {
         "CC": "gcc-16",
@@ -119,34 +119,34 @@
       }
     },
     {
-      "name": "Zero Hour: Play (no debugger)",
+      "name": "Generals Modernized: Play (no debugger)",
       "type": "node-terminal",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance",
+      "command": "exec ./build-linux/GeneralsModernized/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance",
       "cwd": "${workspaceFolder}",
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "preLaunchTask": "Zero Hour: Build Release"
+      "preLaunchTask": "Generals Modernized: Build Release"
     },
     {
-      "name": "Zero Hour: AI skirmish (no debugger)",
+      "name": "Generals Modernized: AI skirmish (no debugger)",
       "type": "node-terminal",
       "request": "launch",
       "presentation": { "group": "Linux" },
       "windows": { "presentation": { "hidden": true } },
       "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance -randommap 0 2 -autoskirmish 2 -aidiff brutal -seed 0 -observer -autocamera 10 -showHudOverlay -maxframes 12000",
+      "command": "exec ./build-linux/GeneralsModernized/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance -randommap 0 2 -autoskirmish 2 -aidiff brutal -seed 0 -observer -autocamera 10 -showHudOverlay -maxframes 12000",
       "cwd": "${workspaceFolder}",
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "preLaunchTask": "Zero Hour: Build Release"
+      "preLaunchTask": "Generals Modernized: Build Release"
     },
     {
       "name": "Linux: Build Release",

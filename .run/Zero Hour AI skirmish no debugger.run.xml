@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Zero Hour: AI skirmish (no debugger)" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance -randommap 0 2 -autoskirmish 2 -aidiff brutal -seed 0 -observer -autocamera 10 -showHudOverlay -maxframes 12000" />
+  <configuration default="false" name="Generals Modernized: AI skirmish (no debugger)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="exec ./build-linux/GeneralsModernized/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance -randommap 0 2 -autoskirmish 2 -aidiff brutal -seed 0 -observer -autocamera 10 -showHudOverlay -maxframes 12000" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />
     <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />

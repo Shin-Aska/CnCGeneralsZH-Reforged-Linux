@@ -15,7 +15,7 @@
 #	You should have received a copy of the GNU General Public License
 #	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# Build Zero Hour Reforged on macOS, from a fresh clone, in one command. build.bat's arguments:
+# Build the macOS target inherited from upstream. It retains the upstream bundle name.
 #
 #   ./build-macos.sh                    check the toolchain, fetch, configure, build Release, make the app
 #   ./build-macos.sh Debug              another configuration (Release|RelWithDebInfo|Debug)

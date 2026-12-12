@@ -1,9 +1,9 @@
 [
   {
-    "label": "Zero Hour: Play (Linux)",
+    "label": "Generals Modernized: Play (Linux)",
     "adapter": "GDB",
     "request": "launch",
-    "program": "$ZED_WORKTREE_ROOT/build-linux/ZeroHourReforged/bin/generals",
+    "program": "$ZED_WORKTREE_ROOT/build-linux/GeneralsModernized/bin/generals",
     "args": [
       "-root",
       "$ZED_WORKTREE_ROOT/build-linux/play-root",
@@ -19,10 +19,10 @@
     "build": "Linux: Build Release"
   },
   {
-    "label": "Zero Hour: AI skirmish (Linux)",
+    "label": "Generals Modernized: AI skirmish (Linux)",
     "adapter": "GDB",
     "request": "launch",
-    "program": "$ZED_WORKTREE_ROOT/build-linux/ZeroHourReforged/bin/generals",
+    "program": "$ZED_WORKTREE_ROOT/build-linux/GeneralsModernized/bin/generals",
     "args": [
       "-root",
       "$ZED_WORKTREE_ROOT/build-linux/play-root",

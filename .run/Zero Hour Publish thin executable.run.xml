@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Zero Hour: Publish thin executable (only)" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="exec bash &quot;$PROJECT_DIR$/GeneralsMD/Code/Tools/publish-linux-executable.sh&quot; --build &quot;$USER_HOME$/Games/ZeroHourReforged/bin/generals&quot;" />
+  <configuration default="false" name="Generals Modernized: Publish thin executable (only)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="exec bash &quot;$PROJECT_DIR$/GeneralsMD/Code/Tools/publish-linux-executable.sh&quot; --build &quot;$USER_HOME$/Games/GeneralsModernized/bin/generals&quot;" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />

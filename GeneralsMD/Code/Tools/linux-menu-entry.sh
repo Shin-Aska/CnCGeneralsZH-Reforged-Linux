@@ -14,10 +14,10 @@
 #	You should have received a copy of the GNU General Public License
 #	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# build-posix.sh stages this as ZeroHourReforged/add-to-menu.sh. It puts the folder it sits in into the
+# build-posix.sh stages this as GeneralsModernized/add-to-menu.sh. It puts the folder it sits in into the
 # desktop's app menu, with Generals' icon:
 #
-#   ./add-to-menu.sh            ~/.local/share/applications/zero-hour-reforged.desktop and the icons
+#   ./add-to-menu.sh            ~/.local/share/applications/generals-modernized.desktop and the icons
 #   ./add-to-menu.sh --remove   takes them out again
 #
 # The file is named after the window's app id (PosixMain.cpp), which is how GNOME on Wayland finds the
@@ -26,7 +26,7 @@
 set -euo pipefail
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-desktop="$data/applications/zero-hour-reforged.desktop"
+desktop="$data/applications/generals-modernized.desktop"
 here=$(cd "$(dirname "$0")" && pwd)
 
 refresh() {
@@ -35,7 +35,7 @@ refresh() {
 }
 
 if [ "${1:-}" = "--remove" ]; then
-  rm -f "$desktop" "$data/icons/hicolor/48x48/apps/zero-hour-reforged.png" "$data/icons/hicolor/128x128/apps/zero-hour-reforged.png"
+  rm -f "$desktop" "$data/icons/hicolor/48x48/apps/generals-modernized.png" "$data/icons/hicolor/128x128/apps/generals-modernized.png"
   refresh
   echo "[menu] removed Generals Modernized from the app menu"
   exit 0
@@ -45,7 +45,7 @@ fi
 
 for size in 48x48 128x128; do
   mkdir -p "$data/icons/hicolor/$size/apps"
-  cp "$here/share/icons/hicolor/$size/apps/zero-hour-reforged.png" "$data/icons/hicolor/$size/apps/"
+  cp "$here/share/icons/hicolor/$size/apps/generals-modernized.png" "$data/icons/hicolor/$size/apps/"
 done
 
 # Exec's quoting (the Desktop Entry spec): inside double quotes \ " ` $ are escaped, and % is doubled
@@ -57,8 +57,8 @@ Type=Application
 Name=Generals Modernized
 Comment=Play Command & Conquer Generals and Zero Hour
 Exec="$exec_path"
-Icon=zero-hour-reforged
-StartupWMClass=zero-hour-reforged
+Icon=generals-modernized
+StartupWMClass=generals-modernized
 Categories=Game;StrategyGame;
 Terminal=false
 DESKTOP

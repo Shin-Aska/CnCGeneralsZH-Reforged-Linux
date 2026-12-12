@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Zero Hour: Play (no debugger)" type="ShConfigurationType">
-    <option name="SCRIPT_TEXT" value="exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance" />
+  <configuration default="false" name="Generals Modernized: Play (no debugger)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="exec ./build-linux/GeneralsModernized/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />
     <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />

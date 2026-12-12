@@ -9,9 +9,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $config = @{
     buildDir = 'build-win-gcc16'
-    runDir = "$HOME/Games/ZeroHourReforged"
+    runDir = "$HOME/Games/GeneralsModernized"
     nsisCompiler = $null
-    profileDir = "$env:LOCALAPPDATA/ZeroHourReforged/ide-profile"
+    profileDir = "$env:LOCALAPPDATA/GeneralsModernized/ide-profile"
+}
+# Keep settings and saves from an existing IDE profile under the project's former name.
+$legacyProfile = "$env:LOCALAPPDATA/ZeroHourReforged/ide-profile"
+if (!(Test-Path -LiteralPath $config.profileDir) -and (Test-Path -LiteralPath $legacyProfile -PathType Container)) {
+    $config.profileDir = $legacyProfile
 }
 $localFile = Join-Path $PSScriptRoot 'windows-game.local.json'
 if (Test-Path -LiteralPath $localFile) {

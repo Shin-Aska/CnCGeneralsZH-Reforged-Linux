@@ -24,9 +24,9 @@
 # fetches the third-party code sources EA stripped (vendor.sh), configures, builds,
 # runs ctest when asked, and stages a game that runs:
 #
-#   macOS   build-mac/Zero Hour Reforged.app (the macos_app target)
-#   Linux   build-linux/ZeroHourReforged/, the layout of the Linux package: bin/generals, and the staged
-#           overlay at share/zero-hour-reforged/overlay, a link into the build tree
+#   Linux   build-linux/GeneralsModernized/bin/generals with a copy of the runtime overlay
+#           at share/generals-modernized/overlay inside the package
+#   macOS   build-mac/Zero Hour Reforged.app (upstream macos_app target)
 #
 # Either one finds the player's Zero Hour by itself, or asks for its folder on the first start. The
 # *.big stay where the install has them.
@@ -206,19 +206,19 @@ if [ "$PLATFORM" = macos ]; then
   "$CMAKE" --build "$BUILD" --target macos_app || fail "the app bundle failed."
   echo "[build] done: open \"$BUILD/Zero Hour Reforged.app\""
 else
-  package="$BUILD/ZeroHourReforged"
+  package="$BUILD/GeneralsModernized"
   rm -rf "$package"
-  mkdir -p "$package/bin" "$package/share/zero-hour-reforged"
+  mkdir -p "$package/bin" "$package/share/generals-modernized"
   # Generals' icon and add-to-menu.sh, which puts the folder in the app menu with it
   for size in 48 128; do
     mkdir -p "$package/share/icons/hicolor/${size}x${size}/apps"
     python3 "$SRC/Tools/generals-icon.py" png "$SRC/Main/Generals.ico" \
-      "$package/share/icons/hicolor/${size}x${size}/apps/zero-hour-reforged.png" $size || fail "cannot make the icon."
+      "$package/share/icons/hicolor/${size}x${size}/apps/generals-modernized.png" $size || fail "cannot make the icon."
   done
   cp "$SRC/Tools/linux-menu-entry.sh" "$package/add-to-menu.sh"
   cp "$BUILD/generals" "$package/bin/generals"
   # Stage only the small runtime resources, even if an older build overlay still contains HD links.
-  "$SRC/Tools/stage-overlay.sh" "$SRC/Data" "" "$package/share/zero-hour-reforged/overlay"
+  "$SRC/Tools/stage-overlay.sh" "$SRC/Data" "" "$package/share/generals-modernized/overlay"
   echo "[build] done: run $package/bin/generals"
 fi
 echo "[build] It finds your Zero Hour in the usual places, or asks for its folder on the first start: the one"
