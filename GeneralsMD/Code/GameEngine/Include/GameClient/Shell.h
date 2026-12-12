@@ -138,6 +138,7 @@ public:
 	void popImmediateIntoGame( void );											///< pop now for a game about to load, leaving the screen underneath asleep
 	void showShell( Bool runInit = TRUE );									///< init the top of stack
 	void deferMenuAppearanceRebuild() { m_menuAppearanceRebuildPending = TRUE; }
+	void notifyResolutionChange(); ///< resize popups on demand and keep the return path until the match ends
 	void hideShell( void );																	///< shutdown the top of stack
 	WindowLayout *top( void );															///< return top layout
 	
@@ -164,6 +165,7 @@ public:
 
 protected:
 
+	void destroyCachedLayouts();
 	Bool refreshMenuAppearanceIfNeeded(); ///< consume deferred menu changes before acquiring a screen to init
 	void destroyScreenStack( void );												///< tear the whole stack down without re-initializing what it uncovers
 

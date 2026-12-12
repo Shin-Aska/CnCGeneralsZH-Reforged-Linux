@@ -104,13 +104,7 @@ Shell::Shell( void )
 Shell::~Shell( void )
 {
 	destroyScreenStack();
-
-	if(m_background)
-	{
-		m_background->destroyWindows();
-		m_background->deleteInstance();
-		m_background = NULL;
-	}
+	destroyCachedLayouts();
 
 	if(m_animateWindowManager)
 		delete m_animateWindowManager;
@@ -120,34 +114,28 @@ Shell::~Shell( void )
 		delete m_schemeManager;
 	m_schemeManager = NULL;
 
-	// delete the save/load menu if present
-	if( m_saveLoadMenuLayout )
-	{
-
-		m_saveLoadMenuLayout->destroyWindows();
-		m_saveLoadMenuLayout->deleteInstance();
-		m_saveLoadMenuLayout = NULL;
-
-	}  //end if
-
-	// delete the replay save menu if present
-	if( m_popupReplayLayout )
-	{
-
-		m_popupReplayLayout->destroyWindows();
-		m_popupReplayLayout->deleteInstance();
-		m_popupReplayLayout = NULL;
-
-	}  //end if
-
-	// delete the options menu if present.
-	if (m_optionsLayout != NULL) {
-		m_optionsLayout->destroyWindows();
-		m_optionsLayout->deleteInstance();
-		m_optionsLayout = NULL;
-	}
-
 }  // end ~Shell
+
+void Shell::destroyCachedLayouts()
+{
+	destroyOptionsLayout();
+	WindowLayout **cached[] = { &m_background, &m_saveLoadMenuLayout, &m_popupReplayLayout };
+	for (Int i = 0; i < (Int)ARRAY_SIZE(cached); ++i)
+		if (*cached[i])
+		{
+			(*cached[i])->destroyWindows();
+			(*cached[i])->deleteInstance();
+			*cached[i] = NULL;
+		}
+}
+
+void Shell::notifyResolutionChange()
+{
+	// Popups can reopen during the match. The hidden menus only need their new
+	// geometry when showShell or the score screen's pop brings them back.
+	destroyCachedLayouts();
+	deferMenuAppearanceRebuild();
+}
 
 //-------------------------------------------------------------------------------------------------
 /** Tear every screen off the stack.  This is not a run of popImmediate(): that goes through
@@ -512,15 +500,7 @@ Bool Shell::refreshMenuAppearanceIfNeeded()
 	m_pendingPush = m_pendingPop = FALSE;
 	m_pendingPushName.clear();
 	m_animateWindowManager->reset();
-	destroyOptionsLayout();
-	WindowLayout **cached[] = { &m_background, &m_saveLoadMenuLayout, &m_popupReplayLayout };
-	for (Int i = 0; i < (Int)ARRAY_SIZE(cached); ++i)
-		if (*cached[i])
-		{
-			(*cached[i])->destroyWindows();
-			(*cached[i])->deleteInstance();
-			*cached[i] = NULL;
-		}
+	destroyCachedLayouts();
 	for (Int i = 0; i < count; ++i)
 	{
 		WindowLayout *screen = TheWindowManager->winCreateLayout(screens[i]);

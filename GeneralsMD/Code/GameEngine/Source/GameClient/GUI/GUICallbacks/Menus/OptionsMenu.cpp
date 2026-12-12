@@ -243,11 +243,9 @@ DisplaySettings oldDispSettings, newDispSettings;
 Bool dispChanged = FALSE;
 extern Int timer;
 extern void DoResolutionDialog();
-extern void MainMenuKeepOnlineThroughRebuild();
 
 //
-// Set by saveOptions when the resolution really changed, acted on by applyPendingShellRebuild once
-// the options layout has been taken down and nothing is reading a window out of it any more.
+// Apply layout changes only after the options controls are no longer in use.
 //
 static Bool pendingShellRebuild = FALSE;
 static Bool defaultsPressed = FALSE;
@@ -2202,54 +2200,34 @@ static void DestroyOptionsLayout() {
 	OptionsLayout = NULL;
 }
 
-//
-// Every window on screen was laid out against the old size, so the shell is rebuilt from the
-// layouts.  This runs after the options layout is gone: it deletes the shell those windows belong
-// to, so nothing that still holds one of them may run afterwards.  A mode change that keeps the
-// resolution - fullscreen to borderless on a screen the game was already filling - changes no
-// rectangle and never gets here.
-//
+// Shared by Accept and the resolution dialog's rollback.
+void RebuildOptionsLayouts( Bool resolutionChanged )
+{
+	if( TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() )
+	{
+		// The hidden stack is where Exit on the score screen returns. A HUD
+		// change only affects the match, so leave those menus as they are.
+		if( resolutionChanged )
+			TheShell->notifyResolutionChange();
+		TheInGameUI->notifyResolutionChange();
+		ShowControlBar( TRUE );
+		return;
+	}
+
+	delete TheShell;
+	TheShell = NULL;
+	TheShell = MSGNEW("GameClientSubsystem") Shell;
+	TheShell->init();
+	TheInGameUI->notifyResolutionChange();
+	TheShell->push( AsciiString("Menus/MainMenu.wnd") );
+}
+
 static void applyPendingShellRebuild( void )
 {
 	if( !pendingShellRebuild )
 		return;
 	pendingShellRebuild = FALSE;
-
-	const Bool inMatch = TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
-	if( inMatch )
-		MainMenuKeepOnlineThroughRebuild();	// the main menu's destroy would end an online match
-
-	delete TheShell;
-	TheShell = NULL;
-
-	TheShell = MSGNEW("GameClientSubsystem") Shell;
-	TheShell->init();
-
-	TheInGameUI->notifyResolutionChange();
-
-	//
-	// Out of a match the shell is what you are looking at, so it opens on the main menu.  In one,
-	// the menus were rebuilt for the next time you want them and the thing on screen is the
-	// battlefield: pushing the main menu over a running game is why the resolution list used to be
-	// greyed out in-game at all.  The command bar has just been built from its layouts and comes up
-	// hidden, so it is put back.
-	//
-	if( inMatch )
-	{
-		//
-		// A Shell is born active - the constructor says so, because a shell that is being built is
-		// normally a shell somebody is about to look at.  In a match nobody is, and an active shell
-		// is not a cosmetic detail: WindowXlat hands every mouse and key message to the window
-		// system and then marks it used whenever the shell is active, so nothing reaches the
-		// command translator, the selection translator or the camera.  The menus went on answering
-		// clicks while production, unit orders, the camera keys and the whole keyboard did nothing.
-		//
-		TheShell->hideShell();
-
-		ShowControlBar( TRUE );
-	}
-	else
-		TheShell->push( AsciiString("Menus/MainMenu.wnd") );
+	RebuildOptionsLayouts( dispChanged );
 }
 
 //
@@ -2302,11 +2280,8 @@ static void resDrillLogWindowRoots( const char *tag )
 //
 // -resdrill: the resolution change a player makes in the middle of a match, made from a script.
 //
-// It lives here rather than in the drill's own file because the sequence is the thing under test -
-// reset the device, throw the shell away, build the command bar again while the match that owns it
-// keeps running - and a copy of that sequence somewhere else would be a copy that can go right
-// while the real one goes wrong.  Everything below the mode change is applyPendingShellRebuild,
-// which is what the options menu itself reaches on its way out.
+// Exercise the real Accept handler so the device reset, popup invalidation and
+// command bar rebuild happen in the same order as a player's resolution change.
 //
 void ResolutionDrillApply( Int xres, Int yres )
 {
@@ -2428,8 +2403,8 @@ void ResolutionDrillApply( Int xres, Int yres )
 	DEBUG_LOG(("RESDRILL: pressing Accept\n"));
 	TheWindowManager->winSendSystemMsg( parent, GBM_SELECTED, (WindowMsgData)accept, acceptID );
 
-	DEBUG_LOG(("RESDRILL: shell and command bar rebuilt at %dx%d\n",
-		TheDisplay->getWidth(), TheDisplay->getHeight()));
+	DEBUG_LOG(("RESDRILL: command bar rebuilt at %dx%d, %d screens on the shell stack\n",
+		TheDisplay->getWidth(), TheDisplay->getHeight(), TheShell->getScreenCount()));
 
 	QuitMenuLogPlacement( "after the mode change" );
 }
@@ -2437,7 +2412,7 @@ void ResolutionDrillApply( Int xres, Int yres )
 //
 // Accept leaves the "keep this resolution?" box on screen, and a player answers it - so the drill
 // has to as well.  Cancel is the longer of the two answers: DeclineResolution changes the mode back
-// and rebuilds the shell and the command bar a *second* time, from inside the message box's own
+// and rebuilds the command bar a second time, from inside the message box's own
 // GBM_SELECTED handler, over windows the first rebuild already replaced.  Answering it on a later
 // frame rather than in the same breath as Accept is the point; the box a player sees has been on
 // screen for a second or two by the time it is clicked.

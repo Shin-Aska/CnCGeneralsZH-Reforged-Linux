@@ -1152,32 +1152,7 @@ void DeclineResolution()
 		optionPref["Resolution"] = prefString;
 		optionPref.write();
 
-		// delete the shell
-		delete TheShell;
-		TheShell = NULL;
-
-		// create the shell
-		TheShell = MSGNEW("GameClientSubsystem") Shell;
-		if( TheShell )
-			TheShell->init();
-
-		TheInGameUI->notifyResolutionChange();
-
-		//
-		// Same rule as accepting the change: in a match the thing on screen is the battlefield, and
-		// the command bar comes back hidden from its layouts.  Pushing the main menu here put the
-		// menu over a running game.
-		//
-		if( TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() )
-		{
-			// A new Shell is born active, and an active shell makes WindowXlat mark every mouse and
-			// key message used before a game translator sees it.  See applyPendingShellRebuild.
-			TheShell->hideShell();
-
-			ShowControlBar( TRUE );
-		}
-		else
-			TheShell->push( AsciiString("Menus/MainMenu.wnd") );
+		RebuildOptionsLayouts( TRUE );
 	}
 }
 
@@ -1408,12 +1383,9 @@ static Bool startWorldBuilder( const char *exe )
 }
 
 //-------------------------------------------------------------------------------------------------
-// The main menu's destroy tears GameSpy, ghttp and the DNS check down, which is right when the
-// shell goes for good. The options menu rebuilds the shell after a resolution change, and in an
-// online match that destroy came a frame later and took the session out from under the match
-// (TheGameInfo NULL in GameLogic::update). The rebuild names the live main menu here first, and
-// its destroy keeps everything up. ponytail: ghttp's reference from this menu is never returned
-// after that, so ghttp stays started until the process ends.
+// A deferred layout rebuild replaces the main menu on the way back from a match.
+// Remember the outgoing window so its delayed destroy keeps the online session
+// alive for the lobby. Its ghttp reference remains until the process exits.
 //-------------------------------------------------------------------------------------------------
 static GameWindow *mainMenuKeptOnline = NULL;
 
@@ -1448,12 +1420,10 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 		{
 			if (window == parentMainMenu && retailCampaignChooser)
 				TheWindowManager->winDestroy(retailCampaignChooser);
-			// Thrown away by a resolution change in a match, not left: the online session, its relay
-			// and the game info the running match reads every frame stay up.
 			if( window != NULL && window == mainMenuKeptOnline )
 			{
 				mainMenuKeptOnline = NULL;
-				DEBUG_LOG(("MainMenuSystem(GWM_DESTROY) - shell rebuilt in a match, GameSpy kept\n"));
+				DEBUG_LOG(("MainMenuSystem(GWM_DESTROY) - deferred menu rebuild, GameSpy kept\n"));
 				break;
 			}
 			ghttpCleanup();

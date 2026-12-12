@@ -1,5 +1,83 @@
 #include "GameClient/OriginalMainMenu.h"
 #include "GameClient/Image.h"
+#include "GameClient/GUICallbacks.h"
+
+namespace
+{
+// Supply a single window per layout so the real shell can navigate without game data.
+class OptionsTestWindows : public ProductionInputWindows
+{
+public:
+	Int saveScreens = 0, popups = 0;
+	GameWindow *winCreateFromScript(AsciiString file, WindowLayoutInfo *info) override
+	{
+		if (file == "Menus/SaveLoad.wnd") ++saveScreens;
+		if (file == "Menus/PopupSaveLoad.wnd") ++popups;
+		GameWindow *root = winCreate(NULL, WIN_STATUS_ENABLED, 0, 0, 100, 100, NULL);
+		info->windows.push_back(root);
+		info->init = [](WindowLayout *layout, void *) { layout->hide(FALSE); };
+		info->shutdown = [](WindowLayout *layout, void *) {
+			layout->hide(TRUE);
+			TheShell->shutdownComplete(layout);
+		};
+		return root;
+	}
+};
+
+class OptionsTestUI : public CameraTestUI
+{
+public:
+	void notifyResolutionChange() override {} // no device or command bar in this fixture
+};
+}
+
+TEST(in_match_hud_and_resolution_changes_keep_the_score_screen_return_path)
+{
+	CHECK(bootOnce());
+	CameraInputFixture engine;
+	CinematicCameraDisplay display;
+	Display *savedDisplay = TheDisplay;
+	TheDisplay = &display;
+	static OptionsTestUI *ui = NEW OptionsTestUI;
+	TheInGameUI = ui;
+	OptionsTestWindows windows;
+	TheWindowManager = &windows;
+	const Int mode = TheGameLogic->getGameMode();
+	for (int changes = 0; changes <= 2; ++changes) // HUD only, resize, resize then revert
+	{
+		windows.saveScreens = windows.popups = 0;
+		TheShell = NEW Shell;
+		TheShell->push("Menus/MainMenu.wnd");
+		TheShell->push("Menus/SaveLoad.wnd");
+		TheShell->hideShell();
+		TheGameLogic->setGameMode(GAME_SINGLE_PLAYER);
+		TheShell->getSaveLoadMenuLayout()->hide(TRUE);
+		RebuildOptionsLayouts(FALSE);
+		for (int i = 0; i < changes; ++i)
+			RebuildOptionsLayouts(TRUE);
+		CHECK(!TheShell->isShellActive());
+		CHECK_EQ(TheShell->getScreenCount(), 2);
+		CHECK(TheShell->top() && TheShell->top()->isHidden());
+		TheShell->getSaveLoadMenuLayout()->hide(TRUE);
+		CHECK_EQ(windows.popups, changes ? 2 : 1);
+
+		// clearGameData shows the score screen before resetting the game mode.
+		TheShell->push("Menus/ScoreScreen.wnd");
+		TheShell->showShell(FALSE);
+		CHECK_EQ(windows.saveScreens, 1);
+		TheGameLogic->setGameMode(GAME_NONE);
+		TheShell->pop();
+		CHECK_EQ(windows.saveScreens, changes ? 2 : 1);
+		CHECK(TheShell->top() && TheShell->top()->getFilename() == "Menus/SaveLoad.wnd");
+		CHECK(TheShell->top() && !TheShell->top()->isHidden());
+		TheShell->pop();
+		CHECK(TheShell->top() && TheShell->top()->getFilename() == "Menus/MainMenu.wnd");
+		delete TheShell;
+		TheShell = NULL;
+	}
+	TheGameLogic->setGameMode(mode);
+	TheDisplay = savedDisplay;
+}
 
 // Native options preferences. The generator selfcheck owns tab, widget, and geometry checks;
 // these cases exercise persistent choices independently of their presentation.
