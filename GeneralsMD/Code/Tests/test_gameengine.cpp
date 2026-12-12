@@ -4458,7 +4458,7 @@ struct ParticleReplica
 				fadeFrames = PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES;
 			else if (fadeFrames == 0)
 				fadeFrames = 1;
-			if (lifetimeLeft <= fadeFrames)
+			if (lifetime > 2 && lifetimeLeft <= fadeFrames)
 			{
 				const Real envelope = (Real)( lifetimeLeft - 1 ) / (Real)fadeFrames;
 				if (context.shaderType == ParticleSystemInfo::ALPHA && alpha > envelope)
@@ -4629,7 +4629,7 @@ static ClosedFormRun closedFormAgainstUpdate( const ParticleSystemInfo &system, 
 		closedFormWorst( &run.kinematic, closedFormRelative( s.m_angleZ, p.angleZ ) );
 
 		const UnsignedInt left = info.m_lifetime - k;
-		if (left > fadeFrames)
+		if (info.m_lifetime <= 2 || left > fadeFrames)
 		{
 			closedFormWorst( &run.alpha, fabsf( s.m_alpha - p.alpha ) );
 			closedFormWorst( &run.color, fabsf( s.m_color.red - p.color.red ) );
@@ -4659,6 +4659,17 @@ static void closedFormCheckRun( const ClosedFormRun &run, UnsignedInt diedAt )
 	CHECK( run.overEnvelope < 1e-5f );
 	CHECK_EQ( run.deathMismatches, 0 );
 	CHECK_EQ( run.diedAt, diedAt );
+}
+
+TEST(particle_closed_form_preserves_the_first_frame_and_fades_longer_particles)
+{
+	ParticleSystemInfo system;
+	ParticleInfo info;
+	closedFormSetup( &system, &info, ParticleSystemInfo::ADDITIVE, 2 );
+	closedFormColorKey( &system, 0, 0.5f, 0.25f, 0.125f, 0 );
+	closedFormCheckRun( closedFormAgainstUpdate( system, info ), 2 );
+	info.m_lifetime = 3;
+	closedFormCheckRun( closedFormAgainstUpdate( system, info ), 2 );
 }
 
 // VelocityDamping 0 is in the shipped data (jet exhaust): the velocity is gone after the first
@@ -8145,6 +8156,57 @@ ParticleSystemManager *newTestParticleSystemManager()
 }
 
 #include "test_aircraft_surface_particles.inc"
+
+// A new particle is updated before it is drawn. The stock MicrowaveLenzflare has
+// exactly one picture between birth and expiry, repeated each tick on the tank.
+TEST(particlesys_two_tick_flare_keeps_its_only_visible_frame)
+{
+	GlobalData *savedData = TheWritableGlobalData;
+	TheWritableGlobalData = NEW GlobalData;
+	TheWritableGlobalData->m_classicGraphics = FALSE;
+	TheWritableGlobalData->m_useFX = TRUE;
+	GameClient *savedClient = TheGameClient;
+	TheGameClient = getTestGameClient();
+	GameLogic *savedLogic = TheGameLogic;
+	static GameLogic *logic = NEW GameLogic;
+	TheGameLogic = logic;
+	ParticleSystemManager *savedManager = TheParticleSystemManager;
+	{
+		TestParticleSystemManager mgr;
+		TheParticleSystemManager = &mgr;
+		ParticleSystemTemplate *tmpl = mgr.newTemplate(AsciiString("MicrowaveLenzflare"));
+		ParticleSystem *system = mgr.createParticleSystem(tmpl, FALSE);
+		system->stop();
+		ParticleInfo info;
+		closedFormSetup(system, &info, ParticleSystemInfo::ADDITIVE, 2);
+		system->m_particleType = ParticleSystemInfo::VOLUME_PARTICLE;
+		closedFormColorKey(system, 0, 48.f / 255, 38.f / 255, 28.f / 255, 0);
+		closedFormAlphaKey(system, &info, 0, 1.f, 0);
+		for (Int i = 0; i < MAX_KEYFRAMES; ++i)
+		{
+			info.m_alphaKey[i].frame = system->m_alphaKey[i].frame;
+			info.m_colorKey[i] = system->m_colorKey[i];
+		}
+		Bool keep = TRUE;
+		CHECK(system->updateEmission(0, &keep));
+		Particle *flare = newInstance(Particle)(system, &info);
+		system->updateParticlesMark();
+		CHECK(!flare->diesThisUpdate());
+		CHECK_EQ(flare->getLifetimeLeft(), 1u);
+		CHECK_EQ(flare->getColor()->red, 48.f / 255);
+		CHECK_EQ(flare->getColor()->green, 38.f / 255);
+		CHECK_EQ(flare->getColor()->blue, 28.f / 255);
+		system->reapAndFinishUpdate();
+		system->update(0);
+		CHECK_EQ(system->getParticleCount(), 0u);
+		system->deleteInstance();
+	}
+	TheParticleSystemManager = savedManager;
+	TheGameLogic = savedLogic;
+	TheGameClient = savedClient;
+	delete TheWritableGlobalData;
+	TheWritableGlobalData = savedData;
+}
 
 TEST(particlesys_find_answers_by_id_and_forgets_a_dead_system)
 {

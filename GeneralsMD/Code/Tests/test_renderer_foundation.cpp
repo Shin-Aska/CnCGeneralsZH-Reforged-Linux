@@ -480,6 +480,35 @@ static int check_gpu()
         CHECK(distorted("off", true, false) == pattern);
         const auto bent = distorted("copy", false, false); CHECK(bent.size() == pattern.size() && bent != pattern);
         CHECK(distorted("copy", false, true) == pattern); // finite fallback never earns normal-Finish proof
+        // Stock SMUDGE particles belong to Heat Effects even on the direct Classic view.
+        // Only the tagged records may survive with the optional heat haze chain off.
+        auto smudged = [&](bool classic, bool neutralOwner, bool reflection, bool sendFlame) {
+            RenderPost::Settings effectSettings;
+            effectSettings.Classic = classic; effectSettings.WorldAO = neutralOwner;
+            device->Begin_Post(effectSettings);
+            CHECK(device->Post_Active() == neutralOwner);
+            SdlTarget scene = frame->Back_Buffer_Target();
+            if (neutralOwner) CHECK(device->Post_Target(back, scene));
+            const unsigned scope = device->Begin_Post_View(true, 1, 100, reflection);
+            frame->Set_Target(scene); frame->Clear_Back_Buffer(false, true, false, 0, 0.75f, 0);
+            uint32_t offset = 0; auto *bytes = frame->Upload_Space(uint32_t(pattern.size()), offset);
+            CHECK(bytes); if (bytes) std::memcpy(bytes, pattern.data(), pattern.size());
+            frame->Queue_Texture_Upload(scene.Colour, 0, 16, 8, offset); CHECK(frame->Flush());
+            float records[32] = {};
+            std::memcpy(records, heat, sizeof(heat));
+            const float smudge[16] = {0, 0, .8f, .8f, .25f, -.1f, .1f, 1};
+            std::memcpy(records + 16, smudge, sizeof(smudge));
+            device->Set_Post_Heat(records + (sendFlame ? 0 : 16), sendFlame ? 2 : 1);
+            device->End_Post_View(scope);
+            device->Finish_Post(false);
+            std::vector<uint8_t> result; CHECK(frame->Read_Back(frame->Back_Buffer(), 16, 8, result));
+            return result;
+        };
+        const auto stock = smudged(true, false, false, false);
+        CHECK(stock.size() == pattern.size() && stock != pattern);
+        CHECK(smudged(false, false, false, true) == stock);
+        CHECK(smudged(false, true, false, true) == stock);
+        CHECK(smudged(true, false, true, false) == pattern);
         settings.Classic = true; settings.Chain = "bloom";
         device->Begin_Post(settings); CHECK(!device->Post_Active());
         // Main ownership is independent of post activation, including Classic's direct scene.

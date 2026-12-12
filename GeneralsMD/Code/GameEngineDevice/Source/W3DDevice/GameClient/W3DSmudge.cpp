@@ -239,12 +239,9 @@ Bool W3DSmudgeManager::testHardwareSupport(void)
 	if (m_hardwareSupportStatus == SMUDGE_SUPPORT_UNKNOWN)
 	{	//we have not done the test yet.
 
-#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
-		// The probe's second quad, like every smudge after it, samples the render texture it draws
-		// into.  SDL3 GPU cannot read a pass's own target, so the device refuses that draw; the
-		// untouched block then matched the first quad and the probe answered yes, and each smudge
-		// was refused in its turn.  Answer no without the feedback draw: smudge systems draw
-		// nothing either way.
+#if defined(ZH_RENDERER_SDL_GPU)
+		// The legacy probe and draw sample their own render target, which SDL GPU
+		// forbids. W3DParticleSys sends smudges to the native heat pass instead.
 		m_hardwareSupportStatus = SMUDGE_SUPPORT_NO;
 		return FALSE;
 #endif

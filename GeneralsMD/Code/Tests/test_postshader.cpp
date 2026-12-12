@@ -31,6 +31,7 @@
 // The prologue's grade leans only the shade cool, min(grey - GRADE_PIVOT, 0), so a light pixel keeps
 // its hue; every program carries the prologue, so all 21 moved together (2026-11-28, reviewed).
 // HAZE additionally retains Linux water-surface blending and brightest-channel shroud light.
+// HEAT_SPLAT also accepts the original particle smudges with a signed UV pull and centre opacity.
 #include "test_harness.h"
 #include "postshader.h"
 
@@ -69,7 +70,7 @@ TEST(postshader_sources_match_reviewed_program_baselines)
 		{ POST_SHADER_BLOOM_COMPOSITE, 1990, UINT64_C(7139389112068253337) },
 		{ POST_SHADER_BLOOM_COMPOSITE_WIDE, 2221, UINT64_C(5019133795433370493) },
 		{ POST_SHADER_WARP, 2565, UINT64_C(4992731714228952485) },
-		{ POST_SHADER_HEAT_SPLAT, 3167, UINT64_C(13194278196789512744) },
+		{ POST_SHADER_HEAT_SPLAT, 3461, UINT64_C(10712257188449498285) },
 		{ POST_SHADER_HEAT_HAZE, 1678, UINT64_C(5600505564467842153) },
 	};
 	CHECK_EQ(static_cast<unsigned>(POST_SHADER_COUNT), sizeof(baselines) / sizeof(baselines[0]));

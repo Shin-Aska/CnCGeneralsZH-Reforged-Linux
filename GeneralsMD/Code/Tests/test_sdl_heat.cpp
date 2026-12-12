@@ -111,10 +111,20 @@ static std::vector<float> reference(const std::vector<float> &source,unsigned w,
     for(unsigned y=0;y<hh;++y)for(unsigned x=0;x<hw;++x)for(const auto &a:splats) {
         if(a[2]==0 || a[3]==0)continue;
         const double u=(x+.5)/hw,v=(y+.5)/hh,cx=(u*2-1-a[0])/a[2],cy=(1-v*2-a[1])/a[3],reach=cx*cx+cy*cy;
+        const double visibleDepth=depth[size_t(std::min(y*2+1,h-1))*w+std::min(x*2+1,w-1)];
+        if(a[7]>0) {
+            // Four triangles with zero displacement and opacity on the outside edges.
+            const double ramp=1-std::max(std::fabs(cx),std::fabs(cy));
+            if(ramp<=0 || visibleDepth<a[4])continue;
+            const double weight=ramp*a[7];
+            const double values[]={a[5]*ramp*weight,a[6]*ramp*weight,weight};
+            for(unsigned c=0;c<3;++c){auto &value=field[(size_t(y)*hw+x)*4+c];value=half_value(half_bits(float(value+values[c])));}
+            continue;
+        }
         if(reach>=1)continue;
         double weight=std::pow(1-reach,3);
         auto linear=[&](double z){return a[8]*a[9]/std::max(a[9]-z*(a[9]-a[8]),.0001);};
-        weight*=saturate((linear(depth[size_t(std::min(y*2+1,h-1))*w+std::min(x*2+1,w-1)])-linear(a[4])-a[10])/std::max(double(a[11]),.0001));
+        weight*=saturate((linear(visibleDepth)-linear(a[4])-a[10])/std::max(double(a[11]),.0001));
         if(a[12]*a[12]+a[13]*a[13]>0) {
             const double ax=a[12]*aspect,ay=a[13],length=std::hypot(ax,ay);
             const double off=std::fabs(cx*a[2]*aspect*.5*ay/length-cy*a[3]*.5*ax/length);
@@ -193,18 +203,24 @@ static void gpu()
     auto inputs=[&] {SdlPostSceneInputs in;in.Capture=identity(*frame,scene);in.Capture.Phase=SdlSceneCapturePhase::BeforePost;in.Capture.Depth=true;
         in.SampledDepth=sampled;in.DepthWidth=width;in.DepthHeight=height;in.DepthFormat=SDL_GPU_TEXTUREFORMAT_R32_FLOAT;return in;};
     auto end=[&] {CHECK(post.Finish(*frame,scene,output));CHECK(frame->Present(nullptr));};
-    for(unsigned fixture=0;fixture<7;++fixture) {
-        const bool hdr=fixture==6;auto depth=begin(hdr,fixture==2?.1f:1,1);auto before=read(*frame,scene);
+    const Splat smudge={0,0,.73f,.77f,.45f,-.042f,.033f,.85f};
+    for(unsigned fixture=0;fixture<10;++fixture) {
+        const bool hdr=fixture==6 || fixture==9;
+        auto depth=begin(hdr,fixture==2 || fixture==7 || fixture==8 ? .1f:1,fixture==8 ? .1f:1);
+        auto before=read(*frame,scene);
         std::vector<Splat> records={flame};
         if(fixture==0)records[0][5]=0;
         if(fixture==3)records.push_back(flame);
         if(fixture==4){records[0][12]=1;records[0][13]=.4f;records[0][14]=.04f;records[0][15]=.03f;}
         if(fixture==5){records[0][0]=-.9f;records[0][2]=.8f;}
+        if(fixture==7 || fixture==8)records={smudge};
+        if(fixture==9)records={flame,smudge};
         const auto copied=records;
         CHECK(module.Prepare_Heat(*frame,post,scene,identity(*frame,scene),records[0].data(),unsigned(records.size())));
         records[0]={};CHECK(module.Apply_Heat(*frame,scene,inputs()));CHECK(!module.Apply_Heat(*frame,scene,inputs()));
         auto actual=read(*frame,scene);compare(actual,reference(before,width,height,depth,copied),hdr);
-        if(fixture==0)CHECK(actual==before);else if(fixture==1)CHECK(actual!=before);
+        if(fixture==0 || fixture==8)CHECK(actual==before);
+        if(fixture==1 || fixture==7)CHECK(actual!=before);
         end();
     }
     // Warm the final eight-bit configuration after the preceding HDR fixture.
@@ -258,7 +274,21 @@ static void gpu()
     CHECK(module.Prepare_Heat(*frame,post,scene,identity(*frame,scene),overflow[0].data(),unsigned(overflow.size())));
     CHECK(module.Apply_Heat(*frame,scene,inputs()));CHECK(read(*frame,scene)==before);end();
     SdlPostSettings off;output=frame->Back_Buffer_Target();CHECK(post.Prepare(*frame,output,off,scene));
-    CHECK(!module.Prepare_Heat(*frame,post,scene,identity(*frame,scene),flame.data(),1));CHECK(!module.Apply_Heat(*frame,scene,inputs()));CHECK(frame->Present(nullptr));
+    CHECK(!module.Prepare_Heat(*frame,post,scene,identity(*frame,scene),flame.data(),1));
+    CHECK(!module.Apply_Heat(*frame,scene,inputs()));
+    // A direct view may draw stock smudges, never optional flames or another
+    // camera's records. A refused capture consumes the pending particles.
+    auto direct = identity(*frame,scene);
+    CHECK(!module.Prepare_Heat(*frame,post,scene,direct,flame.data(),1,true));
+    auto stale = direct;
+    ++stale.Generation;
+    CHECK(!module.Prepare_Heat(*frame,post,scene,stale,smudge.data(),1,true));
+    CHECK(module.Prepare_Heat(*frame,post,scene,direct,smudge.data(),1,true));
+    auto otherView = inputs();
+    ++otherView.Capture.ViewKey;
+    CHECK(!module.Apply_Heat(*frame,scene,otherView));
+    CHECK(!module.Apply_Heat(*frame,scene,inputs()));
+    CHECK(frame->Present(nullptr));
 
     // A format replacement while old packets are still queued retires old
     // field/copy images only after those exact readers submit. Buffer contents

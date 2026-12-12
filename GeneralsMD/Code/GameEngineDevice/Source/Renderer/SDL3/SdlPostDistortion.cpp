@@ -33,6 +33,11 @@ SdlSceneCaptureRequest normalized(SdlGpuFrame &frame, SdlSceneCaptureRequest req
     request.Source.DepthFormat = frame.Target_Depth_Format(request.Source);
     return request;
 }
+bool current_direct_view(SdlGpuFrame &frame, const SdlTarget &scene, const SdlSceneCaptureRequest &main)
+{
+    return main.ViewKey && main.Frame == frame.Scene_Frame() && main.Generation == frame.Scene_Generation()
+        && scene.Colour && scene.Width && scene.Height && same_target(frame, scene, main.Source);
+}
 }
 
 namespace {
@@ -338,16 +343,24 @@ bool SdlPostDistortion::Apply_Blast_Warp(SdlGpuFrame &frame, const SdlTarget &sc
     std::memset(s.Warps, 0, sizeof(s.Warps)); return true;
 }
 bool SdlPostDistortion::Prepare_Heat(SdlGpuFrame &frame, const SdlPostProcess &post, const SdlTarget &scene,
-    const SdlSceneCaptureRequest &main, const float *records, unsigned count)
+    const SdlSceneCaptureRequest &main, const float *records, unsigned count, bool smudgesOnly)
 {
     Impl &s=*State;s.HeatReady=false;s.HeatPost=nullptr;s.HeatCount=0;s.HeatRecords.clear();
     if(!count){s.HeatMain={};s.LastError.clear();return true;}
     if(s.Owner && s.Owner!=&frame)return s.fail("Release the previous owner before rebinding heat");
-    if(main.Phase!=SdlSceneCapturePhase::OpaqueScene || !post.Scene_Matches_Identity(frame,scene,main)
-        || !scene.Depth || format_slot(SdlGpuFrame::Target_Colour_Format(scene))>2)
-        return s.fail("heat requires explicit unresolved main identity and scene depth");
     if(!records)return s.fail("null heat records");
     count=std::min(count,HeatSplatLimit);
+    if (smudgesOnly) {
+        while (count && records[7] == 0) { records += HeatSplatFloats; --count; }
+        if (!count) return false;
+        for (unsigned i = 0; i < count; ++i)
+            if (!(records[i * HeatSplatFloats + 7] > 0)) return s.fail("expected only stock smudges");
+    }
+    const bool direct = smudgesOnly && !post.Active();
+    if(main.Phase!=SdlSceneCapturePhase::OpaqueScene ||
+        !(direct ? current_direct_view(frame,scene,main) : post.Scene_Matches_Identity(frame,scene,main))
+        || !scene.Depth || format_slot(SdlGpuFrame::Target_Colour_Format(scene))>2)
+        return s.fail("heat requires explicit unresolved main identity and scene depth");
     for(unsigned i=0;i<count*HeatSplatFloats;++i)
         if(!std::isfinite(records[i]))return s.fail("non-finite heat record");
     s.Owner=&frame;s.Device=frame.Device();
@@ -355,7 +368,7 @@ bool SdlPostDistortion::Prepare_Heat(SdlGpuFrame &frame, const SdlPostProcess &p
         if(!s.heat_resources(scene))return false;
         s.HeatRecords.assign(records,records+count*HeatSplatFloats);
     }catch(const std::bad_alloc &){return s.fail("heat preparation allocation failed");}
-    s.HeatMain=normalized(frame,main);s.HeatPost=&post;s.HeatCount=count;s.HeatReady=true;s.LastError.clear();return true;
+    s.HeatMain=normalized(frame,main);s.HeatPost=direct ? nullptr : &post;s.HeatCount=count;s.HeatReady=true;s.LastError.clear();return true;
 }
 bool SdlPostDistortion::Apply_Heat(SdlGpuFrame &frame, const SdlTarget &scene, const SdlPostSceneInputs &beforePost)
 {
@@ -365,7 +378,8 @@ bool SdlPostDistortion::Apply_Heat(SdlGpuFrame &frame, const SdlTarget &scene, c
         ~Consume(){State.HeatReady=false;State.HeatPost=nullptr;State.HeatCount=0;State.HeatRecords.clear();}
     }consume{s};
     auto capture=normalized(frame,beforePost.Capture);capture.Phase=SdlSceneCapturePhase::OpaqueScene;
-    if(!s.HeatReady || s.Owner!=&frame || !s.HeatPost || !s.HeatPost->Scene_Matches_Identity(frame,scene,s.HeatMain)
+    if(!s.HeatReady || s.Owner!=&frame ||
+        !(s.HeatPost ? s.HeatPost->Scene_Matches_Identity(frame,scene,s.HeatMain) : current_direct_view(frame,scene,s.HeatMain))
         || beforePost.Capture.Phase!=SdlSceneCapturePhase::BeforePost || !beforePost.Capture.Depth
         || !capture.Same_Identity(s.HeatMain))return s.fail("heat requires fresh matching BeforePost main depth");
     if(!beforePost.SampledDepth || beforePost.SampledDepth==scene.Colour || beforePost.SampledDepth==scene.Depth

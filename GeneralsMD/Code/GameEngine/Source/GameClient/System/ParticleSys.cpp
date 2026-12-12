@@ -115,15 +115,6 @@ static void parseFlipbookGrid( INI *ini, void * /*instance*/, void *store, const
 }
 
 //-------------------------------------------------------------------------------------------------
-/* A particle whose keys never reach zero alpha (or black, or white for MULTIPLY) would vanish with
-	 whatever it showed on its last frame.  Over the last frames of its life its strength is capped by
-	 an envelope falling linearly to zero, so it fades instead.  The window is a quarter of the
-	 lifetime, at most eight retail frames.  A cap rather than a multiplier: a particle already fading
-	 below the envelope is left exactly as authored. */
-static const UnsignedInt PARTICLE_FADE_MAX_FRAMES = 8 * LOGICFRAMES_PER_RETAIL_FRAME;
-static const UnsignedInt PARTICLE_FADE_LIFETIME_DIVISOR = 4;
-
-//-------------------------------------------------------------------------------------------------
 
 // the singleton
 ParticleSystemManager *TheParticleSystemManager = NULL;
@@ -826,12 +817,8 @@ Bool Particle::update( const ParticleUpdateContext &context )
 		if (--m_lifetimeLeft == 0)
 			return false;
 
-		UnsignedInt fadeFrames = m_lifetime / PARTICLE_FADE_LIFETIME_DIVISOR;
-		if (fadeFrames > PARTICLE_FADE_MAX_FRAMES)
-			fadeFrames = PARTICLE_FADE_MAX_FRAMES;
-		else if (fadeFrames == 0)
-			fadeFrames = 1;
-
+		// Cap strength so particles already fading below the envelope keep their authored colour.
+		const UnsignedInt fadeFrames = particleFadeFrames( m_lifetime );
 		if (m_lifetimeLeft <= fadeFrames && !TheGlobalData->m_classicGraphics)
 		{
 			// zero on the last frame, so isInvisible below retires it on the frame it would die anyway
@@ -2470,11 +2457,7 @@ void ParticleSystem::checkGpuTwin( Particle *p, Bool alive, ParticleGpuSystemEnt
 		max( fabsf( color->green - state.m_color.green ), fabsf( color->blue - state.m_color.blue ) ) );
 	const Real alphaError = fabsf( p->getAlpha() - state.m_alpha );
 
-	UnsignedInt fadeFrames = (UnsignedInt)spawn.m_lifetime / PARTICLE_CLOSED_FORM_FADE_LIFETIME_DIVISOR;
-	if (fadeFrames > PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES)
-		fadeFrames = PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES;
-	else if (fadeFrames == 0)
-		fadeFrames = 1;
+	const UnsignedInt fadeFrames = particleFadeFrames( (UnsignedInt)spawn.m_lifetime );
 	if (p->getLifetimeLeft() <= fadeFrames)
 	{
 		e.fadeAlpha = max( e.fadeAlpha, alphaError );

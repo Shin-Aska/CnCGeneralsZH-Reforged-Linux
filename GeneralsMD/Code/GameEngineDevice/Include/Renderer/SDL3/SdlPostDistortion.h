@@ -39,10 +39,11 @@ public:
     bool Apply_Blast_Warp(SdlGpuFrame &frame, const SdlTarget &scene, const SdlTarget &output);
     // Heat records retain the DX11 four-float4 layout (limit2048), supplied as
     // native instance vertex attributes rather than a later storage subsystem. Copied
-    // at Prepare. Caller applies user-chain eligibility even for neutral COPY
-    // scenes owned by another consumer. Count0 clears heat without affecting blast.
+    // at Prepare. Optional haze comes first, followed by stock smudges (Heat.w
+    // is opacity, Heat.yz is signed UV pull). With the user chain off, only the
+    // smudge suffix may run, including directly on the explicit main view.
     bool Prepare_Heat(SdlGpuFrame &frame, const SdlPostProcess &post, const SdlTarget &scene,
-        const SdlSceneCaptureRequest &main, const float *records, unsigned count);
+        const SdlSceneCaptureRequest &main, const float *records, unsigned count, bool smudgesOnly = false);
     // Before normal Finish: fresh independent BeforePost R32 depth can also be
     // supplied readonly to final-chain AO. Every attempt consumes heat records.
     // Composite preserves current scene alpha/depth and snapshots its own colour.

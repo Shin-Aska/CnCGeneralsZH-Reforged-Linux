@@ -908,12 +908,22 @@ static const char * const HEAT_SPLAT_SHADER_BODY =
 	"\n"
 	"float4 main(SplatOutput input) : SV_TARGET\n"
 	"{\n"
-	"    float reach = dot(input.Corner, input.Corner);\n"
-	"    if (reach >= 1.0) discard;\n"
-	"    float weight = (1.0 - reach) * (1.0 - reach) * (1.0 - reach);\n"
 	"    uint width, height;\n"
 	"    Extra.GetDimensions(width, height);\n"
 	"    int2 texel = min(int2(input.Position.xy * 2.0), int2(width - 1, height - 1));\n"
+	// SMUDGE particles have a signed UV pull and centre opacity in Heat.yzw. On the
+	// original four triangles both pull and opacity fall linearly to zero at the edges.
+	// Compare device depth directly so even the lowest particles can bend the ground.
+	"    if (input.Heat.w > 0.0)\n"
+	"    {\n"
+	"        if (Extra.Load(int3(texel, 0)).r < input.Heat.x) discard;\n"
+	"        float ramp = 1.0 - max(abs(input.Corner.x), abs(input.Corner.y));\n"
+	"        float opacity = ramp * input.Heat.w;\n"
+	"        return float4(input.Heat.yz * ramp * opacity, opacity, 0.0);\n"
+	"    }\n"
+	"    float reach = dot(input.Corner, input.Corner);\n"
+	"    if (reach >= 1.0) discard;\n"
+	"    float weight = (1.0 - reach) * (1.0 - reach) * (1.0 - reach);\n"
 	"    float scene = linear_depth(Extra.Load(int3(texel, 0)).r, input.Planes);\n"
 	"    float flame = linear_depth(input.Heat.x, input.Planes);\n"
 	// Only what lies well behind the flames bends: a unit standing in the fire, or in front of

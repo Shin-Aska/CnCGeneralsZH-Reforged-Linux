@@ -205,12 +205,13 @@ void PosixDevice9::Set_Post_Shroud(IDirect3DBaseTexture9 *source,float seconds,b
 
 void PosixDevice9::Set_Post_Heat(const float *records, unsigned count)
 {
-    if (!Post) return;
-    PostSession &s = *Post; s.HeatPending = false;
-    if (!Post_Active() || !s.RequestedChain || s.Classic || !s.InView || SunActive) return;
+    if (!Post || !Post->InView || SunActive) return;
+    PostSession &s = *Post;
+    if (s.RequestedChain && !s.Routed) return;
     SdlMainViewSnapshot main;
     if (!Read_Main_View(main, false, SdlSceneCapturePhase::OpaqueScene)) return;
-    s.HeatPending = s.Distortion.Prepare_Heat(*Gpu, s.Processor, s.Scene, main.Capture, records, count) && count;
+    s.HeatPending = s.Distortion.Prepare_Heat(*Gpu, s.Processor, main.Target, main.Capture,
+        records, count, !s.RequestedChain) && count;
 }
 void PosixDevice9::Set_Post_Warps(const RenderPost::Warp *records, unsigned count)
 {
@@ -327,6 +328,21 @@ unsigned PosixDevice9::Begin_Post_View(bool eligible, float nearPlane, float far
 void PosixDevice9::End_Post_View(unsigned token)
 {
     if (!Post || !token || token != Post->ViewDepth) return; // reset/teardown invalidates open scopes
+    // Direct views have no Finish_Post pass. The sorted particles are now drawn
+    // and the main target (possibly the legacy bloom texture) is still bound.
+    if (Post->InView && !Post->Routed && Post->HeatPending) {
+        SdlMainViewSnapshot main;
+        if (Read_Main_View(main, true, SdlSceneCapturePhase::BeforePost)) {
+            SdlPostSceneInputs inputs;
+            inputs.Capture = main.Capture;
+            inputs.SampledDepth = main.SampledDepth;
+            inputs.DepthWidth = main.DepthWidth;
+            inputs.DepthHeight = main.DepthHeight;
+            inputs.DepthFormat = main.DepthFormat;
+            Post->Distortion.Apply_Heat(*Gpu, main.Target, inputs);
+        } else Post->Distortion.Abandon();
+        Post->HeatPending = false;
+    }
     Post->CurrentView = Post->ViewStack[--Post->ViewDepth];
     Post->InView = Post->CurrentView.Pass == SdlSceneView::Main;
 }

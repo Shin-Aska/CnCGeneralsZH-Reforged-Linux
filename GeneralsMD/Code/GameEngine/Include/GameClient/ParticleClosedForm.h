@@ -32,16 +32,25 @@
 #include "Common/GameCommon.h"
 #include "GameClient/ParticleSys.h"
 
-/**
-	* Particle::update's fade window (ParticleSys.cpp, PARTICLE_FADE_*): the last quarter of the
-	* lifetime, at most eight retail frames, at least one.  Own names, so ParticleSys.cpp can include
-	* this header next to its own copies.
-	*/
+// The last quarter of a particle's life, capped at eight retail frames.
 enum
 {
 	PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES = 8 * LOGICFRAMES_PER_RETAIL_FRAME,
 	PARTICLE_CLOSED_FORM_FADE_LIFETIME_DIVISOR = 4
 };
+
+// The birth update runs before drawing and the expiry update removes the particle.
+// A two-tick flare (MicrowaveLenzflare) has just one frame to show its authored
+// colour. Fading it to black on that frame would hide it entirely. See closed_fade.
+inline UnsignedInt particleFadeFrames( UnsignedInt lifetime )
+{
+	if (lifetime <= 2)
+		return 0;
+	const UnsignedInt frames = lifetime / PARTICLE_CLOSED_FORM_FADE_LIFETIME_DIVISOR;
+	if (frames > PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES)
+		return PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES;
+	return frames ? frames : 1;
+}
 
 /// a damping below this is taken as this, because HLSL's pow(0, 0) is NaN where C's is 1
 static const Real PARTICLE_CLOSED_FORM_MIN_DAMPING = 1.0e-6f;
@@ -358,18 +367,9 @@ inline void particleClosedFormColor( const ParticleGpuSpawn &spawn, const Partic
 inline void particleClosedFormFade( const ParticleGpuSpawn &spawn, const ParticleGpuSystemEntry &entry, Real k,
 																		Real *alpha, Real color[ 3 ] )
 {
-	const UnsignedInt lifetime = (UnsignedInt)spawn.m_lifetime;
-	if (lifetime == 0)
-		return;
-
-	UnsignedInt fadeFrames = lifetime / PARTICLE_CLOSED_FORM_FADE_LIFETIME_DIVISOR;
-	if (fadeFrames > PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES)
-		fadeFrames = PARTICLE_CLOSED_FORM_FADE_MAX_FRAMES;
-	else if (fadeFrames == 0)
-		fadeFrames = 1;
-
+	const UnsignedInt fadeFrames = particleFadeFrames( (UnsignedInt)spawn.m_lifetime );
 	const Real left = spawn.m_lifetime - k;
-	if (left > (Real)fadeFrames)
+	if (fadeFrames == 0 || left > (Real)fadeFrames)
 		return;
 
 	const Real envelope = ( left - 1.0f ) / (Real)fadeFrames;

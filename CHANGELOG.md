@@ -29,6 +29,10 @@ Integrates upstream `v4.5.2` at `3248db55c8edbf7a3dc4b9ff9e497d9944f0f451`.
 
 ## Linux unreleased
 
+- With Heat Effects on, the ground around an idle Microwave Tank shimmers again
+  in both Classic and Modern graphics. The orange glow behind the dish also
+  stays visible in Modern graphics while the tank is idle or moving.
+
 - Classic water no longer draws dark copies of units on the surface, including
   aircraft parked on the carrier in the second USA mission. Modern water keeps
   all four reflection modes.

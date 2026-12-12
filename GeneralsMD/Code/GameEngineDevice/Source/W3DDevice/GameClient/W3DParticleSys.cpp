@@ -454,10 +454,67 @@ static const Real HEAT_BEAM_STILL_FADE = 0.75f;		///< and the distance beyond it
 static std::vector<float> s_heatSplats;	///< kept so the gather does not allocate
 static std::vector<LaserHeat> s_heatBeams;
 
+#if defined(ZH_RENDERER_SDL_GPU)
+// The legacy smudge is a camera-facing square. Use its own size and depth, even
+// for particles just above the ground where the flame clearance would hide it.
+static void appendSmudges(CameraClass &camera, ParticleSystem *sys, Real fade,
+    const AABoxClass &bounds, UnsignedInt tick)
+{
+    Matrix4x4 projection;
+    Matrix3D view;
+    camera.Get_D3D_Projection_Matrix(&projection);
+    camera.Get_View_Matrix(&view);
+    const ViewportClass &viewport = camera.Get_Viewport();
+    const Real width = viewport.Max.X - viewport.Min.X;
+    const Real height = viewport.Max.Y - viewport.Min.Y;
+    for (Particle *p = sys->getFirstParticle(); p; p = p->m_systemNext)
+    {
+        if (s_heatSplats.size() >= DIRECT3D11_HEAT_SPLAT_LIMIT * DIRECT3D11_HEAT_SPLAT_FLOATS)
+            break;
+        const Coord3D &pos = *p->getPosition();
+        const Real size = p->getSize();
+        const Real opacity = WWMath::Clamp(p->getAlpha() * fade, 0.0f, 1.0f);
+        if (size <= 0 || opacity <= 0 ||
+            WWMath::Fabs(pos.x - bounds.Center.X) > bounds.Extent.X + size ||
+            WWMath::Fabs(pos.y - bounds.Center.Y) > bounds.Extent.Y + size ||
+            WWMath::Fabs(pos.z - bounds.Center.Z) > bounds.Extent.Z + size)
+            continue;
+
+        Vector3 eye;
+        Matrix3D::Transform_Vector(view, Vector3(pos.x, pos.y, pos.z), &eye);
+        const Vector4 clip = projection * eye;
+        if (clip.W <= 0 || clip.Z < 0 || clip.Z > clip.W)
+            continue;
+        const Real x = clip.X / clip.W, y = clip.Y / clip.W;
+        const Real rx = 0.5f * size * projection[0][0] / clip.W;
+        const Real ry = 0.5f * size * projection[1][1] / clip.W;
+        if (WWMath::Fabs(x) - rx > 1 || WWMath::Fabs(y) - ry > 1)
+            continue;
+
+        // Independent jitter per particle and tick. An extra render or a paused
+        // frame must not advance the game's random streams or move the image.
+        UnsignedInt bits = sys->getSystemID() * 0x9e3779b9u + p->getPersonality() * 0x85ebca6bu + tick;
+        bits ^= bits >> 16;
+        bits *= 0x7feb352du;
+        bits ^= bits >> 15;
+        bits *= 0x846ca68bu;
+        bits ^= bits >> 16;
+        // As in W3DSmudge, pull by up to 6% of the square, capped at 0.5% of the view.
+        const Real dx = (Real(bits & 65535u) / 65535.0f - 0.5f) * 0.12f;
+        const Real dy = (Real(bits >> 16) / 65535.0f - 0.5f) * 0.12f;
+        const float splat[DIRECT3D11_HEAT_SPLAT_FLOATS] = {
+            viewport.Min.X * 2 + (x + 1) * width - 1, 1 - viewport.Min.Y * 2 - (1 - y) * height,
+            rx * width, ry * height, clip.Z / clip.W,
+            WWMath::Clamp(rx * dx, -0.005f, 0.005f) * width,
+            WWMath::Clamp(ry * dy, -0.005f, 0.005f) * height, opacity };
+        s_heatSplats.insert(s_heatSplats.end(), splat, splat + DIRECT3D11_HEAT_SPLAT_FLOATS);
+    }
+}
+#endif
+
 static void gatherHeatHaze( CameraClass &camera, const std::vector<ParticleSystem *> &fires, const std::vector<Real> &fireFades,
 	const std::vector<ParticleSystem *> &exhausts, const std::vector<Real> &exhaustFades )
 {
-	s_heatSplats.clear();
 	Matrix4x4 projection;
 	camera.Get_D3D_Projection_Matrix( &projection );
 	Matrix3D view;
@@ -575,7 +632,9 @@ static void gatherHeatHaze( CameraClass &camera, const std::vector<ParticleSyste
 			++count;
 		}
 	}
+#if !defined(ZH_RENDERER_SDL_GPU)
 	RenderPost::SetHeatSplats( s_heatSplats.empty() ? NULL : &s_heatSplats[ 0 ], (unsigned)count );
+#endif
 }
 
 /** The same for a GPU system, from the spawns it keeps (ParticleSystem::getGpuSample) aged in closed
@@ -2962,7 +3021,7 @@ const std::vector<W3DParticleSystemManager::SunMapCaster> &W3DParticleSystemMana
 		if (sys->getShaderType() != ParticleSystemInfo::ALPHA || !sys->shouldBillboard()
 				|| sys->isUsingStreak() || sys->isUsingSmudge() || sys->getTemplate()->isEmissive())
 			continue;
-		if (*((UnsignedInt *)sys->getParticleTypeName().str()) == 0x44554D53)
+		if (sys->getParticleTypeName().startsWith("SMUD"))
 			continue;
 
 		SunMapWalk walk;
@@ -3103,9 +3162,12 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	/// @todo lorenzen sez: this should be debug only:
 	m_onScreenParticleCount = 0;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	Int visibleSmudgeCount = 0;
 	if (TheSmudgeManager)
 		TheSmudgeManager->setSmudgeCountLastFrame(0);	//keep track of visible smudges
+#endif
+	s_heatSplats.clear();
 
  	const FrustumClass & frustum = rinfo.Camera.Get_Frustum();
 	AABoxClass bbox;
@@ -3129,9 +3191,13 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 	m_fieldParticleCount = 0;
 
+#if !defined(ZH_RENDERER_SDL_GPU)
 	SmudgeSet *set=NULL;
 	if (TheSmudgeManager)
 		set=TheSmudgeManager->addSmudgeSet();	//global smudge set through which all smudges are rendered.
+#else
+	bool hasSmudges = false;
+#endif
 
 #ifdef DEBUG_LOGGING
 	Int64 tFillStart, tFillEnd;
@@ -3142,7 +3208,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	// thousand particles, walking them one system after another was a quarter of the frame.  Their
 	// room in the sorting array is reserved here in list order, and the loop below inserts each one
 	// into the sorting pool at its place in the same order, so the pool sees them as it always did.
-	// Smudges, which draw on the client's random stream, streaks, volume particles, ground-aligned and
+	// Smudges, streaks, volume particles, ground-aligned and
 	// alpha-tested systems stay in that loop as they were.  Both loops walk the frame view, which
 	// leaves out what neither would draw: drawable systems, empty ones and ones the player cannot see.
 	refreshFrameView();
@@ -3169,8 +3235,13 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		if (replaceLegacyVesselFoam(sys, m_frameView[ v ].owner))
 			continue;
 #endif
-		if (*((UnsignedInt *)sys->getParticleTypeName().str()) == 0x44554D53)
+		if (sys->getParticleTypeName().startsWith("SMUD"))
+		{
+#if defined(ZH_RENDERER_SDL_GPU)
+			hasSmudges = true;
+#endif
 			continue;
+		}
 
 		BillboardFill fill = {};
 		if (sys->isUsingStreak() || !sys->shouldBillboard() || sys->getVolumeParticleDepth() > 1
@@ -3216,17 +3287,23 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	fillJob.extentY = beY;
 	fillJob.extentZ = beZ;
 	fillJob.lightCount = 0;
+	const bool wantHaze = TheGlobalData->m_heatHaze && !TheGlobalData->m_classicGraphics;
+#if defined(ZH_RENDERER_SDL_GPU)
+	const bool wantSmudges = hasSmudges && TheGlobalData->m_useHeatEffects;
+	const bool nativeHeat = (wantHaze || wantSmudges) && !ShaderClass::Is_Backface_Culling_Inverted()
+		&& DX8Wrapper::Supports_Renderer_Feature(RendererFeature::HeatBlastDistortion);
+#endif
 	// A reflecting water's mirror comes here first with its own, smaller box; the picks are the frame's.
 	if (!ShaderClass::Is_Backface_Culling_Inverted())
 	{
 		s_firelightCount = 0;
 		if (TheGlobalData->m_firelight && RenderLighting::LightsPerPixel())
 			gatherFirelights( bbox, m_lastLogicFrameUpdate, m_frameFires, m_frameFireFades );
-		if (TheGlobalData->m_heatHaze && !TheGlobalData->m_classicGraphics &&
-#if defined(__linux__) || defined(ZH_RENDERER_SDL_VULKAN)
-            DX8Wrapper::Supports_Renderer_Feature(RendererFeature::HeatBlastDistortion))
+		if (wantHaze &&
+#if defined(ZH_RENDERER_SDL_GPU)
+			nativeHeat)
 #else
-            LegacyNativeRendererPresents())
+			LegacyNativeRendererPresents())
 #endif
 			gatherHeatHaze( rinfo.Camera, m_frameFires, m_frameFireFades, m_frameExhausts, m_frameExhaustFades );
 	}
@@ -3325,9 +3402,13 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			continue;
 #endif
 
-		//temporary hack that checks if texture name starts with "SMUD" - if so, we can assume it's a smudge type
-		if (/*sys->isUsingSmudge()*/ *((UnsignedInt *)sys->getParticleTypeName().str()) == 0x44554D53)
+		// Stock systems use Type = PARTICLE and identify smudges by their texture name.
+		if (sys->getParticleTypeName().startsWith("SMUD"))
 		{
+#if defined(ZH_RENDERER_SDL_GPU)
+			if (wantSmudges && nativeHeat)
+				appendSmudges(rinfo.Camera, sys, fade, bbox, m_lastLogicFrameUpdate);
+#else
 			if (TheSmudgeManager && ((W3DSmudgeManager*)TheSmudgeManager)->getHardwareSupport() && TheGlobalData->m_useHeatEffects)
 			{
 				//set-up all the per-particle
@@ -3358,6 +3439,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 					visibleSmudgeCount++;
 				}
 			}
+#endif
 			continue;
 		}
 
@@ -3608,6 +3690,12 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	if (TheSnowManager)
 		((W3DSnowManager *)TheSnowManager)->render(rinfo);
 
+#if defined(ZH_RENDERER_SDL_GPU)
+	// A single field and colour snapshot for both types of distortion. The
+	// adapter can skip the optional haze prefix without losing the stock effects.
+	if (!s_heatSplats.empty())
+		RenderPost::SetHeatSplats(s_heatSplats.data(), unsigned(s_heatSplats.size() / DIRECT3D11_HEAT_SPLAT_FLOATS));
+#else
 	//Now process screen smudges which are particles that distort the background behind them.
 	if(TheSmudgeManager)
 	{
@@ -3615,6 +3703,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		TheSmudgeManager->reset();	//clear all the smudges after rendering since we fill again each frame.
 		TheSmudgeManager->setSmudgeCountLastFrame(visibleSmudgeCount);
 	}
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

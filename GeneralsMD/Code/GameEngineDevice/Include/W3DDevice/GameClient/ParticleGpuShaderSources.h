@@ -153,7 +153,7 @@ static const char EVALUATE_PROGRAM[] =
 	"void closed_fade(Spawn spawn, uint shader, float k, inout float alpha, inout float3 colour)\n"
 	"{\n"
 	"    uint lifetime = (uint)spawn.Lifetime;\n"
-	"    if (lifetime == 0u)\n"
+	"    if (lifetime <= 2u)\n"
 	"        return;\n"
 	"    uint frames = lifetime / 4u;\n"
 	"    frames = (frames > FADE_MAXu) ? FADE_MAXu : ((frames == 0u) ? 1u : frames);\n"

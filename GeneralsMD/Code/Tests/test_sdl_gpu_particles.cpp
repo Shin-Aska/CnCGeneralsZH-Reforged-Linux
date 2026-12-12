@@ -221,9 +221,21 @@ static void gpu() {
     for(unsigned i=0;i<births.size();++i) {
         auto &spawn=births[i];spawn.m_birthFrame=10+i%15;spawn.m_pos[0]=float(int(i%9)-4);spawn.m_pos[1]=float(int(i%7)-3);spawn.m_pos[2]=5;spawn.m_vel[0]=.12f;spawn.m_vel[1]=-.08f;spawn.m_vel[2]=.3f;spawn.m_lifetime=i%4==0?0:float(35+i);spawn.m_size=1.5f;spawn.m_sizeRate=.02f;spawn.m_sizeRateDamping=damping[i%5];spawn.m_velDamping=damping[(i+1)%5];spawn.m_angleZ=.12f*i;spawn.m_angularRateZ=.015f;spawn.m_angularDamping=damping[(i+2)%5];spawn.m_systemSlotSeed=(i%8)|(123u<<16);spawn.m_alphaKeys[0]=0xcceef0ff;spawn.m_alphaKeys[1]=0x808898aa;
     }
+    // Both additive and alpha sprites must survive their only visible update.
+    // The wrapped dispatch below advances past their expiry.
+    for (unsigned i : {2u, 3u}) {
+        births[i].m_birthFrame = 59;
+        births[i].m_lifetime = 2;
+    }
     float heights[16];for(unsigned y=0;y<4;++y)for(unsigned x=0;x<4;++x) heights[y*4+x]=10+2*x+3*y;float mapping[]={.025f,.025f,.5f,.5f};
     SdlGpuParticles::WriteSpawns(0,births.data(),births.size());SdlGpuParticles::WriteSystems(0,systems.data(),systems.size());SdlGpuParticles::WriteFades(fades.data(),fades.size());SdlGpuParticles::SetGround(heights,4,4,mapping);
     SdlGpuParticles::Evaluate(c,0,64,60,.25f);std::vector<uint8_t> bytes;require(SdlGpuParticles::ReadEvaluated(bytes,error),error);verify(bytes,births,systems,fades,0,64,60,.25f,heights,mapping);
+    for (unsigned i : {2u, 3u}) {
+        Output sprite;
+        memcpy(&sprite, bytes.data() + i * sizeof(Output), sizeof(sprite));
+        CHECK(half(uint16_t(sprite.Colour[0])) > .75f);
+        CHECK(half(uint16_t(sprite.Colour[1] >> 16)) > .5f);
+    }
     auto stats=SdlGpuParticles::Stats();SdlGpuParticles::Evaluate(c,0,64,60,.25f);CHECK(SdlGpuParticles::Stats().Dispatches==stats.Dispatches && SdlGpuParticles::Stats().ReusedEvaluations==stats.ReusedEvaluations+1);
     births[63].m_pos[0]=88;births[0].m_pos[0]=99;SdlGpuParticles::WriteSpawns(63,&births[63],1);SdlGpuParticles::WriteSpawns(0,&births[0],1);
     SdlGpuParticles::Evaluate(c,60,12,61,.5f);require(SdlGpuParticles::ReadEvaluated(bytes,error),error);verify(bytes,births,systems,fades,60,12,61,.5f,heights,mapping);
