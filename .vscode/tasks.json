@@ -9,11 +9,7 @@
         "Release"
       ],
       "options": {
-        "cwd": "${workspaceFolder}",
-        "env": {
-          "CC": "gcc-16",
-          "CXX": "g++-16"
-        }
+        "cwd": "${workspaceFolder}"
       },
       "problemMatcher": [
         "$gcc"
@@ -21,6 +17,14 @@
       "group": {
         "kind": "build",
         "isDefault": true
+      },
+      "linux": {
+        "options": {
+          "env": {
+            "CC": "gcc-16",
+            "CXX": "g++-16"
+          }
+        }
       },
       "windows": {
         "command": "powershell.exe",
@@ -44,8 +48,7 @@
         "cwd": "${workspaceFolder}",
         "env": {
           "CC": "gcc-16",
-          "CXX": "g++-16",
-          "ZH_BUILD_JOBS": "1"
+          "CXX": "g++-16"
         }
       },
       "problemMatcher": ["$gcc"],
@@ -89,14 +92,18 @@
       "command": "bash",
       "args": [
         "${workspaceFolder}/GeneralsMD/Code/Tools/publish-linux-executable.sh",
-        "${workspaceFolder}/build-linux/generals",
+        "--build",
         "${env:HOME}/Games/ZeroHourReforged/bin/generals"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "CC": "gcc-16",
+          "CXX": "g++-16",
+          "ZH_BUILD_JOBS": "1"
+        }
       },
-      "dependsOn": "Linux: Build Release executable only",
-      "problemMatcher": [],
+      "problemMatcher": ["$gcc"],
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",

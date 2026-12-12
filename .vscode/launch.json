@@ -5,6 +5,9 @@
       "name": "Zero Hour: Play (Linux)",
       "type": "cppdbg",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "program": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
       "args": [
         "-root",
@@ -37,6 +40,9 @@
       "name": "Zero Hour: AI skirmish (Linux)",
       "type": "cppdbg",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "program": "${workspaceFolder}/build-linux/ZeroHourReforged/bin/generals",
       "args": [
         "-root",
@@ -84,67 +90,159 @@
       "name": "Zero Hour: Publish thin executable (only)",
       "type": "node-terminal",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec bash \"${workspaceFolder}/GeneralsMD/Code/Tools/publish-linux-executable.sh\" \"${workspaceFolder}/build-linux/generals\" \"${env:HOME}/Games/ZeroHourReforged/bin/generals\"",
+      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/ZeroHourReforged/bin/generals\"",
       "cwd": "${workspaceFolder}",
-      "linux": {
-        "preLaunchTask": "Linux: Build Release executable only"
-      },
-      "windows": {
-        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Publish",
-        "cwd": "${workspaceFolder}"
+      "env": {
+        "CC": "gcc-16",
+        "CXX": "g++-16",
+        "ZH_BUILD_JOBS": "1"
       }
     },
     {
       "name": "Zero Hour: Publish and Play (thin executable)",
       "type": "node-terminal",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
-      "command": "exec \"${env:HOME}/Games/ZeroHourReforged/bin/generals\" -nosizzle -noshellmap -multiInstance",
-      "cwd": "${env:HOME}/Games/ZeroHourReforged",
-      "linux": {
-        "preLaunchTask": "Linux: Publish thin executable"
-      },
-      "windows": {
-        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" PublishAndPlay",
-        "cwd": "${workspaceFolder}"
+      "command": "exec bash ./GeneralsMD/Code/Tools/publish-linux-executable.sh --build \"$HOME/Games/ZeroHourReforged/bin/generals\" --play",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "CC": "gcc-16",
+        "CXX": "g++-16",
+        "ZH_BUILD_JOBS": "1"
       }
     },
     {
       "name": "Zero Hour: Play (no debugger)",
       "type": "node-terminal",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
       "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -nosizzle -noshellmap -multiInstance",
       "cwd": "${workspaceFolder}",
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "linux": {
-        "preLaunchTask": "Zero Hour: Build Release"
-      },
-      "windows": {
-        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Play",
-        "cwd": "${workspaceFolder}"
-      }
+      "preLaunchTask": "Zero Hour: Build Release"
     },
     {
       "name": "Zero Hour: AI skirmish (no debugger)",
       "type": "node-terminal",
       "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
       "autoAttachChildProcesses": false,
       "command": "exec ./build-linux/ZeroHourReforged/bin/generals -root ./build-linux/play-root -quickstart -noshellmap -multiInstance -randommap 0 2 -autoskirmish 2 -aidiff brutal -seed 0 -observer -autocamera 10 -showHudOverlay -maxframes 12000",
       "cwd": "${workspaceFolder}",
       "env": {
         "ZH_USER_DATA_DIR": "${workspaceFolder}/build-linux/vscode-user"
       },
-      "linux": {
-        "preLaunchTask": "Zero Hour: Build Release"
-      },
-      "windows": {
-        "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/windows-game.ps1\" Skirmish",
-        "cwd": "${workspaceFolder}"
+      "preLaunchTask": "Zero Hour: Build Release"
+    },
+    {
+      "name": "Linux: Build Release",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "exec bash ./build-linux.sh Release",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "CC": "gcc-16",
+        "CXX": "g++-16"
       }
+    },
+    {
+      "name": "Linux: Build Release executable only",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Linux" },
+      "windows": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "exec bash ./build-linux.sh Release generals",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "CC": "gcc-16",
+        "CXX": "g++-16"
+      }
+    },
+    {
+      "name": "Windows: Publish and Play (thin executable)",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 PublishAndPlay",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Windows: Play (no debugger)",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 Play",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Windows: AI skirmish (no debugger)",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 Skirmish",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Windows: Build Release",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 Build",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Windows: Publish thin executable (only)",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 Publish",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Windows: Publish standalone executable",
+      "type": "node-terminal",
+      "request": "launch",
+      "presentation": { "group": "Windows" },
+      "linux": { "presentation": { "hidden": true } },
+      "osx": { "presentation": { "hidden": true } },
+      "autoAttachChildProcesses": false,
+      "command": "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./windows-game.ps1 PublishStandalone",
+      "cwd": "${workspaceFolder}"
     }
   ]
 }

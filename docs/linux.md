@@ -631,8 +631,9 @@ JavaScript debugger bundled with VS Code supplies the terminal launcher.
 4. For debugging, have the C/C++ extension and GDB available, then select **Zero Hour: Play (Linux)**
    in **Run and Debug** and press **F5**. **Zero Hour: AI skirmish (Linux)** runs the AI match under GDB.
 
-The two normal launches are also available under **Terminal → Run Task** with the same names.
-All four profiles and both launch tasks run `CC=gcc-16 CXX=g++-16 ./build-linux.sh Release`
+The two normal launches are also available under **Terminal → Run Task** with the **Linux:** prefix.
+**Run and Debug** also lists the Linux Release builds and both thin-publish profiles by their CLion names.
+The Play and AI skirmish profiles and tasks run `CC=gcc-16 CXX=g++-16 ./build-linux.sh Release`
 before launching. The AI entries use seed 0, the `brutal` AI command-line setting, an observer
 camera and a 12,000-frame limit.
 The Play entries pass `-root`, `-nosizzle`, `-noshellmap` and `-multiInstance`: they skip the sizzle
